@@ -149,6 +149,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
           tab={search.tab}
           sharedExplainer={search.sharedExplainer}
           taskLabel={search.taskLabel}
+          taskStatus={search.taskStatus}
         />
       )}
       {legacyEntry && <Outlet />}

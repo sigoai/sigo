@@ -284,5 +284,26 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE task_statuses DROP COLUMN is_default;
       `,
     },
+    {
+      version: 23,
+      name: "task_status_settings_and_undo",
+      sql: `
+        CREATE TABLE task_status_versions (
+          status_id TEXT PRIMARY KEY,
+          version INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_category_versions (
+          category TEXT PRIMARY KEY,
+          version INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
   ],
 };

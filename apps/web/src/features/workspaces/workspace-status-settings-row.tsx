@@ -1,0 +1,228 @@
+import type { TaskStatusColor, TaskStatusRow } from "@sigo/tasks/contract";
+import { Link } from "@tanstack/react-router";
+import { Ellipsis } from "lucide-react";
+import { useState, type DragEvent } from "react";
+
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "../../ui/index.ts";
+import { TaskStatusGlyph } from "../tasks/index.ts";
+import { labelColorName } from "./workspace-label-editor.tsx";
+import { StatusColorPalette } from "./workspace-status-editor.tsx";
+import { workspaceStatusTasksLink } from "./workspaces-links.ts";
+
+const CELL_BUTTON =
+  "min-w-0 cursor-pointer truncate rounded-row px-1 text-left outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
+
+function DragHandle({
+  onDragStart,
+  onDragEnd,
+}: {
+  readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragEnd: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label="Drag to reorder"
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className="grid h-3.5 w-2.5 flex-none cursor-grab place-items-center border-0 bg-transparent p-0 text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+    >
+      <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true" className="flex-none">
+        <g fill="currentColor" opacity="0.7">
+          <circle cx="3" cy="3" r="1.1" />
+          <circle cx="7" cy="3" r="1.1" />
+          <circle cx="3" cy="7" r="1.1" />
+          <circle cx="7" cy="7" r="1.1" />
+          <circle cx="3" cy="11" r="1.1" />
+          <circle cx="7" cy="11" r="1.1" />
+        </g>
+      </svg>
+    </button>
+  );
+}
+
+export function WorkspaceStatusSettingsRow({
+  status,
+  statuses,
+  count,
+  workspaceId,
+  rolesText,
+  colorOpen,
+  dragging,
+  dropTarget,
+  canMoveUp,
+  canMoveDown,
+  onColorOpen,
+  onColor,
+  onEdit,
+  onMove,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+}: {
+  readonly status: TaskStatusRow;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly count: number;
+  readonly workspaceId: string;
+  readonly rolesText: string;
+  readonly colorOpen: boolean;
+  readonly dragging: boolean;
+  readonly dropTarget: boolean;
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
+  readonly onColorOpen: (open: boolean) => void;
+  readonly onColor: (color: TaskStatusColor) => void;
+  readonly onEdit: (focusDescription: boolean) => void;
+  readonly onMove: (direction: "up" | "down") => void;
+  readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragEnd: () => void;
+  readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
+  readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const colorName = labelColorName(status.color);
+  const taskLabel = count === 1 ? "Task" : "Tasks";
+  const ariaLabel = `${status.name}, ${colorName}${rolesText ? `, ${rolesText}` : ""}, ${String(count)} ${taskLabel}`;
+  return (
+    <li
+      aria-label={ariaLabel}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      data-dragging={dragging ? "true" : undefined}
+      data-drop-target={dropTarget ? "true" : undefined}
+    >
+      <div
+        data-slot="workspace-status-row"
+        className={cn(
+          "flex min-h-8.5 items-center gap-2.5 rounded-row px-1 py-0.5",
+          (dragging || dropTarget || colorOpen || menuOpen) && "bg-fill-hover",
+        )}
+      >
+        <DragHandle onDragStart={onDragStart} onDragEnd={onDragEnd} />
+        <Popover open={colorOpen} onOpenChange={onColorOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label={`Color of ${status.name}: ${colorName}`}
+              aria-haspopup="dialog"
+              className="size-5.5 flex-none text-fg data-[state=open]:bg-fill-selected"
+            >
+              <TaskStatusGlyph status={status} statuses={statuses} />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            aria-label={`Color of ${status.name}`}
+            className="w-auto p-2"
+          >
+            <StatusColorPalette
+              grid
+              category={status.category}
+              color={status.color}
+              onChange={(color) => {
+                onColorOpen(false);
+                onColor(color);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+        <button
+          type="button"
+          title={status.name}
+          onClick={() => onEdit(false)}
+          className={cn(CELL_BUTTON, "w-35 flex-none truncate font-medium")}
+        >
+          {status.name}
+        </button>
+        <button
+          type="button"
+          title={status.description || "Add when to use it"}
+          onClick={() => onEdit(true)}
+          className={cn(
+            CELL_BUTTON,
+            "min-w-0 flex-1 truncate text-label",
+            status.description ? "text-fg-muted" : "text-fg-subtle",
+          )}
+        >
+          {status.description || "Add when to use it"}
+        </button>
+        <span
+          className="max-w-37.5 flex-none truncate text-label text-fg-subtle max-sm:hidden"
+          title={rolesText || undefined}
+        >
+          {rolesText}
+        </span>
+        <Link
+          {...workspaceStatusTasksLink(workspaceId, status.id)}
+          aria-label={`${String(count)} ${taskLabel} in ${status.name}, open in All tasks`}
+          className="w-14.5 flex-none rounded-row text-right text-label text-fg-muted tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          {String(count)}
+        </Link>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label={`Actions for ${status.name}`}
+              aria-haspopup="menu"
+              className="size-6.5 flex-none text-fg-subtle data-[state=open]:bg-fill-selected"
+            >
+              <Ellipsis aria-hidden="true" className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            aria-label={`Actions for ${status.name}`}
+            className="w-62"
+          >
+            <DropdownMenuItem onSelect={() => onEdit(false)}>Rename</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onEdit(true)}>Edit description</DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Change color</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-auto p-2">
+                <StatusColorPalette
+                  grid
+                  category={status.category}
+                  color={status.color}
+                  onChange={(color) => {
+                    setMenuOpen(false);
+                    onColor(color);
+                  }}
+                />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={!canMoveUp} onSelect={() => onMove("up")}>
+              Move up
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove("down")}>
+              Move down
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </li>
+  );
+}

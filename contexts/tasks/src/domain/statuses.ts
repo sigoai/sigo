@@ -82,7 +82,7 @@ export function sortTaskStatusRoles(roles: Iterable<TaskStatusRole>): TaskStatus
 }
 
 const taskStatusIdSchema: z.ZodString = z.string().min(1).max(64);
-const taskStatusNameSchema: z.ZodString = z
+export const taskStatusNameSchema: z.ZodString = z
   .string()
   .trim()
   .min(1, "Enter a status name.")
@@ -90,7 +90,7 @@ const taskStatusNameSchema: z.ZodString = z
     (name) => Array.from(name).length <= TASK_STATUS_NAME_LIMIT,
     "A status name can have up to 50 characters.",
   );
-const taskStatusDescriptionSchema: z.ZodString = z
+export const taskStatusDescriptionSchema: z.ZodString = z
   .string()
   .refine(
     (description) => Array.from(description).length <= TASK_STATUS_DESCRIPTION_LIMIT,
@@ -129,6 +129,27 @@ export const taskStatusRowSchema: z.ZodType<{
   updatedAt: z.number().int().default(0),
 });
 export type TaskStatusRow = z.infer<typeof taskStatusRowSchema>;
+
+/** True for a live status row: neither deleted nor merged into another status. */
+export function isCanonicalTaskStatus(
+  status: Pick<TaskStatusRow, "mergedIntoId" | "deletedAt">,
+): boolean {
+  return status.mergedIntoId === null && status.deletedAt === null;
+}
+
+/** Picks the least-used label color token among live statuses, in canonical palette order. */
+export function leastUsedTaskStatusColor(
+  statuses: Iterable<Pick<TaskStatusRow, "color" | "mergedIntoId" | "deletedAt">>,
+): TaskStatusColor {
+  const counts = new Map<TaskStatusColor, number>();
+  for (const status of statuses) {
+    if (isCanonicalTaskStatus(status))
+      counts.set(status.color, (counts.get(status.color) ?? 0) + 1);
+  }
+  return TASK_STATUS_COLORS.reduce((least, color) =>
+    (counts.get(color) ?? 0) < (counts.get(least) ?? 0) ? color : least,
+  );
+}
 
 export interface TaskStatusReference {
   readonly id: string;

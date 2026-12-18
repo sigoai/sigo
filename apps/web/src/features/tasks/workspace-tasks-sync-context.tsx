@@ -95,6 +95,7 @@ function ActiveWorkspaceTasksSyncProvider({
   onRoleChanged,
   onManageLabels,
   linkedLabelId,
+  linkedStatusId,
   sessionOverride,
   resolveTaskIdentifierOverride,
   taskCreationEnabled = true,
@@ -122,13 +123,19 @@ function ActiveWorkspaceTasksSyncProvider({
   const [projectFilter, setProjectFilter] = useState<{ workspaceId: string; id: string } | null>(
     null,
   );
-  const linkedWorkspaceId = linkedLabelId === undefined ? undefined : workspace?.id;
-  const [previousLabelLink, setPreviousLabelLink] = useState({ linkedLabelId, linkedWorkspaceId });
+  const linkedWorkspaceId =
+    linkedLabelId === undefined && linkedStatusId === undefined ? undefined : workspace?.id;
+  const [previousLabelLink, setPreviousLabelLink] = useState({
+    linkedLabelId,
+    linkedStatusId,
+    linkedWorkspaceId,
+  });
   if (
     previousLabelLink.linkedLabelId !== linkedLabelId ||
+    previousLabelLink.linkedStatusId !== linkedStatusId ||
     previousLabelLink.linkedWorkspaceId !== linkedWorkspaceId
   ) {
-    setPreviousLabelLink({ linkedLabelId, linkedWorkspaceId });
+    setPreviousLabelLink({ linkedLabelId, linkedStatusId, linkedWorkspaceId });
     if (linkedWorkspaceId && projectFilter?.workspaceId === linkedWorkspaceId) {
       setProjectFilter(null);
     }

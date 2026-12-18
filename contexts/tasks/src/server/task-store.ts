@@ -30,6 +30,10 @@ import {
   UPDATE_TASK_MUTATION,
   UNDO_TASK_LABELS_MUTATION,
   UNDO_TASK_LABEL_MERGE_MUTATION,
+  CREATE_TASK_STATUS_MUTATION,
+  UPDATE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
@@ -69,6 +73,12 @@ import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
+import { handleUndoTaskStatus } from "./task-status-settings-undo.ts";
+import {
+  handleCreateTaskStatus,
+  handleMoveTaskStatus,
+  handleUpdateTaskStatus,
+} from "./task-status-settings.ts";
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
@@ -148,6 +158,10 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
         [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
         [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
+        [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
+        [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
+        [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
+        [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,

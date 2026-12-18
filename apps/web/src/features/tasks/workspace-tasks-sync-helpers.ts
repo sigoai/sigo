@@ -294,6 +294,7 @@ export function updateCollabPendingCounts(
 
 export interface WorkspaceTasksSyncProviderProps {
   readonly linkedLabelId?: string | undefined;
+  readonly linkedStatusId?: string | undefined;
   readonly onManageLabels?: (() => void) | undefined;
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
