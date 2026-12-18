@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (hosting, loopback HTTP transport, and Local owner cookie superseded by ADR-0062 and ADR-0087)
 ---
 
 # One Environment Service per Computer
@@ -8,7 +8,7 @@ Previously, two server implementations did the same work on one computer: the El
 
 Rolled out incrementally in SIGO-158 (SIGO-159 through SIGO-170).
 
-> [ADR-0062](./0062-os-managed-host-daemon.md) retains one Environment service and supersedes the Desktop-owned process lifecycle and the local transport implementation. The hosting and transport details below describe the original rollout.
+> [ADR-0062](./0062-os-managed-host-daemon.md) retains one Environment service and supersedes the Desktop-owned process lifecycle and the local transport implementation. [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) removes the loopback HTTP workbench transport and Local owner cookie authentication at Desktop cutover: native Desktop and the `sigo` CLI connect over the local Unix socket (`daemon.sock`), and Web retires the workbench. The hosting and transport details below describe the original rollout.
 
 ## Decision
 

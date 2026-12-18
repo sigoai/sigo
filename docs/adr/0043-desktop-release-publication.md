@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (Electron packaging and Intel/Windows/Linux targets superseded by ADR-0087)
 ---
 
 # Desktop Release Publication
+
+> Electron packaging and the macOS Intel (x64), Windows (x64), and Linux (x64/arm64) Desktop targets below are superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): Sigo Desktop ships exclusively for macOS on Apple Silicon (arm64, macOS 14+) via `nsh package --arch arm64`, with Sigo's release pipeline bundling and inside-out signing the Host daemon. Tagged immutable release governance and signing/notarization/Gatekeeper verification remain in force.
 
 Date: 2026-12-09. This extends the Desktop release gate in [ADR-0041](./0041-ci-tiers-and-trunk-promotion.md). A maintainer starts a release by pushing a protected `desktop-vX.Y.Z` tag for a commit on `main` with a successful `ci-ok` check. The tag sets the version and fixes the source commit for every build. That commit declares its release targets in [the Desktop target list](../../.github/desktop-targets.json). GitHub Actions publishes the release automatically after Desktop E2E and verification of the complete installer set.
 

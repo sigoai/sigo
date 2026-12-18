@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from a browser, desktop app, or mobile app ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). External contributors use standard **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](./CONTRIBUTING.md)) and do not need maintainer-only Multica workflows.
+Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from the desktop app or mobile app ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). External contributors use standard **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](./CONTRIBUTING.md)) and do not need maintainer-only Multica workflows.
 
 ## Language & Terminology
 
