@@ -89,7 +89,7 @@ function App() {
         </View>
         {palette() ? (
           <View style={{ position: "absolute", top: 40, left: 200, right: 200, padding: 16, borderRadius: 10,
-            backgroundColor: "#fffffff0", shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 12 }}>
+            backgroundColor: "#fffffff0", boxShadow: "0 6px 24px #0000004d" }}>
             <Text style={{ fontSize: 16, color: "#111" }}>Command palette (native, above the Web surface)</Text>
           </View>
         ) : null}
