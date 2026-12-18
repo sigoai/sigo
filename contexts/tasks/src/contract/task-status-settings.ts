@@ -5,6 +5,7 @@ import {
   taskStatusColorSchema,
   taskStatusDescriptionSchema,
   taskStatusNameSchema,
+  taskStatusRoleSchema,
   taskStatusRowSchema,
 } from "../domain/statuses.ts";
 
@@ -16,6 +17,8 @@ export const CREATE_TASK_STATUS_MUTATION = "taskStatuses.create";
 export const UPDATE_TASK_STATUS_MUTATION = "taskStatuses.update";
 export const MOVE_TASK_STATUS_MUTATION = "taskStatuses.move";
 export const UNDO_TASK_STATUS_MUTATION = "taskStatuses.undo";
+export const MOVE_TASK_STATUS_ROLE_MUTATION = "taskStatuses.moveRole";
+export const UNDO_TASK_STATUS_ROLE_MOVE_MUTATION = "taskStatuses.undoRoleMove";
 
 export const WORKSPACE_TASK_STATUS_LIMIT_MESSAGE =
   "This Workspace has 50 statuses, the most it can have.";
@@ -105,3 +108,34 @@ export const undoTaskStatusResultSchema: z.ZodObject<{
   deletedIds: z.array(taskStatusIdSchema),
 });
 export type UndoTaskStatusResult = z.infer<typeof undoTaskStatusResultSchema>;
+
+export const moveTaskStatusRoleInputSchema: z.ZodObject<
+  {
+    role: typeof taskStatusRoleSchema;
+    statusId: z.ZodString;
+  },
+  z.core.$strict
+> = z.strictObject({
+  role: taskStatusRoleSchema,
+  statusId: taskStatusIdSchema,
+});
+export type MoveTaskStatusRoleInput = z.infer<typeof moveTaskStatusRoleInputSchema>;
+
+export const undoTaskStatusRoleMoveInputSchema: z.ZodObject<
+  { operationId: z.ZodString },
+  z.core.$strict
+> = z.strictObject({ operationId: taskStatusOperationIdSchema });
+export type UndoTaskStatusRoleMoveInput = z.infer<typeof undoTaskStatusRoleMoveInputSchema>;
+
+export const taskStatusRoleChangeResultSchema: z.ZodObject<{
+  role: typeof taskStatusRoleSchema;
+  statusId: z.ZodString;
+  statuses: z.ZodArray<typeof taskStatusRowSchema>;
+}> = z.object({
+  role: taskStatusRoleSchema,
+  statusId: taskStatusIdSchema,
+  statuses: z.array(taskStatusRowSchema),
+});
+export type TaskStatusRoleChangeResult = z.infer<typeof taskStatusRoleChangeResultSchema>;
+export type MoveTaskStatusRoleResult = TaskStatusRoleChangeResult;
+export type UndoTaskStatusRoleMoveResult = TaskStatusRoleChangeResult;

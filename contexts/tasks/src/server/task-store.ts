@@ -33,7 +33,9 @@ import {
   CREATE_TASK_STATUS_MUTATION,
   UPDATE_TASK_STATUS_MUTATION,
   MOVE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_ROLE_MUTATION,
   UNDO_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
@@ -73,6 +75,10 @@ import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
+import {
+  handleMoveTaskStatusRole,
+  handleUndoTaskStatusRoleMove,
+} from "./task-status-role-settings.ts";
 import { handleUndoTaskStatus } from "./task-status-settings-undo.ts";
 import {
   handleCreateTaskStatus,
@@ -161,7 +167,9 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
         [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
         [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
+        [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
         [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
+        [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,

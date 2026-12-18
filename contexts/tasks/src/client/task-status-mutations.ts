@@ -4,15 +4,20 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 import {
   CREATE_TASK_STATUS_MUTATION,
   MOVE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_ROLE_MUTATION,
   TASK_STATUSES_COLLECTION,
   UNDO_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
   UPDATE_TASK_STATUS_MUTATION,
   createTaskStatusResultSchema,
   isCanonicalTaskStatus,
   leastUsedTaskStatusColor,
   moveTaskStatusInputSchema,
   moveTaskStatusResultSchema,
+  moveTaskStatusRoleInputSchema,
+  sortTaskStatusRoles,
   taskStatusNameKey,
+  taskStatusRoleChangeResultSchema,
   undoTaskStatusResultSchema,
   updateTaskStatusResultSchema,
   updateTaskStatusInputSchema,
@@ -20,8 +25,11 @@ import {
   type CreateTaskStatusResult,
   type MoveTaskStatusInput,
   type MoveTaskStatusResult,
+  type MoveTaskStatusRoleInput,
+  type MoveTaskStatusRoleResult,
   type TaskStatusRow,
   type UndoTaskStatusResult,
+  type UndoTaskStatusRoleMoveResult,
   type UpdateTaskStatusInput,
 } from "../contract.ts";
 import { taskStatusesCollectionDescriptor } from "./task-collections.ts";
@@ -237,6 +245,96 @@ export function undoTaskStatusOptimistically(
       optimistic,
     })
     .then((ack) => undoTaskStatusResultSchema.parse(ack.result));
+}
+
+export interface MoveTaskStatusRoleOptimisticallyInput extends MoveTaskStatusRoleInput {
+  readonly mutationId?: string | undefined;
+  readonly now?: number | undefined;
+}
+
+export interface MoveTaskStatusRoleOptimisticallyHandle {
+  readonly mutationId: string;
+  readonly before: readonly TaskStatusRow[];
+  readonly confirmed: Promise<MoveTaskStatusRoleResult>;
+}
+
+/** Moves a status role locally on both affected status rows and sends the role change. */
+export function moveTaskStatusRoleOptimistically(
+  session: WorkspaceSyncSession,
+  rawInput: MoveTaskStatusRoleOptimisticallyInput,
+  actorAccountId: string | null,
+): MoveTaskStatusRoleOptimisticallyHandle {
+  const { role, statusId } = moveTaskStatusRoleInputSchema.parse({
+    role: rawInput.role,
+    statusId: rawInput.statusId,
+  });
+  const now = rawInput.now ?? Date.now();
+  const mutationId = rawInput.mutationId ?? uuidv7(now);
+  const collection = session.getCollection(taskStatusesCollectionDescriptor);
+  const statuses = collection.list();
+  const from = statuses.find((status) => status.roles.includes(role));
+  const to = collection.get(statusId);
+  const before =
+    from === undefined ? [] : to !== undefined && to.id !== from.id ? [from, to] : [from];
+  const optimistic: WorkspaceOptimisticOp[] = [];
+  if (from !== undefined && to !== undefined && from.id !== to.id) {
+    const meta = {
+      ...(actorAccountId !== null && { updatedBy: actorAccountId }),
+      updatedAt: now,
+    };
+    optimistic.push(
+      {
+        collection: TASK_STATUSES_COLLECTION,
+        op: "patch",
+        id: from.id,
+        patch: {
+          roles: sortTaskStatusRoles(from.roles.filter((entry) => entry !== role)),
+          ...meta,
+        },
+      },
+      {
+        collection: TASK_STATUSES_COLLECTION,
+        op: "patch",
+        id: to.id,
+        patch: { roles: sortTaskStatusRoles([...to.roles, role]), ...meta },
+      },
+    );
+  }
+  const confirmed = session
+    .mutate({
+      mutationId,
+      type: MOVE_TASK_STATUS_ROLE_MUTATION,
+      payload: { role, statusId },
+      optimistic,
+    })
+    .then((ack) => taskStatusRoleChangeResultSchema.parse(ack.result));
+  return { mutationId, before, confirmed };
+}
+
+export interface UndoTaskStatusRoleMoveOptimisticallyInput {
+  readonly operationId: string;
+  readonly mutationId?: string | undefined;
+  readonly restore?: readonly TaskStatusRow[] | undefined;
+}
+
+/** Reverses one role move, previewing the prior status rows immediately. */
+export function undoTaskStatusRoleMoveOptimistically(
+  session: WorkspaceSyncSession,
+  input: UndoTaskStatusRoleMoveOptimisticallyInput,
+): Promise<UndoTaskStatusRoleMoveResult> {
+  const optimistic: WorkspaceOptimisticOp[] = (input.restore ?? []).map((status) => ({
+    collection: TASK_STATUSES_COLLECTION,
+    op: "upsert",
+    item: status,
+  }));
+  return session
+    .mutate({
+      mutationId: input.mutationId ?? uuidv7(),
+      type: UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
+      payload: { operationId: input.operationId },
+      optimistic,
+    })
+    .then((ack) => taskStatusRoleChangeResultSchema.parse(ack.result));
 }
 
 export type { CreateTaskStatusResult, MoveTaskStatusResult, UpdateTaskStatusInput };

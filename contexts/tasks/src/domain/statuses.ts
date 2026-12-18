@@ -72,6 +72,50 @@ export function isTaskStatusRoleAllowedInCategory(
   return TASK_STATUS_ROLE_CATEGORIES[role].includes(category);
 }
 
+/** Quiet role names shown on Workspace status rows and in role notices. */
+export const TASK_STATUS_ROLE_LABELS: Readonly<Record<TaskStatusRole, string>> = {
+  new_task: "New Tasks",
+  work_started: "Delegated work",
+  review_requested: "Review requests",
+  changes_requested: "Change requests",
+  accepted: "Accepted work",
+  canceled: "Canceled Tasks",
+  duplicate: "Duplicates",
+};
+
+/** Row labels of the `Sigo moves Tasks` section (Design Decision 0154). */
+export const TASK_STATUS_ROLE_ROW_LABELS: Readonly<Record<TaskStatusRole, string>> = {
+  new_task: "New Tasks start in",
+  work_started: "When a Bot starts work",
+  review_requested: "When review is requested",
+  changes_requested: "When changes are requested",
+  accepted: "When work is accepted",
+  canceled: "When a Task is canceled",
+  duplicate: "When a Task is a duplicate",
+};
+
+/** What each role picker offers, named under its row before the picker opens. */
+export const TASK_STATUS_ROLE_ALLOWED_TEXT: Readonly<Record<TaskStatusRole, string>> = {
+  new_task: "Any Backlog or Unstarted status",
+  work_started: "Any Started status",
+  review_requested: "Any Started status",
+  changes_requested: "Any Started status",
+  accepted: "Any Completed status",
+  canceled: "Any Canceled status",
+  duplicate: "Any Canceled status",
+};
+
+/** Why a role picker leaves out the statuses its allowed categories exclude. */
+export const TASK_STATUS_ROLE_WHY: Readonly<Record<TaskStatusRole, string>> = {
+  new_task: "New Tasks can only start in a Backlog or Unstarted status.",
+  work_started: "Delegated work can only go to a Started status.",
+  review_requested: "Review requests can only go to a Started status.",
+  changes_requested: "Change requests can only go to a Started status.",
+  accepted: "Accepted work can only go to a Completed status.",
+  canceled: "Canceled Tasks can only go to a Canceled status.",
+  duplicate: "Duplicates can only go to a Canceled status.",
+};
+
 export function taskStatusNameKey(name: string): string {
   return taskLabelNameKey(name);
 }

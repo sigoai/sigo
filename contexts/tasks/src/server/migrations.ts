@@ -1,6 +1,6 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
-import { TASKS_COLLECTION } from "../contract.ts";
+import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import {
@@ -297,6 +297,25 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           version INTEGER NOT NULL
         );
         CREATE TABLE task_status_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
+    {
+      version: 24,
+      name: "task_status_role_moves_and_undo",
+      sql: `
+        CREATE TABLE task_status_role_moves (
+          role TEXT PRIMARY KEY CHECK (role IN (${TASK_STATUS_ROLES.map((role) => `'${role}'`).join(", ")})),
+          version INTEGER NOT NULL,
+          actor_id TEXT NOT NULL,
+          actor_name TEXT
+        );
+        CREATE TABLE task_status_role_move_undo_operations (
           actor_id TEXT NOT NULL,
           operation_id TEXT NOT NULL,
           undone INTEGER NOT NULL DEFAULT 0,
