@@ -1584,9 +1584,11 @@ mod tests {
         sign_nsh_manifest,
     };
 
+    type RecordedRequests = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
     struct TestFeedServer {
         origin: String,
-        requests: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+        requests: RecordedRequests,
         shutdown: Arc<std::sync::atomic::AtomicBool>,
         handle: Option<std::thread::JoinHandle<()>>,
     }
