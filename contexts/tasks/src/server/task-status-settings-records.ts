@@ -5,7 +5,9 @@ import {
   TASK_STATUSES_COLLECTION,
   taskStatusCategorySchema,
   taskStatusColorSchema,
+  taskStatusRoleSchema,
   type TaskStatusCategory,
+  type TaskStatusRole,
   type TaskStatusRow,
 } from "../contract.ts";
 
@@ -19,6 +21,9 @@ export function parseTaskStatusInput<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (!issue) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid status input.");
   if (issue.code === "unrecognized_keys" && issue.keys.includes("category")) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "A status keeps its category.");
+  }
+  if (issue.path[0] === "role") {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Unknown status role.");
   }
   if (issue.path[0] === "name" || issue.path[0] === "description") {
     throw new WorkspaceStoreError("INVALID_MUTATION", issue.message);
@@ -199,5 +204,116 @@ export function writeTaskStatusUndoReceipt(
     ctx.actorAccountId,
     ctx.mutationId,
     JSON.stringify(receipt),
+  );
+}
+
+export interface TaskStatusRoleMoveRecord {
+  readonly role: TaskStatusRole;
+  readonly version: number;
+  readonly actorId: string;
+  readonly actorName: string | null;
+}
+
+const taskStatusRoleMoveRowSchema = z.object({
+  role: taskStatusRoleSchema,
+  version: z.number().int(),
+  actorId: z.string(),
+  actorName: z.string().nullable(),
+});
+
+export function readTaskStatusRoleMove(
+  ctx: WorkspaceMutationContext,
+  role: TaskStatusRole,
+): TaskStatusRoleMoveRecord | undefined {
+  const row = ctx.tx.get(
+    `SELECT role, version, actor_id AS actorId, actor_name AS actorName
+     FROM task_status_role_moves WHERE role = ?`,
+    role,
+  );
+  return row ? taskStatusRoleMoveRowSchema.parse(row) : undefined;
+}
+
+export function writeTaskStatusRoleMove(
+  ctx: WorkspaceMutationContext,
+  move: TaskStatusRoleMoveRecord,
+): void {
+  ctx.tx.run(
+    `INSERT INTO task_status_role_moves (role, version, actor_id, actor_name)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(role) DO UPDATE SET
+       version = excluded.version,
+       actor_id = excluded.actor_id,
+       actor_name = excluded.actor_name`,
+    move.role,
+    move.version,
+    move.actorId,
+    move.actorName,
+  );
+}
+
+export function nextTaskStatusRoleVersion(ctx: WorkspaceMutationContext): number {
+  return ctx.nextCounter("task_status_role_version");
+}
+
+export const taskStatusRoleMoveUndoReceiptSchema: z.ZodObject<{
+  role: typeof taskStatusRoleSchema;
+  fromStatusId: z.ZodString;
+  toStatusId: z.ZodString;
+  version: z.ZodNumber;
+}> = z.object({
+  role: taskStatusRoleSchema,
+  fromStatusId: z.string().min(1).max(64),
+  toStatusId: z.string().min(1).max(64),
+  version: z.number().int(),
+});
+export type TaskStatusRoleMoveUndoReceipt = z.infer<typeof taskStatusRoleMoveUndoReceiptSchema>;
+
+export function writeTaskStatusRoleMoveUndoReceipt(
+  ctx: WorkspaceMutationContext,
+  receipt: TaskStatusRoleMoveUndoReceipt,
+): void {
+  ctx.tx.run(
+    `INSERT INTO task_status_role_move_undo_operations (actor_id, operation_id, undone, receipt_json)
+     VALUES (?, ?, 0, ?)`,
+    ctx.actorAccountId,
+    ctx.mutationId,
+    JSON.stringify(receipt),
+  );
+}
+
+export interface StoredTaskStatusRoleMoveUndoReceipt {
+  readonly undone: number;
+  readonly receipt: TaskStatusRoleMoveUndoReceipt;
+}
+
+export function readTaskStatusRoleMoveUndoReceipt(
+  ctx: WorkspaceMutationContext,
+  operationId: string,
+): StoredTaskStatusRoleMoveUndoReceipt | undefined {
+  const raw = ctx.tx.get(
+    `SELECT receipt_json AS receiptJson, undone
+     FROM task_status_role_move_undo_operations WHERE actor_id = ? AND operation_id = ?`,
+    ctx.actorAccountId,
+    operationId,
+  );
+  if (!raw) return undefined;
+  const { receiptJson, undone } = z
+    .object({ receiptJson: z.string(), undone: z.number().int() })
+    .parse(raw);
+  return {
+    undone,
+    receipt: taskStatusRoleMoveUndoReceiptSchema.parse(JSON.parse(receiptJson)),
+  };
+}
+
+export function markTaskStatusRoleMoveUndone(
+  ctx: WorkspaceMutationContext,
+  operationId: string,
+): void {
+  ctx.tx.run(
+    `UPDATE task_status_role_move_undo_operations SET undone = 1
+     WHERE actor_id = ? AND operation_id = ?`,
+    ctx.actorAccountId,
+    operationId,
   );
 }

@@ -73,12 +73,17 @@ export {
 export {
   createTaskStatusOptimistically,
   moveTaskStatusOptimistically,
+  moveTaskStatusRoleOptimistically,
   undoTaskStatusOptimistically,
+  undoTaskStatusRoleMoveOptimistically,
   updateTaskStatusOptimistically,
   type CreateTaskStatusOptimisticallyHandle,
   type CreateTaskStatusOptimisticallyInput,
   type MoveTaskStatusOptimisticallyHandle,
+  type MoveTaskStatusRoleOptimisticallyHandle,
+  type MoveTaskStatusRoleOptimisticallyInput,
   type UndoTaskStatusOptimisticallyInput,
+  type UndoTaskStatusRoleMoveOptimisticallyInput,
   type UpdateTaskStatusOptimisticallyHandle,
   type UpdateTaskStatusOptimisticallyInput,
 } from "./client/task-status-mutations.ts";

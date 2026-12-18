@@ -1,12 +1,16 @@
 import {
   createTaskStatusOptimistically,
   moveTaskStatusOptimistically,
+  moveTaskStatusRoleOptimistically,
   taskStatusesCollectionDescriptor,
   undoTaskStatusOptimistically,
+  undoTaskStatusRoleMoveOptimistically,
   updateTaskStatusOptimistically,
 } from "@sigo/tasks/client";
 import {
   TASK_CATEGORY_LABELS,
+  TASK_STATUS_ROLE_LABELS,
+  findTaskStatusByRole,
   isStatusCategoryClosed,
   leastUsedTaskStatusColor,
   sortTaskStatusRoles,
@@ -24,19 +28,9 @@ import { labelColorName } from "./workspace-label-editor.tsx";
 import type { StatusFields } from "./workspace-status-editor.tsx";
 import type { WorkspaceStatusNotice } from "./workspace-status-notice.tsx";
 
-const ROLE_LABELS: Readonly<Record<TaskStatusRole, string>> = {
-  new_task: "New Tasks",
-  work_started: "Delegated work",
-  review_requested: "Review requests",
-  changes_requested: "Change requests",
-  accepted: "Accepted work",
-  canceled: "Canceled Tasks",
-  duplicate: "Duplicates",
-};
-
 export function statusRolesText(status: TaskStatusRow): string {
   return sortTaskStatusRoles(status.roles)
-    .map((role) => ROLE_LABELS[role])
+    .map((role) => TASK_STATUS_ROLE_LABELS[role])
     .join(", ");
 }
 
@@ -92,13 +86,21 @@ export function useWorkspaceStatusActions({
   function runUndo(
     operationId: string,
     preview: { readonly restore?: readonly TaskStatusRow[]; readonly remove?: readonly string[] },
+    kind: "status" | "role" = "status",
   ) {
     setNotice(undefined);
-    void undoTaskStatusOptimistically(session, {
-      operationId,
-      ...(preview.restore && { restore: preview.restore }),
-      ...(preview.remove && { remove: preview.remove }),
-    }).catch(reportUndoFailure);
+    const undo =
+      kind === "role"
+        ? undoTaskStatusRoleMoveOptimistically(session, {
+            operationId,
+            ...(preview.restore && { restore: preview.restore }),
+          })
+        : undoTaskStatusOptimistically(session, {
+            operationId,
+            ...(preview.restore && { restore: preview.restore }),
+            ...(preview.remove && { remove: preview.remove }),
+          });
+    void undo.catch(reportUndoFailure);
   }
 
   function announce(
@@ -107,12 +109,13 @@ export function useWorkspaceStatusActions({
     operationId: string,
     preview: { readonly restore?: readonly TaskStatusRow[]; readonly remove?: readonly string[] },
     confirmed: Promise<unknown>,
+    kind: "status" | "role" = "status",
   ) {
     setNotice({
       title,
       ...(detail && { detail }),
       operationId,
-      undo: () => runUndo(operationId, preview),
+      undo: () => runUndo(operationId, preview, kind),
     });
     void confirmed.catch((error: unknown) => {
       setNotice((current) =>
@@ -223,6 +226,29 @@ export function useWorkspaceStatusActions({
     );
   }
 
+  function moveRole(role: TaskStatusRole, target: TaskStatusRow) {
+    const holder = findTaskStatusByRole(
+      session.getCollection(taskStatusesCollectionDescriptor).list(),
+      role,
+    );
+    if (holder?.id === target.id) return;
+    setNotice(undefined);
+    const handle = moveTaskStatusRoleOptimistically(session, { role, statusId: target.id }, actor);
+    const label = TASK_STATUS_ROLE_LABELS[role];
+    const title =
+      role === "new_task"
+        ? `${label} now start in ${target.name}`
+        : `${label} now go to ${target.name}`;
+    announce(
+      title,
+      undefined,
+      handle.mutationId,
+      handle.before.length > 0 ? { restore: handle.before } : {},
+      handle.confirmed,
+      "role",
+    );
+  }
+
   function moveStatus(status: TaskStatusRow, targetIndex: number, title: string) {
     const rows = categoryRows(status.category);
     const currentIndex = rows.findIndex((row) => row.id === status.id);
@@ -287,6 +313,7 @@ export function useWorkspaceStatusActions({
     saveEditor,
     changeColor,
     moveStatus,
+    moveRole,
     handleDragStart,
     handleDragOver,
     handleDrop,
