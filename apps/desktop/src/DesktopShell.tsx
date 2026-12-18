@@ -1,12 +1,14 @@
 import { type Accessor, Text, View } from "nsh";
-import { type ShellSnapshot, SigoShell } from "sigo-native";
+import { type ShellSnapshot, SigoShell, type UpdaterSnapshot } from "sigo-native";
 
 import { desktopShellMetadata } from "./shell-state.ts";
+import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 
 const metadata = desktopShellMetadata();
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
+  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -34,6 +36,7 @@ export function DesktopShell(props: DesktopShellProps) {
       >
         <Text>Increment</Text>
       </View>
+      {props.updaterSnapshot ? <UpdatePrompts snapshot={props.updaterSnapshot} /> : null}
     </View>
   );
 }

@@ -16,12 +16,18 @@ automation = ["tokio/net", "tokio/io-util"]
 
 [dependencies]
 nsh-core = { workspace = true }
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+sigo-release = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+url = { workspace = true }
+webpki-roots = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { workspace = true }

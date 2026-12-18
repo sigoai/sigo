@@ -3413,12 +3413,18 @@ version = "0.1.0"
 dependencies = [
  "nsh-core",
  "nsh-platform-macos",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
+ "sigo-release",
  "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
+ "webpki-roots",
 ]
 
 [[package]]

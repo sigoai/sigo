@@ -16,6 +16,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
+use crate::updater::{
+    TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds,
+};
 
 /// Protocol identifier embedded only in automation-enabled builds.
 pub const AUTOMATION_PROTOCOL: &str = "sigo.automation.v1";
@@ -55,6 +58,7 @@ const CAPABILITIES: &[&str] = &[
     "test.quitDialog",
     "test.tray",
     "test.motion",
+    "updater",
     "app.quit",
 ];
 
@@ -116,6 +120,7 @@ impl RpcResponse {
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
+    updater: UpdaterStore,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -128,7 +133,7 @@ pub fn start_from_env(
         .ok()
         .filter(|value| !value.is_empty());
     load_test_keychain_if_configured(&store);
-    start_on_socket(runtime, store, path.clone(), token)?;
+    start_on_socket(runtime, store, updater, path.clone(), token)?;
     Ok(Some(path))
 }
 
@@ -137,6 +142,7 @@ pub fn start_from_env(
 pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
+    updater: UpdaterStore,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -170,7 +176,7 @@ pub fn start_on_socket(
     let cleanup_path = socket_path;
     let handle = runtime.handle();
     runtime.spawn_tracked(async move {
-        accept_loop(listener, store, expected_token, shutdown, handle).await;
+        accept_loop(listener, store, updater, expected_token, shutdown, handle).await;
         let _ = std::fs::remove_file(&cleanup_path);
     });
     Ok(())
@@ -180,6 +186,7 @@ pub fn start_on_socket(
 pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
+    _updater: UpdaterStore,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -196,6 +203,7 @@ pub fn start_on_socket(
 async fn accept_loop(
     listener: UnixListener,
     store: ShellStore,
+    updater: UpdaterStore,
     expected_token: Option<String>,
     shutdown: CancellationToken,
     _handle: tokio::runtime::Handle,
@@ -208,10 +216,20 @@ async fn accept_loop(
                 match accepted {
                     Ok((stream, _addr)) => {
                         let store_clone = store.clone();
+                        let updater_clone = updater.clone();
                         let token_clone = expected_token.clone();
                         let shutdown_clone = shutdown.clone();
+                        let conn_tracker_clone = conn_tracker.clone();
                         drop(conn_tracker.spawn(async move {
-                            handle_connection(stream, store_clone, token_clone, shutdown_clone).await;
+                            handle_connection(
+                                stream,
+                                store_clone,
+                                updater_clone,
+                                conn_tracker_clone,
+                                token_clone,
+                                shutdown_clone,
+                            )
+                            .await;
                         }));
                     }
                     Err(err) => {
@@ -229,6 +247,8 @@ async fn accept_loop(
 async fn handle_connection(
     stream: UnixStream,
     store: ShellStore,
+    updater: UpdaterStore,
+    tracker: tokio_util::task::TaskTracker,
     expected_token: Option<String>,
     shutdown: CancellationToken,
 ) {
@@ -245,7 +265,7 @@ async fn handle_connection(
         if line.trim().is_empty() {
             continue;
         }
-        let response = dispatch_rpc_line(&line, &store, expected_token.as_deref());
+        let response = dispatch_rpc_line(&line, &store, &updater, &tracker, expected_token.as_deref());
         let Ok(mut payload) = serde_json::to_string(&response) else {
             break;
         };
@@ -259,7 +279,13 @@ async fn handle_connection(
     }
 }
 
-fn dispatch_rpc_line(line: &str, store: &ShellStore, expected_token: Option<&str>) -> RpcResponse {
+fn dispatch_rpc_line(
+    line: &str,
+    store: &ShellStore,
+    updater: &UpdaterStore,
+    tracker: &tokio_util::task::TaskTracker,
+    expected_token: Option<&str>,
+) -> RpcResponse {
     let request: RpcRequest = match serde_json::from_str(line) {
         Ok(req) => req,
         Err(err) => {
@@ -274,10 +300,17 @@ fn dispatch_rpc_line(line: &str, store: &ShellStore, expected_token: Option<&str
     {
         return RpcResponse::err(request.id, -32001, "unauthorized automation request", None);
     }
-    dispatch_method(request.id, &request.method, request.params, store)
+    dispatch_method(request.id, &request.method, request.params, store, updater, tracker)
 }
 
-fn dispatch_method(id: Value, method: &str, params: Value, store: &ShellStore) -> RpcResponse {
+fn dispatch_method(
+    id: Value,
+    method: &str,
+    params: Value,
+    store: &ShellStore,
+    updater: &UpdaterStore,
+    tracker: &tokio_util::task::TaskTracker,
+) -> RpcResponse {
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => match store.snapshot() {
@@ -314,8 +347,39 @@ fn dispatch_method(id: Value, method: &str, params: Value, store: &ShellStore) -
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "test.tray.click" => handle_tray_click(id, params, store),
+        "test.tray.click" => handle_tray_click(id, params, store, updater, tracker),
         "test.motion.setReduced" => handle_set_reduced_motion(id, params, store),
+        "updater.snapshot" => match updater.snapshot() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, err),
+        },
+        "updater.check" => handle_updater_check(id, params, updater, tracker),
+        "updater.download" => handle_updater_download(id, updater, tracker),
+        "updater.install" => handle_updater_install(id, params, updater),
+        "updater.dismiss" => handle_updater_dismiss(id, params, updater),
+        "updater.setAutoCheck" => handle_updater_set_auto_check(id, params, updater),
+        "updater.clearComplete" => match updater.clear_update_complete() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, err),
+        },
+        "updater.openReleaseNotes" => match updater.open_release_notes() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, err),
+        },
+        "updater.openDownloadUrl" => match updater.open_download_url() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_updater_error(id, err),
+        },
+        "updater.recordWindowContext" => handle_updater_record_context(id, params, updater),
+        "updater.restoredHandoff" => match updater.restored_handoff() {
+            Ok(handoff) => RpcResponse::ok(id, json!({ "handoff": handoff })),
+            Err(err) => rpc_updater_error(id, err),
+        },
+        "updater.setInstallBehavior" => handle_updater_set_install_behavior(id, params, updater),
+        "updater.installAttempts" => match updater.test_install_attempts() {
+            Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
+            Err(err) => rpc_updater_error(id, err),
+        },
         "app.quit" => {
             store.request_app_quit();
             RpcResponse::ok(id, json!({ "ok": true }))
@@ -479,16 +543,163 @@ fn handle_answer_quit_dialog(id: Value, params: Value, store: &ShellStore) -> Rp
     }
 }
 
-fn handle_tray_click(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+fn handle_tray_click(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    updater: &UpdaterStore,
+    tracker: &tokio_util::task::TaskTracker,
+) -> RpcResponse {
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: id", None);
     };
+    if item_id == "desktop-update-action"
+        && let Ok(snap) = updater.snapshot()
+    {
+        match snap.state.as_str() {
+            "available" | "minimumVersionRequired" => {
+                let _ = updater.open_download_url();
+            }
+            "readyToRestart" => {
+                let _ = updater.install_and_restart(false);
+            }
+            _ => {
+                let updater_clone = updater.clone();
+                drop(tracker.spawn(async move {
+                    let _ = updater_clone.run_check(true).await;
+                }));
+            }
+        }
+    }
     match store.dispatch(ShellIntent::TriggerTrayItem {
         id: item_id.to_owned(),
     }) {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, err),
     }
+}
+
+fn handle_updater_check(
+    id: Value,
+    params: Value,
+    updater: &UpdaterStore,
+    tracker: &tokio_util::task::TaskTracker,
+) -> RpcResponse {
+    let manual = params
+        .get("manual")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let updater_clone = updater.clone();
+    drop(tracker.spawn(async move {
+        let _ = updater_clone.run_check(manual).await;
+    }));
+    match updater.snapshot() {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_download(
+    id: Value,
+    updater: &UpdaterStore,
+    tracker: &tokio_util::task::TaskTracker,
+) -> RpcResponse {
+    let updater_clone = updater.clone();
+    drop(tracker.spawn(async move {
+        let _ = updater_clone.run_download().await;
+    }));
+    match updater.snapshot() {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_install(id: Value, params: Value, updater: &UpdaterStore) -> RpcResponse {
+    let silent = params
+        .get("silent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    match updater.install_and_restart(silent) {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_dismiss(id: Value, params: Value, updater: &UpdaterStore) -> RpcResponse {
+    let result = if let Some(version_value) = params.get("version") {
+        let Some(version) = version_value.as_str() else {
+            return rpc_updater_error(id, UpdaterError::InvalidVersion);
+        };
+        updater.dismiss_version(version)
+    } else {
+        updater.dismiss_update_prompt()
+    };
+    match result {
+        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_set_auto_check(id: Value, params: Value, updater: &UpdaterStore) -> RpcResponse {
+    let Some(enabled) = params.get("enabled").and_then(Value::as_bool) else {
+        return rpc_updater_error(id, UpdaterError::InvalidSetting);
+    };
+    match updater.set_auto_check_preference(enabled) {
+        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_record_context(id: Value, params: Value, updater: &UpdaterStore) -> RpcResponse {
+    let Some(route) = params.get("route").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: route", None);
+    };
+    let Some(active_tab) = params.get("activeTab").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: activeTab", None);
+    };
+    let bounds = match params.get("windowBounds") {
+        Some(value) if !value.is_null() => match serde_json::from_value::<WindowBounds>(value.clone())
+        {
+            Ok(bounds) => Some(bounds),
+            Err(_) => return RpcResponse::err(id, -32602, "invalid windowBounds", None),
+        },
+        _ => None,
+    };
+    match updater.record_window_context(route.to_owned(), active_tab.to_owned(), bounds) {
+        Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn handle_updater_set_install_behavior(
+    id: Value,
+    params: Value,
+    updater: &UpdaterStore,
+) -> RpcResponse {
+    let Some(mode) = params.get("mode").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: mode", None);
+    };
+    let behavior = match mode {
+        "succeedAndQuit" => TestInstallBehavior::SucceedAndQuit,
+        "fail" => TestInstallBehavior::Fail,
+        _ => return RpcResponse::err(id, -32602, "mode must be succeedAndQuit or fail", None),
+    };
+    match updater.set_test_install_behavior(behavior) {
+        Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+        Err(err) => rpc_updater_error(id, err),
+    }
+}
+
+fn rpc_updater_error(id: Value, err: UpdaterError) -> RpcResponse {
+    let (code, kind) = match &err {
+        UpdaterError::InvalidSetting => (-32602, "invalid_setting"),
+        UpdaterError::InvalidVersion => (-32602, "invalid_version"),
+        UpdaterError::InvalidUrl => (-32602, "invalid_url"),
+        UpdaterError::NotReady => (-32006, "update_not_ready"),
+        UpdaterError::OperationFailed(_) => (-32007, "update_failed"),
+        UpdaterError::StatePoisoned => (-32000, "internal_error"),
+    };
+    RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
 }
 
 fn handle_set_reduced_motion(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
@@ -576,10 +787,22 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
+        let updater = UpdaterStore::new(
+            crate::updater::UpdaterConfig {
+                current_version: String::from("0.1.0"),
+                feed_url: String::from("https://updates.sigo.sh/nsh/stable/latest.json"),
+                public_key: None,
+                data_dir: dir.join("updater-data"),
+                disabled: true,
+                allow_loopback_http: true,
+            },
+            store.clone(),
+        );
         let socket = dir.join("automation.sock");
         start_on_socket(
             &runtime,
             store.clone(),
+            updater,
             socket.clone(),
             Some(String::from("test-secret")),
         )
