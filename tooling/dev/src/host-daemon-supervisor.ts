@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, watch, type FSWatcher } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { z } from "zod";
 
@@ -14,6 +14,7 @@ import { repositoryRoot } from "./workspace-sources.ts";
 
 const RESTART_DEBOUNCE_MS = 250;
 const STOP_TIMEOUT_MS = 5_000;
+const CARGO_BIN_NAME = process.platform === "win32" ? "sigo.exe" : "sigo";
 
 export type HostDaemonReady = Extract<HostDaemonReport, { kind: "ready" }>;
 
@@ -28,14 +29,26 @@ const daemonErrorSchema = z.object({
   error: z.object({ message: z.string() }),
 });
 
-/** Source directories whose edits affect the Rust Host daemon. */
-function watchedDirectories(root: string): string[] {
+/** Ensure `@sigo/daemon-protocol` generated TypeScript schemas match current `proto/` definitions. */
+export function ensureProtoGenerated(
+  root: string = repositoryRoot,
+  runCommand: typeof execFileSync = execFileSync,
+): void {
+  runCommand("pnpm", ["exec", "turbo", "run", "//#proto:gen", "--output-logs=errors-only"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+}
+
+/** Directories whose changes require rebuilding the Rust Host daemon (and regenerating TS proto schemas when under `proto/`). */
+export function watchedDirectories(root: string): string[] {
   const directories: string[] = [];
   const cratesDir = join(root, "crates");
   if (existsSync(cratesDir)) {
-    for (const name of readdirSync(cratesDir)) {
-      const source = join(cratesDir, name, "src");
-      if (existsSync(source)) directories.push(source);
+    for (const entry of readdirSync(cratesDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.name.startsWith(".")) {
+        directories.push(join(cratesDir, entry.name));
+      }
     }
   }
   const protoDir = join(root, "proto");
@@ -43,21 +56,50 @@ function watchedDirectories(root: string): string[] {
   return directories;
 }
 
-function isRustOrProtoSource(file: string): boolean {
-  return /\.(?:rs|proto)$/.test(file);
+export function isHostDaemonSource(file: string): boolean {
+  const name = basename(file.replaceAll("\\", "/"));
+  return (
+    file.endsWith(".rs") ||
+    file.endsWith(".proto") ||
+    name === "Cargo.toml" ||
+    name === "domain_codes.json"
+  );
 }
 
-function resolveRustBinary(root: string, forceBuild = false): string {
-  const explicit = process.env.SIGO_HOST_DAEMON_BIN;
-  if (explicit && existsSync(explicit) && !forceBuild) return explicit;
-  const debugBin = join(root, "target/debug/sigo");
-  const releaseBin = join(root, "target/release/sigo");
-  if (!forceBuild) {
-    if (existsSync(debugBin)) return debugBin;
-    if (existsSync(releaseBin)) return releaseBin;
+export function isProtoDefinitionSource(file: string): boolean {
+  return file.endsWith(".proto") || basename(file.replaceAll("\\", "/")) === "domain_codes.json";
+}
+
+export interface ResolveRustBinaryOptions {
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  readonly rebuild?: boolean | undefined;
+  readonly checkExists?: ((path: string) => boolean) | undefined;
+  readonly runCommand?: typeof execFileSync | undefined;
+}
+
+/**
+ * Resolve the Host daemon executable for dev mode.
+ *
+ * When `SIGO_HOST_DAEMON_BIN` is explicitly set (e.g. E2E harnesses that precompile a release binary),
+ * validate that it exists and reuse it on initial startup. Otherwise always invoke `cargo build --quiet -p sigo`
+ * so Cargo's own fingerprint check catches changes from `git pull`, branch switches, `.proto`, `build.rs`, or Rust sources.
+ */
+export function resolveRustBinary(root: string, options: ResolveRustBinaryOptions = {}): string {
+  const env = options.env ?? process.env;
+  const rebuild = options.rebuild ?? false;
+  const checkExists = options.checkExists ?? existsSync;
+  const runCommand = options.runCommand ?? execFileSync;
+
+  const explicit = env["SIGO_HOST_DAEMON_BIN"]?.trim();
+  if (explicit && !rebuild) {
+    if (!checkExists(explicit)) {
+      throw new Error(`SIGO_HOST_DAEMON_BIN does not exist: ${explicit}`);
+    }
+    return explicit;
   }
-  execFileSync("cargo", ["build", "-p", "sigo"], { cwd: root, stdio: "inherit" });
-  return debugBin;
+
+  runCommand("cargo", ["build", "--quiet", "-p", "sigo"], { cwd: root, stdio: "inherit" });
+  return join(root, "target", "debug", CARGO_BIN_NAME);
 }
 
 export interface DevHostDaemonOptions {
@@ -74,6 +116,8 @@ export class DevHostDaemon {
   #stopped = false;
   #restarting: Promise<void> | undefined;
 
+  #pendingProtoRegen = false;
+
   constructor(config: HostDaemonConfig, options: DevHostDaemonOptions = {}) {
     this.#config = { ...config };
     this.#options = options;
@@ -86,7 +130,7 @@ export class DevHostDaemon {
     for (const directory of watchedDirectories(repositoryRoot))
       this.#watchers.push(
         watch(directory, { recursive: true }, (_event, file) => {
-          if (file && isRustOrProtoSource(file)) this.#schedule(join(directory, file));
+          if (file && isHostDaemonSource(file)) this.#schedule(join(directory, file));
         }),
       );
     return ready;
@@ -94,6 +138,7 @@ export class DevHostDaemon {
 
   #schedule(file: string) {
     if (this.#stopped) return;
+    if (isProtoDefinitionSource(file)) this.#pendingProtoRegen = true;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       console.log(`[dev] ${relative(repositoryRoot, file)} changed; rebuilding Host daemon…`);
@@ -104,12 +149,16 @@ export class DevHostDaemon {
   /** Rebuild and restart the Rust daemon with the same config. */
   restart(): Promise<void> {
     this.#restarting ??= (async () => {
+      const regenProto = this.#pendingProtoRegen;
+      this.#pendingProtoRegen = false;
       await this.#kill();
       if (this.#stopped) return;
       try {
+        if (regenProto) ensureProtoGenerated(repositoryRoot);
         await this.#spawn(true);
         console.log("[dev] Host daemon restarted; the page will reconnect automatically.");
       } catch (error: unknown) {
+        if (regenProto) this.#pendingProtoRegen = true;
         console.error(
           `[dev] Host daemon failed to start: ${String(error)}. It will retry after the next save.`,
         );
@@ -120,8 +169,8 @@ export class DevHostDaemon {
     return this.#restarting;
   }
 
-  #spawn(forceBuild: boolean): Promise<HostDaemonReady> {
-    const binary = resolveRustBinary(repositoryRoot, forceBuild);
+  #spawn(rebuild: boolean): Promise<HostDaemonReady> {
+    const binary = resolveRustBinary(repositoryRoot, { rebuild });
     const childEnv = {
       ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
       SIGO_STATE_DIR: this.#config.stateDirectory,

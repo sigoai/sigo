@@ -71,7 +71,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 /** SPA shell document: prerendered at build time into `index.html` at the bundle root. */
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // Appearance bootstrap (`.dark`, `data-density`) and Desktop titlebar setup (`data-titlebar`) intentionally set root attributes before hydration.
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* First-frame appearance bootstrap (see public/appearance-boot.js header): synchronous script running before the bundle. */}
         <script src="/appearance-boot.js" />

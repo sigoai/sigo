@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 
 import {
   isAccountServiceSocket,
+  isDevHmrSocket,
   isRelaySocket,
   LoopbackSocketGuard,
 } from "../src/loopback-socket-guard.ts";
@@ -95,9 +96,9 @@ function guarded(options: Partial<ConstructorParameters<typeof LoopbackSocketGua
   } as unknown as Session);
   return {
     urls: () => urls,
-    allows: (url: string, contents = WINDOW) =>
+    allows: (url: string, contents = WINDOW, requestHeaders: Record<string, string> = {}) =>
       new Promise<boolean>((resolve) => {
-        const details = { url, webContentsId: contents, requestHeaders: {} };
+        const details = { url, webContentsId: contents, requestHeaders };
         listener?.(details as unknown as OnBeforeSendHeadersListenerDetails, (reply) => {
           expect(reply.requestHeaders).toBeUndefined();
           resolve(!reply.cancel);
@@ -145,4 +146,38 @@ test("the guard cancels sockets from other contents, a closed window, or failed 
   expect(await guarded({ contentsId: () => undefined }).allows(syncSocket)).toBe(false);
   const failed = guarded({ relay: () => Promise.reject(new Error("offline")) });
   expect(await failed.allows(relaySocket)).toBe(false);
+});
+
+test("dev mode admits only Vite HMR and ping sockets on the configured dev origin", async () => {
+  const viteOrigin = new URL("http://127.0.0.1:5173");
+  const hmrUrl = "ws://127.0.0.1:5173/?token=uNDJvKQ0gn1Q";
+  expect(
+    isDevHmrSocket(new URL(hmrUrl), viteOrigin, { "Sec-WebSocket-Protocol": "vite-hmr" }),
+  ).toBe(true);
+  expect(
+    isDevHmrSocket(new URL(hmrUrl), viteOrigin, { "sec-websocket-protocol": "vite-ping" }),
+  ).toBe(true);
+  expect(isDevHmrSocket(new URL(hmrUrl), undefined, { "Sec-WebSocket-Protocol": "vite-hmr" })).toBe(
+    false,
+  );
+
+  const devGuard = guarded({ devWebOrigin: viteOrigin });
+  // Chromium invokes `onBeforeSendHeaders` before adding `Sec-WebSocket-Protocol` framing headers.
+  expect(await devGuard.allows(hmrUrl, WINDOW, {})).toBe(true);
+  expect(await devGuard.allows(hmrUrl, WINDOW, { "Sec-WebSocket-Protocol": "vite-hmr" })).toBe(
+    true,
+  );
+  // Production guard (no devWebOrigin) still cancels HMR sockets.
+  expect(await guarded().allows(hmrUrl, WINDOW, {})).toBe(false);
+  // Proxied `/api/*`, `/preview/*`, wrong port, missing token, or non-Vite subprotocols stay blocked on the dev origin.
+  for (const [blockedUrl, headers] of [
+    ["ws://127.0.0.1:5173/api/channel/local?token=uNDJvKQ0gn1Q", {}],
+    ["ws://127.0.0.1:5173/preview/app?token=uNDJvKQ0gn1Q", {}],
+    ["ws://127.0.0.1:5174/?token=uNDJvKQ0gn1Q", {}],
+    ["ws://127.0.0.1:5173/", {}],
+    ["ws://127.0.0.1:5173/?token=uNDJvKQ0gn1Q&extra=1", {}],
+    ["ws://127.0.0.1:5173/?token=uNDJvKQ0gn1Q", { "Sec-WebSocket-Protocol": "other" }],
+  ] as const) {
+    expect(await devGuard.allows(blockedUrl, WINDOW, headers)).toBe(false);
+  }
 });

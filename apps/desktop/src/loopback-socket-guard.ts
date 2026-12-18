@@ -17,9 +17,11 @@ export interface LoopbackSocketGuardOptions {
   relay(): Promise<URL | undefined>;
   /** Active Account Service for direct Workspace sync. */
   service(): URL | undefined;
+  /** Vite dev server origin in unpackaged `pnpm dev:desktop`; undefined in packaged and non-Vite runs. */
+  devWebOrigin?: URL | undefined;
 }
 
-/** Cancels every loopback WebSocket except those to the configured Relay and Account Service. */
+/** Cancels every loopback WebSocket except configured Relay, Account Service, and unpackaged Vite HMR sockets. */
 export class LoopbackSocketGuard {
   readonly #options: LoopbackSocketGuardOptions;
 
@@ -39,10 +41,14 @@ export class LoopbackSocketGuard {
   async #allows(details: {
     readonly url: string;
     readonly webContentsId?: number;
+    readonly requestHeaders?: Readonly<Record<string, string>>;
   }): Promise<boolean> {
     const contents = this.#options.contentsId();
     if (contents === undefined || details.webContentsId !== contents) return false;
-    if (isAccountServiceSocket(new URL(details.url), this.#options.service())) return true;
+    const parsed = URL.parse(details.url);
+    if (!parsed) return false;
+    if (isDevHmrSocket(parsed, this.#options.devWebOrigin, details.requestHeaders)) return true;
+    if (isAccountServiceSocket(parsed, this.#options.service())) return true;
     return isRelaySocket(details.url, await this.#options.relay());
   }
 }
@@ -89,4 +95,41 @@ export function isAccountServiceSocket(url: URL, service: URL | undefined): bool
     url.searchParams.size === 1 &&
     Boolean(url.searchParams.get("client"))
   );
+}
+
+function readHeader(
+  headers: Readonly<Record<string, string>> | undefined,
+  name: string,
+): string | undefined {
+  if (!headers) return undefined;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Vite HMR WebSocket in unpackaged `pnpm dev:desktop`: admits only Vite's root HMR/ping upgrade
+ * (`/?token=<token>`) on the configured dev Vite origin, keeping `/api/*`, `/preview/*`, and all
+ * other loopback endpoints blocked (ADR-0083). Chromium adds `Sec-WebSocket-Protocol` after
+ * `onBeforeSendHeaders`; when present, only `vite-hmr` and `vite-ping` are accepted.
+ */
+export function isDevHmrSocket(
+  url: URL,
+  devWebOrigin: URL | undefined,
+  requestHeaders?: Readonly<Record<string, string>>,
+): boolean {
+  if (
+    url.protocol !== "ws:" ||
+    devWebOrigin?.protocol !== "http:" ||
+    url.host !== devWebOrigin.host ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/"
+  )
+    return false;
+  if (url.searchParams.size !== 1 || !url.searchParams.get("token")) return false;
+  const protocol = readHeader(requestHeaders, "sec-websocket-protocol");
+  return protocol === undefined || protocol === "vite-hmr" || protocol === "vite-ping";
 }

@@ -79,7 +79,7 @@ export async function startViteDev(options: ViteDevOptions): Promise<ViteDevServ
         "/api": {
           target: options.hostDaemonOrigin,
           changeOrigin: true,
-          // Terminal data channel `/api/terminal/records` is a WebSocket (SIGO-284), so forward upgrade requests to Host daemon too.
+          // Local browser channel `/api/channel/local` upgrades over WebSocket (ADR-0083), so forward upgrade requests to Host daemon too.
           ws: true,
           // When Host daemon restarts and drops the upstream connection, the proxy does not propagate that to the browser by default, leaving the terminal stream stalled without reconnecting.
           // If the upstream response closes before completing normally, also destroy the browser response so the page treats it as disconnected and reconnects.
