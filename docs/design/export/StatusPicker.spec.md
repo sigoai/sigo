@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=menu / search / filter / role / delete / delete-role | desktop | not-started | 0 |
-| state=menu / search / filter / role / delete / delete-role | web | not-started | 0 |
+| state=menu / search / filter / role / delete / delete-role | desktop | partial | 1 |
+| state=menu / search / filter / role / delete / delete-role | web | partial | 1 |
 
 State screenshots (run `pnpm design:render StatusPicker` into `docs/design/export/StatusPicker/`, 2×, not committed):
 

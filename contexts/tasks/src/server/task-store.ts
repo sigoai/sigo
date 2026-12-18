@@ -36,12 +36,15 @@ import {
   MOVE_TASK_STATUS_ROLE_MUTATION,
   UNDO_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
+  DELETE_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_DELETE_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
   type SkippedTaskLabel,
+  type TaskStatusMoveNotice,
   type UpdateTaskResult,
 } from "../contract.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
@@ -74,6 +77,7 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
 import {
   handleMoveTaskStatusRole,
@@ -87,11 +91,12 @@ import {
 } from "./task-status-settings.ts";
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
+import { handleCreateTask } from "./task-store-create.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleMoveTask } from "./task-store-move.ts";
-import { applyTaskUpdate, handleCreateTask } from "./task-store-mutations.ts";
+import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -127,18 +132,21 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   }
   let labelChanges: TaskLabelChanges | undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
+  const statusMoves: TaskStatusMoveNotice[] = [];
   const task = applyTaskUpdate(ctx, parsed.data, {
-    onLabelChanges: parsed.data.labelOperationId
-      ? (changes) => {
-          labelChanges = changes;
-        }
-      : undefined,
+    ...(parsed.data.labelOperationId && {
+      onLabelChanges: (changes) => {
+        labelChanges = changes;
+      },
+    }),
     skippedLabels,
+    statusMoves,
   });
   return {
     task,
     ...(labelChanges && { labelChanges }),
     ...(skippedLabels.length && { skippedLabels }),
+    ...(statusMoves.length && { statusMoves }),
   };
 }
 
@@ -170,6 +178,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
         [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
         [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
+        [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
+        [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,

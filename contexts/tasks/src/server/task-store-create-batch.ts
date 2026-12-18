@@ -14,8 +14,8 @@ import {
   claimTaskDescriptionConversion,
   recordTaskDescriptionConversion,
 } from "./task-description-conversion.ts";
+import { createTask } from "./task-store-create.ts";
 import { handleDeleteTask } from "./task-store-deletion.ts";
-import { createTask } from "./task-store-mutations.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
 import { readStoredTask } from "./task-store-schema.ts";
 

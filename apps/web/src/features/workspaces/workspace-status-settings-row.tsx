@@ -1,7 +1,7 @@
 import type { TaskStatusColor, TaskStatusRow } from "@sigo/tasks/contract";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
-import { useState, type DragEvent } from "react";
+import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import {
   Button,
@@ -63,6 +63,9 @@ export function WorkspaceStatusSettingsRow({
   workspaceId,
   rolesText,
   colorOpen,
+  deleteOpen,
+  deleteBlockedReason,
+  deletePicker,
   dragging,
   dropTarget,
   canMoveUp,
@@ -71,6 +74,7 @@ export function WorkspaceStatusSettingsRow({
   onColor,
   onEdit,
   onMove,
+  onDelete,
   onDragStart,
   onDragEnd,
   onDragOver,
@@ -82,6 +86,9 @@ export function WorkspaceStatusSettingsRow({
   readonly workspaceId: string;
   readonly rolesText: string;
   readonly colorOpen: boolean;
+  readonly deleteOpen: boolean;
+  readonly deleteBlockedReason?: string | undefined;
+  readonly deletePicker?: ReactNode | undefined;
   readonly dragging: boolean;
   readonly dropTarget: boolean;
   readonly canMoveUp: boolean;
@@ -90,18 +97,22 @@ export function WorkspaceStatusSettingsRow({
   readonly onColor: (color: TaskStatusColor) => void;
   readonly onEdit: (focusDescription: boolean) => void;
   readonly onMove: (direction: "up" | "down") => void;
+  readonly onDelete: () => void;
   readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
   readonly onDragEnd: () => void;
   readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
   readonly onDrop: (event: DragEvent<HTMLElement>) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const deleteSelectedRef = useRef(false);
+  const blockedNoteId = useId();
   const colorName = labelColorName(status.color);
   const taskLabel = count === 1 ? "Task" : "Tasks";
   const ariaLabel = `${status.name}, ${colorName}${rolesText ? `, ${rolesText}` : ""}, ${String(count)} ${taskLabel}`;
   return (
     <li
       aria-label={ariaLabel}
+      className="relative"
       onDragOver={onDragOver}
       onDrop={onDrop}
       data-dragging={dragging ? "true" : undefined}
@@ -111,7 +122,7 @@ export function WorkspaceStatusSettingsRow({
         data-slot="workspace-status-row"
         className={cn(
           "flex min-h-8.5 items-center gap-2.5 rounded-row px-1 py-0.5",
-          (dragging || dropTarget || colorOpen || menuOpen) && "bg-fill-hover",
+          (dragging || dropTarget || colorOpen || menuOpen || deleteOpen) && "bg-fill-hover",
         )}
       >
         <DragHandle onDragStart={onDragStart} onDragEnd={onDragEnd} />
@@ -196,6 +207,11 @@ export function WorkspaceStatusSettingsRow({
             align="end"
             aria-label={`Actions for ${status.name}`}
             className="w-62"
+            onCloseAutoFocus={(event) => {
+              if (!deleteSelectedRef.current) return;
+              deleteSelectedRef.current = false;
+              event.preventDefault();
+            }}
           >
             <DropdownMenuItem onSelect={() => onEdit(false)}>Rename</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onEdit(true)}>Edit description</DropdownMenuItem>
@@ -220,9 +236,32 @@ export function WorkspaceStatusSettingsRow({
             <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove("down")}>
               Move down
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={deleteBlockedReason !== undefined}
+              variant={deleteBlockedReason === undefined ? "destructive" : "default"}
+              title={deleteBlockedReason}
+              aria-describedby={deleteBlockedReason !== undefined ? blockedNoteId : undefined}
+              className={cn(deleteBlockedReason !== undefined && "text-fg-subtle")}
+              onSelect={() => {
+                deleteSelectedRef.current = true;
+                onDelete();
+              }}
+            >
+              Delete…
+            </DropdownMenuItem>
+            {deleteBlockedReason !== undefined && (
+              <p
+                id={blockedNoteId}
+                className="mx-0 mt-1 border-t border-line-overlay px-2.5 pt-2 pb-1.5 text-label leading-4 text-fg-muted"
+              >
+                {deleteBlockedReason}
+              </p>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {deletePicker}
     </li>
   );
 }

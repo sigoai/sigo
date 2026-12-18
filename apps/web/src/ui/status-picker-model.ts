@@ -238,14 +238,17 @@ export function statusPickerCopy({
   let aboutText = "";
   if (mode === "delete" && source !== undefined) {
     if (activeStatus !== undefined) {
+      const roles = source.roles ?? [];
       if (typeof outcome === "function") outcomeText = outcome(activeStatus);
       else if (outcome !== undefined) outcomeText = outcome;
       else if (sourceTaskCount > 0) {
         outcomeText = `${String(sourceTaskCount)} ${sourceTaskCount === 1 ? "Task" : "Tasks"} in ${source.name} will show ${activeStatus.name}. `;
+      } else if (roles.length > 0) {
+        outcomeText = `Roles now go to ${activeStatus.name}. `;
       }
       aboutText =
-        source.roles && source.roles.length > 0
-          ? `${source.roles.join(", ")} go there too.`
+        sourceTaskCount > 0 && roles.length > 0
+          ? `${roles.join(", ")} go there too.`
           : `${source.name} is deleted, and Undo brings it back.`;
     }
   } else if (activeStatus !== undefined) {

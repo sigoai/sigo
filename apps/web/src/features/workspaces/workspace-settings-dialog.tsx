@@ -80,6 +80,12 @@ export function WorkspaceSettingsDialog({
         data-slot="workspace-settings-dialog"
         showCloseButton={false}
         aria-describedby={undefined}
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest('[data-slot="status-picker"]')) {
+            event.preventDefault();
+          }
+        }}
         className={cn(
           // Same frame as account Settings (DeskSettingsNav / decision 0055): surface-card pane with a surface-card-dim rail.
           "flex gap-0 overflow-hidden border-0 bg-surface-card p-0",

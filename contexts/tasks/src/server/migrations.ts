@@ -324,5 +324,26 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 25,
+      name: "task_status_delete_merge_and_audit",
+      sql: `
+        CREATE TABLE task_status_delete_operations (
+          status_id TEXT PRIMARY KEY REFERENCES task_statuses(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL,
+          actor_account_id TEXT NOT NULL,
+          actor_name TEXT,
+          target_status_id TEXT,
+          deleted_at INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_delete_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
   ],
 };

@@ -2,11 +2,13 @@ import { TASK_SYNC_COLLECTIONS, taskStatusesCollectionDescriptor } from "@sigo/t
 import {
   DEFAULT_TASK_STATUSES,
   TASK_STATUSES_COLLECTION,
+  type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember } from "@sigo/workspaces/contract";
 import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -96,6 +98,32 @@ const INITIAL_STATUSES: readonly TaskStatusRow[] = [
   },
 ];
 
+function extraStatus(
+  id: string,
+  name: string,
+  category: TaskStatusRow["category"],
+  position: number,
+  roles: TaskStatusRow["roles"] = [],
+  color: TaskStatusRow["color"] = "label-teal",
+): TaskStatusRow {
+  return {
+    id,
+    name,
+    nameKey: name.toLowerCase(),
+    description: "",
+    color,
+    category,
+    position,
+    roles,
+    mergedIntoId: null,
+    deletedAt: null,
+    createdBy: "acc-mei",
+    updatedBy: "acc-mei",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
 const sessions: WorkspaceSyncSession[] = [];
 
 afterEach(() => {
@@ -103,9 +131,35 @@ afterEach(() => {
   while (sessions.length > 0) sessions.pop()?.close();
 });
 
+function taskIn(id: string, statusId: string, number: number): TaskRow {
+  return {
+    id,
+    number,
+    identifier: `PAY-${String(number)}`,
+    title: id,
+    statusId,
+    priority: "none",
+    ownerId: null,
+    dueDate: null,
+    descriptionMarkdown: "",
+    descriptionSource: "client",
+    projectId: null,
+    parentTaskId: null,
+    sortKey: "a",
+    labelIds: [],
+    createdBy: "acc-mei",
+    createdAt: NOW,
+    updatedAt: NOW,
+    deletedAt: null,
+    deletedBy: null,
+  };
+}
+
 async function createStatusSession(
   options: {
     readonly rejectUndoReason?: string | undefined;
+    readonly extraStatuses?: readonly TaskStatusRow[] | undefined;
+    readonly tasks?: readonly TaskRow[] | undefined;
   } = {},
 ): Promise<{
   readonly session: WorkspaceSyncSession;
@@ -115,8 +169,9 @@ async function createStatusSession(
   let rejectUndoReason = options.rejectUndoReason;
   let seq = 1;
   let session!: WorkspaceSyncSession;
+  const allStatuses = [...INITIAL_STATUSES, ...(options.extraStatuses ?? [])];
   const base = new Map<string, TaskStatusRow>(
-    INITIAL_STATUSES.map((status) => [status.id, cloneStatus(status)]),
+    allStatuses.map((status) => [status.id, cloneStatus(status)]),
   );
   const lastMove = new Map<string, { readonly role: string; readonly statusId: string }>();
   const change = (row: TaskStatusRow) => ({
@@ -143,8 +198,8 @@ async function createStatusSession(
         workspaceKey: WORKSPACE.key,
         role: "owner",
         collections: {
-          [TASK_STATUSES_COLLECTION]: INITIAL_STATUSES,
-          tasks: [],
+          [TASK_STATUSES_COLLECTION]: allStatuses,
+          tasks: options.tasks ?? [],
         },
       }),
       saveSnapshot: async () => undefined,
@@ -201,6 +256,52 @@ async function createStatusSession(
             },
           };
         }
+        if (input.type === "taskStatuses.delete") {
+          const payload = input.payload as { readonly id: string; readonly targetId?: string };
+          const source = collection.get(payload.id);
+          const target =
+            payload.targetId === undefined ? undefined : collection.get(payload.targetId);
+          const rows = [source, target].filter((row): row is TaskStatusRow => row !== undefined);
+          for (const row of rows) {
+            const next = cloneStatus(row);
+            base.set(next.id, next);
+          }
+          if (!source) throw new Error("Missing source status");
+          return {
+            mutationId: input.mutationId,
+            seq: (seq += 1),
+            deduplicated: false,
+            changes: rows.map(change),
+            result: {
+              status: source,
+              ...(target && { target }),
+              taskCount: 0,
+            },
+          };
+        }
+        if (input.type === "taskStatuses.undoDelete") {
+          if (rejectUndoReason) throw { code: "CONFLICT", message: rejectUndoReason };
+          const rows = (input.optimistic ?? [])
+            .filter((op) => op.collection === TASK_STATUSES_COLLECTION && op.op === "upsert")
+            .map((op) => (op.op === "upsert" ? (op.item as unknown as TaskStatusRow) : undefined))
+            .filter((row): row is TaskStatusRow => row !== undefined);
+          for (const row of rows) {
+            const next = cloneStatus(row);
+            base.set(next.id, next);
+          }
+          const [restored, target] = rows;
+          if (!restored) throw new Error("Missing restored status");
+          return {
+            mutationId: input.mutationId,
+            seq: (seq += 1),
+            deduplicated: false,
+            changes: rows.map(change),
+            result: {
+              status: restored,
+              ...(target && { target }),
+            },
+          };
+        }
         throw new Error(`Unexpected mutation ${input.type}`);
       },
       pendingCount: () => 0,
@@ -217,10 +318,12 @@ async function createStatusSession(
   };
 }
 
-async function renderSettings(rejectUndoReason?: string) {
-  const fixture = await createStatusSession(
-    rejectUndoReason === undefined ? {} : { rejectUndoReason },
-  );
+async function renderSettings(options?: {
+  readonly rejectUndoReason?: string | undefined;
+  readonly extraStatuses?: readonly TaskStatusRow[] | undefined;
+  readonly tasks?: readonly TaskRow[] | undefined;
+}) {
+  const fixture = await createStatusSession(options ?? {});
   render(
     <WorkspaceTasksSyncProvider
       workspace={WORKSPACE}
@@ -301,7 +404,9 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
   });
 
   it("shows review role copy and keeps Could not undo as an alert with the server mover reason", async () => {
-    const f = await renderSettings("Mei moved Review requests after you did. Nothing changed.");
+    const f = await renderSettings({
+      rejectUndoReason: "Mei moved Review requests after you did. Nothing changed.",
+    });
     fireEvent.click(screen.getByRole("button", { name: "When review is requested: In review" }));
     const picker = screen.getByRole("dialog", { name: "When review is requested" });
     expect(within(picker).getByRole("option", { name: "In progress" })).toBeVisible();
@@ -330,5 +435,113 @@ describe("WorkspaceStatusesSettings Sigo moves Tasks", () => {
     expect(
       screen.getByRole("button", { name: "When review is requested: In progress" }),
     ).toBeVisible();
+  });
+
+  it("deletes a status with no Tasks and no roles at once and undoes it", async () => {
+    const user = userEvent.setup();
+    const f = await renderSettings({
+      extraStatuses: [extraStatus("status_staging", "Staging", "started", 3)],
+    });
+    const staging = statusRow("Staging");
+    expect(staging).toBeVisible();
+    await user.click(within(staging).getByRole("button", { name: "Actions for Staging" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: /^Staging,/ })).toBeNull());
+    const notice = document.querySelector('[data-slot="workspace-status-notice"]');
+    expect(notice).toHaveTextContent("Staging deleted");
+    expect(notice).not.toHaveTextContent("now show");
+    expect(f.status("status_staging")).toMatchObject({
+      deletedAt: expect.any(Number),
+      mergedIntoId: null,
+      roles: [],
+    });
+    fireEvent.click(notice?.querySelector("button[aria-keyshortcuts='Meta+Z']") as Element);
+    await waitFor(() => expect(statusRow("Staging")).toBeVisible());
+    expect(f.status("status_staging")).toMatchObject({
+      deletedAt: null,
+      mergedIntoId: null,
+    });
+  });
+
+  it("opens the delete picker for Tasks, narrows by role with a why line, merges, and refuses stale Undo", async () => {
+    const user = userEvent.setup();
+    const f = await renderSettings({
+      extraStatuses: [extraStatus("status_staging", "Staging", "started", 3)],
+      tasks: [taskIn("task-1", "status_in_review", 1), taskIn("task-2", "status_in_review", 2)],
+    });
+    const review = statusRow("In review");
+    expect(within(review).getByRole("link", { name: /2 Tasks in In review/ })).toBeVisible();
+    await user.click(within(review).getByRole("button", { name: "Actions for In review" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const picker = await screen.findByRole("dialog", { name: "Move In review Tasks to" });
+    await waitFor(() =>
+      expect(within(picker).getByRole("combobox", { name: "Move 2 Tasks to…" })).toHaveFocus(),
+    );
+    expect(within(picker).getByRole("option", { name: "In progress" })).toBeVisible();
+    expect(within(picker).getByRole("option", { name: "Changes requested" })).toBeVisible();
+    expect(within(picker).getByRole("option", { name: "Staging" })).toBeVisible();
+    expect(within(picker).queryByRole("option", { name: /Planned/ })).toBeNull();
+    expect(within(picker).queryByRole("option", { name: /Accepted/ })).toBeNull();
+    expect(
+      within(picker).getByText("It holds Review requests, so it can only go to a Started status."),
+    ).toBeVisible();
+    expect(within(picker).getByText("2 Tasks in In review will show In progress.")).toBeVisible();
+    fireEvent.click(within(picker).getByRole("option", { name: "Staging" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: /^In review,/ })).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "Move In review Tasks to" })).toBeNull();
+    const notice = document.querySelector('[data-slot="workspace-status-notice"]');
+    expect(notice).toHaveTextContent("In review deleted");
+    expect(notice).toHaveTextContent("2 Tasks now show Staging.");
+    expect(f.status("status_in_review")).toMatchObject({
+      deletedAt: expect.any(Number),
+      mergedIntoId: "status_staging",
+      roles: [],
+    });
+    await waitFor(() => expect(f.status("status_staging")?.roles).toEqual(["review_requested"]));
+
+    f.setRejectUndoReason("Mei moved Review requests after you did. Nothing changed.");
+    fireEvent.click(notice?.querySelector("button[aria-keyshortcuts='Meta+Z']") as Element);
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-slot="workspace-status-notice"] [role="alert"]'),
+      ).toHaveTextContent("Could not undo");
+    });
+    const refused = document.querySelector('[data-slot="workspace-status-notice"]');
+    expect(refused).toHaveTextContent("Mei moved Review requests after you did. Nothing changed.");
+    expect(within(refused as HTMLElement).queryByRole("button", { name: /Undo/ })).toBeNull();
+  });
+
+  it("moves roles only with Move its roles to… and a role-only outcome", async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+    const progress = statusRow("In progress");
+    await user.click(within(progress).getByRole("button", { name: "Actions for In progress" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const picker = await screen.findByRole("dialog", { name: "Move In progress Tasks to" });
+    expect(within(picker).getByRole("combobox", { name: "Move its roles to…" })).toBeVisible();
+    expect(
+      within(picker).getByText("It holds Delegated work, so it can only go to a Started status."),
+    ).toBeVisible();
+    expect(within(picker).getByText("Roles now go to In review.")).toBeVisible();
+    fireEvent.click(within(picker).getByRole("option", { name: "In review" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: /^In progress,/ })).toBeNull(),
+    );
+    const notice = document.querySelector('[data-slot="workspace-status-notice"]');
+    expect(notice).toHaveTextContent("In progress deleted");
+    expect(notice?.textContent).not.toContain("now show");
+  });
+
+  it("disables Delete… with the reason in the menu and tooltip when nothing can receive the last Completed status", async () => {
+    const user = userEvent.setup();
+    await renderSettings();
+    const accepted = statusRow("Accepted");
+    await user.click(within(accepted).getByRole("button", { name: "Actions for Accepted" }));
+    const item = await screen.findByRole("menuitem", { name: "Delete…" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    const reason = "Accepted is the only Completed status. Add another before deleting it.";
+    expect(item).toHaveAttribute("title", reason);
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(item).toHaveAttribute("aria-describedby", screen.getByText(reason).id);
   });
 });
