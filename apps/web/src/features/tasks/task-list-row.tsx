@@ -9,15 +9,10 @@ import {
   type ManualOrderEdge,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Calendar as CalendarIcon, ChevronRight, Ellipsis, Trash2 } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
+import type { KeyboardEventHandler, ReactNode } from "react";
 
-import {
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../../ui/index.ts";
+import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
   formatShortDueDate,
@@ -27,7 +22,7 @@ import {
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
-import { ManualOrderMenuItems } from "./task-manual-order-menu.tsx";
+import { TaskListRowMenu } from "./task-list-row-menu.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -77,6 +72,11 @@ export interface TaskListRowProps {
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly onDeleteTask: () => void;
   readonly onMoveToEdge?: ((edge: ManualOrderEdge) => void) | undefined;
+  readonly moveMenu?: ReactNode;
+  readonly moveFocusId?: string | undefined;
+  readonly moveGhost?: boolean | undefined;
+  readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
+  readonly onMoveBlur?: (() => void) | undefined;
   readonly now: number;
 }
 
@@ -105,6 +105,11 @@ export function TaskListRow({
   onChangeDueDate,
   onDeleteTask,
   onMoveToEdge,
+  moveMenu,
+  moveFocusId,
+  moveGhost,
+  onMoveKeyDown,
+  onMoveBlur,
   now,
 }: TaskListRowProps) {
   const isPendingNumber = task.number === null;
@@ -161,6 +166,7 @@ export function TaskListRow({
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
         selected || selection?.checked === true ? "bg-fill-selected" : "hover:bg-fill-hover",
+        moveGhost && "opacity-25",
       )}
     >
       {selection && (
@@ -253,6 +259,10 @@ export function TaskListRow({
 
       {/* Title (main click/keyboard target to open Task detail) */}
       <a
+        data-task-move-focus={moveFocusId}
+        aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
+        onKeyDown={onMoveKeyDown}
+        onBlur={onMoveBlur}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
         aria-label={rowAriaLabel}
         onFocus={onSelectRow}
@@ -392,31 +402,13 @@ export function TaskListRow({
 
       {/* Row overflow menu for Delete Task (hidden for Guests) */}
       {canMutate && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`More actions for ${displayIdentifier}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectRow();
-              }}
-              className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle opacity-0 transition-opacity outline-none group-hover:opacity-100 hover:bg-fill-regular hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus"
-            >
-              <Ellipsis aria-hidden="true" className="size-3.5" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" aria-label={`Actions for ${displayIdentifier}`}>
-            {onMoveToEdge && <ManualOrderMenuItems onMove={onMoveToEdge} />}
-            <DropdownMenuItem
-              className="flex items-center gap-2 text-danger focus:text-danger"
-              onSelect={onDeleteTask}
-            >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-              <span>Delete Task</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <TaskListRowMenu
+          identifier={displayIdentifier}
+          onSelectRow={onSelectRow}
+          onDeleteTask={onDeleteTask}
+          moveMenu={moveMenu}
+          onMoveToEdge={onMoveToEdge}
+        />
       )}
     </div>
   );

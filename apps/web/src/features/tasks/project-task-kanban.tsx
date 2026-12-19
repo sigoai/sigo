@@ -1,29 +1,21 @@
 import {
   DEFAULT_TASK_STATUSES,
   resolveTaskStatus,
-  planTaskBoardMove,
   TASK_ORDERING_LABELS,
-  type TaskOrdering,
-  type TaskBoardPosition,
-  type SubTaskProgress,
-  type TaskCategoryGroup,
   type TaskRow,
   type TaskStatusRow,
-  type TaskBoardMember,
-  type TaskBoardGrouping,
-  type TaskBoardCell,
 } from "@sigo/tasks/contract";
-import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { ChevronLeft } from "lucide-react";
 import { Fragment, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { DragSurface, useDragLayoutTransition } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
+import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
 import {
   BoardColumnHeading,
   BoardGap,
-  CollapsedDropColumn,
+  BoardClosedColumns,
   DraggableTaskKanbanCard,
   StatusDropColumn,
   isClosed,
@@ -40,14 +32,14 @@ import {
   boardMovePreview,
   boardTaskOccurrences,
   liftBoardSelection,
+  planBoardOccurrenceMove,
   type BoardDragSelection,
   type BoardPlacement,
-  type TaskBoardSelection,
 } from "./task-board-selection.ts";
-import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
-import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
-import type { MoveTaskToEdge } from "./task-manual-order.ts";
+import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
+import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
+export type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 
 export function ProjectTaskKanban({
   groups,
@@ -67,6 +59,7 @@ export function ProjectTaskKanban({
   onBoardMove,
   labels,
   columns,
+  menuColumns,
   grouping = "status",
   members,
   projects,
@@ -100,31 +93,56 @@ export function ProjectTaskKanban({
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
   const visible = boardTaskOccurrences([...openColumns, ...expandedClosed]);
+  const restoreFocus = useTaskMoveFocus(board);
+  const keyboard = useTaskBoardKeyboard({
+    cells: [...openColumns, ...expandedClosed, ...collapsedClosed].map(
+      ({ id, name, tasks }, index) => ({
+        id,
+        name,
+        tasks,
+        columnIndex: index,
+        laneIndex: 0,
+      }),
+    ),
+    ordering,
+    plan,
+    onLift(id, element) {
+      if (!canMutate || dragged) return undefined;
+      const next = liftBoardSelection(
+        id,
+        projected,
+        selection,
+        ordering,
+        board.current,
+        element.closest("article")?.getBoundingClientRect(),
+      );
+      setDragged(next);
+      return next?.taskIds;
+    },
+    onPlacement: setPlacement,
+    onFinish(positions, taskId, columnId) {
+      if (positions.length) {
+        const column = columnsById.get(columnId);
+        if (column) {
+          setOverrides((current) => new Map(current).set(columnId, true));
+          restoreFocus(taskBoardOccurrenceId(taskId, column));
+        }
+        onBoardMove?.(positions);
+      }
+      setDragged(null);
+      setPlacement(null);
+    },
+  });
 
   function plan(occurrenceId: string, target: NonNullable<typeof placement>) {
-    const source = occurrences.get(occurrenceId);
-    const column = columnsById.get(target.columnId);
-    if (!source || !column)
-      return { allowed: false as const, reason: "Task is no longer available" };
-    const moving = dragged?.id === occurrenceId ? dragged.occurrences : [source];
-    const tasks: TaskRow[] = [];
-    const sourceGroups = new Map<string, TaskBoardCell>();
-    for (const occurrence of moving) {
-      const task = tasksById.get(occurrence.task.id);
-      const sourceColumn = columnsById.get(occurrence.columnId);
-      if (!task || !sourceColumn)
-        return { allowed: false as const, reason: "Task is no longer available" };
-      tasks.push(task);
-      sourceGroups.set(task.id, { column: sourceColumn.group });
-    }
-    return planTaskBoardMove({
-      tasks,
-      sourceGroups,
-      destination: {
-        column: column.group,
-        ...(target.beforeTaskId && { beforeTaskId: target.beforeTaskId }),
-      },
-      destinationTasks: column.tasks,
+    return planBoardOccurrenceMove({
+      source: occurrences.get(occurrenceId),
+      moving: dragged?.id === occurrenceId ? dragged.occurrences : undefined,
+      destination:
+        columnsById.get(target.columnId) ?? menuColumns?.find(({ id }) => id === target.columnId),
+      tasksById,
+      columnsById,
+      target,
       statuses: allStatuses,
       ordering,
       canMutate,
@@ -170,6 +188,17 @@ export function ProjectTaskKanban({
       ordering !== "manual" &&
       dragged.occurrences.some(({ columnId }) => columnId === id);
     const showGap = active && result?.allowed && ordering === "manual" && !!result.positions.length;
+    function renderLanding() {
+      const task = dragged && occurrences.get(dragged.id)?.task;
+      const status = task && resolveTaskStatus(task.statusId, statusById);
+      if (keyboard.lifted && task && status)
+        return (
+          <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
+            <TaskKanbanCard {...cardProps(task, status, column)} preview />
+          </TaskBoardDragOverlay>
+        );
+      return <BoardGap height={dragged?.height ?? 0} />;
+    }
     return (
       <StatusDropColumn
         key={id}
@@ -241,9 +270,7 @@ export function ProjectTaskKanban({
             if (!taskStatus) return null;
             return (
               <Fragment key={task.id}>
-                {showGap && placement.beforeTaskId === task.id && (
-                  <BoardGap height={dragged?.height ?? 0} />
-                )}
+                {showGap && placement.beforeTaskId === task.id && renderLanding()}
                 <DraggableTaskKanbanCard
                   {...cardProps(task, taskStatus, column)}
                   selection={boardCardSelection(
@@ -252,6 +279,20 @@ export function ProjectTaskKanban({
                     visible,
                   )}
                   ghost={dragged?.taskIds.has(task.id) ?? false}
+                  onMoveKeyDown={
+                    canMutate
+                      ? (event) =>
+                          keyboard.onKeyDown(event, {
+                            occurrenceId,
+                            taskId: task.id,
+                            cellId: id,
+                            name: task.identifier ?? task.title,
+                          })
+                      : undefined
+                  }
+                  onMoveBlur={
+                    keyboard.lifted?.occurrenceId === occurrenceId ? keyboard.cancel : undefined
+                  }
                   onMoveToEdge={
                     onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
                   }
@@ -260,7 +301,9 @@ export function ProjectTaskKanban({
                       <BoardCardMoveMenu
                         task={task}
                         column={column}
-                        columns={ordered}
+                        columns={menuColumns ?? ordered}
+                        statuses={allStatuses}
+                        memberNameById={memberNameById}
                         plan={(target) => plan(occurrenceId, { columnId: target.id })}
                         onMove={onBoardMove}
                         onMoveToEdge={onMoveToEdge}
@@ -271,7 +314,7 @@ export function ProjectTaskKanban({
               </Fragment>
             );
           })}
-          {showGap && !placement.beforeTaskId && <BoardGap height={dragged?.height ?? 0} />}
+          {showGap && !placement.beforeTaskId && renderLanding()}
         </div>
       </StatusDropColumn>
     );
@@ -319,7 +362,7 @@ export function ProjectTaskKanban({
         ref={board}
         data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
-        className="flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
+        className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
       >
         <div data-slot="task-kanban-scroll" className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
           {openColumns
@@ -334,70 +377,16 @@ export function ProjectTaskKanban({
             (column) => column.group.dimension.startsWith("label") && column.group.value === null,
           )
           .map((column) => renderColumn(column, false))}
-        {closed.length > 0 && (
-          <div
-            role="group"
-            aria-label="Closed columns"
-            data-slot="task-kanban-closed-columns"
-            className="flex min-h-0 flex-none items-stretch gap-2"
-          >
-            {expandedClosed.map((status) => renderColumn(status, true))}
-            {collapsedClosed.length > 0 && (
-              <div
-                // 2.4rem at the 15px app root equals the designed 36px closed column.
-                className="flex w-[2.4rem] flex-none flex-col gap-2 overflow-y-auto"
-              >
-                {collapsedClosed.map((column) => {
-                  const status = column.status!;
-                  const count = column.tasks.length;
-                  const taskWord = count === 1 ? "Task" : "Tasks";
-                  return (
-                    <CollapsedDropColumn
-                      key={status.id}
-                      id={status.id}
-                      active={placement?.columnId === status.id}
-                      aria-expanded="false"
-                      onClick={() =>
-                        setOverrides((current) => new Map(current).set(status.id, true))
-                      }
-                      className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
-                    >
-                      <TaskStatusGlyph status={status} statuses={allStatuses} />
-                      <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
-                      <span className="tabular-nums">{String(count)}</span>
-                      <span className="sr-only">{taskWord}, show column</span>
-                    </CollapsedDropColumn>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+        <BoardClosedColumns
+          expanded={expandedClosed}
+          collapsed={collapsedClosed}
+          statuses={allStatuses}
+          activeId={placement?.columnId}
+          onExpand={(id) => setOverrides((current) => new Map(current).set(id, true))}
+          renderColumn={renderColumn}
+        />
+        <TaskKeyboardFeedback name={keyboard.lifted?.name} announcement={keyboard.announcement} />
       </section>
     </DragSurface>
   );
-}
-
-export interface ProjectTaskKanbanProps {
-  readonly groups: readonly TaskCategoryGroup[];
-  readonly tasksById: ReadonlyMap<string, TaskRow>;
-  readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
-  readonly statuses: readonly TaskStatusRow[];
-  readonly memberNameById: ReadonlyMap<string, string>;
-  readonly canMutate: boolean;
-  readonly hasFilters?: boolean;
-  readonly onlyClosed?: boolean;
-  readonly now: number;
-  readonly onOpenTask: (task: TaskRow) => void;
-  readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
-  readonly ordering?: TaskOrdering;
-  readonly onSwitchToManual?: () => void;
-  readonly onBoardMove?: (positions: readonly TaskBoardPosition[]) => void;
-  readonly onMoveToEdge?: MoveTaskToEdge | undefined;
-  readonly labels?: WorkspaceTaskLabels | undefined;
-  readonly columns?: readonly TaskBoardColumn[] | undefined;
-  readonly grouping?: TaskBoardGrouping | undefined;
-  readonly members?: readonly TaskBoardMember[] | undefined;
-  readonly projects?: ReadonlyMap<string, WorkspaceProject> | undefined;
-  readonly selection?: TaskBoardSelection | undefined;
 }

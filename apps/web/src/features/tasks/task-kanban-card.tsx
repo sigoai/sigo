@@ -6,7 +6,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEventHandler, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -41,6 +41,9 @@ export function TaskKanbanCard({
   moveMenu,
   onMoveToEdge,
   selection,
+  onMoveKeyDown,
+  onMoveBlur,
+  preview,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -60,6 +63,9 @@ export function TaskKanbanCard({
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly excludedLabelId?: string | undefined;
   readonly moveMenu?: ReactNode;
+  readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
+  readonly onMoveBlur?: (() => void) | undefined;
+  readonly preview?: boolean;
   readonly onMoveToEdge?:
     | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
     | undefined;
@@ -72,14 +78,16 @@ export function TaskKanbanCard({
   return (
     <article
       ref={dragRef}
-      data-task-board-card={occurrenceId ?? task.id}
-      data-task-id={task.id}
+      data-task-board-card={preview ? undefined : (occurrenceId ?? task.id)}
+      data-task-id={preview ? undefined : task.id}
       data-bulk-selected={selection?.checked === true ? "true" : undefined}
+      data-drag-ghost={ghost ? "true" : undefined}
       className={cn(
         "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
         canMutate && "cursor-grab",
         ghost && "opacity-25",
         selection?.checked === true && "ring-1 ring-accent",
+        preview && "ring-2 ring-line-focus",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -108,6 +116,7 @@ export function TaskKanbanCard({
       </div>
       {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
       <a
+        data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
         aria-label={task.identifier ? `${task.identifier} ${task.title}` : task.title}
@@ -122,8 +131,19 @@ export function TaskKanbanCard({
         aria-keyshortcuts={
           selection ? (canMutate && labels ? "X L" : "X") : canMutate && labels ? "L" : undefined
         }
-        aria-description={selection?.checked === true ? "Selected" : undefined}
+        aria-description={
+          onMoveKeyDown
+            ? selection?.checked === true
+              ? "Selected. Press Space to move."
+              : "Press Space to move."
+            : selection?.checked === true
+              ? "Selected"
+              : undefined
+        }
+        onBlur={onMoveBlur}
         onKeyDown={(event) => {
+          onMoveKeyDown?.(event);
+          if (event.defaultPrevented) return;
           if (
             selection &&
             event.key.toLowerCase() === "x" &&

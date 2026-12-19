@@ -78,7 +78,8 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press(`${projectMod}+z`);
     await expect.poll(() => listIds(list)).toEqual([third.id, second.id, first.id]);
     await list.getByRole("button", { name: `More actions for ${third.identifier}` }).click();
-    await page.getByRole("menuitem", { name: "Move to bottom" }).click();
+    await page.getByRole("menuitem", { name: "Move to…" }).hover();
+    await page.getByRole("menuitem", { name: /^Move to bottom/ }).click();
     await expect.poll(() => listIds(list)).toEqual([second.id, first.id, third.id]);
     await page.locator('[data-slot="task-toast"]').getByRole("button", { name: /^Undo/ }).click();
     await expect.poll(() => listIds(list)).toEqual([third.id, second.id, first.id]);
@@ -108,6 +109,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await planned.getByRole("button", { name: `Move ${first.title}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Move to…" }).hover();
     await captureProjectDesign(
       page,
       platform,
@@ -115,7 +117,7 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
       { tab: "tasks", state: "move-menu" },
       ["wide"],
     );
-    await page.getByRole("menuitem", { name: "Move to top" }).click();
+    await page.getByRole("menuitem", { name: /^Move to top/ }).click();
     await expect.poll(titles).toEqual([first.title, third.title, second.title]);
     await expect.poll(() => listIds(ownerList)).toEqual([first.id, third.id, second.id]);
     await page.locator('[data-slot="task-toast"]').getByRole("button", { name: /^Undo/ }).click();

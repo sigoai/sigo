@@ -1,4 +1,11 @@
-import { compareManualTaskOrder, type TaskOrdering, type TaskRow } from "@sigo/tasks/contract";
+import {
+  compareManualTaskOrder,
+  planTaskBoardMove,
+  type TaskBoardMoveRequest,
+  type TaskBoardCell,
+  type TaskOrdering,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 
 import type { DragLocation } from "../../ui/drag-and-drop.tsx";
 import { taskBoardOccurrenceId, type TaskBoardColumn } from "./task-board-projection.ts";
@@ -32,6 +39,45 @@ export interface BoardDragSelection {
 export interface BoardPlacement {
   readonly columnId: string;
   readonly beforeTaskId?: string;
+}
+
+export function planBoardOccurrenceMove({
+  source,
+  moving,
+  destination,
+  tasksById,
+  columnsById,
+  target,
+  ...request
+}: Omit<TaskBoardMoveRequest, "tasks" | "sourceGroups" | "destination" | "destinationTasks"> & {
+  source: BoardTaskOccurrence | undefined;
+  moving: readonly BoardTaskOccurrence[] | undefined;
+  destination: TaskBoardColumn | undefined;
+  tasksById: ReadonlyMap<string, TaskRow>;
+  columnsById: ReadonlyMap<string, TaskBoardColumn>;
+  target: BoardPlacement;
+}) {
+  if (!source || !destination)
+    return { allowed: false as const, reason: "Task is no longer available" };
+  const tasks: TaskRow[] = [];
+  const sourceGroups = new Map<string, TaskBoardCell>();
+  for (const occurrence of moving ?? [source]) {
+    const task = tasksById.get(occurrence.task.id);
+    const column = columnsById.get(occurrence.columnId);
+    if (!task || !column) return { allowed: false as const, reason: "Task is no longer available" };
+    tasks.push(task);
+    sourceGroups.set(task.id, { column: column.group });
+  }
+  return planTaskBoardMove({
+    ...request,
+    tasks,
+    sourceGroups,
+    destination: {
+      column: destination.group,
+      ...(target.beforeTaskId && { beforeTaskId: target.beforeTaskId }),
+    },
+    destinationTasks: destination.tasks,
+  });
 }
 
 export function boardDragDestination(

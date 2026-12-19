@@ -61,6 +61,18 @@ export function useTaskListProjection({
     showEmptyColumns: layout === "kanban" && showEmptyColumns,
     ordering,
   });
+  const menuColumns = useTaskBoardColumns({
+    groups: filtered.groups,
+    grouping,
+    statuses: filtered.statuses,
+    members,
+    currentAccountId,
+    projects: projectsById,
+    labels,
+    showCompleted,
+    showEmptyColumns: true,
+    ordering,
+  });
   const rows = useTaskListRows({
     groups: filtered.groups,
     grouping,
@@ -74,5 +86,5 @@ export function useTaskListProjection({
     selectedTaskId,
     members,
   });
-  return { columns, rows };
+  return { columns, menuColumns, rows };
 }

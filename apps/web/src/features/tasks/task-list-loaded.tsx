@@ -13,7 +13,7 @@ import {
   useTaskOrdering,
 } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
-import { TaskListEmptyState, WorkspaceTaskListEmptyState } from "./task-list-first-load.tsx";
+import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
@@ -23,7 +23,7 @@ import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
-import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
+import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
@@ -154,7 +154,7 @@ export function TaskListLoaded({
   const hasFilters = hasActiveTaskFilters(displayFilters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
   const closedCount = filtered.totalCount - filtered.openCount;
-  const { columns, rows } = useTaskListProjection({
+  const { columns, menuColumns, rows } = useTaskListProjection({
     filtered,
     preferences: groupingPreferences,
     ordering,
@@ -219,43 +219,29 @@ export function TaskListLoaded({
     setActivePicker,
     scrollToTask,
     onSelectionShortcut(event, id) {
-      if (manualOrder.handleShortcut(event, id, activeTaskId ?? undefined)) return true;
-      if (
-        id &&
-        event.key.toLowerCase() === "x" &&
-        !event.shiftKey &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey
-      ) {
-        if (!event.repeat) selection.toggleRow(id, false, activeTaskId ?? id);
-        return true;
-      }
-      const handled = bulk.handleShortcut(event);
-      if (handled) setActivePicker(null);
-      return handled;
+      return handleTaskSelectionShortcut(
+        event,
+        id,
+        activeTaskId,
+        manualOrder,
+        selection,
+        bulk,
+        () => setActivePicker(null),
+      );
     },
   });
-
-  function toggleClosedGroup(statusId: string) {
-    setClosedOverrides((current) =>
-      new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
-    );
-  }
 
   // Empty Workspace (no non-deleted Tasks at all).
   if (tasksById.size === 0 && !isProjectList && !hasFilters) {
     return (
-      <div className="relative flex min-h-0 w-full flex-1 flex-col">
-        <WorkspaceTaskListEmptyState
-          workspaceName={workspace.name}
-          solo={workspace.memberCount === 1}
-          onNewTask={canMutate ? () => openNewTask(undefined, projectId) : undefined}
-        />
-        {toastNotice && (
-          <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
-        )}
-      </div>
+      <WorkspaceTaskListEmptyView
+        workspaceName={workspace.name}
+        solo={workspace.memberCount === 1}
+        onNewTask={canMutate ? () => openNewTask(undefined, projectId) : undefined}
+        notice={toastNotice}
+        onUndo={undoLast}
+        onDismiss={dismissToast}
+      />
     );
   }
 
@@ -318,6 +304,7 @@ export function TaskListLoaded({
           groupKey={grouping}
           groups={filtered.groups}
           columns={columns}
+          menuColumns={menuColumns}
           grouping={grouping}
           members={members}
           projects={projectsById}
@@ -351,6 +338,14 @@ export function TaskListLoaded({
       ) : (
         <TaskListVirtualRows
           canvas={{ ...canvas, flatItems: preview.items }}
+          move={{
+            columns: menuColumns,
+            ordering,
+            scrollToTask,
+            onBoardMove: (positions) =>
+              moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo),
+            expandClosed: (id) => setClosedOverrides((current) => new Map(current).set(id, true)),
+          }}
           selection={selection}
           completedFooter={
             groupByLabel && closedCount > 0
@@ -381,7 +376,10 @@ export function TaskListLoaded({
             now,
           }}
           actions={{
-            toggleClosedGroup,
+            toggleClosedGroup: (statusId) =>
+              setClosedOverrides((current) =>
+                new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
+              ),
             setSelectedTaskId,
             setActivePicker,
             onOpenTask,

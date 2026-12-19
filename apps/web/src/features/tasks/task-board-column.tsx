@@ -90,6 +90,58 @@ export function CollapsedDropColumn({
   );
 }
 
+export function BoardClosedColumns({
+  expanded,
+  collapsed,
+  statuses,
+  activeId,
+  onExpand,
+  renderColumn,
+}: {
+  expanded: readonly TaskBoardColumn[];
+  collapsed: readonly TaskBoardColumn[];
+  statuses: readonly TaskStatusRow[];
+  activeId: string | undefined;
+  onExpand: (id: string) => void;
+  renderColumn: (column: TaskBoardColumn, collapsible: boolean) => ReactNode;
+}) {
+  if (!expanded.length && !collapsed.length) return null;
+  return (
+    <div
+      role="group"
+      aria-label="Closed columns"
+      data-slot="task-kanban-closed-columns"
+      className="flex min-h-0 flex-none items-stretch gap-2"
+    >
+      {expanded.map((column) => renderColumn(column, true))}
+      {collapsed.length > 0 && (
+        <div className="flex w-[2.4rem] flex-none flex-col gap-2 overflow-y-auto">
+          {collapsed.map((column) => {
+            const status = column.status!;
+            const count = column.tasks.length;
+            const taskWord = count === 1 ? "Task" : "Tasks";
+            return (
+              <CollapsedDropColumn
+                key={status.id}
+                id={status.id}
+                active={activeId === status.id}
+                aria-expanded="false"
+                onClick={() => onExpand(status.id)}
+                className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+              >
+                <TaskStatusGlyph status={status} statuses={statuses} />
+                <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
+                <span className="tabular-nums">{String(count)}</span>
+                <span className="sr-only">{taskWord}, show column</span>
+              </CollapsedDropColumn>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DraggableTaskKanbanCard(props: ComponentProps<typeof TaskKanbanCard>) {
   const { ref, isDragSource } = useDragItem(props.occurrenceId ?? props.task.id, !props.canMutate);
   return <TaskKanbanCard {...props} dragRef={ref} ghost={isDragSource || props.ghost === true} />;

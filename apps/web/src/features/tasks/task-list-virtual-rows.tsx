@@ -9,14 +9,19 @@ import {
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import type { RefObject } from "react";
 
+import { cn } from "../../ui/index.ts";
+import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
+import { TaskKeyboardFeedback } from "./task-keyboard-feedback.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import { taskOccurrence, type VirtualListItem } from "./task-list-items.ts";
 import { TaskListRow, type ActiveRowPickerKind, type TaskListRowProps } from "./task-list-row.tsx";
+import { useTaskListMoves, type TaskListMoveConfig } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 
 type ActivePicker = { readonly taskId: string; readonly kind: ActiveRowPickerKind };
 
 interface TaskListVirtualRowsProps {
+  readonly move?: TaskListMoveConfig;
   readonly canvas: {
     readonly scrollRef: RefObject<HTMLDivElement | null>;
     readonly totalCanvasHeight: number;
@@ -95,8 +100,20 @@ export function TaskListVirtualRows({
   selection,
   shared,
   completedFooter,
+  move,
 }: TaskListVirtualRowsProps) {
   const hasSelection = selection.selected.length > 0;
+  const moves = useTaskListMoves({
+    config: move,
+    flatItems,
+    root: scrollRef,
+    selection,
+    canMutate: shared.canMutate,
+    statuses: shared.statuses,
+    members: shared.members,
+    projects: projectsById,
+    labels: shared.labels,
+  });
   return (
     <section
       ref={scrollRef}
@@ -107,12 +124,27 @@ export function TaskListVirtualRows({
         {virtualRows.map((virtualRow) => {
           const item = flatItems[virtualRow.index];
           if (!item) return null;
+          const occurrenceId = item.kind === "task" ? taskOccurrence(item) : undefined;
+          const source = occurrenceId && moves.sources.get(occurrenceId);
+          const keyboardSource = !!(
+            source &&
+            occurrenceId &&
+            shared.canMutate &&
+            item.kind === "task" &&
+            item.depth === 0
+          );
 
           return (
             <div
               key={virtualRow.key}
               data-index={virtualRow.index}
-              className="absolute left-0 w-full"
+              className={cn(
+                "absolute left-0 w-full",
+                source &&
+                  moves.placement?.columnId === source.column.id &&
+                  moves.placement.beforeTaskId === source.task.id &&
+                  "border-t-2 border-dashed border-accent",
+              )}
               style={{ top: virtualRow.start }}
             >
               {item.kind !== "task" ? (
@@ -185,6 +217,42 @@ export function TaskListVirtualRows({
                       ? (edge) => moveToEdge(item.task.id, edge, taskOccurrence(item))
                       : undefined
                   }
+                  moveFocusId={occurrenceId}
+                  moveGhost={moves.dragged.some(({ task }) => task.id === item.task.id)}
+                  onMoveKeyDown={
+                    keyboardSource && source && occurrenceId
+                      ? (event) =>
+                          moves.keyboard.onKeyDown(event, {
+                            occurrenceId,
+                            taskId: item.task.id,
+                            cellId: source.column.id,
+                            name: item.task.identifier ?? item.task.title,
+                          })
+                      : undefined
+                  }
+                  onMoveBlur={
+                    moves.keyboard.lifted?.occurrenceId === occurrenceId
+                      ? moves.keyboard.cancel
+                      : undefined
+                  }
+                  moveMenu={
+                    source && occurrenceId && move && shared.canMutate ? (
+                      <TaskMoveMenuItems
+                        task={item.task}
+                        column={source.column}
+                        columns={moves.columns}
+                        statuses={shared.statuses}
+                        memberNameById={shared.memberNameById}
+                        plan={(target) => moves.plan(occurrenceId, { columnId: target.id })}
+                        onMove={move.onBoardMove}
+                        onMoveToEdge={
+                          moveToEdge && item.depth === 0
+                            ? (_group, id, edge) => moveToEdge(id, edge, occurrenceId)
+                            : undefined
+                        }
+                      />
+                    ) : undefined
+                  }
                 />
               )}
             </div>
@@ -208,6 +276,10 @@ export function TaskListVirtualRows({
           </button>
         </div>
       )}
+      <TaskKeyboardFeedback
+        name={moves.keyboard.lifted?.name}
+        announcement={moves.keyboard.announcement}
+      />
     </section>
   );
 }

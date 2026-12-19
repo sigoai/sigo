@@ -1,32 +1,99 @@
-import type { TaskBoardMovePlan, TaskBoardPosition, TaskRow } from "@sigo/tasks/contract";
+import type {
+  TaskBoardMovePlan,
+  TaskBoardPosition,
+  TaskRow,
+  TaskStatusRow,
+} from "@sigo/tasks/contract";
 import { Ellipsis } from "lucide-react";
 
+import {
+  DropdownMenuPortal,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "../../ui/dropdown-menu.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { BoardColumnHeading } from "./task-board-column.tsx";
 import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { MoveTaskToEdge } from "./task-manual-order.ts";
 
-export function BoardCardMoveMenu({
+export function TaskMoveMenuItems({
   task,
   column,
   columns,
+  statuses,
+  memberNameById,
   plan,
   onMove,
   onMoveToEdge,
-}: {
+}: TaskMoveMenuProps) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>Move to…</DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent
+          aria-label="Move to"
+          className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+        >
+          {columns.map((target) => {
+            const current = target.id === column.id;
+            const result = plan(target);
+            return (
+              <DropdownMenuItem
+                key={target.id}
+                disabled={current || !result.allowed || !result.positions.length}
+                title={result.allowed ? undefined : result.reason}
+                onSelect={() => {
+                  if (result.allowed && result.positions.length) onMove?.(result.positions);
+                }}
+              >
+                <BoardColumnHeading
+                  column={target}
+                  statuses={statuses}
+                  memberNameById={memberNameById}
+                />
+                {current && <span className="ml-auto text-label text-fg-muted">Current</span>}
+              </DropdownMenuItem>
+            );
+          })}
+          {onMoveToEdge && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => onMoveToEdge(column.tasks, task.id, "top")}>
+                Move to top <DropdownMenuShortcut>⌥⇧↑</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onMoveToEdge(column.tasks, task.id, "bottom")}>
+                Move to bottom <DropdownMenuShortcut>⌥⇧↓</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
+  );
+}
+
+export interface TaskMoveMenuProps {
   task: TaskRow;
   column: TaskBoardColumn;
   columns: readonly TaskBoardColumn[];
+  statuses: readonly TaskStatusRow[];
+  memberNameById: ReadonlyMap<string, string>;
   plan: (target: TaskBoardColumn) => TaskBoardMovePlan;
   onMove?: ((positions: readonly TaskBoardPosition[]) => void) | undefined;
   onMoveToEdge: MoveTaskToEdge | undefined;
-}) {
+}
+
+export function BoardCardMoveMenu(props: TaskMoveMenuProps) {
+  const { task, column } = props;
   const labels = column.group.dimension.startsWith("label");
-  if (!labels && !onMoveToEdge) return null;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -38,32 +105,8 @@ export function BoardCardMoveMenu({
           <Ellipsis aria-hidden="true" className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label="Move to">
-        {labels &&
-          columns.map((target) => {
-            const result = plan(target);
-            const preview = result.allowed ? result.lines[0] : undefined;
-            return target.id !== column.id && preview ? (
-              <DropdownMenuItem
-                key={target.id}
-                onSelect={() =>
-                  result.allowed && result.positions.length && onMove?.(result.positions)
-                }
-              >
-                {preview}
-              </DropdownMenuItem>
-            ) : null;
-          })}
-        {onMoveToEdge && (
-          <DropdownMenuItem onSelect={() => onMoveToEdge(column.tasks, task.id, "top")}>
-            Move to top
-          </DropdownMenuItem>
-        )}
-        {onMoveToEdge && (
-          <DropdownMenuItem onSelect={() => onMoveToEdge(column.tasks, task.id, "bottom")}>
-            Move to bottom
-          </DropdownMenuItem>
-        )}
+      <DropdownMenuContent align="end" aria-label="Task actions">
+        <TaskMoveMenuItems {...props} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
