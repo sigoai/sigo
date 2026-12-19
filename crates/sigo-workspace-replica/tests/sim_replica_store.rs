@@ -416,6 +416,12 @@ impl Model {
                     if rows.contains_key(id) {
                         continue;
                     }
+                    let first = rows
+                        .values()
+                        .filter(|task| task.deleted_at.is_none())
+                        .map(|task| task.manual_order_key.as_str())
+                        .min();
+                    let manual_order_key = leading_manual_order_key(first);
                     rows.insert(
                         id.to_owned(),
                         TaskRow {
@@ -464,6 +470,7 @@ impl Model {
                                 .and_then(Value::as_str)
                                 .map(ToOwned::to_owned),
                             sub_task_order_key: None,
+                            manual_order_key,
                             created_by: account_id.to_owned(),
                             created_at: entry.queued_at,
                             updated_at: entry.queued_at,

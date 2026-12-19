@@ -1,6 +1,7 @@
 import {
   resolveTaskStatus,
   type SubTaskProgress,
+  type ManualOrderEdge,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -42,6 +43,9 @@ interface TaskListVirtualRowsProps {
     readonly setActivePicker: (picker: ActivePicker | null) => void;
     readonly onOpenTask: (task: TaskRow) => void;
     readonly deleteTask: (task: TaskRow) => void;
+    readonly moveToEdge?:
+      | ((id: string, edge: ManualOrderEdge, occurrence?: string) => void)
+      | undefined;
     readonly handleChangeStatus: (task: TaskRow, statusId: string) => void;
     readonly handleChangePriority: (task: TaskRow, priority: TaskPriority) => void;
     readonly handleChangeOwner: (task: TaskRow, ownerId: string | null) => void;
@@ -82,6 +86,7 @@ export function TaskListVirtualRows({
     setActivePicker,
     onOpenTask,
     deleteTask,
+    moveToEdge,
     handleChangeStatus,
     handleChangePriority,
     handleChangeOwner,
@@ -173,6 +178,11 @@ export function TaskListVirtualRows({
                   onChangeOwner={(ownerId) => handleChangeOwner(item.task, ownerId)}
                   onChangeDueDate={(dueDate) => handleChangeDueDate(item.task, dueDate)}
                   onDeleteTask={() => deleteTask(item.task)}
+                  onMoveToEdge={
+                    moveToEdge && item.depth === 0
+                      ? (edge) => moveToEdge(item.task.id, edge, taskOccurrence(item))
+                      : undefined
+                  }
                 />
               )}
             </div>

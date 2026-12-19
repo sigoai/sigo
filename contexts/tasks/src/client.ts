@@ -18,6 +18,7 @@ export {
   type UpdateTaskOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "./client/task-mutations.ts";
+export { moveManualTaskOrderOptimistically } from "./client/task-manual-order-mutations.ts";
 export {
   getDeletedTaskInfo,
   listProjectTaskCompletions,

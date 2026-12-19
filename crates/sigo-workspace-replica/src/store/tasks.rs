@@ -164,13 +164,8 @@ impl WorkspaceReplicaStore {
 
             let needs_tree = overlay.iter().any(|entry| {
                 entry.mutation.mutation_type == MOVE_TASK_MUTATION
-                    || (entry.mutation.mutation_type == CREATE_TASK_MUTATION
-                        && entry
-                            .mutation
-                            .payload
-                            .get("parentTaskId")
-                            .and_then(Value::as_str)
-                            .is_some())
+                    || entry.mutation.mutation_type == CREATE_TASK_MUTATION
+                    || entry.mutation.mutation_type == "tasks.manualOrder"
             });
             let tree: Option<HashMap<String, TaskRow>> = if needs_tree {
                 let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;

@@ -62,6 +62,7 @@ import {
   RESTORE_TASK_LABEL_MUTATION,
   UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
 } from "../contract/task-label-lifecycle.ts";
+import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
@@ -95,6 +96,7 @@ import { handleCreateTask } from "./task-store-create.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
+import { handleTaskManualOrder } from "./task-store-manual-order.ts";
 import { handleMoveTask } from "./task-store-move.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
@@ -187,6 +189,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
         [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
+        [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [COMMENT_TASK_MUTATION]: handleCommentTask,
@@ -250,7 +253,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
-                t.sub_task_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
+                t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id

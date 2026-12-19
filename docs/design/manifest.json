@@ -11996,7 +11996,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag|display-board|move-menu",
+        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12010,7 +12010,57 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag|display-board|move-menu",
+        "state": "display-board",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
+          "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "move-menu",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "The card menu exposes the two Manual ordering actions directly",
+          "reason": "The grouping-aware Move to submenu and remaining menu actions are implemented by SIGO-1086.",
+          "ticket": "SIGO-1086"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "web"
       },
@@ -12019,6 +12069,56 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "display-board",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "exceptions": [
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
+          "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "move-menu",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "exceptions": [
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "The card menu exposes the two Manual ordering actions directly",
+          "reason": "The grouping-aware Move to submenu and remaining menu actions are implemented by SIGO-1086.",
+          "ticket": "SIGO-1086"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

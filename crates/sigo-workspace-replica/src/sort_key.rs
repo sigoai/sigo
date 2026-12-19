@@ -142,6 +142,14 @@ pub fn generate_trailing_sort_key(last: Option<&str>) -> String {
     generate_sort_key_between(last, None).unwrap_or_else(|_| format!("a{MID_CHAR}"))
 }
 
+/// Stable first-position preview for an outbox Task. The server assigns the authoritative key.
+pub fn leading_manual_order_key(first: Option<&str>) -> String {
+    let Some(first) = first else {
+        return format!("a{MID_CHAR}");
+    };
+    midpoint_between(&FIRST_CHAR.to_string(), first)
+}
+
 // ---- RFC 9562 UUIDv7 Document IDs & Canonical Links (ADR-0069) ----
 
 /// Generates an RFC 9562 UUIDv7 at `now_ms` (Unix ms timestamp in top 48 bits, random trailing 48 bits).

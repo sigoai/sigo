@@ -8,12 +8,19 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Ellipsis } from "lucide-react";
 import { type DragEvent, useRef, useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../ui/index.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import type { MoveTaskToEdge } from "./task-manual-order.ts";
 
 export function ProjectTaskKanban({
   groups,
@@ -27,6 +34,7 @@ export function ProjectTaskKanban({
   now,
   onOpenTask,
   onChangeStatus,
+  onMoveToEdge,
   labels,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -115,6 +123,30 @@ export function ProjectTaskKanban({
               }
               onOpen={() => onOpenTask(task)}
               onChangeStatus={(id) => onChangeStatus(task, id)}
+              onMoveToEdge={onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined}
+              moveMenu={
+                onMoveToEdge && (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`Move ${task.title}`}
+                        className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+                      >
+                        <Ellipsis aria-hidden="true" className="size-4" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" aria-label="Move to">
+                      <DropdownMenuItem onSelect={() => onMoveToEdge(tasks, task.id, "top")}>
+                        Move to top
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => onMoveToEdge(tasks, task.id, "bottom")}>
+                        Move to bottom
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )
+              }
               onDragStart={(event) => {
                 if (!canMutate) return;
                 draggedTask.current = task;
@@ -192,5 +224,6 @@ export interface ProjectTaskKanbanProps {
   readonly now: number;
   readonly onOpenTask: (task: TaskRow) => void;
   readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
+  readonly onMoveToEdge?: MoveTaskToEdge | undefined;
   readonly labels?: WorkspaceTaskLabels | undefined;
 }

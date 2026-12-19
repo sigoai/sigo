@@ -140,6 +140,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         deleted_by: task.deleted_by.clone().unwrap_or_default(),
         has_sub_task_order_key: task.sub_task_order_key.is_some(),
         sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
+        manual_order_key: task.manual_order_key.clone(),
     }
 }
 
@@ -160,6 +161,11 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         sub_task_order_key: entry
             .has_sub_task_order_key
             .then_some(entry.sub_task_order_key),
+        manual_order_key: if entry.manual_order_key.is_empty() {
+            "aV".to_owned()
+        } else {
+            entry.manual_order_key
+        },
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,

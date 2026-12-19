@@ -972,7 +972,7 @@ fn sub_task_order_rename_upgrades_retained_mutation_receipts() {
     {
         let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
         conn.execute_batch(
-            "DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 7;",
+            "DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 7;",
         )
         .unwrap();
         for (id, kind, result) in receipts {
@@ -1105,7 +1105,7 @@ fn verify_subtasks_migration(pre_rename: bool) {
             conn.execute_batch(
                 "UPDATE replica_entities SET data = json_remove(json_set(data, '$.sortKey',
                    json_extract(data, '$.subTaskOrderKey')), '$.subTaskOrderKey') WHERE collection = 'tasks';
-                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 7;",
+                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 7;",
             ).unwrap();
         } else {
             conn.execute_batch(

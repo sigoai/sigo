@@ -19,6 +19,7 @@ import {
   findTaskStatusByRole,
   moveTaskResultSchema,
   orderTaskInsertion,
+  leadingManualTaskKey,
   previewTaskMove,
   resolveTaskStatus,
   taskSiblings,
@@ -111,6 +112,9 @@ export function createTaskOptimistically(
     projectId,
     parentTaskId,
     subTaskOrderKey,
+    manualOrderKey: leadingManualTaskKey(
+      collection.list().filter((task) => task.deletedAt === null),
+    ),
     labelIds: [...previewTaskLabelIds(session, [], { addLabelIds: input.labelIds })],
     createdBy: input.actorAccountId ?? "",
     createdAt: now,

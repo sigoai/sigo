@@ -150,6 +150,21 @@ const MIG_7_RENAME_SUB_TASK_ORDER_KEY: Migration = Migration {
     ",
 };
 
+const MIG_8_MANUAL_ORDER: Migration = Migration {
+    version: 8,
+    name: "manual_task_order",
+    sql: "
+        UPDATE replica_entities SET data = json_set(data, '$.manualOrderKey',
+          printf('a%d%016d%016dV', CASE json_extract(data, '$.priority')
+              WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+              9007199254740991 - COALESCE(json_extract(data, '$.updatedAt'), 0),
+              9007199254740991 - COALESCE(json_extract(data, '$.number'), 9007199254740991)))
+        WHERE collection = 'tasks' AND json_type(data, '$.manualOrderKey') IS NULL;
+        DELETE FROM replica_snapshot_staging;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
 pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -160,5 +175,6 @@ pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_5_STAGE_SNAPSHOTS,
         MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT,
         MIG_7_RENAME_SUB_TASK_ORDER_KEY,
+        MIG_8_MANUAL_ORDER,
     ],
 };

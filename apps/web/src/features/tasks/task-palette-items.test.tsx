@@ -72,6 +72,7 @@ describe("useTaskPaletteSource", () => {
       projectId: null,
       parentTaskId: null,
       subTaskOrderKey: null,
+      manualOrderKey: "aV",
       labelIds: [],
       createdBy: "acc-leen",
       createdAt: NOW,

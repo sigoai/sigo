@@ -1,4 +1,10 @@
-import type { TaskCategoryGroup, TaskListPresentationRow, TaskRow } from "@sigo/tasks/contract";
+import {
+  compareTasksByOrdering,
+  type TaskOrdering,
+  type TaskCategoryGroup,
+  type TaskListPresentationRow,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import type { TaskLabelSection } from "./task-label-grouping.ts";
@@ -74,6 +80,7 @@ export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
   expandedClosed?: ReadonlySet<string>,
+  ordering: TaskOrdering = "priority",
 ): VirtualListItem[] {
   const grouped = new Map<string | null, { ids: string[]; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {
@@ -94,7 +101,13 @@ export function flattenProjects(
     const bucket = grouped.get(id);
     if (!bucket) continue;
     items.push({ kind: "project-header", project, count: bucket.ids.length, taskIds: bucket.ids });
-    for (const row of bucket.rows) items.push({ kind: "task", ...row });
+    const roots: TaskListPresentationRow[][] = [];
+    for (const row of bucket.rows) {
+      if (row.depth === 0 || roots.length === 0) roots.push([row]);
+      else roots.at(-1)?.push(row);
+    }
+    roots.sort((a, b) => compareTasksByOrdering(a[0]!.task, b[0]!.task, ordering));
+    for (const row of roots.flat()) items.push({ kind: "task", ...row });
   }
   if (expandedClosed) {
     items.push(

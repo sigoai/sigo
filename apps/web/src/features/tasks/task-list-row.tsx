@@ -6,6 +6,7 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
+  type ManualOrderEdge,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon, ChevronRight, Ellipsis, Trash2 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { ManualOrderMenuItems } from "./task-manual-order-menu.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -74,6 +76,7 @@ export interface TaskListRowProps {
   readonly onChangeOwner: (ownerId: string | null) => void;
   readonly onChangeDueDate: (dueDate: string | null) => void;
   readonly onDeleteTask: () => void;
+  readonly onMoveToEdge?: ((edge: ManualOrderEdge) => void) | undefined;
   readonly now: number;
 }
 
@@ -101,6 +104,7 @@ export function TaskListRow({
   onChangeOwner,
   onChangeDueDate,
   onDeleteTask,
+  onMoveToEdge,
   now,
 }: TaskListRowProps) {
   const isPendingNumber = task.number === null;
@@ -403,6 +407,7 @@ export function TaskListRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" aria-label={`Actions for ${displayIdentifier}`}>
+            {onMoveToEdge && <ManualOrderMenuItems onMove={onMoveToEdge} />}
             <DropdownMenuItem
               className="flex items-center gap-2 text-danger focus:text-danger"
               onSelect={onDeleteTask}

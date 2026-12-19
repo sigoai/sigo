@@ -24,6 +24,7 @@ fn sample_task(
         project_id: project.map(ToOwned::to_owned),
         parent_task_id: parent.map(ToOwned::to_owned),
         sub_task_order_key: sub_task_order_key.map(ToOwned::to_owned),
+        manual_order_key: "aV".to_owned(),
         created_by: "acct-1".to_owned(),
         created_at: 100,
         updated_at: 100,
@@ -56,10 +57,12 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
     ] {
         let value = serde_json::to_value(&task).expect("Task JSON");
         assert_eq!(value["subTaskOrderKey"], json!(task.sub_task_order_key));
+        assert_eq!(value["manualOrderKey"], json!(task.manual_order_key));
         assert!(value.get("sortKey").is_none());
         let list_value =
             serde_json::to_value(TaskListRow::from(task.clone())).expect("Task list JSON");
         assert_eq!(list_value["subTaskOrderKey"], value["subTaskOrderKey"]);
+        assert_eq!(list_value["manualOrderKey"], value["manualOrderKey"]);
         assert!(list_value.get("sortKey").is_none());
         let entry = task_to_proto(&task);
         assert_eq!(
@@ -67,6 +70,19 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
             task.sub_task_order_key.is_some()
         );
         assert_eq!(task_from_proto(entry), task);
+    }
+}
+
+#[test]
+fn pending_manual_order_keys_are_stable_and_prepend() {
+    let first = leading_manual_order_key(None);
+    assert_eq!(first, "aV");
+    let mut prior = first;
+    for _ in 0..100 {
+        let next = leading_manual_order_key(Some(&prior));
+        assert!(next < prior);
+        assert_eq!(next, leading_manual_order_key(Some(&prior)));
+        prior = next;
     }
 }
 

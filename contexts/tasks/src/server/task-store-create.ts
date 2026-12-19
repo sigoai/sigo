@@ -1,4 +1,5 @@
 import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
+import { generateSortKeyBetween } from "@sigo/workspaces/contract";
 import {
   WorkspaceStoreError,
   startProjectForTask,
@@ -16,6 +17,7 @@ import {
 import { assignNewTaskLabels } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
+import { emitRebalancedTaskManualOrder } from "./task-store-manual-order.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
@@ -132,15 +134,19 @@ export function createTask(
     new Set([input.id]),
     recovery ? undefined : input.beforeTaskId,
   );
+  const firstKey = ctx.tx.get(
+    "SELECT manual_order_key FROM tasks WHERE deleted_at IS NULL ORDER BY manual_order_key LIMIT 1",
+  )?.["manual_order_key"];
+  let manualOrderKey = generateSortKeyBetween(null, typeof firstKey === "string" ? firstKey : null);
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
   const identifier = formatTaskIdentifier(ctx.workspaceKey, number);
 
   ctx.tx.run(
     `INSERT INTO tasks (
        id, number, title, status_id, priority, owner_id, due_date,
-       description_markdown, description_source, project_id, parent_task_id, sub_task_order_key,
+       description_markdown, description_source, project_id, parent_task_id, sub_task_order_key, manual_order_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
     input.id,
     number,
     input.title,
@@ -153,10 +159,15 @@ export function createTask(
     parentTaskId === null ? projectId : null,
     parentTaskId,
     subTaskOrderKey,
+    manualOrderKey,
     ctx.actorAccountId,
     ctx.now,
     ctx.now,
   );
+  if (manualOrderKey.length > 64) {
+    emitRebalancedTaskManualOrder(ctx);
+    manualOrderKey = readStoredTask(ctx.tx, input.id)?.manual_order_key ?? manualOrderKey;
+  }
 
   const creationEventId = recordTaskEvent(ctx, {
     taskId: input.id,
@@ -190,6 +201,7 @@ export function createTask(
     projectId,
     parentTaskId,
     subTaskOrderKey,
+    manualOrderKey,
     labelIds,
     createdBy: ctx.actorAccountId,
     createdAt: ctx.now,

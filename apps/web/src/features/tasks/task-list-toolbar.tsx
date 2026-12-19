@@ -5,6 +5,7 @@ import {
   type SubTaskDisplayMode,
   type TaskListFilters,
   type TaskListScope,
+  type TaskOrdering,
   type TaskPriority,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
@@ -48,6 +49,8 @@ export interface TaskListToolbarProps {
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
   readonly grouping: TaskGrouping;
+  readonly ordering: TaskOrdering;
+  readonly onOrderingChange: (ordering: TaskOrdering) => void;
   readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
   readonly showCompleted?: boolean | undefined;
   readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
@@ -72,6 +75,8 @@ export function TaskListToolbar({
   openCount,
   projects,
   grouping,
+  ordering,
+  onOrderingChange,
   labelGroups,
   showCompleted,
   onShowCompletedChange,
@@ -348,6 +353,8 @@ export function TaskListToolbar({
           ))}
         </div>
         <TaskDisplayMenu
+          ordering={ordering}
+          onOrderingChange={onOrderingChange}
           grouping={grouping === "project" && layout === "kanban" ? "status" : grouping}
           groups={labelGroups}
           showProject={

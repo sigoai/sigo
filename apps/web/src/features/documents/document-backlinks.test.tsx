@@ -220,6 +220,7 @@ describe("DocumentBacklinks query key scoping and sessionSeq refetch", () => {
       projectId: null,
       parentTaskId: null,
       subTaskOrderKey: null,
+      manualOrderKey: "aV",
       labelIds: [],
       createdBy: "acc-leen",
       createdAt: NOW,

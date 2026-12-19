@@ -120,6 +120,7 @@ export function makeTask(
     projectId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
+    manualOrderKey: "aV",
     labelIds: [],
     createdBy: "acc-zio",
     createdAt: NOW - 3_600_000,

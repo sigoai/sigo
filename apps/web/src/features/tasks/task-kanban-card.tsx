@@ -36,6 +36,7 @@ export function TaskKanbanCard({
   labels,
   excludedLabelId,
   moveMenu,
+  onMoveToEdge,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -51,6 +52,9 @@ export function TaskKanbanCard({
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly excludedLabelId?: string | undefined;
   readonly moveMenu?: ReactNode;
+  readonly onMoveToEdge?:
+    | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
+    | undefined;
   readonly onDragEnd: DragEventHandler<HTMLElement>;
 }) {
   const due =
@@ -99,6 +103,18 @@ export function TaskKanbanCard({
         }}
         aria-keyshortcuts={canMutate && labels ? "L" : undefined}
         onKeyDown={(event) => {
+          if (
+            onMoveToEdge &&
+            event.altKey &&
+            event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            (event.key === "ArrowUp" || event.key === "ArrowDown")
+          ) {
+            event.preventDefault();
+            onMoveToEdge(event.key === "ArrowUp" ? "top" : "bottom");
+            return;
+          }
           if (
             canMutate &&
             labels &&

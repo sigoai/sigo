@@ -146,6 +146,7 @@ function taskIn(id: string, statusId: string, number: number): TaskRow {
     projectId: null,
     parentTaskId: null,
     subTaskOrderKey: "a",
+    manualOrderKey: "aV",
     labelIds: [],
     createdBy: "acc-mei",
     createdAt: NOW,

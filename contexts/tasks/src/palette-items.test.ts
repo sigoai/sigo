@@ -19,6 +19,7 @@ function task(id: string, identifier: string, title: string, description = ""): 
     projectId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
+    manualOrderKey: "aV",
     createdBy: "acc-1",
     createdAt: 1,
     updatedAt: 1,

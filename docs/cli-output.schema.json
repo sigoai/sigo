@@ -944,6 +944,10 @@
                   }
                 ]
               },
+              "manualOrderKey": {
+                "type": "string",
+                "minLength": 1
+              },
               "createdBy": {
                 "type": "string"
               },
@@ -995,6 +999,7 @@
               "projectId",
               "parentTaskId",
               "subTaskOrderKey",
+              "manualOrderKey",
               "createdBy",
               "createdAt",
               "updatedAt",
@@ -1326,6 +1331,10 @@
                 }
               ]
             },
+            "manualOrderKey": {
+              "type": "string",
+              "minLength": 1
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1378,6 +1387,7 @@
             "projectId",
             "parentTaskId",
             "subTaskOrderKey",
+            "manualOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1738,6 +1748,10 @@
                 }
               ]
             },
+            "manualOrderKey": {
+              "type": "string",
+              "minLength": 1
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1790,6 +1804,7 @@
             "projectId",
             "parentTaskId",
             "subTaskOrderKey",
+            "manualOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",

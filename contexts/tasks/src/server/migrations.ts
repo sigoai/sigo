@@ -9,6 +9,7 @@ import {
   taskLabelGroupsSql,
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
+import { migrateTaskManualOrder } from "./task-manual-order-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
@@ -347,5 +348,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 26, name: "rename_sub_task_order_key", sql: migrateSubTaskOrder },
+    { version: 27, name: "add_manual_order_key", sql: migrateTaskManualOrder },
   ],
 };

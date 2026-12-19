@@ -119,6 +119,7 @@ export {
   type TaskListScope,
   type TaskSearchMatch,
 } from "./domain/query.ts";
+export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 
 export { taskStatusRowSchema as taskStatusSchema } from "./domain/statuses.ts";
 
@@ -153,6 +154,7 @@ export {
   type WorkspaceTaskHit,
 } from "./task-search.ts";
 
+export * from "./contract/task-manual-order.ts";
 export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
 export { previewTaskMove } from "./contract/task-move-preview.ts";
 export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";

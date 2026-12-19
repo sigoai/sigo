@@ -1,4 +1,4 @@
-import type { SubTaskDisplayMode, TaskLabelGroupRow } from "@sigo/tasks/contract";
+import type { SubTaskDisplayMode, TaskLabelGroupRow, TaskOrdering } from "@sigo/tasks/contract";
 import { SlidersHorizontal } from "lucide-react";
 
 import {
@@ -24,8 +24,18 @@ const SUB_TASK_OPTIONS = [
   { value: "hidden", label: "Hidden", description: "Only top-level Tasks" },
 ] as const;
 
+const ORDERING_OPTIONS = [
+  { value: "manual", label: "Manual", description: "Drag to arrange. Shared with everyone" },
+  { value: "priority", label: "Priority", description: undefined },
+  { value: "dueDate", label: "Due date", description: undefined },
+  { value: "updated", label: "Last updated", description: undefined },
+  { value: "created", label: "Created", description: undefined },
+] as const;
+
 export function TaskDisplayMenu({
   grouping,
+  ordering,
+  onOrderingChange,
   groups,
   showProject,
   showCompleted,
@@ -35,6 +45,8 @@ export function TaskDisplayMenu({
   onSubTasksChange,
 }: {
   readonly grouping?: TaskGrouping | undefined;
+  readonly ordering: TaskOrdering;
+  readonly onOrderingChange: (ordering: TaskOrdering) => void;
   readonly groups?: readonly TaskLabelGroupRow[] | undefined;
   readonly showProject?: boolean | undefined;
   readonly showCompleted?: boolean | undefined;
@@ -83,6 +95,35 @@ export function TaskDisplayMenu({
             </DropdownMenuRadioGroup>
           </>
         )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <span>Ordering</span>
+            <span className="ml-auto text-fg-subtle">
+              {ORDERING_OPTIONS.find(({ value }) => value === ordering)?.label}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent aria-label="Ordering">
+              <DropdownMenuRadioGroup value={ordering}>
+                {ORDERING_OPTIONS.map(({ value, label, description }) => (
+                  <DropdownMenuRadioItem
+                    key={value}
+                    value={value}
+                    aria-label={label}
+                    onSelect={() => onOrderingChange(value)}
+                  >
+                    <span className="flex flex-col">
+                      <span>{label}</span>
+                      {description && (
+                        <span className="text-label text-fg-subtle">{description}</span>
+                      )}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
         {showCompleted === undefined ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

@@ -14,6 +14,7 @@ import {
   createManyTasksResultSchema,
   findTaskStatusByRole,
   orderTaskInsertion,
+  leadingManualTaskKey,
   resolveSubTaskDefaults,
   resolveTaskStatus,
   taskSiblings,
@@ -98,6 +99,9 @@ export function createTasksOptimistically(
       parentTaskId,
       projectId,
       subTaskOrderKey,
+      manualOrderKey: leadingManualTaskKey(
+        [...existing.values()].filter((task) => task.deletedAt === null),
+      ),
       labelIds: [],
       createdAt: now,
       updatedAt: now,

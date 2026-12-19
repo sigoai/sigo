@@ -81,6 +81,7 @@ function task(number: number, title: string, fields: Partial<TaskRow> = {}): Tas
     projectId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
+    manualOrderKey: "aV",
     labelIds: [],
     createdBy: "mei",
     createdAt: NOW,
@@ -163,7 +164,13 @@ function TaskListExample({
   return (
     <>
       <div className="mb-2 flex justify-end">
-        <TaskDisplayMenu subTasks={mode} onSubTasksChange={setMode} onGroupingChange={noop} />
+        <TaskDisplayMenu
+          subTasks={mode}
+          onSubTasksChange={setMode}
+          onGroupingChange={noop}
+          ordering="priority"
+          onOrderingChange={noop}
+        />
       </div>
       {kanban ? (
         <ProjectTaskKanban

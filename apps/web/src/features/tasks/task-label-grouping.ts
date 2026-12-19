@@ -2,6 +2,8 @@ import {
   buildTaskLabelIndex,
   taskLabelMembership,
   compareGroupedTaskLabels,
+  compareTasksByOrdering,
+  type TaskOrdering,
   type TaskCategoryGroup,
   type TaskLabelGroupRow,
   type TaskLabelRow,
@@ -31,6 +33,7 @@ function groupTasksByLabel(
   scope: TaskLabelGroupRow | undefined,
   showCompleted: boolean,
   includeEmpty: boolean,
+  ordering: TaskOrdering,
 ): TaskLabelSection[] {
   const index = buildTaskLabelIndex(vocabulary);
   const buckets = new Map<string | null, TaskRow[]>();
@@ -77,7 +80,7 @@ function groupTasksByLabel(
         : scope || label.groupId === null
           ? undefined
           : labelGroups.get(label.groupId)?.name,
-    tasks: buckets.get(label.id) ?? [],
+    tasks: (buckets.get(label.id) ?? []).sort((a, b) => compareTasksByOrdering(a, b, ordering)),
   }));
   const bare = buckets.get(null);
   if (bare || includeEmpty) {
@@ -85,7 +88,7 @@ function groupTasksByLabel(
       label: null,
       name: scope ? "No " + scope.name : "No labels",
       note: undefined,
-      tasks: bare ?? [],
+      tasks: (bare ?? []).sort((a, b) => compareTasksByOrdering(a, b, ordering)),
     });
   }
   return sections;
@@ -98,13 +101,22 @@ export function useTaskLabelSections(
   enabled: boolean,
   showCompleted: boolean,
   includeEmpty: boolean,
+  ordering: TaskOrdering = "priority",
 ) {
   // Retain the 10,000-Task partition across focus and scroll updates from TanStack Virtual.
   return useMemo(
     () =>
       enabled
-        ? groupTasksByLabel(groups, vocabulary, labelGroups, scope, showCompleted, includeEmpty)
+        ? groupTasksByLabel(
+            groups,
+            vocabulary,
+            labelGroups,
+            scope,
+            showCompleted,
+            includeEmpty,
+            ordering,
+          )
         : undefined,
-    [groups, vocabulary, labelGroups, scope, enabled, showCompleted, includeEmpty],
+    [groups, vocabulary, labelGroups, scope, enabled, showCompleted, includeEmpty, ordering],
   );
 }

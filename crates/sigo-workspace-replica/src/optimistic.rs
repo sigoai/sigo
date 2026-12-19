@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use crate::mutations::{OutboxEntry, TaskFilters};
 use crate::sort_key::{
-    MoveTaskPositionInput, order_task_insertion, preview_task_move, task_siblings,
+    MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
+    task_siblings,
 };
 use crate::types::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskComment, TaskPriority,
@@ -33,6 +34,28 @@ pub fn optimistic_task_rows(
 
     for entry in entries {
         let mutation = &entry.mutation;
+        if mutation.mutation_type == "tasks.manualOrder" {
+            if let Some(tasks) = entry.result.as_ref().and_then(|result| result.get("tasks"))
+                && let Ok(confirmed) = serde_json::from_value::<Vec<TaskRow>>(tasks.clone())
+            {
+                for task in confirmed {
+                    rows.insert(task.id.clone(), task);
+                }
+            } else if let Some(positions) =
+                mutation.payload.get("positions").and_then(Value::as_array)
+            {
+                for position in positions {
+                    if let (Some(id), Some(key)) = (
+                        position.get("id").and_then(Value::as_str),
+                        position.get("manualOrderKey").and_then(Value::as_str),
+                    ) && let Some(task) = rows.get_mut(id)
+                    {
+                        task.manual_order_key = key.to_owned();
+                    }
+                }
+            }
+            continue;
+        }
         if mutation.mutation_type == MOVE_TASK_MUTATION {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -146,6 +169,12 @@ pub fn optimistic_task_rows(
                         .map(ToOwned::to_owned),
                     Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
                 };
+                let first = rows
+                    .values()
+                    .filter(|task| task.deleted_at.is_none())
+                    .map(|task| task.manual_order_key.as_str())
+                    .min();
+                let manual_order_key = leading_manual_order_key(first);
                 rows.insert(
                     id.to_owned(),
                     TaskRow {
@@ -162,6 +191,7 @@ pub fn optimistic_task_rows(
                         project_id,
                         parent_task_id,
                         sub_task_order_key,
+                        manual_order_key,
                         created_by: account_id.to_owned(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,

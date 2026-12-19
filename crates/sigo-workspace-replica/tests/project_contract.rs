@@ -163,6 +163,7 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
         project_id: Some(pid.to_owned()),
         parent_task_id: None,
         sub_task_order_key: None,
+        manual_order_key: "aV".to_owned(),
         created_by: "acct_1".to_owned(),
         created_at: 1,
         updated_at: 1,

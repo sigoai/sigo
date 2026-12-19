@@ -1,4 +1,4 @@
-import type { TaskListFilters } from "@sigo/tasks/contract";
+import type { TaskListFilters, TaskOrdering } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
@@ -40,6 +40,7 @@ function taskListRowOrder(items: readonly VirtualListItem[]): TaskListRowOrder {
 export function useTaskListRows({
   groups,
   grouping,
+  ordering,
   labelSections,
   isProjectList,
   hasFilters,
@@ -50,6 +51,7 @@ export function useTaskListRows({
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
   readonly grouping: TaskGrouping;
+  readonly ordering: TaskOrdering;
   readonly labelSections: readonly TaskLabelSection[] | undefined;
   readonly isProjectList: boolean;
   readonly hasFilters: boolean;
@@ -63,10 +65,19 @@ export function useTaskListRows({
     const flatItems: VirtualListItem[] = labelSections
       ? flattenLabelSections(labelSections)
       : grouping === "project" && !isProjectList
-        ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined)
+        ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined, ordering)
         : flattenGroups(groups, expandedClosed);
     return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };
-  }, [groups, grouping, labelSections, isProjectList, hasFilters, expandedClosed, projectsById]);
+  }, [
+    groups,
+    grouping,
+    ordering,
+    labelSections,
+    isProjectList,
+    hasFilters,
+    expandedClosed,
+    projectsById,
+  ]);
 
   // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
   const getRowOrder = () => taskListRowOrder(flatItems);

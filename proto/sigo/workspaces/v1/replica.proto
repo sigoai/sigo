@@ -93,6 +93,7 @@ message TaskEntry {
   string deleted_by = 25;
   bool has_sub_task_order_key = 26;
   string sub_task_order_key = 27;
+  string manual_order_key = 28;
 }
 
 message TaskCommentEntry {

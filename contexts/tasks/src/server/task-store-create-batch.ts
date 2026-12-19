@@ -97,6 +97,9 @@ function createBatch(
     createdIds.add(input.id);
     return result;
   });
+  for (const { task } of tasks) {
+    task.manualOrderKey = readStoredTask(ctx.tx, task.id)?.manual_order_key ?? task.manualOrderKey;
+  }
   const result = { operationId: ctx.mutationId, tasks };
   ctx.tx.run(
     "INSERT INTO task_create_batches (id, actor_id, result_json) VALUES (?, ?, ?)",

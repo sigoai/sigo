@@ -2,6 +2,7 @@ import {
   selectSubTaskProgress,
   type TaskListFilters,
   type TaskListScope,
+  type TaskOrdering,
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useFilteredWorkspaceTasks } from "@sigo/tasks/headless";
@@ -21,6 +22,7 @@ export function useTaskListQuery(
   session: WorkspaceSyncSession,
   {
     scope,
+    ordering,
     groupByLabel,
     layout,
     display,
@@ -31,6 +33,7 @@ export function useTaskListQuery(
     now,
   }: {
     readonly scope: TaskListScope;
+    readonly ordering: TaskOrdering;
     readonly groupByLabel: boolean;
     readonly layout: TaskLayout;
     readonly display: ReturnType<typeof useTaskDisplayPreferences>;
@@ -59,6 +62,7 @@ export function useTaskListQuery(
   );
   const filtered = useFilteredWorkspaceTasks(session, {
     scope,
+    ordering,
     list,
     currentAccountId,
     labelIndex: labelState.index,

@@ -81,8 +81,8 @@ pub use sort_key::{
     TaskMovePatch, TaskSibling, UpgradedOutboxMutation, compare_task_positions, create_document_id,
     create_document_id_at, document_link_reference, document_short_id_from_id,
     find_linked_document, generate_sort_key_between, generate_trailing_sort_key,
-    order_task_insertion, parse_document_link_reference, preview_task_move, task_siblings,
-    upgrade_workspace_outbox_mutation,
+    leading_manual_order_key, order_task_insertion, parse_document_link_reference,
+    preview_task_move, task_siblings, upgrade_workspace_outbox_mutation,
 };
 pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,

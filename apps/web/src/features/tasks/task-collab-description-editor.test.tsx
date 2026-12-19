@@ -33,6 +33,7 @@ const SAMPLE_TASK: TaskRow = {
   projectId: null,
   parentTaskId: null,
   subTaskOrderKey: null,
+  manualOrderKey: "aV",
   labelIds: [],
   createdBy: "acc-mei",
   createdAt: 1_700_000_000_000,

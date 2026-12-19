@@ -129,6 +129,11 @@ export function TaskLabelKanban(props: LabelBoardProps) {
                     destinations={sections}
                     planMove={(destination) => getMove(task.id, column, destination)}
                     onMove={(destination) => commit(task.id, column, destination)}
+                    onMoveToEdge={
+                      props.onMoveToEdge
+                        ? (edge) => props.onMoveToEdge?.(column.tasks, task.id, edge)
+                        : undefined
+                    }
                   />
                 )
               : undefined
@@ -156,11 +161,15 @@ function LabelColumnMoveMenu({
   destinations,
   planMove,
   onMove,
+  onMoveToEdge,
 }: {
   readonly title: string;
   readonly destinations: readonly TaskLabelSection[];
   readonly planMove: (destination: TaskLabelSection) => ReturnType<typeof planLabelColumnMove>;
   readonly onMove: (destination: TaskLabelSection) => void;
+  readonly onMoveToEdge?:
+    | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
+    | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const seenMoves = new Set<string>();
@@ -190,6 +199,14 @@ function LabelColumnMoveMenu({
               </DropdownMenuItem>
             );
           })}
+        {onMoveToEdge && (
+          <>
+            <DropdownMenuItem onSelect={() => onMoveToEdge("top")}>Move to top</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onMoveToEdge("bottom")}>
+              Move to bottom
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -206,6 +223,7 @@ function LabelColumnCards({
   now,
   onOpenTask,
   onChangeStatus,
+  onMoveToEdge,
   onDragStart,
   onDragEnd,
   moveMenu,
@@ -273,6 +291,9 @@ function LabelColumnCards({
                 }
                 onOpen={() => onOpenTask(task)}
                 onChangeStatus={(id) => onChangeStatus(task, id)}
+                onMoveToEdge={
+                  onMoveToEdge ? (edge) => onMoveToEdge(column.tasks, task.id, edge) : undefined
+                }
                 onDragStart={(event) => onDragStart(event, task)}
                 onDragEnd={onDragEnd}
               />

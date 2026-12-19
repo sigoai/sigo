@@ -5,6 +5,7 @@ import {
   type SubTaskDisplayMode,
   type TaskLabelFilter,
   type TaskLabelGroupRow,
+  type TaskOrdering,
 } from "@sigo/tasks/contract";
 import { useCallback, useMemo } from "react";
 import { z } from "zod";
@@ -43,11 +44,32 @@ const taskDisplay = createPersistedStore({
       )
       .default({}),
     labelFilters: z.record(z.string(), labelFilterSchema).default({}),
+    orderingByWorkspace: z
+      .record(z.string(), z.enum(["manual", "priority", "dueDate", "updated", "created"]))
+      .default({}),
   }),
-  defaultValue: { subTasks: "nested", collapsedTaskIds: [], labelFilters: {}, groupingByView: {} },
+  defaultValue: {
+    subTasks: "nested",
+    collapsedTaskIds: [],
+    labelFilters: {},
+    groupingByView: {},
+    orderingByWorkspace: {},
+  },
   storage: localPreferenceStorage,
   register: true,
 });
+
+export function useTaskOrdering(accountId: string | null, workspaceId: string) {
+  const key = JSON.stringify([accountId, workspaceId]);
+  const ordering = useStore(taskDisplay, (state) => state.orderingByWorkspace[key] ?? "priority");
+  function setOrdering(value: TaskOrdering) {
+    taskDisplay.update((current) => ({
+      ...current,
+      orderingByWorkspace: { ...current.orderingByWorkspace, [key]: value },
+    }));
+  }
+  return { ordering, setOrdering };
+}
 
 export function useTaskDisplayPreferences() {
   const subTasks = useStore(taskDisplay, (state) => state.subTasks);

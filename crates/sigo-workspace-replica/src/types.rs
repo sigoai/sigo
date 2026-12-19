@@ -715,6 +715,8 @@ pub struct TaskRow {
     pub parent_task_id: Option<String>,
     #[serde(default)]
     pub sub_task_order_key: Option<String>,
+    #[serde(default = "default_manual_order_key")]
+    pub manual_order_key: String,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -724,6 +726,10 @@ pub struct TaskRow {
 
 fn default_description_source() -> String {
     "client".to_owned()
+}
+
+fn default_manual_order_key() -> String {
+    "aV".to_owned()
 }
 
 /// Task row emitted by `task list` (omits `descriptionMarkdown`, matching `replicaTaskListRowSchema`).
@@ -743,6 +749,8 @@ pub struct TaskListRow {
     pub parent_task_id: Option<String>,
     #[serde(default)]
     pub sub_task_order_key: Option<String>,
+    #[serde(default = "default_manual_order_key")]
+    pub manual_order_key: String,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -765,6 +773,7 @@ impl From<TaskRow> for TaskListRow {
             project_id: task.project_id,
             parent_task_id: task.parent_task_id,
             sub_task_order_key: task.sub_task_order_key,
+            manual_order_key: task.manual_order_key,
             created_by: task.created_by,
             created_at: task.created_at,
             updated_at: task.updated_at,

@@ -82,6 +82,7 @@ function makeTask(
     projectId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
+    manualOrderKey: "aV",
     labelIds: [],
     createdBy: "acc-mei",
     createdAt: Date.UTC(2026, 11, 4, 10, 0, 0),

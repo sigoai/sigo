@@ -541,7 +541,7 @@ it.each([2, 3])(
       });
       expect(reopened.getCollection(groupDescriptor).list()).toEqual([group]);
       expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
-      await expect.poll(async () => (await oldStore.loadInitialState())?.replicaVersion).toBe(5);
+      await expect.poll(async () => (await oldStore.loadInitialState())?.replicaVersion).toBe(6);
     } finally {
       for (const session of sessions) session.close();
       oldStore.close();
@@ -625,6 +625,7 @@ it("restores a v4 queued Task move with its existing Sub-task order and labels",
       id: "second",
       parentTaskId: "parent",
       subTaskOrderKey: "Zz",
+      manualOrderKey: "a490071992547409910000000000000000V",
       labelIds: ["bug"],
     });
     expect(reopened.getCollection(descriptor).get("first")?.subTaskOrderKey).toBe("a0");

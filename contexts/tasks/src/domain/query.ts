@@ -1,6 +1,6 @@
 import type { TaskRow } from "../contract.ts";
 import { computeDueDateWindow } from "./due-date.ts";
-import { TASK_PRIORITY_WEIGHT, type TaskPriority } from "./priority.ts";
+import type { TaskPriority } from "./priority.ts";
 import {
   DEFAULT_TASK_STATUSES,
   fallbackTaskStatus,
@@ -26,6 +26,7 @@ import {
   type TaskListPresentationOptions,
   type TaskListPresentationRow,
 } from "./task-list-rows.ts";
+import { compareTasksByOrdering, type TaskOrdering } from "./task-ordering.ts";
 
 // Fast local-replica Task query engine: scope (My tasks / All tasks), filters, category grouping,
 // within-group priority sorting, and identifier/title/description search with match snippets.
@@ -73,6 +74,7 @@ export type TaskCategoryGroup = TaskStatusGroup;
 
 export interface QueryTasksOptions {
   readonly tasks: readonly TaskRow[];
+  readonly ordering?: TaskOrdering | undefined;
   readonly statuses?: readonly TaskStatusRow[] | undefined;
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
@@ -266,15 +268,6 @@ function matchTaskSearch(
   };
 }
 
-function compareTasksByPriority(a: TaskRow, b: TaskRow): number {
-  const weightDiff = TASK_PRIORITY_WEIGHT[a.priority] - TASK_PRIORITY_WEIGHT[b.priority];
-  if (weightDiff !== 0) return weightDiff;
-  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
-  const numA = a.number ?? Number.MAX_SAFE_INTEGER;
-  const numB = b.number ?? Number.MAX_SAFE_INTEGER;
-  return numB - numA;
-}
-
 function matchesDueDateFilter(
   dueDate: string | null,
   filter: TaskDueDateFilter,
@@ -423,7 +416,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const closed = isStatusCategoryClosed(status.category);
     if (!closed) openCount += bucket.length;
     if (bucket.length === 0 && (closed || !includeEmptyOpenGroups)) return;
-    bucket.sort(compareTasksByPriority);
+    bucket.sort((a, b) => compareTasksByOrdering(a, b, options.ordering ?? "priority"));
     groups.push({
       statusId: status.id,
       status,

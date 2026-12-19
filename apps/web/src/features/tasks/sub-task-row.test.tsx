@@ -30,6 +30,7 @@ const task: TaskRow = {
   projectId: null,
   parentTaskId: "parent",
   subTaskOrderKey: "a0",
+  manualOrderKey: "aV",
   labelIds: [],
   createdBy: "acc-mei",
   createdAt: NOW,
