@@ -13,7 +13,11 @@ mod appkit;
 #[cfg(feature = "automation")]
 pub mod automation;
 pub mod confirm_dialog;
+pub mod daemon_supervisor;
 pub mod keychain;
+pub mod login_item;
+pub mod menu_bar;
+pub mod power;
 pub mod runtime;
 pub mod state;
 pub mod updater;
@@ -26,7 +30,11 @@ use nsh_core::prelude::*;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::keychain::DesktopKeychain;
+pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+pub use crate::menu_bar::{MenuBarController, QuitOutcome};
+pub use crate::power::PowerMonitor;
 pub use crate::runtime::ShellRuntime;
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
@@ -44,11 +52,13 @@ struct CompositionRoot {
     workbench: WorkbenchManager,
     account: AccountController,
     updater: UpdaterStore,
+    computer: ComputerController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
@@ -58,6 +68,9 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         workbench.start_auto_connect(&runtime);
         let account = AccountController::from_env(&runtime, store.clone())?;
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
+        let computer =
+            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        computer.start(&runtime);
         #[cfg(feature = "automation")]
         if let Err(err) = automation::start_from_env(
             &runtime,
@@ -65,6 +78,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             workbench.clone(),
             account.clone(),
             updater.clone(),
+            computer.clone(),
         ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
@@ -74,6 +88,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             workbench,
             account,
             updater,
+            computer,
         })
     });
     match entry {
@@ -87,6 +102,21 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 {
     let active = root()?;
     Ok((active.runtime.handle(), active.workbench.clone()))
+}
+
+/// Ensures the NSH engine-thread bridge forwards computer snapshot changes into NSH.
+fn ensure_computer_signal_bridge(computer: &ComputerController) {
+    if COMPUTER_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<ComputerSnapshot>().set(computer.snapshot());
+    let mut snapshots = computer.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ComputerSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards updater snapshot changes into NSH.
@@ -162,6 +192,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoShell>();
     registry.module::<SigoAccount>();
     registry.module::<SigoUpdater>();
+    registry.module::<SigoComputer>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -385,6 +416,89 @@ impl SigoUpdater {
         let updated = active.updater.clear_update_complete()?;
         global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
+    }
+}
+
+/// Native desktop `This computer` bridge exposed to TSX via `import { SigoComputer } from "sigo-native"`.
+#[module]
+pub struct SigoComputer;
+
+#[module]
+impl SigoComputer {
+    /// Returns a read-only reactive signal of the managed Host daemon & core-health snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_computer_signal_bridge(&active.computer);
+        }
+        global::<ComputerSnapshot>()
+    }
+
+    /// Retries connecting to the local Host daemon and `herdr-core` immediately.
+    pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.retry_connection().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Stops the local Host daemon and transitions `This computer` offline (`DP-007`).
+    pub fn go_offline(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.go_offline().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Starts/reconnects the local Host daemon (`DP-007`).
+    pub fn go_online(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.go_online().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
+    pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.remove_sigo().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Toggles "Start in the background at login" explicitly (`DP-020`).
+    pub fn set_open_at_login(
+        enabled: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let updated = active.computer.set_login_item_manual(enabled);
+        global::<ComputerSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Switches the selected local `herdr-core` socket (`DP-010`).
+    pub fn select_core(socket: String, _cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computer_signal_bridge(&active.computer);
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.select_core(&socket).await;
+        });
+        Ok(active.computer.snapshot())
     }
 }
 

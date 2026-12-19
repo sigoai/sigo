@@ -1,0 +1,282 @@
+//! Menu-bar / tray projection (`DF-06`) and quit confirmation guard (`DF-05` / `DF-08`).
+//!
+//! Projects canonical `DeskComputerTray.dc.html` status lines and menu items from live daemon
+//! ownership and account state, synchronizes them into `ShellStore` hooks for the automation seam,
+//! and enforces quit-confirmation rules (`DP-007`, `DP-016`, `DP-017`, `DP-022`).
+
+use std::sync::{Arc, RwLock};
+
+use sigo_environment_client::{
+    ComputerServicePhase, DaemonHolder, QuitPolicy, evaluate_quit_policy, project_tray_status,
+};
+
+use crate::state::{QuitDialogRecord, ShellError, ShellStore, TrayItemSnapshot, TraySnapshot};
+
+/// Result of attempting to quit Sigo via menu bar, Cmd+Q, or `app.quit`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuitOutcome {
+    /// Proceed with graceful shutdown; `stop_managed_daemon` is `true` only for Desktop-hosted
+    /// daemons (never stops external CLI daemons or OS user services).
+    Proceed { stop_managed_daemon: bool },
+    /// Quit was blocked by user cancellation or a pending confirmation dialog.
+    Cancelled { dialog_id: u64, message: String },
+}
+
+#[derive(Debug, Default)]
+struct MenuBarInner {
+    default_quit_answer: Option<String>,
+    local_only: bool,
+}
+
+/// Coordinates menu-bar tray items and quit confirmation policy.
+#[derive(Clone)]
+pub struct MenuBarController {
+    inner: Arc<RwLock<MenuBarInner>>,
+    shell_store: ShellStore,
+}
+
+impl MenuBarController {
+    #[must_use]
+    pub fn new(shell_store: ShellStore) -> Self {
+        Self {
+            inner: Arc::new(RwLock::new(MenuBarInner::default())),
+            shell_store,
+        }
+    }
+
+    /// Configures a pre-answered quit dialog response (`"quit"` or `"cancel"`) for `DF-05` tests.
+    pub fn set_default_quit_answer(&self, answer: Option<String>) {
+        self.inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .default_quit_answer = answer;
+    }
+
+    /// Sets whether this computer is in Local-only mode (reflected in tray status line).
+    pub fn set_local_only(&self, local_only: bool) {
+        self.inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .local_only = local_only;
+    }
+
+    /// Recomputes canonical `DeskComputerTray.dc.html` menu items and writes them into `ShellStore`.
+    pub fn sync_tray(
+        &self,
+        holder: DaemonHolder,
+        phase: ComputerServicePhase,
+        signed_in: bool,
+    ) -> Result<TraySnapshot, ShellError> {
+        let local_only = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .local_only;
+        let projection = project_tray_status(holder, phase, signed_in, local_only);
+
+        let mut items = vec![
+            TrayItemSnapshot {
+                id: String::from("status"),
+                label: projection.status_line.to_owned(),
+                enabled: false,
+            },
+            TrayItemSnapshot {
+                id: String::from("open-sigo"),
+                label: String::from("Open Sigo"),
+                enabled: true,
+            },
+        ];
+        if let Some(action) = projection.action_label {
+            let id = if action == "Go offline" {
+                "go-offline"
+            } else {
+                "go-online"
+            };
+            items.push(TrayItemSnapshot {
+                id: id.to_owned(),
+                label: action.to_owned(),
+                enabled: true,
+            });
+        }
+        items.push(TrayItemSnapshot {
+            id: String::from("separator"),
+            label: String::from("---"),
+            enabled: false,
+        });
+        items.push(TrayItemSnapshot {
+            id: String::from("quit-sigo"),
+            label: String::from("Quit Sigo"),
+            enabled: true,
+        });
+
+        let labels: Vec<String> = items
+            .iter()
+            .filter(|i| i.enabled)
+            .map(|i| i.label.clone())
+            .collect();
+        self.shell_store.with_hooks_mut(|hooks| {
+            hooks.tray.status = projection.status_line.to_owned();
+            hooks.tray.labels = labels;
+            hooks.tray.items = items;
+            hooks.tray.clone()
+        })
+    }
+
+    /// Evaluates quit confirmation policy (`DF-05` / `DP-016` / `DP-017`).
+    ///
+    /// When `force` is `true` (test teardown `DF-08`), skips confirmation and stops any
+    /// Desktop-managed daemon cleanly.
+    pub fn evaluate_quit(
+        &self,
+        holder: DaemonHolder,
+        phase: ComputerServicePhase,
+        signed_in: bool,
+        force: bool,
+    ) -> Result<QuitOutcome, ShellError> {
+        if force {
+            return Ok(QuitOutcome::Proceed {
+                stop_managed_daemon: holder.is_desktop_managed(),
+            });
+        }
+        match evaluate_quit_policy(holder, signed_in, phase) {
+            QuitPolicy::AllowImmediate {
+                stop_managed_daemon,
+            } => Ok(QuitOutcome::Proceed {
+                stop_managed_daemon,
+            }),
+            QuitPolicy::RequireConfirmation { message } => {
+                let configured = self
+                    .inner
+                    .read()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .default_quit_answer
+                    .clone();
+                let dialog_id = self.shell_store.with_hooks_mut(|hooks| {
+                    hooks.next_quit_dialog_id = hooks.next_quit_dialog_id.saturating_add(1);
+                    let id = hooks.next_quit_dialog_id;
+                    hooks.quit_dialogs.push(QuitDialogRecord {
+                        id,
+                        reason: message.to_owned(),
+                        answer: configured.clone(),
+                    });
+                    id
+                })?;
+                if configured.as_deref() == Some("quit") {
+                    Ok(QuitOutcome::Proceed {
+                        stop_managed_daemon: true,
+                    })
+                } else {
+                    Ok(QuitOutcome::Cancelled {
+                        dialog_id,
+                        message: message.to_owned(),
+                    })
+                }
+            }
+        }
+    }
+
+    /// Records a tray item click into `ShellStore` hooks (`DF-06`).
+    pub fn record_click(&self, id: &str) -> Result<(), ShellError> {
+        self.shell_store.with_hooks_mut(|hooks| {
+            hooks.tray.clicked_ids.push(id.to_owned());
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_projects_signed_out_online_and_cli_holder_labels() {
+        let store = ShellStore::new();
+        let menu = MenuBarController::new(store);
+
+        let signed_out = menu
+            .sync_tray(
+                DaemonHolder::DesktopManaged { pid: 10 },
+                ComputerServicePhase::Running,
+                false,
+            )
+            .unwrap();
+        assert_eq!(signed_out.status, "Signed out");
+        assert_eq!(signed_out.labels, vec!["Open Sigo", "Quit Sigo"]);
+
+        let online = menu
+            .sync_tray(
+                DaemonHolder::DesktopManaged { pid: 10 },
+                ComputerServicePhase::Running,
+                true,
+            )
+            .unwrap();
+        assert_eq!(online.status, "Online");
+        assert_eq!(online.labels, vec!["Open Sigo", "Go offline", "Quit Sigo"]);
+
+        let cli = menu
+            .sync_tray(
+                DaemonHolder::ExternalCli { pid: 20 },
+                ComputerServicePhase::Running,
+                true,
+            )
+            .unwrap();
+        assert_eq!(cli.status, "Computer service running via CLI");
+    }
+
+    #[test]
+    fn quit_guard_confirms_only_for_online_desktop_managed_daemon() {
+        let store = ShellStore::new();
+        let menu = MenuBarController::new(store.clone());
+
+        // Online + Desktop-managed with cancel answer -> blocked and recorded.
+        menu.set_default_quit_answer(Some(String::from("cancel")));
+        let res = menu
+            .evaluate_quit(
+                DaemonHolder::DesktopManaged { pid: 10 },
+                ComputerServicePhase::Running,
+                true,
+                false,
+            )
+            .unwrap();
+        assert!(matches!(res, QuitOutcome::Cancelled { .. }));
+        let dialogs = store.with_hooks(|h| h.quit_dialogs.clone()).unwrap();
+        assert_eq!(dialogs.len(), 1);
+        assert!(
+            dialogs[0]
+                .reason
+                .contains("Your phone will not be able to connect")
+        );
+
+        // Confirming with "quit" proceeds and stops managed daemon.
+        menu.set_default_quit_answer(Some(String::from("quit")));
+        let ok = menu
+            .evaluate_quit(
+                DaemonHolder::DesktopManaged { pid: 10 },
+                ComputerServicePhase::Running,
+                true,
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            ok,
+            QuitOutcome::Proceed {
+                stop_managed_daemon: true
+            }
+        );
+
+        // External CLI holder skips confirmation and never stops external daemon.
+        let cli_quit = menu
+            .evaluate_quit(
+                DaemonHolder::ExternalCli { pid: 20 },
+                ComputerServicePhase::Running,
+                true,
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            cli_quit,
+            QuitOutcome::Proceed {
+                stop_managed_daemon: false
+            }
+        );
+    }
+}

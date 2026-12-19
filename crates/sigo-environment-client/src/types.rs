@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use sigo_environment_machine::{BackoffConfig, DisconnectReason};
+use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason};
 use thiserror::Error;
 
 /// Typed errors returned by `sigo-environment-client` operations.
@@ -74,6 +74,8 @@ pub struct EnvironmentClientOptions {
     pub rpc_timeout: Duration,
     /// Reconnect backoff settings forwarded to `sigo-environment-machine`.
     pub backoff: BackoffConfig,
+    /// Local core health grace/warning/backoff configuration.
+    pub core_health: CoreHealthConfig,
 }
 
 impl Default for EnvironmentClientOptions {
@@ -83,6 +85,7 @@ impl Default for EnvironmentClientOptions {
             features: vec![String::from("diagnostics")],
             rpc_timeout: Duration::from_secs(5),
             backoff: BackoffConfig::default(),
+            core_health: CoreHealthConfig::default(),
         }
     }
 }
@@ -109,6 +112,14 @@ pub struct EnvironmentConnectionSnapshot {
     pub environment_id: String,
     /// Negotiated protocol version (`0` when disconnected).
     pub protocol_version: u32,
+    /// `true` while draining across a planned seamless restart (`DP-023`).
+    pub planned_restart: bool,
+    /// `true` while the host OS is suspended (`DP-001`).
+    pub power_suspended: bool,
+    /// `true` when disconnect notices should be suppressed (planned restart or sleep).
+    pub suppress_interruption_notice: bool,
+    /// Consecutive transport/handshake failures since last `Hello`.
+    pub consecutive_failures: u32,
 }
 
 impl Default for EnvironmentConnectionSnapshot {
@@ -120,6 +131,10 @@ impl Default for EnvironmentConnectionSnapshot {
             daemon_pid: 0,
             environment_id: String::new(),
             protocol_version: 0,
+            planned_restart: false,
+            power_suspended: false,
+            suppress_interruption_notice: false,
+            consecutive_failures: 0,
         }
     }
 }

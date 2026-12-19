@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sigo_environment_machine::{
-    ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason, EnvironmentMachine,
+    ConnectionAction, ConnectionEvent, ConnectionState, CoreHealthEvent, DisconnectReason,
+    EnvironmentMachine,
 };
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
+use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
 use crate::types::{
@@ -28,6 +31,7 @@ struct ClientInner {
     connector: Arc<dyn EnvironmentConnector>,
     clock: Arc<dyn Clock>,
     machine: Mutex<EnvironmentMachine>,
+    reconnect: Mutex<ReconnectTracker>,
     connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
     snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
     wakeup: Notify,
@@ -68,6 +72,7 @@ impl EnvironmentClient {
         options: EnvironmentClientOptions,
     ) -> Result<Self, EnvironmentClientError> {
         let machine = EnvironmentMachine::new(options.backoff);
+        let reconnect = ReconnectTracker::new(options.core_health);
         let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
         let inner = Arc::new(ClientInner {
             target,
@@ -75,6 +80,7 @@ impl EnvironmentClient {
             connector,
             clock,
             machine: Mutex::new(machine),
+            reconnect: Mutex::new(reconnect),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -104,6 +110,7 @@ impl EnvironmentClient {
         options: EnvironmentClientOptions,
     ) -> Self {
         let machine = EnvironmentMachine::new(options.backoff);
+        let reconnect = ReconnectTracker::new(options.core_health);
         let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
         let inner = Arc::new(ClientInner {
             target,
@@ -111,6 +118,7 @@ impl EnvironmentClient {
             connector,
             clock,
             machine: Mutex::new(machine),
+            reconnect: Mutex::new(reconnect),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -235,6 +243,132 @@ impl EnvironmentClient {
     /// Requests an immediate reconnect attempt when disconnected or backing off.
     pub fn request_reconnect(&self) {
         self.inner.wakeup.notify_one();
+    }
+
+    /// Returns the latest local core health and slow-directory freshness snapshot.
+    pub async fn core_health_snapshot(&self) -> CoreHealthSnapshot {
+        self.inner.reconnect.lock().await.snapshot()
+    }
+
+    /// Subscribes to local core health snapshot updates.
+    pub async fn subscribe_core_health(&self) -> watch::Receiver<CoreHealthSnapshot> {
+        self.inner.reconnect.lock().await.subscribe()
+    }
+
+    /// Returns sanitized client-side connection log entries (never carries secrets or terminal bytes).
+    pub async fn client_connection_log(&self) -> Vec<ClientConnectionLogEntry> {
+        self.inner.reconnect.lock().await.connection_log()
+    }
+
+    /// Feeds an [`EnvironmentStreamEvent`] into the client's `CoreHealthMachine`.
+    pub async fn ingest_stream_event(&self, event: &EnvironmentStreamEvent) {
+        let now = self.inner.clock.now();
+        let generation = self.snapshot().generation;
+        self.inner
+            .reconnect
+            .lock()
+            .await
+            .ingest_stream_event(event, now, generation);
+    }
+
+    /// Applies an explicit [`CoreHealthEvent`] (for example `RetryRequested` or `Tick`).
+    pub async fn apply_core_health_event(&self, event: CoreHealthEvent) {
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        let generation = self.snapshot().generation;
+        let _ = self
+            .inner
+            .reconnect
+            .lock()
+            .await
+            .transition(event, now, seed, generation);
+    }
+
+    /// Transitions the environment connection into planned-restart drain mode (DP-023) so
+    /// user-facing disconnect notices are suppressed while the replacement daemon takes over.
+    pub async fn begin_planned_restart(&self, target_pid: Option<u64>) {
+        self.close_active_connection().await;
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        let generation = {
+            let mut machine = self.inner.machine.lock().await;
+            let _ = machine.transition(
+                ConnectionEvent::PlannedRestartStarted { target_pid },
+                now,
+                seed,
+            );
+            self.publish_snapshot(&machine);
+            machine.generation()
+        };
+        self.inner
+            .reconnect
+            .lock()
+            .await
+            .record_log(crate::reconnect::ClientConnectionLogEntry {
+                at_ms: now.0,
+                stage: "restart".to_owned(),
+                code: "planned_restart".to_owned(),
+                duration_ms: None,
+                attempt: None,
+                generation: Some(generation),
+                outcome: "draining".to_owned(),
+            });
+        self.inner.wakeup.notify_one();
+    }
+
+    /// Notifies `EnvironmentMachine` and `CoreHealthMachine` of an OS sleep or wake event (DP-001).
+    pub async fn apply_power_event(&self, event: CorePowerEvent) {
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        let conn_event = match event {
+            CorePowerEvent::Suspend => ConnectionEvent::SystemSuspended,
+            CorePowerEvent::Resume => ConnectionEvent::SystemResumed,
+        };
+        let generation = {
+            let mut machine = self.inner.machine.lock().await;
+            let _ = machine.transition(conn_event, now, seed);
+            self.publish_snapshot(&machine);
+            machine.generation()
+        };
+        let _ = self
+            .inner
+            .reconnect
+            .lock()
+            .await
+            .ingest_power_event(event, now, generation);
+        if event == CorePowerEvent::Resume {
+            self.inner.wakeup.notify_one();
+        }
+    }
+
+    pub(crate) async fn ingest_core_state(&self, state: &CoreStateSnapshot) {
+        let now = self.inner.clock.now();
+        let generation = self.snapshot().generation;
+        self.inner
+            .reconnect
+            .lock()
+            .await
+            .ingest_core_state(state, now, generation);
+    }
+
+    pub(crate) fn rpc_timeout(&self) -> Duration {
+        self.inner.options.rpc_timeout
+    }
+
+    pub(crate) async fn ensure_connected_port(
+        &self,
+    ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
+        self.ensure_connected_handle().await
+    }
+
+    pub(crate) async fn call_idempotent_rpc<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
+    where
+        F: Fn(
+            Arc<dyn EnvironmentConnectionPort>,
+            EnvironmentClientOptions,
+        ) -> crate::transport::BoxFuture<'static, Result<T, EnvironmentClientError>>,
+    {
+        self.call_idempotent(op).await
     }
 
     /// Gracefully shuts down the background reconnect task and closes the active transport.
@@ -479,6 +613,10 @@ impl EnvironmentClient {
     }
 
     fn publish_snapshot(&self, machine: &EnvironmentMachine) {
+        let planned_restart = machine.is_planned_restart();
+        let power_suspended = machine.is_power_suspended();
+        let suppress_interruption_notice = machine.suppress_interruption_notice();
+        let consecutive_failures = machine.consecutive_failures();
         let snapshot = match machine.state() {
             ConnectionState::Connected {
                 generation,
@@ -492,6 +630,10 @@ impl EnvironmentClient {
                 daemon_pid: *daemon_pid,
                 environment_id: environment_id.clone(),
                 protocol_version: *protocol_version,
+                planned_restart,
+                power_suspended,
+                suppress_interruption_notice,
+                consecutive_failures,
             },
             other => EnvironmentConnectionSnapshot {
                 state_label: other.label(),
@@ -500,6 +642,10 @@ impl EnvironmentClient {
                 daemon_pid: 0,
                 environment_id: String::new(),
                 protocol_version: 0,
+                planned_restart,
+                power_suspended,
+                suppress_interruption_notice,
+                consecutive_failures,
             },
         };
         let _ = self.inner.snapshot_tx.send_replace(snapshot);
@@ -689,6 +835,40 @@ mod tests {
             Ok(Box::new(FakeRecordsStream))
         }
 
+        fn prepare_restart(
+            &self,
+            _next_executable: Option<String>,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<crate::core_mgmt::PrepareRestartInfo, EnvironmentClientError>>
+        {
+            let next_pid = self.pid + 1;
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(crate::core_mgmt::PrepareRestartInfo {
+                    new_pid: next_pid,
+                    transferred_streams: 2,
+                    listener_inherited: true,
+                })
+            })
+        }
+
+        fn report_core_power(
+            &self,
+            event: CorePowerEvent,
+            _at_ms: i64,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<crate::core_mgmt::CorePowerReport, EnvironmentClientError>>
+        {
+            let state = match event {
+                CorePowerEvent::Suspend => crate::core_mgmt::CorePowerStatus::Suspended,
+                CorePowerEvent::Resume => crate::core_mgmt::CorePowerStatus::Probing,
+            };
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(crate::core_mgmt::CorePowerReport { ok: true, state })
+            })
+        }
+
         fn close(&self) {
             self.alive.store(false, Ordering::Release);
         }
@@ -772,5 +952,47 @@ mod tests {
 
         client.shutdown().await;
         assert!(!client.snapshot().connected);
+    }
+
+    #[tokio::test]
+    async fn fake_port_handles_planned_restart_and_power_events() {
+        let connector = Arc::new(FakeConnector::new());
+        let clock = Arc::new(FakeClock::new(UnixMs(20_000)));
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-restart"),
+            },
+            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            clock,
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap();
+
+        let suspend = client
+            .report_core_power(CorePowerEvent::Suspend, 20_100)
+            .await
+            .unwrap();
+        assert_eq!(suspend.state, crate::core_mgmt::CorePowerStatus::Suspended);
+        assert!(client.snapshot().power_suspended);
+
+        let resume = client
+            .report_core_power(CorePowerEvent::Resume, 20_500)
+            .await
+            .unwrap();
+        assert_eq!(resume.state, crate::core_mgmt::CorePowerStatus::Probing);
+        assert!(!client.snapshot().power_suspended);
+
+        let handoff = client.prepare_restart(None).await.unwrap();
+        assert_eq!(handoff.new_pid, 1001);
+        assert!(handoff.listener_inherited);
+
+        // Next call silently reconnects and clears planned_restart.
+        let status = client.status().await.unwrap();
+        assert_eq!(status.daemon.unwrap().pid, 1001);
+        assert_eq!(client.snapshot().generation, 2);
+        assert!(!client.snapshot().planned_restart);
+
+        client.shutdown().await;
     }
 }

@@ -16,10 +16,13 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::account::{AccountController, SensitiveActionRequest};
+use crate::daemon_supervisor::ComputerController;
+use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
 use crate::workbench::WorkbenchManager;
+use sigo_environment_client::{CoreDisconnectCause, CoreHealthEvent, CorePowerEvent};
 
 /// Protocol identifier embedded only in automation-enabled builds.
 pub const AUTOMATION_PROTOCOL: &str = "sigo.automation.v1";
@@ -57,6 +60,13 @@ const CAPABILITIES: &[&str] = &[
     "daemon.diagnostics",
     "daemon.catalog",
     "daemon.socketInfo",
+    "daemon.prepareRestart",
+    "daemon.processInfo",
+    "daemon.hostStatus",
+    "computer.snapshot",
+    "computer.lifecycle",
+    "core.management",
+    "core.power",
     "webview.eval",
     "account.snapshot",
     "account.signIn",
@@ -136,6 +146,7 @@ struct AutomationDeps {
     workbench: WorkbenchManager,
     account: AccountController,
     updater: UpdaterStore,
+    computer: ComputerController,
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
@@ -145,6 +156,7 @@ pub fn start_from_env(
     workbench: WorkbenchManager,
     account: AccountController,
     updater: UpdaterStore,
+    computer: ComputerController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -162,6 +174,7 @@ pub fn start_from_env(
         workbench,
         account,
         updater,
+        computer,
         path.clone(),
         token,
     )?;
@@ -170,12 +183,14 @@ pub fn start_from_env(
 
 /// Starts the automation JSON-RPC server on `socket_path` using the owned Tokio runtime.
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
     account: AccountController,
     updater: UpdaterStore,
+    computer: ComputerController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -212,6 +227,7 @@ pub fn start_on_socket(
         workbench,
         account,
         updater,
+        computer,
     };
     runtime.spawn_tracked(async move {
         accept_loop(listener, deps, expected_token, shutdown).await;
@@ -221,12 +237,14 @@ pub fn start_on_socket(
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::too_many_arguments)]
 pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
     _workbench: WorkbenchManager,
     _account: AccountController,
     _updater: UpdaterStore,
+    _computer: ComputerController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -348,6 +366,7 @@ async fn dispatch_method(
     let workbench = &deps.workbench;
     let account = &deps.account;
     let updater = &deps.updater;
+    let computer = &deps.computer;
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => match store.snapshot() {
@@ -383,6 +402,182 @@ async fn dispatch_method(
             ),
             Err(err) => rpc_shell_error(id, err),
         },
+        "daemon.prepareRestart" => {
+            let next_executable = params
+                .get("nextExecutable")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            match computer.prepare_restart(next_executable).await {
+                Ok(info) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "newPid": info.new_pid,
+                        "transferredStreams": info.transferred_streams,
+                        "listenerInherited": info.listener_inherited,
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "daemon.processInfo" => RpcResponse::ok(id, json!(computer.process_info())),
+        "daemon.hostStatus" => match computer.get_host_daemon_status().await {
+            Ok(status) => RpcResponse::ok(
+                id,
+                json!({
+                    "host": status.host,
+                    "pid": status.pid,
+                    "startedAtMs": status.started_at_ms,
+                    "appVersion": status.app_version,
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.snapshot" => RpcResponse::ok(id, json!(computer.snapshot())),
+        "computer.sync" => match computer.sync_from_environment().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.degraded" => {
+            let modules: Vec<Value> = computer
+                .degraded_modules()
+                .into_iter()
+                .map(|m| {
+                    json!({
+                        "module": m.module,
+                        "code": m.code,
+                        "message": m.message,
+                        "recoveryAction": m.recovery_action,
+                    })
+                })
+                .collect();
+            RpcResponse::ok(id, json!({ "modules": modules }))
+        }
+        "computer.interruptionNotices" => {
+            RpcResponse::ok(id, json!({ "notices": computer.interruption_notices() }))
+        }
+        "computer.clearInterruptionNotices" => {
+            computer.clear_interruption_notices();
+            RpcResponse::ok(id, json!({ "ok": true }))
+        }
+        "computer.goOffline" => match computer.go_offline().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.goOnline" => match computer.go_online().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.removeSigo" => match computer.remove_sigo().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.retry" => match computer.retry_connection().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.activateWindow" => RpcResponse::ok(id, json!(computer.activate_window())),
+        "computer.closeWindow" => RpcResponse::ok(id, json!(computer.close_window())),
+        "core.localEnvironment" => match computer.get_local_environment().await {
+            Ok(env_info) => {
+                RpcResponse::ok(id, json!({ "id": env_info.id, "name": env_info.name }))
+            }
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.state" => match computer.get_core_state().await {
+            Ok(state) => RpcResponse::ok(
+                id,
+                json!({
+                    "current": {
+                        "source": {
+                            "kind": state.current.source.kind,
+                            "sockets": state.current.source.sockets,
+                        },
+                        "state": state.current.state,
+                        "coreIds": state.current.core_ids,
+                    },
+                    "candidates": state.candidates.into_iter().map(|c| json!({
+                        "socket": c.socket,
+                        "state": c.state,
+                        "coreId": c.core_id,
+                        "terminals": c.terminals,
+                    })).collect::<Vec<_>>(),
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.select" => {
+            let Some(socket) = params.get("socket").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: socket", None);
+            };
+            match computer.select_core(socket).await {
+                Ok(outcome) => RpcResponse::ok(id, json!({ "outcome": outcome.label() })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "core.log" => match computer.get_core_log().await {
+            Ok(entries) => RpcResponse::ok(
+                id,
+                json!({
+                    "entries": entries.into_iter().map(|e| json!({
+                        "atMs": e.at_ms,
+                        "kind": e.kind,
+                        "detail": e.detail,
+                        "scope": e.scope,
+                        "stage": e.stage,
+                        "code": e.code,
+                        "durationMs": e.duration_ms,
+                        "attempt": e.attempt,
+                        "generation": e.generation,
+                        "outcome": e.outcome,
+                    })).collect::<Vec<_>>(),
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.power" => {
+            let event_str = params.get("event").and_then(Value::as_str).unwrap_or("");
+            let event = match event_str {
+                "suspend" => CorePowerEvent::Suspend,
+                "resume" => CorePowerEvent::Resume,
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "event must be \"suspend\" or \"resume\"",
+                        None,
+                    );
+                }
+            };
+            let at_ms = params.get("atMs").and_then(Value::as_i64);
+            match computer.report_power(event, at_ms).await {
+                Ok(report) => RpcResponse::ok(
+                    id,
+                    json!({ "ok": report.ok, "state": report.state.label() }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "core.advanceEvent" => {
+            let kind = params.get("event").and_then(Value::as_str).unwrap_or("");
+            let core_event = match kind {
+                "disconnect" => CoreHealthEvent::CoreDisconnected {
+                    cause: CoreDisconnectCause::CoreUnreachable,
+                },
+                "tick" => CoreHealthEvent::Tick,
+                "retry" => CoreHealthEvent::RetryRequested,
+                "reachable" => CoreHealthEvent::CoreReachable,
+                "notFound" => CoreHealthEvent::CoreNotFound,
+                "directoryTimeout" => CoreHealthEvent::DirectoryTimeout,
+                "directoryRecovered" => CoreHealthEvent::DirectoryRecovered,
+                _ => {
+                    return RpcResponse::err(id, -32602, "unknown core health event", None);
+                }
+            };
+            match computer.advance_core_health_event(core_event).await {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "webview.eval" => handle_webview_eval(id, params, store),
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
         "account.signIn" => handle_account_sign_in(id, params, account).await,
@@ -432,15 +627,34 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "test.deepLink.inject" => handle_inject_deep_link(id, params, store, account).await,
-        "test.loginItem.get" => match store.snapshot() {
-            Ok(snapshot) => RpcResponse::ok(id, json!({ "openAtLogin": snapshot.open_at_login })),
-            Err(err) => rpc_shell_error(id, err),
-        },
-        "test.loginItem.set" => handle_set_login_item(id, params, store),
+        "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
+        "test.loginItem.set" => {
+            let raw = params.get("openAtLogin").cloned().unwrap_or(Value::Null);
+            match computer.set_login_item_json(&raw) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "test.quitDialog.list" => match store.with_hooks(|h| h.quit_dialogs.clone()) {
             Ok(dialogs) => RpcResponse::ok(id, json!({ "dialogs": dialogs })),
             Err(err) => rpc_shell_error(id, err),
         },
+        "test.quitDialog.setAnswer" => {
+            let answer = match params.get("answer") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s == "quit" || s == "cancel" => Some(s.clone()),
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "answer must be \"quit\", \"cancel\", or null",
+                        None,
+                    );
+                }
+            };
+            computer.menu_bar().set_default_quit_answer(answer);
+            RpcResponse::ok(id, json!({ "ok": true }))
+        }
         "test.quitDialog.answer" => handle_answer_quit_dialog(id, params, store),
         "test.confirmDialog.list" => {
             RpcResponse::ok(id, json!({ "dialogs": account.confirmation().records() }))
@@ -451,7 +665,7 @@ async fn dispatch_method(
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "test.tray.click" => handle_tray_click(id, params, store, updater, tracker),
+        "test.tray.click" => handle_tray_click(id, params, store, updater, computer, tracker).await,
         "test.motion.setReduced" => handle_set_reduced_motion(id, params, store),
         "updater.snapshot" => match updater.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -485,8 +699,29 @@ async fn dispatch_method(
             Err(err) => rpc_updater_error(id, err),
         },
         "app.quit" => {
-            store.request_app_quit();
-            RpcResponse::ok(id, json!({ "ok": true }))
+            let force = params.get("force").and_then(Value::as_bool).unwrap_or(true);
+            match computer.request_quit(force).await {
+                Ok(QuitOutcome::Proceed {
+                    stop_managed_daemon,
+                }) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "ok": true,
+                        "quit": true,
+                        "stopManagedDaemon": stop_managed_daemon,
+                    }),
+                ),
+                Ok(QuitOutcome::Cancelled { dialog_id, message }) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "ok": true,
+                        "quit": false,
+                        "dialogId": dialog_id,
+                        "message": message,
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
         }
         other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
     }
@@ -752,16 +987,6 @@ fn handle_answer_confirm_dialog(
     }
 }
 
-fn handle_set_login_item(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
-    let Some(open_at_login) = params.get("openAtLogin").and_then(Value::as_bool) else {
-        return RpcResponse::err(id, -32602, "missing boolean param: openAtLogin", None);
-    };
-    match store.dispatch(ShellIntent::SetLoginItem { open_at_login }) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "openAtLogin": snapshot.open_at_login })),
-        Err(err) => rpc_shell_error(id, err),
-    }
-}
-
 fn handle_answer_quit_dialog(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
     let Some(answer) = params.get("answer").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: answer", None);
@@ -792,11 +1017,12 @@ fn handle_answer_quit_dialog(id: Value, params: Value, store: &ShellStore) -> Rp
     }
 }
 
-fn handle_tray_click(
+async fn handle_tray_click(
     id: Value,
     params: Value,
     store: &ShellStore,
     updater: &UpdaterStore,
+    computer: &ComputerController,
     tracker: &tokio_util::task::TaskTracker,
 ) -> RpcResponse {
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
@@ -819,6 +1045,28 @@ fn handle_tray_click(
                 }));
             }
         }
+    }
+    if matches!(
+        item_id,
+        "Open Sigo"
+            | "open-sigo"
+            | "Go offline"
+            | "go-offline"
+            | "Go online"
+            | "go-online"
+            | "Quit Sigo"
+            | "quit-sigo"
+    ) {
+        return match computer.click_tray_item(item_id).await {
+            Ok(tray) => match store.snapshot() {
+                Ok(snapshot) => RpcResponse::ok(
+                    id,
+                    json!({ "ok": true, "snapshot": snapshot, "tray": tray }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            },
+            Err(err) => rpc_shell_error(id, err),
+        };
     }
     match store.dispatch(ShellIntent::TriggerTrayItem {
         id: item_id.to_owned(),
@@ -1035,6 +1283,8 @@ mod tests {
             },
             store.clone(),
         );
+        let computer =
+            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
         start_on_socket(
             &runtime,
@@ -1042,6 +1292,7 @@ mod tests {
             workbench,
             account,
             updater,
+            computer,
             socket.clone(),
             Some(String::from("test-secret")),
         )

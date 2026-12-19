@@ -105,6 +105,46 @@ export interface SigoUpdaterModule {
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
 }
 
+export interface ComputerSnapshot {
+  readonly servicePhase: string;
+  readonly daemonHolder: string;
+  readonly daemonPid: number;
+  readonly transportBannerVisible: boolean;
+  readonly plannedRestartInFlight: boolean;
+  readonly corePhase: string;
+  readonly coreSocket: string;
+  readonly coreSourceKind: string;
+  readonly coreCount: number;
+  readonly directoryFreshness: string;
+  readonly powerState: string;
+  readonly inputAllowed: boolean;
+  readonly startupFailureVersion: string;
+  readonly startupFailureCode: string;
+  readonly startupFailureMessage: string;
+  readonly startupFailureCount: number;
+  readonly startupFailureAtMs: number;
+  readonly degradedCount: number;
+  readonly degradedSummary: string;
+  readonly openAtLogin: boolean;
+  readonly loginItemPolicy: string;
+  readonly startedHidden: boolean;
+  readonly windowOpen: boolean;
+  readonly trayStatus: string;
+  readonly directoryEventCount: number;
+  readonly revision: number;
+}
+
+export interface SigoComputerModule {
+  snapshot(): Promise<Accessor<ComputerSnapshot>>;
+  retry(): Promise<ComputerSnapshot>;
+  goOffline(): Promise<ComputerSnapshot>;
+  goOnline(): Promise<ComputerSnapshot>;
+  removeSigo(): Promise<ComputerSnapshot>;
+  setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  selectCore(socket: string): Promise<ComputerSnapshot>;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoAccount: SigoAccountModule;
 export const SigoUpdater: SigoUpdaterModule;
+export const SigoComputer: SigoComputerModule;
