@@ -1,0 +1,440 @@
+//! `WKScriptMessageHandler`, `WKNavigationDelegate`, and `WKUIDelegate` for `sigo.webview`
+//! (ADR-0087 §5, SIGO-1059).
+//!
+//! Security invariants:
+//! - Every `WKScriptMessage` MUST pass `policy::is_trusted_bridge_origin` (main frame + trusted
+//!   origin). Messages from sandboxed Explainer iframes or foreign origins are logged and dropped.
+//! - Main-frame and `target=_blank` navigations outside the configured origin are cancelled;
+//!   `http`/`https` URLs route to the external browser handler, while `file://`, `javascript:`,
+//!   `sigo://`, and `data:` are unconditionally rejected.
+//! - JS dialogs (`alert`/`confirm`/`prompt`) and file pickers (`NSOpenPanel`) work natively and
+//!   auto-resolve cleanly when the automation seam is active so tests never hang on modal sheets.
+
+use std::cell::RefCell;
+
+use block2::Block;
+use nsh_platform_macos::ComponentContext;
+use nsh_platform_macos::objc2::rc::{Allocated, Retained};
+use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
+use nsh_platform_macos::objc2_foundation::{
+    NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string,
+};
+
+use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
+use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
+
+pub(crate) struct DelegateIvars {
+    cx: ComponentContext,
+    origin_mode: RefCell<WebOriginMode>,
+    auto_dialog: bool,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DelegateIvars]
+    #[name = "SigoProdWebDelegate"]
+    pub(crate) struct SigoWebDelegate;
+
+    unsafe impl NSObjectProtocol for SigoWebDelegate {}
+
+    impl SigoWebDelegate {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn did_receive_script_message(&self, _controller: &AnyObject, message: &AnyObject) {
+            // SAFETY: Standard WebKit WKScriptMessage properties on the main thread.
+            let (msg_name, is_main, protocol, host, port, body_str) = unsafe {
+                let name_ns: Retained<NSString> = msg_send![message, name];
+                let frame_info: Retained<AnyObject> = msg_send![message, frameInfo];
+                let is_main: Bool = msg_send![&frame_info, isMainFrame];
+                let origin: Retained<AnyObject> = msg_send![&frame_info, securityOrigin];
+                let protocol: Retained<NSString> = msg_send![&origin, protocol];
+                let host: Retained<NSString> = msg_send![&origin, host];
+                let port: isize = msg_send![&origin, port];
+                let body: Option<Retained<AnyObject>> = msg_send![message, body];
+                let body_str = body
+                    .map(|b| {
+                        let desc: Retained<NSString> = msg_send![&b, description];
+                        desc.to_string()
+                    })
+                    .unwrap_or_default();
+                (
+                    name_ns.to_string(),
+                    is_main.as_bool(),
+                    protocol.to_string(),
+                    host.to_string(),
+                    port,
+                    body_str,
+                )
+            };
+
+            let mode = self.ivars().origin_mode.borrow().clone();
+            if !policy::is_trusted_bridge_origin(is_main, &protocol, &host, port, &mode) {
+                let origin_desc = format!("{protocol}://{host}:{port}");
+                tracing::warn!(
+                    handler = %msg_name,
+                    is_main,
+                    origin = %origin_desc,
+                    "dropped untrusted WKScriptMessage (possible sandboxed iframe or foreign origin)"
+                );
+                if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                    web_surface.record_blocked_bridge(&origin_desc);
+                }
+                return;
+            }
+
+            if msg_name == BRIDGE_HANDLER_NAME
+                && let Ok((spawner, web_surface)) = crate::web_surface_handles()
+            {
+                web_surface.handle_incoming_bridge_frame_b64(&spawner, body_str);
+            }
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy_for_navigation(
+            &self,
+            _web: &AnyObject,
+            action: &AnyObject,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            // SAFETY: Standard WebKit WKNavigationAction properties on the main thread.
+            let (is_main, is_new_window, url) = unsafe {
+                let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+                let is_new_window = frame.is_none();
+                let is_main = frame.is_none_or(|f| {
+                    let b: Bool = msg_send![&*f, isMainFrame];
+                    b.as_bool()
+                });
+                let request: Retained<AnyObject> = msg_send![action, request];
+                let ns_url: Option<Retained<NSURL>> = msg_send![&request, URL];
+                let url = ns_url
+                    .and_then(|u| u.absoluteString())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                (is_main, is_new_window, url)
+            };
+
+            let mode = self.ivars().origin_mode.borrow().clone();
+            match policy::classify_navigation(&url, is_main, is_new_window, &mode) {
+                NavigationDecision::Allow => {
+                    decide.call((1,));
+                }
+                NavigationDecision::CancelAndOpenExternal => {
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        let _ = web_surface.handle_external_navigation(&url);
+                    }
+                    decide.call((0,));
+                }
+                NavigationDecision::Cancel => {
+                    tracing::warn!(url = %url, is_main, "blocked disallowed WKWebView navigation");
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        web_surface.record_blocked_navigation(&url);
+                    }
+                    decide.call((0,));
+                }
+            }
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn did_start_provisional(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            let url = web_url_string(web);
+            self.ivars()
+                .cx
+                .emit("loadStart", serde_json::json!({ "url": url }));
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish_navigation(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            let url = web_url_string(web);
+            let title = web_title_string(web);
+            if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                web_surface.on_navigation_finished(&url, &title);
+            }
+            self.ivars()
+                .cx
+                .emit("load", serde_json::json!({ "url": url, "title": title }));
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail_navigation(
+            &self,
+            _web: &AnyObject,
+            _navigation: Option<&AnyObject>,
+            error: &AnyObject,
+        ) {
+            self.emit_nav_error(error);
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional(
+            &self,
+            _web: &AnyObject,
+            _navigation: Option<&AnyObject>,
+            error: &AnyObject,
+        ) {
+            self.emit_nav_error(error);
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn content_process_terminated(&self, _web: &AnyObject) {
+            tracing::error!("WKWebView WebContent process terminated");
+            if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                web_surface.on_content_process_terminated();
+            }
+            self.ivars().cx.emit(
+                "error",
+                serde_json::json!({
+                    "code": "WEBVIEW_TERMINATED",
+                    "message": "The WebKit content process terminated",
+                }),
+            );
+        }
+
+        #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn create_web_view_for_popup(
+            &self,
+            web: &AnyObject,
+            _config: &AnyObject,
+            action: &AnyObject,
+            _features: &AnyObject,
+        ) -> *mut AnyObject {
+            // SAFETY: WKNavigationAction.request.URL on the main thread.
+            let url = unsafe {
+                let request: Retained<AnyObject> = msg_send![action, request];
+                let ns_url: Option<Retained<NSURL>> = msg_send![&request, URL];
+                ns_url
+                    .and_then(|u| u.absoluteString())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default()
+            };
+            let mode = self.ivars().origin_mode.borrow().clone();
+            match policy::classify_navigation(&url, true, true, &mode) {
+                NavigationDecision::Allow => {
+                    if let (Some(ns_url), Some(req_cls)) = (
+                        NSURL::URLWithString(&NSString::from_str(&url)),
+                        AnyClass::get(c"NSURLRequest"),
+                    ) {
+                        // SAFETY: Load trusted same-origin popup in-place in the single WKWebView.
+                        unsafe {
+                            let req: Retained<AnyObject> =
+                                msg_send![req_cls, requestWithURL: &*ns_url];
+                            let _: Option<Retained<AnyObject>> = msg_send![web, loadRequest: &*req];
+                        }
+                    }
+                }
+                NavigationDecision::CancelAndOpenExternal => {
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        let _ = web_surface.handle_external_navigation(&url);
+                    }
+                }
+                NavigationDecision::Cancel => {
+                    tracing::warn!(url = %url, "blocked disallowed WKWebView target=_blank popup");
+                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
+                        web_surface.record_blocked_navigation(&url);
+                    }
+                }
+            }
+            std::ptr::null_mut()
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn run_js_alert(
+            &self,
+            _web: &AnyObject,
+            message: &NSString,
+            _frame: &AnyObject,
+            complete: &Block<dyn Fn()>,
+        ) {
+            let msg = message.to_string();
+            if !self.ivars().auto_dialog {
+                show_ns_alert(&msg, false, None);
+            }
+            complete.call(());
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn run_js_confirm(
+            &self,
+            _web: &AnyObject,
+            message: &NSString,
+            _frame: &AnyObject,
+            complete: &Block<dyn Fn(Bool)>,
+        ) {
+            let msg = message.to_string();
+            let accepted = if self.ivars().auto_dialog {
+                true
+            } else {
+                show_ns_alert(&msg, true, None).0
+            };
+            complete.call((Bool::new(accepted),));
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn run_js_prompt(
+            &self,
+            _web: &AnyObject,
+            prompt: &NSString,
+            default_text: Option<&NSString>,
+            _frame: &AnyObject,
+            complete: &Block<dyn Fn(*mut NSString)>,
+        ) {
+            let msg = prompt.to_string();
+            let default_str = default_text.map(|s| s.to_string()).unwrap_or_default();
+            if self.ivars().auto_dialog {
+                let reply = NSString::from_str(&default_str);
+                complete.call((Retained::as_ptr(&reply).cast_mut(),));
+                return;
+            }
+            let (accepted, text) = show_ns_alert(&msg, true, Some(&default_str));
+            if accepted {
+                let reply = NSString::from_str(&text.unwrap_or_default());
+                complete.call((Retained::as_ptr(&reply).cast_mut(),));
+            } else {
+                complete.call((std::ptr::null_mut(),));
+            }
+        }
+
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn run_open_panel(
+            &self,
+            _web: &AnyObject,
+            params: &AnyObject,
+            _frame: &AnyObject,
+            complete: &Block<dyn Fn(*mut NSArray<NSURL>)>,
+        ) {
+            if self.ivars().auto_dialog {
+                complete.call((std::ptr::null_mut(),));
+                return;
+            }
+            let Some(panel_cls) = AnyClass::get(c"NSOpenPanel") else {
+                complete.call((std::ptr::null_mut(),));
+                return;
+            };
+            // SAFETY: Standard AppKit NSOpenPanel modal on the main thread.
+            unsafe {
+                let allows_multiple: Bool = msg_send![params, allowsMultipleSelection];
+                let allows_dirs: Bool = msg_send![params, allowsDirectories];
+                let panel: Retained<AnyObject> = msg_send![panel_cls, openPanel];
+                let _: () = msg_send![&panel, setCanChooseFiles: Bool::YES];
+                let _: () = msg_send![&panel, setCanChooseDirectories: allows_dirs];
+                let _: () = msg_send![&panel, setAllowsMultipleSelection: allows_multiple];
+                // NSModalResponseOK = 1.
+                let response: isize = msg_send![&panel, runModal];
+                if response == 1 {
+                    let urls: Retained<NSArray<NSURL>> = msg_send![&panel, URLs];
+                    complete.call((Retained::as_ptr(&urls).cast_mut(),));
+                } else {
+                    complete.call((std::ptr::null_mut(),));
+                }
+            }
+        }
+    }
+);
+
+impl SigoWebDelegate {
+    pub(crate) fn new(
+        mtm: MainThreadMarker,
+        cx: ComponentContext,
+        origin_mode: WebOriginMode,
+    ) -> Retained<Self> {
+        let auto_dialog = {
+            #[cfg(feature = "automation")]
+            {
+                std::env::var_os("SIGO_AUTOMATION_SOCKET").is_some()
+            }
+            #[cfg(not(feature = "automation"))]
+            {
+                false
+            }
+        };
+        let this = Self::alloc(mtm).set_ivars(DelegateIvars {
+            cx,
+            origin_mode: RefCell::new(origin_mode),
+            auto_dialog,
+        });
+        // SAFETY: NSObject designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn emit_nav_error(&self, error: &AnyObject) {
+        // SAFETY: NSError domain, code, and localizedDescription on main thread.
+        let (domain, code, message) = unsafe {
+            let domain: Retained<NSString> = msg_send![error, domain];
+            let code: isize = msg_send![error, code];
+            let message: Retained<NSString> = msg_send![error, localizedDescription];
+            (domain.to_string(), code, message.to_string())
+        };
+        // Ignore deliberate navigation cancellations (-999 NSURLErrorCancelled, 102 WebKit frame load interrupted).
+        if (domain == "NSURLErrorDomain" && code == -999)
+            || (domain == "WebKitErrorDomain" && code == 102)
+        {
+            return;
+        }
+        tracing::warn!(domain = %domain, code, message = %message, "WKWebView navigation failed");
+        self.ivars().cx.emit(
+            "error",
+            serde_json::json!({
+                "domain": domain,
+                "code": code.to_string(),
+                "message": message,
+            }),
+        );
+    }
+}
+
+fn show_ns_alert(
+    message: &str,
+    has_cancel: bool,
+    prompt_default: Option<&str>,
+) -> (bool, Option<String>) {
+    let Some(alert_cls) = AnyClass::get(c"NSAlert") else {
+        return (false, None);
+    };
+    // SAFETY: Standard AppKit NSAlert modal on the main thread.
+    unsafe {
+        let alert: Retained<AnyObject> = msg_send![alert_cls, new];
+        let _: () = msg_send![&alert, setMessageText: &*NSString::from_str(message)];
+        let _: Option<Retained<AnyObject>> =
+            msg_send![&alert, addButtonWithTitle: ns_string!("OK")];
+        if has_cancel {
+            let _: Option<Retained<AnyObject>> =
+                msg_send![&alert, addButtonWithTitle: ns_string!("Cancel")];
+        }
+        let field: Option<Retained<AnyObject>> = if let Some(def) = prompt_default {
+            AnyClass::get(c"NSTextField").map(|tf_cls| {
+                let alloc: Allocated<AnyObject> = msg_send![tf_cls, alloc];
+                let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(260.0, 24.0));
+                let tf: Retained<AnyObject> = msg_send![alloc, initWithFrame: rect];
+                let _: () = msg_send![&tf, setStringValue: &*NSString::from_str(def)];
+                let _: () = msg_send![&alert, setAccessoryView: &*tf];
+                tf
+            })
+        } else {
+            None
+        };
+        // NSAlertFirstButtonReturn = 1000.
+        let response: isize = msg_send![&alert, runModal];
+        let accepted = response == 1000;
+        let text = field.map(|tf| {
+            let s: Retained<NSString> = msg_send![&tf, stringValue];
+            s.to_string()
+        });
+        (accepted, text)
+    }
+}
+
+fn web_url_string(web: &AnyObject) -> String {
+    // SAFETY: WKWebView.URL on main thread.
+    let url: Option<Retained<NSURL>> = unsafe { msg_send![web, URL] };
+    url.and_then(|u| u.absoluteString())
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
+fn web_title_string(web: &AnyObject) -> String {
+    // SAFETY: WKWebView.title on main thread.
+    let title: Option<Retained<NSString>> = unsafe { msg_send![web, title] };
+    title.map(|t| t.to_string()).unwrap_or_default()
+}

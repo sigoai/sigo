@@ -179,7 +179,9 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
         await page.goto(catalog.href);
         const computer = page.locator(`a[href^="/computers/${id}"]`).first();
         await computer.click();
-        await expect(page.locator('[data-scene-space="probe-space"]').first()).toBeVisible({
+        await expect(
+          page.locator('[data-slot="computer-surface"][data-connected="true"]'),
+        ).toBeVisible({
           timeout: 30_000,
         });
         const explainerUrl = new URL(catalog);

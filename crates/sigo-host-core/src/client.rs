@@ -986,6 +986,16 @@ impl LocalDaemonClient {
     /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records
     /// (`InteractiveTerminal` priority, compression strictly disabled per ADR-0072).
     pub fn open_terminal_records_stream(&self) -> Result<MuxStream, LocalClientError> {
+        self.open_terminal_records_stream_with_priority(StreamPriority::InteractiveTerminal)
+    }
+
+    /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records using an
+    /// explicit mux lane priority (`InteractiveTerminal` for the focused pane, `BackgroundTerminal`
+    /// for unfocused panes per ADR-0087 Gate 7).
+    pub fn open_terminal_records_stream_with_priority(
+        &self,
+        priority: StreamPriority,
+    ) -> Result<MuxStream, LocalClientError> {
         let header = OpenHeader {
             method: METHOD_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
@@ -993,10 +1003,17 @@ impl LocalDaemonClient {
         };
         self.session
             .open_stream(
-                StreamOptions::new(StreamPriority::InteractiveTerminal)
+                StreamOptions::new(priority)
                     .with_compressible(false)
                     .with_metadata(encode_open_header(&header)),
             )
+            .map_err(|err| LocalClientError::Rpc(err.to_string()))
+    }
+
+    /// Opens a raw policy-approved mux stream on the local Host daemon Unix socket session.
+    pub fn open_raw_stream(&self, options: StreamOptions) -> Result<MuxStream, LocalClientError> {
+        self.session
+            .open_stream(options)
             .map_err(|err| LocalClientError::Rpc(err.to_string()))
     }
 

@@ -9,11 +9,9 @@
 
 mod actor;
 mod attach;
-mod carrier;
 mod config;
 mod error;
 mod initiator;
-mod noise;
 mod operations;
 mod peer;
 mod pool;

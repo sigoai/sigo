@@ -145,10 +145,3 @@ test("StatusPicker status menu, bulk status change, and Status category filter",
 }) => {
   await verifyTaskStatuses(browser, "web");
 });
-
-test("StatusPicker status menu, bulk status change, and Status category filter in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  await verifyTaskStatuses(browser, "desktop");
-});

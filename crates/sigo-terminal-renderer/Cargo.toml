@@ -1,0 +1,25 @@
+[package]
+name = "sigo-terminal-renderer"
+description = "Sigo native wgpu terminal renderer for macOS Metal surfaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+bytemuck = { workspace = true }
+# Font stack (SIGO-184): rustybuzz for shaping (ligatures, combining marks), swash for rasterization (grayscale coverage, color bitmap/COLR glyphs).
+rustybuzz = { workspace = true }
+swash = { workspace = true }
+# Tables queried per cell per frame (font resolution, atlas, shaping cache) use FxHash: several times faster than default SipHash, and keys are not attacker-controlled.
+rustc-hash = { workspace = true }
+# Terminal column widths for IME preedit layout and wide-character wrapping.
+unicode-width = { workspace = true }
+# Metal backend on Apple platforms (native target, ADR-0087).
+wgpu = { workspace = true }
+
+[lints]
+workspace = true

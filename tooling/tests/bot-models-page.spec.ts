@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-805: Settings > Models (DeskModels) + Manage / Replace key / Check again / Disconnect
@@ -16,6 +16,7 @@ test.describe("Settings > Models: manage, replace key, check again, and disconne
   test.setTimeout(90_000);
 
   test("replaces an Anthropic key and disconnects it by switching its Bot to a replacement model", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-models-page-e2e-");
@@ -35,14 +36,15 @@ test.describe("Settings > Models: manage, replace key, check again, and disconne
 
     const core = await startCore(join(root, "core"), "models-page-e2e");
     let fakeAnthropic: FakeModelProvider | undefined;
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       fakeAnthropic = await startFakeModelProvider({
         validApiKeys: [firstKey],
         replyText: ({ model }) => `Reply from ${model}`,
       });
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         env: {

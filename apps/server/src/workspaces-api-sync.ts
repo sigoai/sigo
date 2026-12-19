@@ -3,7 +3,7 @@ import { WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
 import {
-  authenticateAccountSyncToken,
+  bearerAuthRequest,
   isAllowedAccountSyncOrigin,
   readBearerToken,
   readWebSocketCredential,
@@ -46,7 +46,7 @@ export async function handleWorkspaceSyncApi(
     }
     const token = readWebSocketCredential(request, WORKSPACE_SYNC_PROTOCOL);
     if (!token) return new Response(null, { status: 401 });
-    const accountId = await authenticateAccountSyncToken(accounts, token);
+    const accountId = (await accounts.authenticate(bearerAuthRequest(token)))?.accountId;
     if (!accountId) return new Response(null, { status: 401 });
 
     // Non-members and deleted/nonexistent Workspaces get the exact same 404 response without instantiating a DO.
@@ -73,7 +73,9 @@ export async function handleWorkspaceSyncApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  const accountId = token
+    ? (await accounts.authenticate(bearerAuthRequest(token)))?.accountId
+    : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }

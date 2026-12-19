@@ -1,0 +1,270 @@
+import { generatePersonalAccessToken } from "@sigo/accounts/contract";
+import {
+  AccountTokenStatus,
+  decodeWebToNative,
+  DESKTOP_BRIDGE_GLOBAL_KEY,
+  encodeNativeToWeb,
+  SensitiveActionErrorCode,
+  type DesktopBridgeTransport,
+  type NativeToWebInit,
+  type WebToNative,
+} from "@sigo/desktop-bridge";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { isRedirect, type ParsedLocation } from "@tanstack/react-router";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import { readAccountBearerToken, readAccountSession, signOut } from "../account/account-api.ts";
+import { requireAccount } from "../account/account-session.ts";
+import { enforceShell } from "../environment/shell-guard.ts";
+import { createDesktopHost, type DesktopHost } from "./desktop-host.ts";
+
+const SERVICE = new URL("https://api.sigo.test");
+
+function createFakeTransport(serviceOrigin: string = SERVICE.origin) {
+  const sent: WebToNative[] = [];
+  const listeners = new Set<(bytes: Uint8Array) => void>();
+  const transport: DesktopBridgeTransport = {
+    host: "desktop",
+    serviceOrigin,
+    send(bytes) {
+      sent.push(decodeWebToNative(bytes));
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  const deliver = (msg: NativeToWebInit) => {
+    const encoded = encodeNativeToWeb(msg);
+    for (const listener of listeners) listener(encoded);
+  };
+  return { transport, sent, deliver };
+}
+
+function fakeLocation(pathname = "/"): ParsedLocation {
+  return {
+    pathname,
+    search: {},
+    searchStr: "",
+    hash: "",
+    href: pathname,
+    state: {},
+    maskedLocation: undefined,
+    external: false,
+    publicHref: pathname,
+  } as unknown as ParsedLocation;
+}
+
+describe("DesktopHost (host: desktop mode)", () => {
+  const hostsToDispose: DesktopHost[] = [];
+
+  afterEach(() => {
+    for (const host of hostsToDispose.splice(0)) host.dispose();
+    delete (window as unknown as Record<string, unknown>)[DESKTOP_BRIDGE_GLOBAL_KEY];
+    vi.restoreAllMocks();
+  });
+
+  test("never reads or writes localStorage token keys and requests native sign-in without redirecting to /login", async () => {
+    const { transport, sent, deliver } = createFakeTransport();
+    (window as unknown as Record<string, unknown>)[DESKTOP_BRIDGE_GLOBAL_KEY] = transport;
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+
+    const getSpy = vi.spyOn(Storage.prototype, "getItem");
+    const setSpy = vi.spyOn(Storage.prototype, "setItem");
+    const removeSpy = vi.spyOn(Storage.prototype, "removeItem");
+
+    expect(readAccountBearerToken(SERVICE)).toBeUndefined();
+
+    const queryClient = createTestQueryClient();
+    const guardPromise = requireAccount({
+      queryClient,
+      service: SERVICE,
+      location: fakeLocation("/"),
+      desktopHost,
+    });
+
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.payload.case).toBe("requestAccountToken");
+    deliver({
+      requestId: sent[0]?.requestId ?? "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.SIGNED_OUT,
+          serviceOrigin: SERVICE.origin,
+          token: "",
+          expiresAtMs: 0n,
+          accountId: "",
+        },
+      },
+    });
+
+    await expect(guardPromise).resolves.toBeUndefined();
+    expect(sent.some((msg) => msg.payload.case === "requestNativeSignIn")).toBe(true);
+
+    // Zero token localStorage touches (sigo-account:*).
+    const tokenKeyCalls = [
+      ...getSpy.mock.calls.map(([key]) => key),
+      ...setSpy.mock.calls.map(([key]) => key),
+      ...removeSpy.mock.calls.map(([key]) => key),
+    ].filter((key) => typeof key === "string" && key.startsWith("sigo-account:"));
+    expect(tokenKeyCalls).toEqual([]);
+  });
+
+  test("enforceShell redirects /login away to / and requests native sign-in", () => {
+    const { transport, sent } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+
+    let thrown: unknown;
+    try {
+      enforceShell({ desktopHost }, { requestSignIn: true });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(isRedirect(thrown)).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload.case).toBe("requestNativeSignIn");
+  });
+
+  test("reads session with bridged JWT, retries idempotent GET on 401 with forced refresh, and signs out over bridge", async () => {
+    const { transport, sent, deliver } = createFakeTransport();
+    (window as unknown as Record<string, unknown>)[DESKTOP_BRIDGE_GLOBAL_KEY] = transport;
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+
+    const seenAuthHeaders: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const auth = req.headers.get("Authorization") ?? "";
+      seenAuthHeaders.push(auth);
+      if (req.url.endsWith("/api/auth/get-session")) {
+        return new Response(
+          JSON.stringify({
+            user: { id: "acct-1", name: "Ada", email: "ada@example.test", image: null },
+            session: { expiresAt: new Date(Date.now() + 60_000).toISOString() },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (auth === "Bearer jwt-stale") {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const sessionPromise = readAccountSession(SERVICE, undefined, desktopHost);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    deliver({
+      requestId: sent[0]?.requestId ?? "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.AUTHENTICATED,
+          serviceOrigin: SERVICE.origin,
+          token: "jwt-stale",
+          expiresAtMs: BigInt(Date.now() + 60_000),
+          accountId: "acct-1",
+        },
+      },
+    });
+    const session = await sessionPromise;
+    expect(session?.user.id).toBe("acct-1");
+
+    const authFetch = desktopHost.authenticatedFetch(SERVICE);
+    const dataPromise = authFetch(new Request(`${SERVICE.origin}/v1/workspaces`));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.payload).toEqual({
+      case: "requestAccountToken",
+      value: expect.objectContaining({ forceRefresh: true }),
+    });
+    deliver({
+      requestId: sent[1]?.requestId ?? "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.AUTHENTICATED,
+          serviceOrigin: SERVICE.origin,
+          token: "jwt-fresh",
+          expiresAtMs: BigInt(Date.now() + 900_000),
+          accountId: "acct-1",
+        },
+      },
+    });
+
+    const response = await dataPromise;
+    expect(response.status).toBe(200);
+    expect(seenAuthHeaders).toEqual(["Bearer jwt-stale", "Bearer jwt-stale", "Bearer jwt-fresh"]);
+
+    await signOut(SERVICE, desktopHost);
+    expect(sent.at(-1)?.payload.case).toBe("requestSignOut");
+    expect(desktopHost.getSnapshot().status).toBe("signed_out");
+  });
+
+  test("dispatches PAT creation intent over bridge and validates returned token", async () => {
+    const { transport, sent, deliver } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+
+    const token = generatePersonalAccessToken();
+    const createPromise = desktopHost.createPersonalAccessToken(
+      { name: "Desktop CI", expiresInDays: 90 },
+      SERVICE.origin,
+    );
+    expect(sent).toHaveLength(1);
+    const req = sent[0]!;
+    deliver({
+      requestId: req.requestId,
+      payload: {
+        case: "sensitiveAccountAction",
+        value: {
+          outcome: {
+            case: "createdPersonalAccessToken",
+            value: {
+              id: "pat-1",
+              name: "Desktop CI",
+              displayPrefix: token.slice(0, 13),
+              expiresAtMs: BigInt(Date.now() + 90 * 86_400_000),
+              createdAtMs: BigInt(Date.now()),
+              token,
+            },
+          },
+        },
+      },
+    });
+    const created = await createPromise;
+    expect(created.token).toBe(token);
+    expect(created.name).toBe("Desktop CI");
+
+    const failedPromise = desktopHost.createPersonalAccessToken(
+      { name: "Cancelled", expiresInDays: null },
+      SERVICE.origin,
+    );
+    const req2 = sent[1]!;
+    deliver({
+      requestId: req2.requestId,
+      payload: {
+        case: "sensitiveAccountAction",
+        value: {
+          outcome: {
+            case: "error",
+            value: {
+              code: SensitiveActionErrorCode.CANCELLED,
+              message: "Cancelled",
+              httpStatus: 0,
+            },
+          },
+        },
+      },
+    });
+    await expect(failedPromise).rejects.toMatchObject({
+      code: SensitiveActionErrorCode.CANCELLED,
+    });
+  });
+});

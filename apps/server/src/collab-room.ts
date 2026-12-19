@@ -12,7 +12,7 @@ import {
 } from "@sigo/collab/schema";
 
 import {
-  authenticateAccountSyncToken,
+  bearerAuthRequest,
   isAllowedAccountSyncOrigin,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
@@ -54,7 +54,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     if (!token) return null;
 
     const accounts = createAccountService(openDatabase(this.roomEnv.DB), config);
-    return (await authenticateAccountSyncToken(accounts, token)) ?? null;
+    return (await accounts.authenticate(bearerAuthRequest(token)))?.accountId ?? null;
   }
 
   protected override async admitMember(

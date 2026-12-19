@@ -1,5 +1,7 @@
 import {
   accountAcceptsRegistration,
+  authenticateForPolicy,
+  SESSION_OR_PAT_CREDENTIAL,
   type AccountService,
   type RateLimitRule,
 } from "@sigo/accounts/server";
@@ -134,8 +136,13 @@ export async function handleAccountPushDeviceRequest(
   if (request.method !== "PUT" && request.method !== "DELETE") {
     return new Response(null, { status: 405, headers });
   }
-  const accountId = await accounts.authenticate(request);
-  if (!accountId) return Response.json({ error: "session_required" }, { status: 401, headers });
+  const auth = await authenticateForPolicy(accounts, request, SESSION_OR_PAT_CREDENTIAL);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? Response.json({ error: "credential_forbidden" }, { status: 403, headers })
+      : Response.json({ error: "session_required" }, { status: 401, headers });
+  }
+  const accountId = auth.account.accountId;
   const body = await readBody(request);
   if (body === undefined) return reject("invalid_request", 413);
   return handleAccountPushDevice(

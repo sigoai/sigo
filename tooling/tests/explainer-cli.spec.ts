@@ -11,8 +11,9 @@ import {
   ExplainerPublicationService,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { startCore } from "./core-fixture.ts";
 import { runHostDaemon, startSigoCapture } from "./host-daemon-fixture.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 
@@ -22,6 +23,7 @@ test("publishes from the CLI into the open private list and follows the returned
   const site = await startAccountSite({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
   const root = mkdtempSync("/tmp/sigo-explainer-cli-");
   const state = join(root, "state");
+  const core = await startCore(join(root, "core"), "explainer-cli");
   const env = {
     PATH: process.env.PATH,
     ...(process.platform === "darwin" ? { HOME: process.env.HOME } : { HOME: root }),
@@ -31,12 +33,12 @@ test("publishes from the CLI into the open private list and follows the returned
     XDG_CACHE_HOME: join(root, "cache"),
     SIGO_STATE_DIR: state,
     SIGO_PORT: "0",
-    HC_SOCKET: join(root, "missing-core.sock"),
+    HC_SOCKET: core.socketPath,
     SIGO_SERVICE_ORIGIN: site.service.origin.origin,
   };
   const daemon = runHostDaemon(env, 15_000);
   try {
-    const localOrigin = await daemon.origin;
+    await daemon.origin;
     const owner = await createTestAccount(await site.service.d1());
     const ownerHeaders = { Authorization: `Bearer ${owner.sessionToken}` };
     const issued = await site.service.fetch("/api/auth/personal-access-token/create", {
@@ -80,8 +82,7 @@ test("publishes from the CLI into the open private list and follows the returned
       status: "waiting_for_owner",
     });
 
-    const cookie = await redeemProtoLocalOwnerCookie(state, localOrigin);
-    const localOwner = await connectProtoLoopbackDaemon(localOrigin, cookie);
+    const localOwner = await connectProtoLocalDaemon(state);
     try {
       const publication = ExplainerPublicationService.method;
       const consent = (await localOwner.rpc.unary(publication.getPublicationConsent, {})).pending;
@@ -142,6 +143,7 @@ test("publishes from the CLI into the open private list and follows the returned
   } finally {
     await startSigoCapture(env, ["logout", "--json"]).exit.catch(() => undefined);
     await daemon.stop();
+    await core.stop();
     await site.dispose();
     rmSync(root, { recursive: true, force: true });
   }

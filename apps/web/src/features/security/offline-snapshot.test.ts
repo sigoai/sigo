@@ -36,12 +36,6 @@ vi.mock("./offline-snapshot-db.ts", () => ({
     }
   },
 }));
-vi.mock("../files/files-snapshot-idb.ts", () => ({
-  getBrowserFilesSnapshotCache: () => ({
-    clearEnvironment: vi.fn(),
-    list: vi.fn(async () => []),
-  }),
-}));
 
 afterEach(() => {
   vi.unstubAllGlobals();

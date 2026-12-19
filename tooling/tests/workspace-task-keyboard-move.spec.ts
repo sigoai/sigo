@@ -124,9 +124,3 @@ test("Task keyboard drag and Move to menu", async ({ browser }) => {
   test.setTimeout(180_000);
   await verifyKeyboardMoves(browser, "web");
 });
-
-test("Task keyboard drag and Move to menu in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifyKeyboardMoves(browser, "desktop");
-});

@@ -11,7 +11,6 @@ import {
   Switch,
   toast,
 } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { ExplainerPublicPreviewFooter } from "./explainer-public-preview-footer.tsx";
 import { ExplainerPublicRemoval } from "./explainer-public-removal.tsx";
 import { ExplainerReviewFindings } from "./explainer-review-findings.tsx";
@@ -31,7 +30,6 @@ export function ExplainerPublicLinkRow({
   const { status, change } = publicLink;
   const [copied, setCopied] = useState(false);
   const [confirm, setConfirm] = useState<"off" | "reset" | null>(null);
-  const desktop = useDesktopBridge();
   if (!status.data) return null;
   const { link, latest, origin, removedAt } = status.data;
   if (removedAt != null)
@@ -41,7 +39,7 @@ export function ExplainerPublicLinkRow({
   async function copyLink() {
     if (!url) return;
     try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(url);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
       toast.error("Could not copy link");

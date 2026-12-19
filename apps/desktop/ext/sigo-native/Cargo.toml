@@ -1,0 +1,78 @@
+[package]
+name = "sigo-native"
+description = "Thin nshm composition root for the Sigo native Desktop app (ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
+automation = ["tokio/net", "tokio/io-util"]
+
+[dependencies]
+base64 = { workspace = true }
+nsh-core = { workspace = true }
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sigo-account-client = { workspace = true }
+sigo-conversation-client = { workspace = true }
+sigo-environment-client = { workspace = true }
+sigo-host-core = { workspace = true }
+sigo-layout-client = { workspace = true }
+sigo-layout-machine = { workspace = true }
+sigo-platform = { workspace = true, features = ["keychain"] }
+sigo-relay-initiator = { workspace = true }
+sigo-release = { workspace = true }
+sigo-service-client = { workspace = true }
+sigo-terminal-client = { workspace = true }
+sigo-terminal-renderer = { workspace = true }
+sigo-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+webpki-roots = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
+dispatch2 = { workspace = true }
+libc = { workspace = true }
+nsh-platform-macos = { workspace = true }
+objc2-core-foundation = { workspace = true, features = [
+  "std",
+  "CFAttributedString",
+  "CFCGTypes",
+  "CFString",
+] }
+objc2-core-graphics = { workspace = true, features = [
+  "std",
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGImage",
+] }
+objc2-core-text = { workspace = true, features = [
+  "std",
+  "objc2-core-graphics",
+  "CTFont",
+  "CTLine",
+  "CTStringAttributes",
+] }
+objc2-quartz-core = { workspace = true, features = [
+  "std",
+  "objc2-core-foundation",
+  "objc2-metal",
+  "CALayer",
+  "CAMetalLayer",
+  "CATransaction",
+] }

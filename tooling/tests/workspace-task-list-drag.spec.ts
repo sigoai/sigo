@@ -96,11 +96,3 @@ test("List pointer drag changes groups and shares Manual order", async ({ browse
   test.setTimeout(180_000);
   await verifyListDrag(browser, "web");
 });
-
-test("List pointer drag changes groups and shares Manual order in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifyListDrag(browser, "desktop");
-});

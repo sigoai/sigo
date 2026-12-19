@@ -17,10 +17,10 @@ import {
   botReadSnapshotAad,
 } from "@sigo/cloud-environments/contract";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
 import { canUseWebLease, loadSnapshotKey, saveSnapshotKey } from "../security/access-scopes.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
 import { leaseLive, resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
 /** Sync the environment's E2E snapshot key from an online Host daemon into local device storage. */
@@ -55,12 +55,12 @@ export interface DecryptedPresenceResult {
  * A missing key or decrypt failure keeps the envelope counts with `plaintext: null`.
  */
 export async function fetchDecryptedBotPresence(
-  workbench: Workbench,
+  workbench: EnvironmentSession,
   environmentId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<DecryptedPresenceResult | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
@@ -85,13 +85,13 @@ export async function fetchDecryptedBotPresence(
  * Used when the owning local computer is offline or the Cloud environment is `Hibernated` / quota-locked.
  */
 export async function fetchDecryptedBotReadSnapshot(
-  workbench: Workbench,
+  workbench: EnvironmentSession,
   environmentId: string,
   botId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<BotReadSnapshotPlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
@@ -105,14 +105,14 @@ export async function fetchDecryptedBotReadSnapshot(
 
 /** Fetch and decrypt a generational R2 cold-archive page with ZERO container wake. */
 export async function fetchDecryptedArchivePage(
-  workbench: Workbench,
+  workbench: EnvironmentSession,
   environmentId: string,
   botId: string,
   pageId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<BotReadArchivePagePlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),

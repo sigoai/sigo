@@ -2,11 +2,11 @@ import { runCommand } from "@sigo/commands";
 import type { MoveTaskPositionInput, TaskRow } from "@sigo/tasks/contract";
 import { use, useEffectEvent, useLayoutEffect, useState } from "react";
 
-import { WindowSceneRole } from "../workbench/window-scene.ts";
-import { WORKBENCH_COMMANDS } from "../workbench/workbench-commands.ts";
+import { WindowSceneRole } from "../shell/scene-role.ts";
 import { taskSubtreeIds } from "./task-detail-tree.ts";
 import {
   activeTaskParentCommands,
+  TASK_MOVE_COMMANDS,
   type TaskParentCommandId,
   type TaskParentCommands,
 } from "./task-move-commands.ts";
@@ -57,11 +57,8 @@ export function useTaskParentPicker({
   }, [canMutate, hasParent, sceneRole]);
 
   function run(id: TaskParentCommandId) {
-    runCommand(WORKBENCH_COMMANDS, id, {
+    runCommand(TASK_MOVE_COMMANDS, id, {
       platform: isAppleTaskKeyboard ? "macos" : "linux",
-      handler: () => undefined,
-      botsHidden: false,
-      localComputer: false,
       taskParentCommands: canMutate ? { [id]: () => handleCommand(id) } : undefined,
     });
   }

@@ -1,11 +1,10 @@
 import {
-  DESKTOP_WORKBENCH_ORIGIN,
+  DESKTOP_WEB_SURFACE_ORIGIN,
   isAllowedWebOrigin,
   MOBILE_APP_ORIGIN,
 } from "@sigo/accounts/contract";
-import type { AccountService } from "@sigo/accounts/server";
 
-// Account authentication, Origin allowlist, and WebSocket subprotocol helpers for Service sync and collaboration.
+// Origin allowlist and Bearer / WebSocket subprotocol token extraction helpers for Service sync and collaboration.
 
 const B64U_TOKEN_PREFIX = "b64u.";
 
@@ -18,7 +17,7 @@ export function isAllowedAccountSyncOrigin(
   return (
     isAllowedWebOrigin(webOrigin, origin) ||
     origin === MOBILE_APP_ORIGIN ||
-    origin === DESKTOP_WORKBENCH_ORIGIN
+    origin === DESKTOP_WEB_SURFACE_ORIGIN
   );
 }
 
@@ -65,14 +64,7 @@ export function readWebSocketCredential(
   return undefined;
 }
 
-/** Authenticates a Bearer session token or Desktop Account JWT against `AccountService`. */
-export async function authenticateAccountSyncToken(
-  accounts: AccountService,
-  token: string,
-): Promise<string | undefined> {
-  const sessionAccount = await accounts.authenticate({
-    headers: new Headers({ Authorization: `Bearer ${token}` }),
-  });
-  if (sessionAccount) return sessionAccount;
-  return accounts.verifyAccountToken(token);
+/** Wraps an extracted Bearer or WebSocket subprotocol token for the unified `AccountService.authenticate` entry. */
+export function bearerAuthRequest(token: string): Pick<Request, "headers"> {
+  return { headers: new Headers({ Authorization: `Bearer ${token}` }) };
 }

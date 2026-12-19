@@ -472,17 +472,12 @@ async function hasCanvasTextProbe(page: Page): Promise<boolean> {
 async function openWorkbenchTerminalPage(
   page: Page,
   environment: LinkedEnvironment,
-  kind: "local" | "relay",
+  _kind: "local" | "relay",
 ) {
   const screen = await captureScreen(page);
-  if (kind === "local") {
-    const href = await environment.signInLocal(page);
-    await page.goto(href, { waitUntil: "domcontentloaded", timeout: 15_000 });
-  } else {
-    await environment.signIn(page);
-    await page.goto(environment.remoteHref, { waitUntil: "domcontentloaded", timeout: 15_000 });
-    await environment.confirmDevices(page);
-  }
+  await environment.signIn(page);
+  await page.goto(environment.remoteHref, { waitUntil: "domcontentloaded", timeout: 15_000 });
+  await environment.confirmDevices(page);
   const link = page.getByRole("link", { name: "memory-probe" });
   await link.waitFor({ state: "visible", timeout: 15_000 });
   await link.click({ timeout: 15_000 });

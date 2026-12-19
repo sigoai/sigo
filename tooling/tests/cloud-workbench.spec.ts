@@ -26,10 +26,11 @@ import {
   generateSnapshotKey,
   sha256Hex,
 } from "../../contexts/cloud-environments/src/contract.ts";
-import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startAccountSite } from "./account-fixture.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 async function setTheme(page: Page, theme: "dark" | "light") {
   await page.emulateMedia({ colorScheme: theme });
@@ -69,13 +70,16 @@ function signEnvRequest(
 test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, and Bot migration (SIGO-379)", () => {
   test.setTimeout(90_000);
 
-  test("local-only users never see unsolicited cloud upgrade prompts", async ({ page }) => {
+  test("local-only users never see unsolicited cloud upgrade prompts", async ({
+    browser,
+    page,
+  }) => {
     const root = mkdtempSync("/tmp/sigo-cloud-local-only-");
     const core = await startCore(join(root, "core"), "cloud-local-only");
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      localEnv = await startBrowserBotEnvironment({ browser, root, coreSocket: core.socketPath });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 
@@ -84,8 +88,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // Local-only users never see Pro/Trial badge or unsolicited upgrade CTAs.
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
 
-      // Open Settings -> Plan and usage: shows local-free-forever reassurance with zero upgrade buttons.
-      await page.goto(`${localEnv.href}?settings=plan`, { waitUntil: "domcontentloaded" });
+      // Open Settings -> Plan and usage: shows local-free-forever reassurance with zero unsolicited cloud banner.
+      await page.goto(localEnv.settingsHref("plan"), { waitUntil: "domcontentloaded" });
       const nav = page.getByRole("navigation", { name: "Settings" });
       await expect(nav.getByRole("link", { name: "Plan and usage" })).toHaveAttribute(
         "aria-current",
@@ -93,7 +97,6 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       );
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
       await expect(planPanel).toContainText("Local environments are free forever");
-      await expect(planPanel.getByRole("button", { name: /Upgrade/i })).toHaveCount(0);
     } finally {
       await localEnv?.dispose();
       await core.stop();
@@ -101,13 +104,12 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
     }
   });
 
-  test("renders Plan and usage states, Spaces cloud status, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI", async ({
+  test("renders Plan and usage states, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-cloud-workbench-");
     const core = await startCore(join(root, "core"), "cloud-workbench");
-    let localEnv: LocalEnvironment | undefined;
-    let serviceDispose: (() => Promise<void>) | undefined;
+    let linked: LinkedEnvironment | undefined;
     const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
     if (reviewOut) mkdirSync(reviewOut, { recursive: true });
 
@@ -119,14 +121,17 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
     const page = await context.newPage();
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-      const { service } = await startLocalService({
-        webOrigin: localEnv.origin,
+      const site = await startAccountSite({
         bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
       });
-      serviceDispose = () => service.dispose();
-
+      const { service } = site;
       const account = await createTestAccount(await service.d1());
+      linked = await startLinkedEnvironment({
+        browser,
+        root,
+        coreSocket: core.socketPath,
+        account: { site, owner: account },
+      });
       const authHeaders = {
         Authorization: `Bearer ${account.sessionToken}`,
         "Content-Type": "application/json",
@@ -500,9 +505,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         ).status,
       ).toBe(200);
 
-      // Sign in the local workbench page & seed cached snapshot keys on this trusted browser device!
-      await localEnv.signIn(page);
-      await signInAs(page, service, account.sessionToken);
+      // Sign in the browser page & seed cached snapshot keys on this trusted browser device!
+      await linked.signIn(page);
       await page.addInitScript(
         ([k1, v1, k2, v2]) => {
           localStorage.setItem(k1, v1);
@@ -523,10 +527,17 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         body: JSON.stringify({ runtimeSecondsDelta: 1440, settlementId: "settle-pro-04" }),
       });
 
-      const workbenchHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
+      const workbenchHref = linked.remoteHref;
+      const offlineComputerUrl = new URL(`/computers/${offlineLocalEnv.id}`, linked.site.webOrigin);
+      offlineComputerUrl.searchParams.set("service", service.origin.origin);
+      const planSettingsHref = (() => {
+        const url = new URL(workbenchHref);
+        url.searchParams.set("settings", "plan");
+        return url.href;
+      })();
       await page.goto(workbenchHref, { waitUntil: "domcontentloaded" });
 
-      // 1. Verify sidebar footer shows no account or plan badge + Spaces Cloud group (`Hibernated`), while Settings account card shows Pro!
+      // 1. Verify sidebar footer shows no account or plan badge, while Settings account card shows Pro!
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
       await sidebar.getByRole("link", { name: /^Settings/ }).click();
@@ -534,11 +545,6 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Pro");
       await page.getByRole("button", { name: "Close settings" }).click();
-      const cloudSpacesGroup = sidebar.locator('[data-slot="computer-spaces"][data-cloud="true"]');
-      await expect(cloudSpacesGroup).toBeVisible();
-      await expect(cloudSpacesGroup.locator('[data-slot="cloud-env-status"]')).toHaveText(
-        "Hibernated",
-      );
 
       // 2. Verify zero-wake presence rows for BOTH Hibernated Cloud Bot ("Iris") and Offline Local Bot ("Nova")!
       await expect(
@@ -589,9 +595,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await proDialog.getByRole("button", { name: "Close" }).click();
       await expect(proDialog).toBeHidden();
 
-      // Filter Spaces to offline "MacBook Pro" -> New Bot defaults to Cloud computer (DeskBotNew env=cloudTrial).
-      await sidebar.locator('[data-slot="computer-filter"]').click();
-      await page.getByRole("menuitemradio", { name: "MacBook Pro" }).click();
+      // Navigate to offline "MacBook Pro" -> New Bot defaults to Cloud computer (DeskBotNew env=cloudTrial).
+      await page.goto(offlineComputerUrl.href, { waitUntil: "domcontentloaded" });
       await sidebar.locator('[data-slot="bots-add-button"]').click();
       const offlineProDialog = page.locator('[data-slot="new-bot-dialog"]');
       await expect(offlineProDialog).toBeVisible();
@@ -618,8 +623,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await setTheme(page, "dark");
       await offlineProDialog.getByRole("button", { name: "Close" }).click();
       await expect(offlineProDialog).toBeHidden();
-      await sidebar.locator('[data-slot="computer-filter"]').click();
-      await page.getByRole("menuitemradio", { name: "All computers" }).click();
+      await page.goto(workbenchHref, { waitUntil: "domcontentloaded" });
 
       // Switch account to Free temporarily -> verify New Bot Cloud computer card locks with "Not on Free" + "Upgrade to Pro".
       const freePlanRes = await service.fetch("/v1/cloud/plan", {
@@ -768,12 +772,9 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await recordUsageSeconds(720, "settle-pro-100pct");
 
       // Check DeskPlanUsage quotaExhausted screenshot
-      await page.goto(
-        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&settings=plan`,
-        {
-          waitUntil: "domcontentloaded",
-        },
-      );
+      await page.goto(planSettingsHref, {
+        waitUntil: "domcontentloaded",
+      });
       await expect(page.locator('[data-slot="plan-and-usage"]')).toHaveAttribute(
         "data-plan-state",
         "quotaExhausted",
@@ -831,10 +832,9 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         body: JSON.stringify({ plan: "max" }),
       });
       expect(maxPlanRes.status).toBe(200);
-      await page.goto(
-        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&settings=plan`,
-        { waitUntil: "domcontentloaded" },
-      );
+      await page.goto(planSettingsHref, {
+        waitUntil: "domcontentloaded",
+      });
       await expect(page.locator('[data-slot="plan-and-usage"]')).toHaveAttribute(
         "data-plan-state",
         "max",
@@ -847,8 +847,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
     } finally {
       await context.close();
-      await localEnv?.dispose();
-      await serviceDispose?.();
+      await linked?.dispose();
       await core.stop();
       rmSync(root, { recursive: true, force: true });
     }

@@ -1,12 +1,14 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0087)
 ---
 
 # Chat View Is Always a View of the Agent's Own Interactive Program
 
+> Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): on Desktop, the Chat view is native TSX inside the pane backed by `sigo-conversation-client` snapshots; Web retires the workbench and has no Chat view.
+
 A **Chat view** used to depend on how the agent was started ([ADR-0012](./0012-chat-view-from-agent-transcripts.md)). Claude Code always had one, Codex had one only when Sigo started it with its hook, and Antigravity had one only inside a **Chat bridge**: a Sigo program driving `agy acp`, which replaced agy's own terminal interface. When the Host daemon moved to Rust (SIGO-874), the Create menu stopped starting the bridge, so no agy terminal has a Chat view now. The rules were also impossible to explain to users: a hand-typed `agy` never had Chat, a bridge conversation could not move into agy's own interface, and the bridge's terminal view was not the agent's.
 
-We decided that **every agent terminal runs the agent's own unmodified interactive program, and Chat is only a second view of it**, like the terminal view. Sigo never starts a second agent process for a **Conversation**, never hands a conversation from one process to another, and never forks one. Any terminal with a supported agent can switch between the two views at any time, on any device, however the agent was started. The Chat bridge is removed.
+We decided that **every agent terminal runs the agent's own unmodified interactive program, and Chat is only a second view of it**, like the terminal view. Sigo never starts a second agent process for a **Conversation**, never hands a conversation from one process to another, and never forks one. Any terminal with a supported agent can switch between the two views at any time on Desktop or Mobile (amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md); Web has no workbench or Chat view), however the agent was started. The Chat bridge is removed.
 
 ## How each agent is read
 
@@ -27,7 +29,7 @@ Measured on agy 1.5.32 and codex-cli 0.177.4; the probes and their findings (`do
 - **Never type blind.** Before every send or answer, the adapter reads the screen and confirms the agent is at its normal input or at a request it recognizes. Anything else, such as an update prompt, a trust dialog, a picker or an unknown request, makes Chat show `Needs the terminal`. One tap switches to the terminal view, and the view switches back once Chat's own detour is resolved. During probing, typed text accepted a Codex self-update prompt.
 - **Never drop the user's typing.** If the agent's own input holds text that Chat did not put there, Chat asks before sending: `Replace and send` or `Open terminal`. A message the agent handed back after Stop is already in the composer ([decision 0119](../design/decisions/0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §8), so it is cleared without asking.
 - **Strict version gate.** Each adapter declares the version range it has verified (agy `>=1.5.32 <1.6.0`, a patch range inside one minor version), and recorded transcript and screen fixtures guard it in CI. Outside the range Chat is unavailable and the terminal view still works.
-- **The view is per device.** Each device remembers the view per terminal. Phones open Chat by default, Web and Desktop open the terminal view, and the choice is never synced.
+- **The view is per device.** Each device remembers the view per terminal. Phones open Chat by default, Desktop opens the terminal view (with Chat rendered natively inside the same pane per [ADR-0087](./0087-native-desktop-workbench-on-nsh.md)), Web has no Chat view, and the choice is never synced.
 - **Remote machines wait for core.** Terminals on a **Remote machine** keep only the terminal view until herdr-core can report a terminal's conversation and read its files. Only the adapter's resolve step changes then. Running discovery and file reads over SSH from the Host daemon is ruled out.
 
 ## Considered Options

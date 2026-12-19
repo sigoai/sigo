@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work across desktop, web, and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work from the desktop app and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 
 ## Language
 
@@ -46,7 +46,7 @@ Another core linked from the local core via `hc machine`, shown as a target unde
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
 
 **AI workbench**:
-Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices. A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: ADE, agent development environment, IDE
 
 **Local workbench**:

@@ -34,10 +34,7 @@ it("matches the reader script hashes and confines frame Escape to the private ov
   const overlay = staticExplainerDocument("<h1>Publication</h1>", 0, undefined, false, true);
   expect(overlay).toContain(EXPLAINER_OVERLAY_HASH);
   expect(overlay).toContain("explainer-escape");
-  for (const path of [
-    "../../apps/web/public/_headers",
-    "../../apps/desktop/src/workbench-headers.ts",
-  ]) {
+  for (const path of ["../../apps/web/public/_headers"]) {
     const policy = readFileSync(new URL(path, import.meta.url), "utf8");
     expect(policy).toContain(`'${EXPLAINER_OVERLAY_HASH}'`);
     expect(policy).toContain(`'${EXPLAINER_READER_HASH}'`);

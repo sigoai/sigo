@@ -4,9 +4,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { hostRelayAccount } from "../desktop/host-relay-account.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
 import { canUseWebLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -22,12 +19,10 @@ import { explainerSharingScope } from "./use-explainer-sharing.ts";
 export { resolveVersionOrigin } from "./explainer-follow-up-requests.ts";
 
 export function useFollowUpComputers(enabled: boolean) {
-  const { host, service } = useAccountScope();
-  const bridge = useDesktopBridge();
-  const browser = useBrowserAccountEnvironments(enabled && !host ? service : undefined);
-  const desktop = useDesktopEnvironments(enabled && host);
-  const computers = (host ? desktop : browser).data?.environments ?? [];
-  const relay = host ? bridge && hostRelayAccount(bridge) : service && browserRelayAccount(service);
+  const { service } = useAccountScope();
+  const browser = useBrowserAccountEnvironments(enabled ? service : undefined);
+  const computers = browser.data?.environments ?? [];
+  const relay = service && browserRelayAccount(service);
   return { service, relay, computers };
 }
 

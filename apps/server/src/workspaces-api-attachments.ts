@@ -8,7 +8,7 @@ import {
 } from "@sigo/collab/schema";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
-import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
+import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
@@ -177,7 +177,9 @@ export async function handleWorkspaceAttachmentApi(
   }
 
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  const accountId = token
+    ? (await accounts.authenticate(bearerAuthRequest(token)))?.accountId
+    : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }

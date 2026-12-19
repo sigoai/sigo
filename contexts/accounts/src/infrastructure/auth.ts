@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { electron } from "@better-auth/electron";
 import { expo } from "@better-auth/expo";
+import { isAccountToken } from "@sigo/relay/contract";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -17,16 +18,21 @@ import {
   ACCOUNT_AUTH_PATH,
   APPLE_REVOKE_FAILED_CODE,
   DESKTOP_CLIENT_ID,
+  DESKTOP_WEB_SURFACE_ORIGIN,
   DEVICE_CLIENT_ID,
   MOBILE_APP_ORIGIN,
   OWNED_WORKSPACES_REQUIRE_ACTION_CODE,
   type AccountDeletionBlockingWorkspace,
   type AccountProvider,
 } from "../contract.ts";
+import { isPersonalAccessTokenBearer } from "../personal-access-token.ts";
+import { accountJwt, verifyAccountJwt } from "./account-jwt.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { appHandOffSource, type AppHandOffSource } from "./app-session-provenance.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
+import type { AuthenticatedAccount } from "./credential.ts";
 import { desktopAuthorize } from "./desktop-authorize.ts";
+import { readBearer } from "./http.ts";
 import {
   personalAccessToken,
   PersonalAccessTokenRateLimited,
@@ -188,11 +194,12 @@ function createAuth(
     secret: config.secret,
     // Mobile app scheme: the expo plugin treats expo-origin as the origin, and sign-in callbackURL must stay under it.
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
-    // Loopback origins (local workbench pages, any port, matching isLoopbackOrigin): pages call account APIs with Bearer tokens.
+    // Loopback origins (local development and Miniflare test origins, any port, matching isLoopbackOrigin): call account APIs with Bearer tokens.
     trustedOrigins: [
       ...(config.webOrigin ? [config.webOrigin] : []),
       ...LOOPBACK_ORIGIN_PATTERNS,
       MOBILE_APP_ORIGIN,
+      DESKTOP_WEB_SURFACE_ORIGIN,
       ...(apple ? ["https://appleid.apple.com"] : []),
     ],
     telemetry: { enabled: false },
@@ -326,6 +333,8 @@ function createAuth(
     plugins: [
       // Runs before bearer(): `Bearer sigo_pat_...` becomes an in-memory account session and is limited to an allowlist (ADR-0050).
       personalAccessToken(db, { waitUntil: runtime.waitUntil }),
+      // Runs before bearer(): `Bearer <account-jwt>` is verified locally via JWKS and limited to a strict allowlist (ADR-0087 §5).
+      accountJwt(db, jwtOptions(config)),
       bearer(),
       // Desktop: after sign-in in the system browser, the plugin issues a one-time authorization code (5 min) on callback, which the desktop main process swaps for a session via PKCE verifier.
       electron({ clientID: DESKTOP_CLIENT_ID, cookiePrefix: DESKTOP_COOKIE_PREFIX }),
@@ -377,11 +386,8 @@ export interface AuthCookie {
 export interface AuthRuntime {
   /** Delegates to better-auth's own endpoints. */
   handler(request: Request): Promise<Response>;
-  /** Account id for the account session (Bearer or cookie) in request headers, or undefined if missing or expired. */
-  sessionAccount(headers: Headers): Promise<string | undefined>;
-  appSessionAccount(headers: Headers): Promise<string | undefined>;
-  /** Verifies an account JWT locally and returns the account id. */
-  verifyAccountToken(token: string): Promise<string | undefined>;
+  /** Resolves the authenticated account and credential class (interactive session, PAT, or Account JWT), or undefined. */
+  authenticate(headers: Headers): Promise<AuthenticatedAccount | undefined>;
   signTypedToken(input: TypedTokenInput): Promise<string>;
   /** Issues a one-time handoff token for the session in request headers. */
   oneTimeToken(headers: Headers): Promise<string>;
@@ -416,15 +422,36 @@ export function createAuthRuntime(
       const source = await appHandOffSource(db, request);
       return source ? appHandOff.run(source, () => auth.handler(request)) : auth.handler(request);
     },
-    async appSessionAccount(headers) {
+    async authenticate(headers) {
+      const token = readBearer(headers);
+      if (token !== undefined) {
+        if (isPersonalAccessTokenBearer(token)) {
+          const session = await readSession(headers);
+          return session
+            ? {
+                accountId: session.user.id,
+                credentialClass: "personal_access_token",
+                appSession: false,
+              }
+            : undefined;
+        }
+        if (isAccountToken(token)) {
+          const verified = await verifyAccountJwt(
+            async (candidate) => (await auth.api.verifyJWT({ body: { token: candidate } })).payload,
+            token,
+          );
+          return verified
+            ? { accountId: verified.accountId, credentialClass: "account_jwt", appSession: false }
+            : undefined;
+        }
+      }
       const session = await readSession(headers);
-      return session?.session.appSession === true ? session.user.id : undefined;
-    },
-    async sessionAccount(headers) {
-      return (await readSession(headers))?.user.id;
-    },
-    async verifyAccountToken(token) {
-      return (await auth.api.verifyJWT({ body: { token } })).payload?.sub;
+      if (!session) return undefined;
+      return {
+        accountId: session.user.id,
+        credentialClass: "session",
+        appSession: session.session.appSession,
+      };
     },
     async signTypedToken(input) {
       return (await auth.api.signTypedToken({ body: input })).token;

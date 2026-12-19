@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=results / noMatch, platform=desktop | desktop | partial | 1 |
-| state=results / noMatch, platform=web | web | partial | 1 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskTaskSearch` into `docs/design/export/DeskTaskSearch/`, 2×, not committed):
 
@@ -34,10 +34,8 @@ State screenshots (run `pnpm design:render DeskTaskSearch` into `docs/design/exp
 | platform=desktop, state=results | light | `DeskTaskSearch/platform-desktop__state-results.light.png` |
 | platform=desktop, state=noMatch | dark | `DeskTaskSearch/platform-desktop__state-noMatch.dark.png` |
 | platform=desktop, state=noMatch | light | `DeskTaskSearch/platform-desktop__state-noMatch.light.png` |
-| platform=web, state=results | dark | `DeskTaskSearch/platform-web__state-results.dark.png` |
-| platform=web, state=results | light | `DeskTaskSearch/platform-web__state-results.light.png` |
-| platform=web, state=noMatch | dark | `DeskTaskSearch/platform-web__state-noMatch.dark.png` |
-| platform=web, state=noMatch | light | `DeskTaskSearch/platform-web__state-noMatch.light.png` |
+| platform=web | dark | `DeskTaskSearch/platform-web.dark.png` |
+| platform=web | light | `DeskTaskSearch/platform-web.light.png` |
 
 ## Shared components
 

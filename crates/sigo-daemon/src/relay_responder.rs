@@ -50,10 +50,6 @@ use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
 #[cfg(test)]
-pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
-#[cfg(test)]
-pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
-#[cfg(test)]
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 
 /// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
@@ -1245,7 +1241,13 @@ mod tests {
             SessionRole::Initiator,
             SessionOptions::default(),
         );
-        let owner_peer = PeerCredentials::loopback_owner(0);
+        let owner_peer = PeerCredentials {
+            uid: 0,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+            origin: crate::peer::PeerOrigin::UnixSocket,
+        };
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
             DaemonRouter::new(Arc::clone(&rpc_state)),

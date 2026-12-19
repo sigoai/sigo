@@ -1,6 +1,5 @@
 name: Desktop E2E
-# Desktop specs under xvfb and real-PTY Desktop regressions. CI calls this when its plan selects Desktop.
-# Desktop packaging calls it before building installers.
+# Native Apple Silicon NSH Desktop E2E verification (ADR-0087 section 7).
 on:
   workflow_call:
     inputs:
@@ -10,10 +9,6 @@ on:
         default: ""
       force:
         description: Execute Turbo tasks without restoring cached results.
-        type: boolean
-        default: false
-      release-wasm:
-        description: Build and upload the verified terminal engine for the installer jobs.
         type: boolean
         default: false
       sigo-bin-artifact:
@@ -29,8 +24,10 @@ env:
   CI_TEST_COVERAGE: ${{ inputs.coverage }}
   TURBO_FORCE: ${{ inputs.force }}
 jobs:
-  desktop:
-    runs-on: ubuntu-latest
+  desktop-native-smoke:
+    # ADR-0087 section 7: drive the packaged Apple Silicon NSH app through its test-only automation
+    # endpoint and prove release builds strip the automation endpoint.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
@@ -41,11 +38,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
-      # Ubuntu 24.04 AppArmor restricts unprivileged user namespaces by default, breaking Electron's sandbox.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # Pre-install Electron runtime so first path resolution does not interleave download logs.
-      - run: pnpm --filter @sigo/desktop exec install-electron
+        with:
+          playwright-cache: "false"
+          rust: "true"
+      - uses: ./.github/actions/setup-sccache
+      - uses: ./.github/actions/setup-herdr-core
       - name: Download prepared sigo release binary
         if: inputs.sigo-bin-artifact != ''
         uses: actions/download-artifact@v4
@@ -55,66 +52,35 @@ jobs:
       - name: Mark sigo release binary executable
         if: inputs.sigo-bin-artifact != ''
         run: chmod +x target/release/sigo
-      - if: inputs.sigo-bin-artifact != ''
-        run: pnpm build:test
-      - if: inputs.sigo-bin-artifact == ''
-        run: pnpm build:e2e
-      - run: xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-fixture
-        env:
-          SIGO_TEST_DESKTOP: "1"
-      - name: Install isolated herdr-core for real PTY regressions
-        uses: ./.github/actions/setup-herdr-core
-      - name: Verify local and trusted-relay web image paste
-        run: |
-          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-web.json"
-          node tooling/check/run-ci-test-suite.mjs desktop-web-paste
-          jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - name: Verify desktop native key and menu image paste
-        env:
-          SIGO_TEST_DESKTOP: "1"
-        run: |
-          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-image-paste-desktop.json"
-          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-native-paste
-          jq -e '.stats | .skipped == 0 and .expected == 3' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - name: Verify full-window switch continuity with real PTY
-        env:
-          SIGO_TEST_DESKTOP: "1"
-          SIGO_EVIDENCE_DIR: test-results/desktop-switch-evidence
-        run: |
-          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-switch.json"
-          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-switch
-          jq -e '.stats | if .skipped == 0 and .expected > 0 then . else error("Desktop switch tests did not run or had skipped tests") end' \
-            "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - name: Verify real PTY resize composited frames
-        env:
-          SIGO_TEST_DESKTOP: "1"
-        run: |
-          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-resize.json"
-          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-resize
-          jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - name: Verify managed Host daemon continuity after Desktop quit
-        env:
-          SIGO_TEST_DESKTOP: "1"
-        run: |
-          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/sigo-desktop-managed.json"
-          xvfb-run -a node tooling/check/run-ci-test-suite.mjs desktop-managed
-          jq -e '.stats | .skipped == 0 and .expected == 1' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-      - if: inputs.release-wasm
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Build sigo release binary when not provided
+        if: inputs.sigo-bin-artifact == ''
+        run: pnpm build:cli
+      - name: Restore cached NSH v0.10.1 CLI
+        id: nsh-cache
+        uses: actions/cache@v4
         with:
-          name: desktop-release-wasm
-          path: packages/terminal-vt/dist/ghostty-vt.wasm
-          if-no-files-found: error
-          overwrite: true
+          path: ~/.cache/sigo-nsh/nsh-v0.10.1/bin
+          key: nsh-cli-v0.10.1-macos-arm64
+      - name: Install NSH v0.10.1 CLI
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/sigo-nsh/nsh-v0.10.1"
+          cargo install --locked --git https://github.com/longbridge/nsh.git --tag v0.10.1 --root "$HOME/.cache/sigo-nsh/nsh-v0.10.1" nsh-cli
+      - name: Verify NSH app check, packaging, and automation smoke spec
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-desktop-native-smoke.json
+        run: |
+          export NSH_BIN="$HOME/.cache/sigo-nsh/nsh-v0.10.1/bin/nsh"
+          pnpm --filter @sigo/desktop check
+          pnpm --filter @sigo/desktop package:automation
+          pnpm --filter @sigo/desktop package:mac
+          pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
+          jq -e '.stats | .skipped == 0 and .expected == 2 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: desktop-e2e-results
+          name: desktop-native-smoke-results
           path: |
             test-results/
-            ${{ runner.temp }}/sigo-desktop-switch.json
-            ${{ runner.temp }}/sigo-desktop-resize.json
-            ${{ runner.temp }}/sigo-desktop-managed.json
-            ${{ runner.temp }}/sigo-image-paste-web.json
-            ${{ runner.temp }}/sigo-image-paste-desktop.json
+            ${{ runner.temp }}/sigo-desktop-native-smoke.json
           if-no-files-found: ignore

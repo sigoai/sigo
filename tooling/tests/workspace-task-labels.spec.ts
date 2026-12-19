@@ -214,12 +214,6 @@ test("Task labels from the list and detail", async ({ browser }) => {
   await verifyTaskLabels(browser, "web");
 });
 
-test("Task labels from the list and detail in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await verifyTaskLabels(browser, "desktop");
-});
-
 async function verifyNewTaskLabels(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -348,12 +342,6 @@ test("New Task labels, drafts, and local suggestions", async ({ browser }) => {
   await verifyNewTaskLabels(browser, "web");
 });
 
-test("New Task labels, drafts, and local suggestions in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await verifyNewTaskLabels(browser, "desktop");
-});
-
 async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -410,7 +398,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     const page = await fixture.openMember();
     const openPalette = () => {
       const trigger = page.getByRole("button", { name: "Jump to terminal or Space" });
-      return platform === "desktop" ? trigger.press("Enter") : trigger.click();
+      return trigger.click();
     };
     const base = new URL(page.url());
     base.searchParams.delete("workspaces");
@@ -512,12 +500,4 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
 test("Command palette opens a filtered Task list from a label result", async ({ browser }) => {
   test.setTimeout(90_000);
   await verifyLabelSearch(browser, "web");
-});
-
-test("Command palette opens a filtered Task list from a label result in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await verifyLabelSearch(browser, "desktop");
 });

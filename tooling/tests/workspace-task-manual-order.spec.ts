@@ -333,11 +333,3 @@ test("Workspace Manual order, keyboard, menu and collaboration", async ({ browse
   test.setTimeout(160_000);
   await verifyManualOrder(browser, "web");
 });
-
-test("Workspace Manual order, keyboard, menu and collaboration in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifyManualOrder(browser, "desktop");
-});

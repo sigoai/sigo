@@ -26,6 +26,11 @@ import {
 
 import type { AccountService } from "./account-service.ts";
 import { accountAcceptsRegistration, type AccountServiceConfig } from "./auth.ts";
+import {
+  ANY_ACCOUNT_CREDENTIAL,
+  authenticateForPolicy,
+  SESSION_OR_PAT_CREDENTIAL,
+} from "./credential.ts";
 import { parseJson, readJsonBody, WebCors } from "./http.ts";
 
 export const ENVIRONMENTS_RATE_LIMIT = { bucket: "environments", max: 120, windowSeconds: 60 };
@@ -107,12 +112,23 @@ export async function handleAccountEnvironments(
     return new Response(null, { status: 405, headers });
 
   const authorization = request.headers.get("Authorization");
-  const accountId = id
-    ? authorization &&
-      /^Bearer \S+$/i.test(authorization) &&
-      (await accounts.authenticate({ headers: new Headers({ Authorization: authorization }) }))
-    : await accounts.authenticate(request);
-  if (!accountId) return failure({ error: "session_required" }, 401, headers);
+  const authRequest = id
+    ? authorization && /^Bearer \S+$/i.test(authorization)
+      ? { headers: new Headers({ Authorization: authorization }) }
+      : undefined
+    : request;
+  // Linking a new Environment changes account trust and rejects short-lived Account JWTs (ADR-0087 §5).
+  const allowedClasses =
+    !id && request.method === "POST" ? SESSION_OR_PAT_CREDENTIAL : ANY_ACCOUNT_CREDENTIAL;
+  const auth = authRequest
+    ? await authenticateForPolicy(accounts, authRequest, allowedClasses)
+    : ({ ok: false, reason: "unauthenticated" } as const);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? failure({ error: "credential_forbidden" }, 403, headers)
+      : failure({ error: "session_required" }, 401, headers);
+  }
+  const accountId = auth.account.accountId;
 
   if (id) {
     const generation = readEnvironmentLinkETag(request.headers.get("If-Match"));

@@ -1,7 +1,11 @@
-import type { Command, DefaultBindings } from "@sigo/commands";
+import {
+  createCommandRegistry,
+  type Command,
+  type CommandRegistry,
+  type DefaultBindings,
+  type ExecutionContext,
+} from "@sigo/commands";
 import { createStore } from "@sigo/state";
-
-import type { WorkbenchCommandContext } from "../workbench/workbench-commands.ts";
 
 const taskParentActions = {
   "set-task-parent": "Sub-task of...",
@@ -11,6 +15,12 @@ const taskParentActions = {
 
 export type TaskParentCommandId = keyof typeof taskParentActions;
 export type TaskParentCommands = Partial<Record<TaskParentCommandId, () => void>>;
+
+export interface TaskMoveCommandContext extends ExecutionContext {
+  readonly taskParentCommands?: TaskParentCommands | undefined;
+  readonly moveFocusedSubTask?: (direction: -1 | 1) => void;
+  readonly moveBoardTasks?: () => void;
+}
 
 export const activeTaskParentCommands = createStore<{ commands: TaskParentCommands | null }>(
   () => ({ commands: null }),
@@ -25,7 +35,7 @@ function keys(chord?: string): DefaultBindings {
   return { macos: chords, windows: chords, linux: chords };
 }
 
-export const taskMoveCommands: readonly Command<WorkbenchCommandContext, undefined>[] = [
+export const taskMoveCommands: readonly Command<TaskMoveCommandContext, undefined>[] = [
   {
     id: "move-board-tasks",
     title: "Move Tasks",
@@ -47,12 +57,12 @@ export const taskMoveCommands: readonly Command<WorkbenchCommandContext, undefin
       subject: undefined,
       target: "Current Task",
       defaultBindings: keys(id === "set-task-parent" ? "Shift+p" : undefined),
-      visible: (context: WorkbenchCommandContext) => !!context.taskParentCommands?.[id],
-      availability: (context: WorkbenchCommandContext) =>
+      visible: (context: TaskMoveCommandContext) => !!context.taskParentCommands?.[id],
+      availability: (context: TaskMoveCommandContext) =>
         context.taskParentCommands?.[id]
           ? ({ available: true } as const)
           : ({ available: false, reason: "Open an editable Task" } as const),
-      run: (context: WorkbenchCommandContext) => context.taskParentCommands?.[id]?.(),
+      run: (context: TaskMoveCommandContext) => context.taskParentCommands?.[id]?.(),
     })),
   {
     id: "move-sub-task-up",
@@ -81,3 +91,6 @@ export const taskMoveCommands: readonly Command<WorkbenchCommandContext, undefin
     run: (context) => context.moveFocusedSubTask?.(1),
   },
 ];
+
+export const TASK_MOVE_COMMANDS: CommandRegistry<TaskMoveCommandContext> =
+  createCommandRegistry(taskMoveCommands);

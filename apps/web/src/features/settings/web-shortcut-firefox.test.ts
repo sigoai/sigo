@@ -1,7 +1,7 @@
 import { matchEffectiveShortcut } from "@sigo/keymap";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { createShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
+import { createShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 import { webShortcutImpact } from "./web-shortcut-impact.ts";
 
 const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";

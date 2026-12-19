@@ -55,7 +55,11 @@ const ACCOUNT_JWT_PATH = "/token";
  * better-auth routes a token may call; every other `/api/auth/*` route answers 403 (token management, sign-in methods,
  * email, sessions, device approval, Add-device codes, account deletion). `/v1/*` routes authenticate through get-session.
  */
-const TOKEN_ROUTES: ReadonlySet<string> = new Set([SESSION_PATH, ACCOUNT_JWT_PATH]);
+export const PERSONAL_ACCESS_TOKEN_ALLOWED_AUTH_PATHS: ReadonlySet<string> = new Set([
+  SESSION_PATH,
+  ACCOUNT_JWT_PATH,
+]);
+const TOKEN_ROUTES = PERSONAL_ACCESS_TOKEN_ALLOWED_AUTH_PATHS;
 
 type ResolvedToken = Pick<
   typeof personalAccessTokens.$inferSelect,

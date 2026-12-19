@@ -29,8 +29,11 @@ function readGitPaths(...args) {
 
 function isUnitTest(file) {
   // Playwright's testDir is tooling/tests and its testMatch is *.spec.ts.
+  // NSH Desktop TSX component tests under apps/desktop/src/ run via `nsh test`, not Vitest (ADR-0087 section 7).
   return (
-    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) && !/^tooling\/tests\/.+\.spec\.ts$/.test(file)
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) &&
+    !/^tooling\/tests\/.+\.spec\.ts$/.test(file) &&
+    !/^apps\/desktop\/src\/.+\.test\.tsx?$/.test(file)
   );
 }
 
@@ -172,7 +175,6 @@ function runtimeProfile() {
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
   ["@sigo/web#test:browser", "browser"],
-  ["@sigo/desktop#test", "integration"],
   ["@sigo/dev#test", "integration"],
   ["@sigo/server#test", "integration"],
   ["@sigo/relay-worker#test", "integration"],
@@ -180,18 +182,18 @@ const laneByTask = new Map([
   ["@sigo/turbo-cache#test", "integration"],
   ["//#test:artifacts", "integration"],
   ["@sigo/secure-channel#test", "browser"],
-  ["@sigo/terminal-renderer#test", "browser"],
-  ["@sigo/terminal-view#test", "browser"],
-  ["@sigo/terminal-vt#test", "browser"],
 ]);
 
-const ordinaryForbiddenDependencies = new Set(["@sigo/terminal-renderer#build"]);
+const ordinaryForbiddenDependencies = new Set();
 
 function unitLane(task) {
   return laneByTask.get(task.taskId) ?? "ordinary";
 }
 
-export function auditOrdinaryLaneDependencies(tasks) {
+export function auditOrdinaryLaneDependencies(
+  tasks,
+  forbiddenDependencies = ordinaryForbiddenDependencies,
+) {
   const tasksById = new Map(tasks.map((task) => [task.taskId, task]));
   const problems = [];
   for (const task of tasks) {
@@ -199,7 +201,7 @@ export function auditOrdinaryLaneDependencies(tasks) {
     if (!task.command || task.command === "<NONEXISTENT>") continue;
     const seen = new Set(task.dependencies);
     for (const dependency of seen) {
-      if (ordinaryForbiddenDependencies.has(dependency)) {
+      if (forbiddenDependencies.has(dependency)) {
         problems.push(
           `${task.taskId}: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on ${dependency}`,
         );

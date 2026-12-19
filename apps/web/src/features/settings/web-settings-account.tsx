@@ -11,9 +11,8 @@ import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-view
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices } from "../devices/device-views.tsx";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
-import { LocalAccountLink } from "../environment/local-account-link.tsx";
+import { EnvironmentContext } from "../environment/environment-context.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
@@ -191,24 +190,19 @@ function ComputerSection() {
  * "This computer" section: a local workbench opens the local computer (Local owner), linking it to an Account here (SIGO-163) and managing
  * allowed devices and "Add phone" like desktop (SIGO-166). A computer opened via Relay manages its devices as a Trusted device.
  */
-function ThisComputer({ service }: { service: URL }) {
-  const local = use(WorkbenchContext)?.client.target.via === "local";
+function ThisComputer() {
+  const local = use(EnvironmentContext)?.client.target.via === "local";
   if (!local) return <ComputerSection />;
-  return (
-    <>
-      <LocalAccountLink service={service} />
-      <DesktopDevices />
-    </>
-  );
+  return <DesktopDevices />;
 }
 
-/** "Account and devices" section of the Web settings dialog: Account, local devices, and approval toggle (settings only open inside the workbench, so there is always a computer). */
+/** "Account and devices" section of the Web settings dialog: Account, devices, and approval toggle. */
 export function WebSettingsAccount({ service }: { service: URL }) {
   return (
     <>
       <AccountSection service={service} />
       <SettingsSection title="This computer">
-        <ThisComputer service={service} />
+        <ThisComputer />
       </SettingsSection>
     </>
   );

@@ -48,8 +48,9 @@ const softwareWebGl =
   browserName === "chromium" &&
   !process.env.SIGO_TEST_HC;
 
-// Electron tests are tagged @desktop and run serially in their own project: a machine has only one system keyboard focus,
-// so parallel desktop windows steal focus and deliver native keypresses to the wrong window. Other tests run in parallel as usual.
+// Native NSH Desktop tests are tagged @desktop-native and run serially in their own project: a machine has only one
+// system keyboard focus, so parallel desktop windows steal focus and deliver native keypresses to the wrong window.
+// Web tests run in parallel as usual.
 export default defineConfig({
   // Optional worker limit for local reruns to reduce timing contention with other browsers.
   ...(workers && { workers }),
@@ -59,7 +60,6 @@ export default defineConfig({
   testMatch: "*.spec.ts",
   testIgnore: "gallery.spec.ts",
   // Run all tests with reduced motion: suppress CSS and motion animations so assertions do not wait on animations (ADR-0010).
-  // Default motion preferences are covered separately in motion.spec.ts; Electron ignores this and uses a launch switch in desktop-fixture.
   use: {
     reducedMotion: "reduce",
     ...(!isCI && { screenshot: "only-on-failure" }),
@@ -72,7 +72,7 @@ export default defineConfig({
   projects: [
     {
       name: "web",
-      grepInvert: /@desktop/,
+      grepInvert: /@desktop-native/,
       // The software WebGPU adapter can lose its device on first presentation (SIGO-389).
       // Opt this lane into Chromium's SwiftShader WebGL fallback without enabling unsafe WebGPU.
       ...(softwareWebGl && {
@@ -87,6 +87,6 @@ export default defineConfig({
         },
       }),
     },
-    { name: "desktop", grep: /@desktop/, workers: 1 },
+    { name: "desktop-native", grep: /@desktop-native/, workers: 1 },
   ],
 });

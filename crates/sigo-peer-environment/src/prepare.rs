@@ -6,11 +6,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sigo_channel::limits::POINT_SIZE;
-use sigo_protocol::access::v1::{
-    ApprovalState, GetApprovalStatusRequest, GetApprovalStatusResponse, device_access_service,
-};
 use sigo_protocol::environment::v1::{
     GetRemoteStatusRequest, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
+};
+use sigo_relay_initiator::{
+    ApprovalPollOutcome, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome, InitiatorTarget,
+    ServiceBootstrapGrantProvider, WebsocketRelayCarrierOpener, connect_and_enroll,
+    poll_approval_status, sanitize_computer_label,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
@@ -21,7 +23,6 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::PoolCommand;
 use crate::config::Config;
-use crate::noise::{connect_new_peer, sanitize_computer_label};
 use crate::peer::{CachedRemotePeer, PeerLockKey, PeerScopeKey, PrepareOutcome, ReadyRemotePeer};
 use crate::ports::{LinkedEnvironment, PeerIdentityPort};
 
@@ -267,21 +268,39 @@ pub(crate) async fn prepare_peer(
         let (peer, was_cached) = match cache_get(tx, &scope).await {
             Some(existing) => (existing, true),
             None => {
-                let connected = match connect_new_peer(
-                    &client,
-                    &target.bearer,
+                let grant_provider = ServiceBootstrapGrantProvider::new(&client, &target.bearer);
+                let initiator_target = InitiatorTarget {
+                    environment_id: target_env.id.clone(),
+                    public_key: target_env.public_key.clone(),
+                    channel_key_certificate: target_env.channel_key_certificate.clone(),
+                    device_name: source_name.clone(),
+                    device_kind: "computer".to_owned(),
+                };
+                let connected = match connect_and_enroll(
+                    &WebsocketRelayCarrierOpener,
+                    &grant_provider,
                     &relay_origin,
-                    target_env,
+                    &initiator_target,
                     account_jwt.expose_secret(),
+                    DESKTOP_WORKBENCH_ORIGIN,
                     Arc::clone(&identity_signer),
-                    &source_name,
                     timeout,
                     config.clock.as_ref(),
                 )
                 .await
                 {
-                    Ok(p) => p,
-                    Err(code) => return PrepareOutcome::Error(code),
+                    Ok(InitiatorOutcome::Trusted { session, .. }) => {
+                        Arc::new(CachedRemotePeer::new(session, None))
+                    }
+                    Ok(InitiatorOutcome::PendingApproval {
+                        session,
+                        verification_code,
+                        expires_at_ms,
+                    }) => Arc::new(CachedRemotePeer::new(
+                        session,
+                        Some((verification_code, expires_at_ms)),
+                    )),
+                    Err(err) => return PrepareOutcome::Error(err.wire_code()),
                 };
                 if !cache_insert(tx, scope.clone(), Arc::clone(&connected)).await {
                     connected.close("pool full");
@@ -292,39 +311,25 @@ pub(crate) async fn prepare_peer(
         };
 
         if let Some((code, _expires)) = peer.pending_snapshot() {
-            let opts = RpcCallOptions {
-                deadline_ms: timeout.as_millis() as u64,
-                ..Default::default()
-            };
-            match peer
-                .rpc
-                .unary::<GetApprovalStatusRequest, GetApprovalStatusResponse>(
-                    device_access_service::methods::GET_APPROVAL_STATUS,
-                    &GetApprovalStatusRequest {},
-                    opts,
-                )
-                .await
-            {
-                Ok(resp) => match ApprovalState::try_from(resp.state) {
-                    Ok(ApprovalState::Pending) => {
-                        peer.set_pending(Some((code.clone(), resp.expires_at_ms)));
-                        return PrepareOutcome::Pending {
-                            code,
-                            expires_at_ms: resp.expires_at_ms,
-                        };
-                    }
-                    Ok(ApprovalState::Approved) => {
-                        peer.set_pending(None);
-                    }
-                    Ok(ApprovalState::Denied) => {
-                        cache_evict(tx, &scope, &peer).await;
-                        return PrepareOutcome::Error("device_revoked");
-                    }
-                    _ => {
-                        cache_evict(tx, &scope, &peer).await;
-                        return PrepareOutcome::Error("failed");
-                    }
-                },
+            match poll_approval_status(&peer.rpc, timeout).await {
+                Ok(ApprovalPollOutcome::Pending { expires_at_ms }) => {
+                    peer.set_pending(Some((code.clone(), expires_at_ms)));
+                    return PrepareOutcome::Pending {
+                        code,
+                        expires_at_ms,
+                    };
+                }
+                Ok(ApprovalPollOutcome::Approved) => {
+                    peer.set_pending(None);
+                }
+                Ok(ApprovalPollOutcome::Denied) => {
+                    cache_evict(tx, &scope, &peer).await;
+                    return PrepareOutcome::Error("device_revoked");
+                }
+                Ok(ApprovalPollOutcome::Expired) => {
+                    cache_evict(tx, &scope, &peer).await;
+                    return PrepareOutcome::Error("failed");
+                }
                 Err(_) => {
                     cache_evict(tx, &scope, &peer).await;
                     if was_cached && attempt == 0 {

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
@@ -13,10 +12,9 @@ import {
   workspaceSchema,
   workspaceProjectSchema,
 } from "../../contexts/workspaces/src/contract.ts";
-import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
@@ -373,100 +371,6 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await memberContext?.close();
     await projectService?.dispose();
     await local?.dispose();
-    await core.stop();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("Project creation, workspace overlay, palette, Undo and clipboard in Electron @desktop", async () => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-desktop-projects-");
-  const core = await startCore(join(root, "core"), "desktop-projects");
-  const github = fakeGitHub();
-  let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    site = await startAccountSite({ github });
-    app = await launchDesktop(root, site.service.origin, {
-      env: { HC_SOCKET: core.socketPath },
-    });
-    const page = await app.firstWindow();
-    await page.emulateMedia({ colorScheme: "light" });
-    await signInDesktop(app, page, site.service, github);
-    await expect(page.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    const href = new URL(page.url());
-    href.searchParams.delete("settings");
-    href.searchParams.set("workspaces", "open");
-    await page.goto(href.href);
-    await page.getByRole("button", { name: "New Workspace", exact: true }).click();
-    const workspaceDialog = page.getByRole("dialog", { name: "New Workspace" });
-    await workspaceDialog.getByRole("textbox", { name: /name/i }).fill("Payments");
-    await workspaceDialog.getByRole("button", { name: "Create Workspace" }).click();
-    await page.getByRole("tab", { name: "Projects", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "No Projects in Payments yet" })).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskProjectList",
-      state: { platform: "desktop", state: "empty" },
-      theme: "light",
-    });
-    await page.getByRole("button", { name: "New Project" }).click();
-    const dialog = page.getByRole("dialog", { name: "New Project", exact: true });
-    await expect(dialog.getByRole("textbox", { name: "Project name", exact: true })).toBeFocused();
-    await recordDesignShot(page, {
-      board: "DeskNewProject",
-      state: { platform: "desktop", state: "default" },
-      theme: "light",
-    });
-    await dialog.getByRole("textbox", { name: "Project name", exact: true }).fill("Payments v2");
-    await dialog.getByRole("button", { name: "Create Project" }).click();
-    await expect(projectName(page, "Payments v2")).toBeVisible();
-    await recordDesignShot(page, {
-      board: "DeskProjectDetail",
-      state: { platform: "desktop", state: "overview", width: "wide" },
-      theme: "light",
-    });
-    await editProjectName(page, "Payments v2", "Native edit");
-    await expect(projectName(page, "Native edit")).toBeVisible();
-    await page.keyboard.press(`${MOD}+z`);
-    await expect(projectName(page, "Payments v2")).toBeVisible();
-    await page.getByRole("button", { name: "Project actions" }).click();
-    await page.getByRole("menuitem", { name: "Copy link" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Copied link to Payments v2" }),
-    ).toBeVisible();
-    const link = await app.evaluate(({ clipboard }) => clipboard.readText());
-    expect(new URL(link).searchParams.get("project")).toMatch(/^payments-v2-[a-f0-9]{12}$/);
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
-    await expect(page.locator('[data-slot="project-row"]')).toHaveCount(1);
-    await recordDesignShot(page, {
-      board: "DeskProjectList",
-      state: { platform: "desktop", state: "list" },
-      theme: "light",
-    });
-    await recordDesignShot(page.locator('[data-slot="workspace-top-bar"]'), {
-      board: "DeskWorkspaceBar",
-      state: {
-        platform: "desktop",
-        tab: "projects",
-        menu: "closed",
-        workspace: "payments",
-        primary: "true",
-        offline: "false",
-        guest: "false",
-      },
-      theme: "light",
-    });
-    await page.keyboard.press(OPEN_PALETTE);
-    await page
-      .getByRole("dialog", { name: "Command palette" })
-      .getByRole("combobox")
-      .fill("payments v2");
-    await page.getByRole("option", { name: /^Payments v2(?:\s|$)/ }).click();
-    await expect(projectName(page, "Payments v2")).toBeVisible();
-  } finally {
-    await app?.close();
-    await site?.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });
   }

@@ -1,0 +1,41 @@
+{
+  "name": "Sigo",
+  "id": "sh.sigo.desktop",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": ">=0.10.0",
+  "dependencies": {
+    "sigo-native": {
+      "path": "ext/sigo-native"
+    }
+  },
+  "resolve": {
+    "conditions": ["@sigo/source", "import", "module", "default"]
+  },
+  "appearance": "system",
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "clipboard": true
+  },
+  "window": {
+    "title": "Sigo",
+    "defaultSize": {
+      "width": 1280,
+      "height": 900
+    },
+    "minSize": {
+      "width": 640,
+      "height": 420
+    }
+  },
+  "application": {
+    "quitMode": "platform"
+  },
+  "schemes": ["sigo", "sh.sigo.desktop"],
+  "macos": {
+    "infoPlist": {
+      "LSMinimumSystemVersion": "14.0"
+    }
+  }
+}

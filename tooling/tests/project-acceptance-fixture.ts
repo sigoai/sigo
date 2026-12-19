@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
@@ -10,29 +10,26 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
-export type ProjectPlatform = "web" | "desktop";
+export type ProjectPlatform = "web";
 
 export const projectMod = process.platform === "darwin" ? "Meta" : "Control";
 export const projectViewport = { width: 1440, height: 900 };
 
 export async function startProjectAcceptance(
   browser: Browser,
-  platform: ProjectPlatform,
+  _platform: ProjectPlatform = "web",
   { bulkTasksHost = false } = {},
 ) {
   const root = mkdtempSync("/tmp/sigo-project-acc-");
   const contexts: BrowserContext[] = [];
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   let local: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
   let service: Awaited<ReturnType<typeof startLocalService>>["service"] | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   async function dispose() {
     try {
       await Promise.allSettled(contexts.map((context) => context.close()));
-      await app?.close();
     } finally {
       try {
         await Promise.all([service?.dispose(), local?.dispose()]);
@@ -111,28 +108,12 @@ export async function startProjectAcceptance(
     }
 
     async function openMember(): Promise<Page> {
-      if (platform === "web") return openWeb(member.sessionToken);
-      const desktopRoot = join(root, "electron");
-      mkdirSync(desktopRoot);
-      app = await launchDesktop(desktopRoot, server.origin, {
-        env: { HC_SOCKET: isolatedCore.socketPath },
-      });
-      const page = await app.firstWindow();
-      await page.setViewportSize(projectViewport);
-      await page.emulateMedia({ colorScheme: "light" });
-      // Keyboard activation keeps the normal authorization flow independent of Electron window focus.
-      await signInDesktop(app, page, server, github, "keyboard");
-      await expect(page.getByRole("region", { name: "Account" })).toContainText("Mei");
-      await page.goto(workspaceUrl(page.url()));
-      return page;
+      return openWeb(member.sessionToken);
     }
 
     return {
       client,
       dispose,
-      get desktopApp() {
-        return app;
-      },
       member,
       openMember,
       openOwner: () => openWeb(owner.sessionToken),

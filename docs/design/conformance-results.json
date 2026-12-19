@@ -4,54 +4,6 @@
   "results": [
     {
       "board": "DeskNewProject",
-      "file": "platform-desktop__state-appearance-picker.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-appearance-picker.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-default.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-default.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-filled.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-filled.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-repository-suggestions.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-repository-suggestions.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
       "file": "platform-web__state-appearance-picker.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
       "status": "over-threshold"
@@ -100,18 +52,6 @@
     },
     {
       "board": "DeskNewTask",
-      "file": "platform-desktop__state-project.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewTask",
-      "file": "platform-desktop__state-project.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewTask",
       "file": "platform-web__state-project.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
@@ -120,174 +60,6 @@
       "board": "DeskNewTask",
       "file": "platform-web__state-project.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
       "status": "over-threshold"
     },
     {
@@ -460,54 +232,6 @@
     },
     {
       "board": "DeskProjectList",
-      "file": "platform-desktop__state-closed.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-closed.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-empty.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-empty.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-guest.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-guest.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-list.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-list.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
       "file": "platform-web__state-closed.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
       "status": "over-threshold"
@@ -556,30 +280,6 @@
     },
     {
       "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
       "file": "platform-web__state-sub-task__width-narrow.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
@@ -600,18 +300,6 @@
       "board": "DeskTaskDetail",
       "file": "platform-web__state-sub-task__width-wide.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-group.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-group.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
       "status": "over-threshold"
     },
     {

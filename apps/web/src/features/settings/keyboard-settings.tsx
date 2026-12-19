@@ -3,14 +3,11 @@ import { Search } from "lucide-react";
 import { Fragment, useId, useRef, useState, type RefObject } from "react";
 
 import { Button, Input, Kbd, SettingsGroup, SettingsSection } from "../../ui/index.ts";
-import { filterPaletteRows } from "../workbench/command-palette.ts";
-import { useShortcutConfiguration } from "../workbench/shortcuts.ts";
-import {
-  useActionPresentation,
-  type PresentedAction,
-} from "../workbench/use-action-presentation.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
+import { filterActionRows } from "../keyboard/command-presentation.ts";
+import { useActionPresentation, type PresentedAction } from "../keyboard/command-presentation.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
+import { useShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import { ClipboardSettings } from "./clipboard-settings.tsx";
 import { KeyboardBackupSettings } from "./keyboard-backup-settings.tsx";
 import { OptionSettings } from "./option-settings.tsx";
@@ -24,7 +21,7 @@ import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.t
 // Terminal input (Copy on select, Option key), then Advanced (Test a shortcut, Backup and restore).
 
 export function KeyboardSettings() {
-  const { host } = useWorkbench();
+  const host = useOptionalEnvironmentContext()?.host ?? false;
   const keyboardHost = host ? "desktop" : "web";
   return (
     <section aria-label="Shortcuts overview" className="flex flex-col gap-6">
@@ -53,7 +50,7 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
   const search = useRef<HTMLInputElement>(null);
   const calibrationButton = useRef<HTMLButtonElement>(null);
   const actions = useActionPresentation();
-  const rows = filterPaletteRows(actions, query);
+  const rows = filterActionRows(actions, query);
   const { environment } = useShortcutConfiguration();
   const browserKeys = webShortcutImpacts(
     environment,
@@ -164,7 +161,7 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
               <Fragment key={action}>
                 <Kbd className={SHORTCUT_KEY_CLASS}>{chord}</Kbd>
                 <span>
-                  {commandTitle(action)}{" "}
+                  {shortcutCommandTitle(action)}{" "}
                   <span className="text-fg-subtle">instead of {browserAction}</span>
                 </span>
               </Fragment>

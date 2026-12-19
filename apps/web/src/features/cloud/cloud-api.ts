@@ -25,12 +25,15 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useAccountScope } from "../account/account-transport.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import {
+  useEnvironmentContext,
+  type EnvironmentSession,
+} from "../environment/environment-context.ts";
 import { loadSnapshotKey } from "../security/access-scopes.ts";
-import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
 import { resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
 export { resolveCloudClientOptions } from "./cloud-client.ts";
@@ -47,18 +50,18 @@ export {
  * Returns `signedIn: false` and `data: undefined` for local-only users so no unsolicited upgrade prompts appear.
  */
 export function useCloudUsage() {
-  const workbench = useWorkbench();
-  const desktopBridge = useDesktopBridge();
-  const desktopAccount = useDesktopAccount();
-  const browserService = workbench.host ? undefined : workbench.service;
+  const scope = useAccountScope();
+  const desktopHost = useDesktopHost();
+  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browserService = desktopHost ? undefined : scope.service;
   const browserSession = useBrowserAccountSession(browserService);
-  const signedIn = workbench.host
-    ? desktopAccount.data?.kind === "signed_in"
+  const signedIn = desktopHost
+    ? desktopSnapshot?.status === "authenticated"
     : Boolean(browserService && browserSession.data);
-  const options = signedIn ? resolveCloudClientOptions(workbench, desktopBridge) : undefined;
+  const options = signedIn ? resolveCloudClientOptions(scope, desktopHost) : undefined;
 
   const query = useQuery(
-    cloudUsageQueryOptions(workbench.service?.origin ?? "", options ? () => options : undefined),
+    cloudUsageQueryOptions(scope.service?.origin ?? "", options ? () => options : undefined),
   );
 
   return {
@@ -72,12 +75,12 @@ export function useCloudUsage() {
 
 /** Provision a Cloud environment under the signed-in account (auto-called on first Cloud Bot creation). */
 export function useProvisionCloudEnvironment() {
-  const workbench = useWorkbench();
-  const desktopBridge = useDesktopBridge();
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
   const origin = workbench.service?.origin ?? "";
   return useSharedProvisionCloudEnvironment(
     origin,
-    () => resolveCloudClientOptions(workbench, desktopBridge),
+    () => resolveCloudClientOptions(workbench, desktopHost),
     () => crypto.randomUUID(),
     useRefreshAccountEnvironments(origin),
   );
@@ -110,8 +113,8 @@ export type BotMigrationResult =
  * 5. Delete the source Bot and purge the staged R2 ciphertext blob.
  */
 export async function executeBotMigration(input: {
-  readonly workbench: Workbench;
-  readonly desktopBridge?: DesktopWorkbench | undefined;
+  readonly workbench: EnvironmentSession;
+  readonly desktopHost?: DesktopHost | undefined;
   readonly sourceEnvironmentId: string;
   readonly targetEnvironmentId: string;
   readonly targetRuntime: "local" | "cloud";
@@ -120,7 +123,7 @@ export async function executeBotMigration(input: {
 }): Promise<BotMigrationResult> {
   const sourceClient = computerClient(input.workbench, input.sourceEnvironmentId);
   const targetClient = computerClient(input.workbench, input.targetEnvironmentId);
-  const cloudOptions = resolveCloudClientOptions(input.workbench, input.desktopBridge);
+  const cloudOptions = resolveCloudClientOptions(input.workbench, input.desktopHost);
 
   let migrationId: string;
   let sourceEnvironmentId = input.sourceEnvironmentId;
@@ -245,8 +248,8 @@ export async function executeBotMigration(input: {
 
 /** React Query hook exposing `executeBotMigration` with automatic cache invalidation for source and target environments. */
 export function useMigrateBotMutation() {
-  const workbench = useWorkbench();
-  const desktopBridge = useDesktopBridge();
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -256,7 +259,7 @@ export function useMigrateBotMutation() {
       readonly targetRuntime: "local" | "cloud";
       readonly botId: string;
       readonly interruptActiveTasks?: boolean | undefined;
-    }) => executeBotMigration({ workbench, desktopBridge, ...input }),
+    }) => executeBotMigration({ workbench, desktopHost, ...input }),
     onSuccess(result, vars) {
       if (result.status !== "migrated") return;
       const sourceClient = computerClient(workbench, vars.sourceEnvironmentId);

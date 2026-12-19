@@ -1,0 +1,392 @@
+//! End-to-end in-memory fake-port integration tests for all `SIGO-1068` terminal interactions
+//! on `sigo-terminal-client` (scrollback, selection, bracketed paste, image paste, search, links,
+//! mouse reporting, Kitty graphics, font settings, redraw, file upload, accessibility).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use sigo_environment_client::{BoxFuture, EnvironmentClientError, RecordsStreamPort};
+use sigo_records::records::{
+    ControlOwner, DownstreamRecord, FileUploadStatus, RecordDecoder, TERMINAL_RECORDS_VERSION,
+    TakeResult, TerminalImageType, UpstreamRecord, encode_downstream,
+};
+use sigo_terminal_client::{
+    KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
+    MouseRouteOutcome, SelectionMode, TerminalAddress, TerminalFontSettings, TerminalPane,
+    TerminalPaneConfig, TerminalSession, TerminalStreamPriority, WheelScrollAction,
+};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
+
+struct FakeStream {
+    upstream_tx: mpsc::UnboundedSender<Vec<u8>>,
+    downstream_rx: AsyncMutex<mpsc::UnboundedReceiver<Vec<u8>>>,
+}
+
+impl RecordsStreamPort for FakeStream {
+    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        let ok = self.upstream_tx.send(bytes).is_ok();
+        Box::pin(async move {
+            if ok {
+                Ok(())
+            } else {
+                Err(EnvironmentClientError::Closed)
+            }
+        })
+    }
+
+    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async move { Ok(self.downstream_rx.lock().await.recv().await) })
+    }
+
+    fn close(&self) {}
+}
+
+async fn setup_controlled_pane(
+    cols: u16,
+    rows: u16,
+) -> (
+    TerminalSession,
+    Arc<TerminalPane>,
+    mpsc::UnboundedSender<Vec<u8>>,
+    mpsc::UnboundedReceiver<Vec<u8>>,
+    RecordDecoder<UpstreamRecord>,
+) {
+    let (up_tx, mut up_rx) = mpsc::unbounded_channel();
+    let (down_tx, down_rx) = mpsc::unbounded_channel();
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::Hello {
+                version: TERMINAL_RECORDS_VERSION,
+                max_record_bytes: 65_536,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+    let session = TerminalSession::from_streams(
+        Box::new(FakeStream {
+            upstream_tx: up_tx,
+            downstream_rx: AsyncMutex::new(down_rx),
+        }),
+        None,
+    )
+    .await
+    .unwrap();
+
+    let mut cfg = TerminalPaneConfig::new(
+        "pane-0",
+        TerminalAddress {
+            environment_id: String::from("env-1"),
+            core_id: String::from("core-1"),
+            terminal_id: String::from("t7"),
+        },
+        cols,
+        rows,
+    );
+    cfg.cell_width_px = 16;
+    cfg.cell_height_px = 32;
+    let pane = session
+        .mount_pane(cfg, TerminalStreamPriority::Interactive)
+        .unwrap();
+
+    let mut dec = RecordDecoder::<UpstreamRecord>::upstream();
+    let _mount = next_upstream(&mut up_rx, &mut dec).await;
+    down_tx
+        .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
+        .unwrap();
+    let _take = next_upstream(&mut up_rx, &mut dec).await;
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 7,
+                take_id: 1,
+                take: TakeResult::Taken,
+                owner: ControlOwner::SelfOwned,
+                viewers: vec![],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+    let mut vm_rx = pane.subscribe_view_model();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while vm_rx.borrow().control_state != "Controlled" {
+            vm_rx.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+
+    // Initial Cell record is emitted on Control grant when cell dimensions are configured.
+    let cell_rec = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        cell_rec,
+        UpstreamRecord::Cell {
+            width: 16,
+            height: 32,
+            ..
+        }
+    ));
+
+    (session, pane, down_tx, up_rx, dec)
+}
+
+async fn next_upstream(
+    rx: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+    dec: &mut RecordDecoder<UpstreamRecord>,
+) -> UpstreamRecord {
+    loop {
+        let chunk = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let recs = dec.push(&chunk).unwrap();
+        if let Some(first) = recs.into_iter().next() {
+            return first;
+        }
+    }
+}
+
+async fn feed_and_wait(
+    down_tx: &mpsc::UnboundedSender<Vec<u8>>,
+    pane: &TerminalPane,
+    bytes: &[u8],
+) {
+    let target_bytes = pane.output_bytes() + bytes.len() as u64;
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::Output {
+                mount_id: 1,
+                data: bytes.to_vec(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while pane.output_bytes() < target_bytes {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_end_to_end() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(60, 5).await;
+
+    // Emit scrollback lines + OSC 7 CWD + OSC 8 link + plain URL + CJK text + Kitty 1x1 red image.
+    let mut payload = Vec::new();
+    for i in 0..15 {
+        payload.extend_from_slice(format!("hist-{i:02} alpha\r\n").as_bytes());
+    }
+    payload.extend_from_slice(
+        b"\x1b]7;file://mac/Users/dev/project\x07src/main.rs:12 \x1b]8;;https://sigo.ai/docs\x07docs\x1b]8;;\x07\r\n",
+    );
+    payload.extend_from_slice("中文世界 https://example.org/test, end\r\n".as_bytes());
+    payload.extend_from_slice(b"\x1b_Gi=9,f=32,s=1,v=1,a=T;/wAA/w==\x1b\\");
+    feed_and_wait(&down_tx, &pane, &payload).await;
+
+    // Kitty graphics reply went upstream automatically, and render frame extracts RGBA pixels.
+    let mut saw_kitty_reply = false;
+    while let Ok(chunk) = up_rx.try_recv() {
+        for rec in dec.push(&chunk).unwrap() {
+            if matches!(rec, UpstreamRecord::Reply { ref data, .. } if data == b"\x1b_Gi=9;OK\x1b\\")
+            {
+                saw_kitty_reply = true;
+            }
+        }
+    }
+    assert!(saw_kitty_reply);
+
+    let (placements, uploads) = pane
+        .with_render_frame(true, |state, extras| {
+            (state.placements.len(), extras.kitty_uploads.clone())
+        })
+        .unwrap();
+    assert_eq!(placements, 1);
+    assert_eq!(uploads.len(), 1);
+    assert_eq!(uploads[0].image_id, 9);
+    assert_eq!(uploads[0].data.rgba, vec![255, 0, 0, 255]);
+
+    // Inertial scrollback up by 2.5 rows (40 px at 16 px cell height) detaches from bottom.
+    let wheel = pane.handle_wheel(40.0, 16.0, 10.0, 10.0, 8.0, KeyMods::NONE);
+    assert!(matches!(
+        wheel,
+        WheelScrollAction::LocalScroll {
+            at_bottom: false,
+            ..
+        }
+    ));
+    assert!(!pane.scrollback_snapshot().at_bottom);
+
+    // Search across scrollback finds `hist-00` and scrolls viewport to row 0.
+    let search = pane.set_search_query("hist-00", false).unwrap();
+    assert_eq!(search.total_matches, 1);
+    assert_eq!(search.active_index_1based, 1);
+    assert!(pane.grid_text().unwrap().text.contains("hist-00"));
+    let _ = pane.close_search().unwrap();
+
+    // Snap back to bottom and verify link detection (OSC 7 file path + OSC 8 URL + plain URL).
+    let _ = pane.scroll_to_bottom();
+    let grid = pane.grid_text().unwrap();
+    let file_row = grid
+        .lines
+        .iter()
+        .position(|l| l.contains("src/main.rs:12"))
+        .expect("file row") as u16;
+    let file_link = pane.hover_at(2, file_row).expect("file link");
+    assert_eq!(
+        file_link.target,
+        LinkTarget::FilePath {
+            raw: String::from("src/main.rs:12"),
+            resolved_path: String::from("/Users/dev/project/src/main.rs"),
+            line: Some(12),
+            column: None,
+        }
+    );
+    let osc8_link = pane.link_at(16, file_row).expect("osc8 link");
+    assert_eq!(
+        osc8_link.target,
+        LinkTarget::ExternalUrl(String::from("https://sigo.ai/docs"))
+    );
+
+    // Selection + Accessibility snapshot reflect CJK text cleanly.
+    let cjk_row = grid
+        .lines
+        .iter()
+        .position(|l| l.contains("中文世界"))
+        .expect("cjk row") as u16;
+    pane.begin_selection(0, cjk_row, SelectionMode::Word);
+    assert_eq!(pane.selected_text().as_deref(), Some("中文世界"));
+    let ax = pane.accessibility_snapshot().unwrap();
+    assert_eq!(ax.selected_text, "中文世界");
+    assert!(ax.value.contains("中文世界"));
+
+    // Keyboard access toggle & font live update across session.
+    pane.set_keyboard_access(KeyboardAccessMode::Output);
+    assert_eq!(pane.view_model().keyboard_access, "output");
+    session.set_font_all(TerminalFontSettings::normalized("JetBrains Mono", 18.0));
+    assert_eq!(pane.view_model().font_size_px, 18);
+
+    // Redraw emits exactly one rows-1 then rows Resize pair (DP-082).
+    assert!(pane.trigger_redraw());
+    let r1 = next_upstream(&mut up_rx, &mut dec).await;
+    let r2 = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        r1,
+        UpstreamRecord::Resize {
+            cols: 60,
+            rows: 4,
+            ..
+        }
+    ));
+    assert!(matches!(
+        r2,
+        UpstreamRecord::Resize {
+            cols: 60,
+            rows: 5,
+            ..
+        }
+    ));
+
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;
+
+    // Enable DEC 2004 bracketed paste + SGR button mouse reporting.
+    feed_and_wait(&down_tx, &pane, b"\x1b[?2004h\x1b[?1002h\x1b[?1006h").await;
+
+    // Paste CJK multiline text -> wrapped in ESC[200~ ... ESC[201~ with \r normalization.
+    let sent = pane.paste_text("你好\nworld");
+    assert!(sent > 0);
+    let rec = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        rec,
+        UpstreamRecord::Input { ref data, .. } if data == "\x1b[200~你好\rworld\x1b[201~".as_bytes()
+    ));
+
+    // Mouse press reports SGR 1006 directly to PTY; Shift+click stays local.
+    let mouse_out = pane.handle_mouse_event(&MouseInput {
+        action: MouseAction::Press,
+        button: Some(MouseButton::Left),
+        mods: KeyMods::NONE,
+        x: 17.0,
+        y: 33.0,
+        cell_width: 8.0,
+        cell_height: 16.0,
+        track_last_cell: true,
+    });
+    assert_eq!(
+        mouse_out,
+        MouseRouteOutcome::ReportToPty(b"\x1b[<0;3;3M".to_vec())
+    );
+    let mouse_rec = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        mouse_rec,
+        UpstreamRecord::Input { ref data, .. } if data == b"\x1b[<0;3;3M"
+    ));
+
+    let shift_out = pane.handle_mouse_event(&MouseInput {
+        action: MouseAction::Press,
+        button: Some(MouseButton::Left),
+        mods: KeyMods::SHIFT,
+        x: 17.0,
+        y: 33.0,
+        cell_width: 8.0,
+        cell_height: 16.0,
+        track_last_cell: true,
+    });
+    assert_eq!(shift_out, MouseRouteOutcome::HandleLocally);
+
+    // Image paste emits UpstreamRecord::Image.
+    let png = b"\x89PNG\r\n\x1a\n1234";
+    let paste_id = pane.paste_image_now(TerminalImageType::Png, png).unwrap();
+    let img_rec = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        img_rec,
+        UpstreamRecord::Image {
+            paste_id: id,
+            last: true,
+            bracketed: true,
+            ..
+        } if id == paste_id
+    ));
+
+    // File upload emits UpstreamRecord::FileUpload; DownstreamRecord::FileUploaded(Done) auto-inserts escaped POSIX path.
+    let upload_id = pane.upload_file("my shot.png", b"data", true).unwrap();
+    let upload_rec = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        upload_rec,
+        UpstreamRecord::FileUpload {
+            paste_id: id,
+            ref name,
+            ..
+        } if id == upload_id && name == "my shot.png"
+    ));
+
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::FileUploaded {
+                mount_id: 1,
+                paste_id: upload_id,
+                status: FileUploadStatus::Done {
+                    path: String::from("/tmp/remote dir/my shot.png"),
+                },
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+    let inserted = next_upstream(&mut up_rx, &mut dec).await;
+    assert!(matches!(
+        inserted,
+        UpstreamRecord::Input { ref data, .. } if data == b"'/tmp/remote dir/my shot.png'"
+    ));
+
+    session.shutdown().await;
+}

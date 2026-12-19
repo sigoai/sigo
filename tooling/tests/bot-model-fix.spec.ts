@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
 // The header shows the readiness and a fix card sits in the composer position with Send disabled
@@ -30,6 +30,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
   test.setTimeout(90_000);
 
   test("a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-model-fix-e2e-");
@@ -43,10 +44,10 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
     const codexShim = join(fakeBin, "codex");
 
     const core = await startCore(join(root, "core"), "model-fix-e2e");
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      localEnv = await startBrowserBotEnvironment({ browser, root, coreSocket: core.socketPath });
       await page.emulateMedia({ colorScheme: "dark" });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();

@@ -76,7 +76,7 @@ for image in alpine:3.21 debian:bookworm-slim; do
     dpid=$!
     ready=0
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-      if grep -q "Listening at http://127.0.0.1:" /tmp/daemon.out 2>/dev/null; then
+      if grep -q "Listening on " /tmp/daemon.out 2>/dev/null; then
         ready=1
         break
       fi

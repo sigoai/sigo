@@ -11,14 +11,10 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import {
-  DesktopUpdateCompletion,
-  DesktopUpdateRestartNotice,
-  DesktopUpdateToastHost,
-} from "../features/desktop/desktop-update-prompts.tsx";
-import { WindowControls } from "../features/desktop/window-controls.tsx";
+import { DesktopHostBridgeSync } from "../features/desktop-host/desktop-host-bridge-sync.tsx";
+import { DesktopHostContext } from "../features/desktop-host/use-desktop-host.ts";
 import { DevHud } from "../features/dev-hud/dev-hud.tsx";
-import { devInstance, devLocalEnvironment } from "../features/environment/dev-instance.ts";
+import { devInstance } from "../features/environment/dev-instance.ts";
 import { settingsParamSchema } from "../features/settings/settings-links.ts";
 import type { RouterContext } from "../router.tsx";
 import { ModalStackProvider } from "../ui/modal-stack-provider.tsx";
@@ -49,11 +45,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: "UTF-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1.0" },
-      // `pnpm dev`: include the instance name in the title to distinguish multiple worktree tabs at a glance; the local Environment mark is provided by the dev server.
+      // `pnpm dev`: include the instance name in the title to distinguish multiple worktree tabs at a glance.
       { title: devInstance ? `Sigo · ${devInstance.name}` : "Sigo" },
-      ...(devLocalEnvironment
-        ? [{ name: "sigo-local-environment", content: devLocalEnvironment }]
-        : []),
     ],
     links: [
       { rel: "stylesheet", href: stylesUrl },
@@ -71,12 +64,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 /** SPA shell document: prerendered at build time into `index.html` at the bundle root. */
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    // Appearance bootstrap (`.dark`, `data-density`) and Desktop titlebar setup (`data-titlebar`) intentionally set root attributes before hydration.
+    // Appearance bootstrap (`.dark`, `data-density`) intentionally sets root attributes before hydration.
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* First-frame appearance bootstrap (see public/appearance-boot.js header): synchronous script running before the bundle. */}
         <script src="/appearance-boot.js" />
-        <script src="/desktop-update-resume.js" defer />
         <HeadContent />
       </head>
       <body>
@@ -96,20 +88,19 @@ function RootDocument({ children }: { children: ReactNode }) {
  * `ClientOnly` keeps both the shell and the first client frame empty, mounting child routes once hydrated.
  */
 function RootLayout() {
-  const { queryClient, host } = Route.useRouteContext();
+  const { queryClient, desktopHost } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
-      <MotionProvider>
-        <ClientOnly>
-          <Outlet />
-          <WindowControls desktop={host} />
-          <DevHud />
-          <DesktopUpdateToastHost />
-          <DesktopUpdateRestartNotice />
-          <Toaster containerAriaLabel="Notifications" />
-          <DesktopUpdateCompletion />
-        </ClientOnly>
-      </MotionProvider>
+      <DesktopHostContext value={desktopHost}>
+        <MotionProvider>
+          <ClientOnly>
+            {desktopHost && <DesktopHostBridgeSync />}
+            <Outlet />
+            <DevHud />
+            <Toaster containerAriaLabel="Notifications" />
+          </ClientOnly>
+        </MotionProvider>
+      </DesktopHostContext>
     </QueryClientProvider>
   );
 }

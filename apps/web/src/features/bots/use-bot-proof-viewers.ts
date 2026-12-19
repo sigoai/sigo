@@ -2,8 +2,8 @@ import type { BotDeliveryProof, BotProofMedia } from "@sigo/bots/contract";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
 import type { ProofDiffViewerData } from "./bot-proof-viewers.tsx";
 import type { useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
@@ -29,8 +29,8 @@ export interface BotChatMediaViewer {
 
 interface UseBotProofViewersOptions {
   readonly environmentId: string;
-  readonly workbench: Workbench;
-  readonly desktopBridge: DesktopWorkbench | undefined;
+  readonly workbench: EnvironmentSession;
+  readonly desktopHost: DesktopHost | undefined;
   readonly conversation: ProofViewerController;
   readonly proofs: readonly BotDeliveryProof[];
 }
@@ -42,7 +42,7 @@ interface UseBotProofViewersOptions {
 export function useBotProofViewers({
   environmentId,
   workbench,
-  desktopBridge,
+  desktopHost,
   conversation,
   proofs,
 }: UseBotProofViewersOptions) {
@@ -101,7 +101,7 @@ export function useBotProofViewers({
           setPreviewBusyProofId(null);
           if (res.ok) {
             void launchAuthenticatedPreview({
-              bridge: desktopBridge,
+              desktopHost,
               grant: res,
               environmentId,
               workbench,

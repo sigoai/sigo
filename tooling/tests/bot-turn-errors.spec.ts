@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-635 (ADR-0057, decision 0122): a Bot turn whose coding plan fails ends with an `Error`
 // decision card instead of an assistant message, and Retry sends the same message again.
@@ -33,6 +33,7 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
   test.setTimeout(90_000);
 
   test("a failed coding plan turn shows an Error card and Retry resends the message", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-turn-errors-e2e-");
@@ -45,9 +46,10 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
     }
 
     const core = await startCore(join(root, "core"), "turn-errors-e2e");
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
     try {
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
       });

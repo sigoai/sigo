@@ -160,4 +160,4 @@ for (const output of OUTPUTS) {
     output.png ? await rasterize(output.svg, output.png === "opaque") : markSvg(output.svg),
   );
 }
-write("apps/desktop/build/icon.icns", await icns());
+write("apps/desktop/assets/icon.icns", await icns());

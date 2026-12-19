@@ -630,7 +630,7 @@ fn core_check(core: &CoreDiagnostics, managed: bool) -> DoctorCheck {
             Ok(CoreSourceKind::Selected) => DoctorCheck::fail(
                 "core",
                 "unreachable",
-                "The saved core is unreachable. Open the local workbench and select a running core.",
+                "The saved core is unreachable. Open Sigo Desktop and select a running core.",
                 "sigo open",
             ),
             _ => DoctorCheck::fail(

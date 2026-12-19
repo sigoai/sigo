@@ -9,14 +9,14 @@ import {
 } from "@sigo/keymap";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { isKeyboardLayoutPending } from "../workbench/keyboard-layout.ts";
+import { isKeyboardLayoutPending } from "../keyboard/keyboard-layout.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import {
   bindingIssueLabel,
   sameShortcutEnvironment,
   type ShortcutConfiguration,
-} from "../workbench/shortcut-configuration.ts";
-import { isComposingKey, readShortcutConfiguration } from "../workbench/shortcuts.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+} from "../keyboard/shortcut-configuration.ts";
+import { isComposingKey, readShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import {
   inspectShortcutEdit,
   inspectShortcutOverrides,
@@ -216,7 +216,7 @@ export function useShortcutBindingEditor({
       checked.issue ?? (checked.duplicate || checked.conflicts.length ? "conflict" : undefined);
     if (issue) {
       const feedback = checked.conflicts.length
-        ? `Conflicts with ${checked.conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}. Current settings were kept.`
+        ? `Conflicts with ${checked.conflicts.map((id) => `"${shortcutCommandTitle(id)}"`).join(", ")}. Current settings were kept.`
         : bindingIssueLabel[issue];
       setDraft((current) => ({ ...current, error: feedback }));
       return;

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:2b78c55060fa7c7a`
+- Source hash: `sha256:a68a7772e80ded09`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -35,11 +35,6 @@ Manifest records (`docs/design/manifest.json`):
 | files=offline, titlebar=mac | desktop | implemented | 0 |
 | files=drag / menu, titlebar=mac | desktop | implemented | 0 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
-| files=ready / loading, titlebar=mac | web | implemented | 0 |
-| files=changed, titlebar=mac | web | implemented | 0 |
-| files=filter, titlebar=mac | web | implemented | 0 |
-| files=offline, titlebar=mac | web | implemented | 0 |
-| files=drag / menu, titlebar=mac | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 

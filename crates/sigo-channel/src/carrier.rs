@@ -185,30 +185,47 @@ struct MemoryReceiver {
     closer: CarrierCloser,
 }
 
+impl MemoryReceiver {
+    fn finalize_frame(&self, frame: Vec<u8>) -> Result<Vec<u8>, MuxError> {
+        {
+            let mut bytes = self.queued_bytes.lock_unpoisoned();
+            *bytes = bytes.saturating_sub(frame.len());
+        }
+        if frame.is_empty() || frame.len() > self.max_frame_size {
+            self.closer.close("Invalid or excessive carrier frames.");
+            return Err(MuxError::InvalidCarrierFrame);
+        }
+        Ok(frame)
+    }
+}
+
 impl CarrierReceiver for MemoryReceiver {
     fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
+            // Deliver frames already buffered before surfacing a concurrent peer close,
+            // matching ordered stream/WebSocket semantics (e.g. ChannelKeyRefresh + close).
+            if let Ok(frame) = self.rx.try_recv() {
+                return self.finalize_frame(frame);
+            }
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
             }
             tokio::select! {
+                biased;
                 maybe = self.rx.recv() => {
                     let frame = maybe.ok_or_else(|| {
                         MuxError::SessionClosed(
                             self.closer.closed_reason().unwrap_or_else(|| "Carrier closed.".into())
                         )
                     })?;
-                    {
-                        let mut bytes = self.queued_bytes.lock_unpoisoned();
-                        *bytes = bytes.saturating_sub(frame.len());
-                    }
-                    if frame.is_empty() || frame.len() > self.max_frame_size {
-                        self.closer.close("Invalid or excessive carrier frames.");
-                        return Err(MuxError::InvalidCarrierFrame);
-                    }
-                    Ok(frame)
+                    self.finalize_frame(frame)
                 }
-                reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
+                reason = self.closer.closed() => {
+                    if let Ok(frame) = self.rx.try_recv() {
+                        return self.finalize_frame(frame);
+                    }
+                    Err(MuxError::SessionClosed(reason))
+                }
             }
         })
     }

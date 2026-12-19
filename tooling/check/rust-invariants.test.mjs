@@ -836,3 +836,376 @@ test("facade guard does not restrict Layer 1 or Layer 4 crate roots", () => {
   });
   assert.equal(status, 0, stderr);
 });
+
+// ---------------------------------------------------------------------------
+// ADR-0087 section 10 guardrails (Desktop NSH skeleton, client & machine crates)
+
+const WORKSPACE_WITH_NATIVE = `${WORKSPACE_MANIFEST.replace(
+  'members = ["crates/*"]',
+  'members = ["crates/*", "apps/desktop/ext/*"]',
+)}nsh-core = "0.10.1"\ntokio = "1"\nreqwest = "0.12"\n`;
+
+test("sigo-native in apps/desktop/ext is scanned for root denies, unsafe quarantine, and manifest governance", () => {
+  // Missing unsafe hygiene denies on sigo-native root fails.
+  const missingDenies = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
+      "sigo-native",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "apps/desktop/ext/sigo-native/src/lib.rs": "pub fn init() {}\n",
+  });
+  assert.equal(missingDenies.status, 1);
+  assert.ok(
+    missingDenies.stderr.includes(
+      "apps/desktop/ext/sigo-native/src/lib.rs:1: crate root must declare",
+    ),
+    missingDenies.stderr,
+  );
+
+  // `unsafe` inside non-AppKit sigo-native module fails.
+  const leakedUnsafe = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
+      "sigo-native",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}mod state;\n`,
+    "apps/desktop/ext/sigo-native/src/state.rs": "pub fn bad() { unsafe {} }\n",
+  });
+  assert.equal(leakedUnsafe.status, 1);
+  assert.ok(
+    leakedUnsafe.stderr.includes(
+      "apps/desktop/ext/sigo-native/src/state.rs:1: unsafe in sigo-native is quarantined",
+    ),
+    leakedUnsafe.stderr,
+  );
+
+  // `unsafe` inside designated AppKit module passes.
+  const quarantinedUnsafe = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
+      "sigo-native",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}mod appkit;\n`,
+    "apps/desktop/ext/sigo-native/src/appkit/pane_surface.rs":
+      "// SAFETY: AppKit view pointer.\npub fn mount() { unsafe {} }\n",
+  });
+  assert.equal(quarantinedUnsafe.status, 0, quarantinedUnsafe.stderr);
+});
+
+test("sigo-vt-sys requires unsafe hygiene denies while sigo-terminal-client forbids unsafe", () => {
+  const missingVtDenies = check({
+    "crates/sigo-vt-sys/Cargo.toml": crateManifest("sigo-vt-sys"),
+    "crates/sigo-vt-sys/src/lib.rs": "pub fn ffi() {}\n",
+  });
+  assert.equal(missingVtDenies.status, 1);
+  assert.ok(
+    missingVtDenies.stderr.includes("crates/sigo-vt-sys/src/lib.rs:1: crate root must declare"),
+    missingVtDenies.stderr,
+  );
+
+  const clientUnsafe = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": "pub fn open() {}\n",
+  });
+  assert.equal(clientUnsafe.status, 1);
+  assert.ok(
+    clientUnsafe.stderr.includes(
+      "crates/sigo-terminal-client/src/lib.rs:1: crate root must declare #![forbid(unsafe_code)]",
+    ),
+    clientUnsafe.stderr,
+  );
+});
+
+test("nsh* crates are rejected outside apps/desktop/ext/sigo-native (direct and transitive)", async () => {
+  const direct = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest(
+      "sigo-terminal-client",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "crates/sigo-terminal-client/src/lib.rs": FORBID,
+  });
+  assert.equal(direct.status, 1);
+  assert.ok(
+    direct.stderr.includes("nsh crate 'nsh-core' may only appear in apps/desktop/ext/sigo-native"),
+    direct.stderr,
+  );
+
+  const { validateResolvedDependencyInvariants } = await import("./rust-invariants.mjs");
+  const transitiveViolations = validateResolvedDependencyInvariants({
+    root: "/repo",
+    metadata: {
+      workspace_root: "/repo",
+      workspace_members: ["id-client", "id-native"],
+      packages: [
+        {
+          id: "id-client",
+          name: "sigo-terminal-client",
+          manifest_path: "/repo/crates/sigo-terminal-client/Cargo.toml",
+        },
+        {
+          id: "id-native",
+          name: "sigo-native",
+          manifest_path: "/repo/apps/desktop/ext/sigo-native/Cargo.toml",
+        },
+        {
+          id: "id-helper",
+          name: "third-party-helper",
+          manifest_path: "/registry/helper/Cargo.toml",
+        },
+        { id: "id-nsh", name: "nsh-core", manifest_path: "/registry/nsh-core/Cargo.toml" },
+      ],
+      resolve: {
+        nodes: [
+          {
+            id: "id-client",
+            deps: [{ pkg: "id-helper", dep_kinds: [{ kind: null }] }],
+          },
+          {
+            id: "id-helper",
+            deps: [{ pkg: "id-nsh", dep_kinds: [{ kind: null }] }],
+          },
+          {
+            id: "id-native",
+            deps: [{ pkg: "id-nsh", dep_kinds: [{ kind: null }] }],
+          },
+          { id: "id-nsh", deps: [] },
+        ],
+      },
+    },
+  });
+  assert.equal(transitiveViolations.length, 1);
+  assert.ok(
+    transitiveViolations[0].includes(
+      "transitive nsh crate 'nsh-core' is forbidden outside apps/desktop/ext/sigo-native",
+    ),
+    transitiveViolations[0],
+  );
+});
+
+test("ADR-0087 client and machine crates respect layer allowlists and daemon isolation", async () => {
+  const { validateCargoDagGraph } = await import("./rust-invariants.mjs");
+
+  const valid = validateCargoDagGraph({
+    crates: [
+      { name: "sigo-vt-sys", manifest: "crates/sigo-vt-sys/Cargo.toml", deps: [] },
+      { name: "sigo-vt", manifest: "crates/sigo-vt/Cargo.toml", deps: ["sigo-vt-sys"] },
+      {
+        name: "sigo-terminal-machine",
+        manifest: "crates/sigo-terminal-machine/Cargo.toml",
+        deps: ["sigo-types"],
+      },
+      {
+        name: "sigo-environment-client",
+        manifest: "crates/sigo-environment-client/Cargo.toml",
+        deps: ["sigo-types", "sigo-protocol"],
+      },
+      {
+        name: "sigo-terminal-client",
+        manifest: "crates/sigo-terminal-client/Cargo.toml",
+        deps: ["sigo-vt", "sigo-terminal-machine", "sigo-environment-client"],
+      },
+      {
+        name: "sigo-layout-client",
+        manifest: "crates/sigo-layout-client/Cargo.toml",
+        deps: ["sigo-environment-client"],
+      },
+      {
+        name: "sigo-conversation-client",
+        manifest: "crates/sigo-conversation-client/Cargo.toml",
+        deps: ["sigo-environment-client"],
+      },
+      {
+        name: "sigo-native",
+        manifest: "apps/desktop/ext/sigo-native/Cargo.toml",
+        deps: ["sigo-terminal-client", "sigo-layout-client", "sigo-conversation-client"],
+      },
+    ],
+  });
+  assert.deepEqual(valid, []);
+
+  for (const [from, to] of [
+    ["sigo-daemon", "sigo-terminal-client"],
+    ["sigo-daemon", "sigo-terminal-machine"],
+    ["sigo-daemon", "sigo-native"],
+    ["sigo-workbench", "sigo-layout-machine"],
+    ["sigo-cli", "sigo-vt"],
+    ["sigo-terminal-client", "sigo-layout-client"],
+    ["sigo-account-client", "sigo-environment-client"],
+    ["sigo-native", "sigo-daemon"],
+    ["sigo-native", "sigo-protocol"],
+  ]) {
+    const violations = validateCargoDagGraph({
+      crates: [
+        { name: from, manifest: `crates/${from}/Cargo.toml`, deps: [to] },
+        { name: to, manifest: `crates/${to}/Cargo.toml`, deps: [] },
+      ],
+    });
+    assert.equal(violations.length, 1, `expected ${from} -> ${to} to fail`);
+    assert.ok(violations[0].includes(`${from} -> ${to}`), violations[0]);
+  }
+});
+
+test("machine crates reject async/IO dependencies and std I/O or wall-clock calls", async () => {
+  const asyncDep = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "crates/sigo-terminal-machine/Cargo.toml": crateManifest(
+      "sigo-terminal-machine",
+      "[dependencies]\ntokio = { workspace = true }\n",
+    ),
+    "crates/sigo-terminal-machine/src/lib.rs": FORBID,
+  });
+  assert.equal(asyncDep.status, 1);
+  assert.ok(
+    asyncDep.stderr.includes(
+      "machine crate 'sigo-terminal-machine' must stay sans-IO and cannot depend on 'tokio'",
+    ),
+    asyncDep.stderr,
+  );
+
+  for (const [label, snippet] of [
+    ["std::fs", 'pub fn load() { let _ = std::fs::read("x"); }\n'],
+    ["std::net", 'pub fn open() { let _ = std::net::TcpStream::connect("127.0.0.1:1"); }\n'],
+    ["std::thread", "pub fn run() { let _ = std::thread::spawn(|| {}); }\n"],
+    ["Instant::now", "use std::time::Instant;\npub fn tick() { let _ = Instant::now(); }\n"],
+    ["SystemTime::now", "pub fn wall() { let _ = std::time::SystemTime::now(); }\n"],
+  ]) {
+    const res = check({
+      "crates/sigo-layout-machine/Cargo.toml": crateManifest("sigo-layout-machine"),
+      "crates/sigo-layout-machine/src/lib.rs": `${FORBID}${snippet}`,
+    });
+    assert.equal(res.status, 1, `expected ${label} to fail in machine crate`);
+    assert.ok(
+      res.stderr.includes("machine crate 'sigo-layout-machine' must stay sans-IO"),
+      res.stderr,
+    );
+  }
+
+  // Transitive async dependency in a machine crate is rejected via resolved metadata.
+  const { validateResolvedDependencyInvariants } = await import("./rust-invariants.mjs");
+  const transitive = validateResolvedDependencyInvariants({
+    root: "/repo",
+    metadata: {
+      workspace_root: "/repo",
+      workspace_members: ["id-machine"],
+      packages: [
+        {
+          id: "id-machine",
+          name: "sigo-environment-machine",
+          manifest_path: "/repo/crates/sigo-environment-machine/Cargo.toml",
+        },
+        { id: "id-mid", name: "some-helper", manifest_path: "/registry/mid/Cargo.toml" },
+        { id: "id-tokio", name: "tokio", manifest_path: "/registry/tokio/Cargo.toml" },
+      ],
+      resolve: {
+        nodes: [
+          { id: "id-machine", deps: [{ pkg: "id-mid", dep_kinds: [{ kind: null }] }] },
+          { id: "id-mid", deps: [{ pkg: "id-tokio", dep_kinds: [{ kind: null }] }] },
+          { id: "id-tokio", deps: [] },
+        ],
+      },
+    },
+  });
+  assert.equal(transitive.length, 1);
+  assert.ok(
+    transitive[0].includes(
+      "machine crate 'sigo-environment-machine' transitively depends on async/IO crate 'tokio'",
+    ),
+    transitive[0],
+  );
+});
+
+test("generated sigo_protocol types cannot leak into client public APIs or sigo-native", () => {
+  // Re-exporting sigo_protocol fails.
+  const reexport = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub use sigo_protocol::TerminalEvent;\n`,
+  });
+  assert.equal(reexport.status, 1);
+  assert.ok(
+    reexport.stderr.includes("must not re-export generated sigo_protocol types"),
+    reexport.stderr,
+  );
+
+  // Public function taking sigo_protocol type fails.
+  const pubFn = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub fn handle(_ev: sigo_protocol::TerminalEvent) {}\n`,
+  });
+  assert.equal(pubFn.status, 1);
+  assert.ok(
+    pubFn.stderr.includes("public fn must not expose generated sigo_protocol types"),
+    pubFn.stderr,
+  );
+
+  // Public struct wrapping imported sigo_protocol type fails.
+  const pubStruct = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use sigo_protocol::TerminalEvent;\npub struct Wrapper(pub TerminalEvent);\n`,
+  });
+  assert.equal(pubStruct.status, 1);
+  assert.ok(
+    pubStruct.stderr.includes("public struct must not expose generated sigo_protocol types"),
+    pubStruct.stderr,
+  );
+
+  // Private translation boundary inside a client crate is allowed.
+  const privateBoundary = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use sigo_protocol::TerminalEvent;\npub struct DomainEvent;\npub(crate) fn translate(_raw: TerminalEvent) -> DomainEvent { DomainEvent }\npub fn handle() -> DomainEvent { let _ = sigo_protocol::VERSION; DomainEvent }\n`,
+  });
+  assert.equal(privateBoundary.status, 0, privateBoundary.stderr);
+
+  // sigo-native referencing sigo_protocol fails.
+  const nativeProto = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
+      "sigo-native",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}pub fn bad() { let _ = sigo_protocol::VERSION; }\n`,
+  });
+  assert.equal(nativeProto.status, 1);
+  assert.ok(
+    nativeProto.stderr.includes(
+      "generated protocol types (sigo_protocol) must never appear in sigo-native",
+    ),
+    nativeProto.stderr,
+  );
+});
+
+test("client and machine crates forbid detached tokio::spawn (even with exemption) and std::thread creation", () => {
+  const clientRawSpawn = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub fn start() {\n  // sigo-allow-raw-spawn: attempted bypass\n  tokio::spawn(async {});\n}\n`,
+  });
+  assert.equal(clientRawSpawn.status, 1);
+  assert.ok(
+    clientRawSpawn.stderr.includes("must not call bare tokio::spawn"),
+    clientRawSpawn.stderr,
+  );
+
+  const clientThread = check({
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
+    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use std::thread;\npub fn start() { let _ = thread::Builder::new().spawn(|| {}); }\n`,
+  });
+  assert.equal(clientThread.status, 1);
+  assert.ok(
+    clientThread.stderr.includes("client and machine crates must not create std::thread threads"),
+    clientThread.stderr,
+  );
+
+  // sigo-native IS permitted to create owned render threads.
+  const nativeThread = check({
+    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
+      "sigo-native",
+      "[dependencies]\nnsh-core = { workspace = true }\n",
+    ),
+    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}pub fn start() { let _ = std::thread::Builder::new().spawn(|| {}); }\n`,
+  });
+  assert.equal(nativeThread.status, 0, nativeThread.stderr);
+});

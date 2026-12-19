@@ -967,7 +967,7 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
         scope: "partial",
         crates: ["sigo-terminal-renderer"],
         includesWasmRenderer: true,
-        reasons: ["sigo-terminal-renderer: packages/terminal-renderer/crates/renderer/src/lib.rs"],
+        reasons: ["sigo-terminal-renderer: crates/sigo-terminal-renderer/src/lib.rs"],
       },
     },
     { hasNextest: false },

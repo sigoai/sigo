@@ -18,7 +18,6 @@ import {
   cn,
 } from "../../../ui/index.ts";
 import { pageHrefOr } from "../../account/page-location.ts";
-import { useDesktopBridge } from "../../desktop/use-desktop-bridge.ts";
 import {
   buildWorkspaceResourceShareUrl,
   copyTextToClipboard,
@@ -126,7 +125,6 @@ export function ProjectDetailActions({
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { workspace, serviceOrigin, showInfoToast, canMutate } = useWorkspaceTasksSession();
-  const bridge = useDesktopBridge();
   async function copyLink() {
     const href = new URL(pageHrefOr("https://sigo.sh/"));
     const service = href.searchParams.get("service");
@@ -139,10 +137,7 @@ export function ProjectDetailActions({
       { serviceOrigin },
     );
     try {
-      const clipboard = bridge?.clipboard;
-      const copied = clipboard
-        ? await clipboard.writeText(url).then(() => true)
-        : await copyTextToClipboard(url);
+      const copied = await copyTextToClipboard(url);
       if (copied) {
         showInfoToast(`Copied link to ${project.name}`);
         return;

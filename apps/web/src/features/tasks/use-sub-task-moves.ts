@@ -3,7 +3,7 @@ import type { MoveTaskPositionInput, TaskRow } from "@sigo/tasks/contract";
 import { useState, type KeyboardEvent } from "react";
 
 import { useRowReordering } from "../../ui/use-row-reordering.ts";
-import { WORKBENCH_COMMANDS } from "../workbench/workbench-commands.ts";
+import { TASK_MOVE_COMMANDS } from "./task-move-commands.ts";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
 type ChildrenByParent = ReadonlyMap<string, readonly TaskRow[]>;
@@ -64,11 +64,8 @@ export function useSubTaskMoves({
     event.stopPropagation();
     const focused = document.activeElement;
     const row = event.currentTarget;
-    runCommand(WORKBENCH_COMMANDS, up ? "move-sub-task-up" : "move-sub-task-down", {
+    runCommand(TASK_MOVE_COMMANDS, up ? "move-sub-task-up" : "move-sub-task-down", {
       platform: isAppleTaskKeyboard ? "macos" : "linux",
-      botsHidden: false,
-      handler: () => undefined,
-      localComputer: false,
       moveFocusedSubTask: (direction) => {
         const allSiblings = childrenByParent.get(task.parentTaskId ?? "") ?? [];
         const siblings = allSiblings.filter(({ id }) => visibleIds.has(id));

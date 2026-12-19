@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "packages/terminal-renderer/crates/*"]
+members = ["crates/*", "apps/desktop/ext/sigo-native"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,26 +10,33 @@ publish = false
 
 # Single source of dependency versions and baseline features for every native crate (ADR-0080).
 # Heavy TLS, crypto, and async crates turn default features off here, so a member can only add the
-# features it needs. The WASM terminal renderer (packages/terminal-renderer) stays independent.
+# features it needs.
 [workspace.dependencies]
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
+sigo-account-client = { version = "0.1.0", path = "crates/sigo-account-client" }
 sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-cli = { version = "0.1.0", path = "crates/sigo-cli" }
 sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
+sigo-conversation-client = { version = "0.1.0", path = "crates/sigo-conversation-client" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
+sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-client" }
+sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
 sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
 sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
+sigo-layout-client = { version = "0.1.0", path = "crates/sigo-layout-client" }
+sigo-layout-machine = { version = "0.1.0", path = "crates/sigo-layout-machine" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
 sigo-notifications = { version = "0.1.0", path = "crates/sigo-notifications" }
 sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-relay-initiator = { version = "0.1.0", path = "crates/sigo-relay-initiator" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
@@ -37,14 +44,22 @@ sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
 sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
+sigo-terminal-client = { version = "0.1.0", path = "crates/sigo-terminal-client" }
+sigo-terminal-machine = { version = "0.1.0", path = "crates/sigo-terminal-machine" }
+sigo-terminal-renderer = { version = "0.1.0", path = "crates/sigo-terminal-renderer" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
+sigo-vt = { version = "0.1.0", path = "crates/sigo-vt" }
+sigo-vt-sys = { version = "0.1.0", path = "crates/sigo-vt-sys" }
 sigo-workbench = { version = "0.1.0", path = "crates/sigo-workbench" }
 sigo-workspace-replica = { version = "0.1.0", path = "crates/sigo-workspace-replica" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
+block2 = "0.6"
+bytemuck = { version = "1", features = ["derive"] }
 clap = "4"
+dispatch2 = "0.3"
 ego-tree = "0.11"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
@@ -54,6 +69,12 @@ http = "1"
 libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
+nsh-core = "0.10.1"
+nsh-platform-macos = { version = "0.10.1", default-features = false }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-graphics = { version = "0.3.2", default-features = false }
+objc2-core-text = { version = "0.3.2", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
 # Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 prost = "0.14"
@@ -62,11 +83,14 @@ prost-types = "0.14"
 protox = "0.10"
 reqwest = { version = "0.12", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
+rustc-hash = "2"
 rustls = { version = "0.23", default-features = false }
+rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
 secret-service = { version = "6", default-features = false }
 serde = "1"
 serde_json = "1"
 sha2 = "0.11"
+swash = "0.2"
 tar = { version = "0.4", default-features = false }
 thiserror = "2"
 tokio = { version = "1", default-features = false }
@@ -79,6 +103,7 @@ unicode-width = "0.2"
 url = "2"
 uuid = "1"
 webpki-roots = "1"
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal"] }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 # cargo-machete does not scan build scripts or macro expansions; list only those cases here.
@@ -86,7 +111,6 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 ignored = [
   "prost-build", # crates/{sigo-protocol,sigo-rpc}/build.rs
   "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
-  "wasm-bindgen-futures", # expanded from `#[wasm_bindgen] async fn` in the terminal renderer
 ]
 
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
@@ -104,7 +128,7 @@ todo = "warn"
 unimplemented = "warn"
 redundant_clone = "warn"
 
-# Optimized for the resident Host daemon, CLI, and renderer wasm binary (ADR-0072).
+# Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]
 opt-level = "z"
 lto = "fat"
@@ -118,7 +142,13 @@ opt-level = 3
 [profile.release.package.sigo-records]
 opt-level = 3
 
+[profile.release.package.sigo-terminal-client]
+opt-level = 3
+
 [profile.release.package.sigo-terminal-renderer]
+opt-level = 3
+
+[profile.release.package.sigo-vt]
 opt-level = 3
 
 # Symbol-bearing diagnostic build for cargo-bloat. It writes to `target/[<triple>/]bloat`, so it

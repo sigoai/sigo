@@ -1,0 +1,457 @@
+{
+  "webToNative": [
+    {
+      "name": "request_account_token_initial",
+      "wireHex": "0a057265712d3112150a1368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "CgVyZXEtMRIVChNodHRwczovL2FwaS5zaWdvLnNo",
+      "expected": {
+        "requestId": "req-1",
+        "payloadCase": "requestAccountToken",
+        "serviceOrigin": "https://api.sigo.sh",
+        "forceRefresh": false
+      }
+    },
+    {
+      "name": "request_account_token_force_refresh",
+      "wireHex": "0a057265712d32121a0a16687474703a2f2f3132372e302e302e313a31383738371001",
+      "wireBase64": "CgVyZXEtMhIaChZodHRwOi8vMTI3LjAuMC4xOjE4Nzg3EAE=",
+      "expected": {
+        "requestId": "req-2",
+        "payloadCase": "requestAccountToken",
+        "serviceOrigin": "http://127.0.0.1:18787",
+        "forceRefresh": true
+      }
+    },
+    {
+      "name": "request_native_sign_in",
+      "wireHex": "1a260a1368747470733a2f2f6170692e7369676f2e7368120f756e61757468656e74696361746564",
+      "wireBase64": "GiYKE2h0dHBzOi8vYXBpLnNpZ28uc2gSD3VuYXV0aGVudGljYXRlZA==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "requestNativeSignIn",
+        "serviceOrigin": "https://api.sigo.sh",
+        "reason": "unauthenticated"
+      }
+    },
+    {
+      "name": "request_sign_out",
+      "wireHex": "22150a1368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "IhUKE2h0dHBzOi8vYXBpLnNpZ28uc2g=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "requestSignOut",
+        "serviceOrigin": "https://api.sigo.sh"
+      }
+    },
+    {
+      "name": "create_personal_access_token_with_expiry",
+      "wireHex": "0a057265712d332a240a1368747470733a2f2f6170692e7369676f2e7368120d0a094349204465706c6f79105a",
+      "wireBase64": "CgVyZXEtMyokChNodHRwczovL2FwaS5zaWdvLnNoEg0KCUNJIERlcGxveRBa",
+      "expected": {
+        "requestId": "req-3",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "createPersonalAccessToken",
+        "name": "CI Deploy",
+        "expiresInDays": 90
+      }
+    },
+    {
+      "name": "create_personal_access_token_no_expiry",
+      "wireHex": "0a057265712d342a240a1368747470733a2f2f6170692e7369676f2e7368120d0a0b466f726576657220434c49",
+      "wireBase64": "CgVyZXEtNCokChNodHRwczovL2FwaS5zaWdvLnNoEg0KC0ZvcmV2ZXIgQ0xJ",
+      "expected": {
+        "requestId": "req-4",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "createPersonalAccessToken",
+        "name": "Forever CLI",
+        "expiresInDays": null
+      }
+    },
+    {
+      "name": "approve_device_code_intent",
+      "wireHex": "0a057265712d352a240a1368747470733a2f2f6170692e7369676f2e7368220d0a09414243442d454647481001",
+      "wireBase64": "CgVyZXEtNSokChNodHRwczovL2FwaS5zaWdvLnNoIg0KCUFCQ0QtRUZHSBAB",
+      "expected": {
+        "requestId": "req-5",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "approveDeviceCode",
+        "userCode": "ABCD-EFGH",
+        "approve": true
+      }
+    },
+    {
+      "name": "delete_account_intent",
+      "wireHex": "0a057265712d362a170a1368747470733a2f2f6170692e7369676f2e73683200",
+      "wireBase64": "CgVyZXEtNioXChNodHRwczovL2FwaS5zaWdvLnNoMgA=",
+      "expected": {
+        "requestId": "req-6",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "deleteAccount"
+      }
+    },
+    {
+      "name": "open_external_url_intent",
+      "wireHex": "321c0a1a68747470733a2f2f646f63732e7369676f2e73682f6775696465",
+      "wireBase64": "MhwKGmh0dHBzOi8vZG9jcy5zaWdvLnNoL2d1aWRl",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "openExternalUrl",
+        "url": "https://docs.sigo.sh/guide"
+      }
+    },
+    {
+      "name": "open_terminal_pane_intent",
+      "wireHex": "3a200a0b656e762d6c6f63616c2d3112077465726d2d34321a06636f72652d612001",
+      "wireBase64": "OiAKC2Vudi1sb2NhbC0xEgd0ZXJtLTQyGgZjb3JlLWEgAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "openTerminalPane",
+        "environmentId": "env-local-1",
+        "terminalId": "term-42",
+        "coreId": "core-a",
+        "peek": true
+      }
+    },
+    {
+      "name": "report_web_route",
+      "wireHex": "42350a097765622d7461622d31121e2f3f776f726b7370616365733d77732d31267461623d70726f6a656374731a0850726f6a65637473",
+      "wireBase64": "QjUKCXdlYi10YWItMRIeLz93b3Jrc3BhY2VzPXdzLTEmdGFiPXByb2plY3RzGghQcm9qZWN0cw==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "reportWebRoute",
+        "tabId": "web-tab-1",
+        "route": "/?workspaces=ws-1&tab=projects",
+        "title": "Projects",
+        "peek": false
+      }
+    },
+    {
+      "name": "update_preferences_intent",
+      "wireHex": "4a06080310021801",
+      "wireBase64": "SgYIAxACGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "updatePreferences",
+        "theme": 3,
+        "density": 2,
+        "reducedMotion": true
+      }
+    },
+    {
+      "name": "update_shortcuts_intent",
+      "wireHex": "52410a3f7b2276657273696f6e223a332c22686f7374223a226465736b746f70222c22706c6174666f726d223a226d61636f73222c2262696e64696e6773223a5b5d7d",
+      "wireBase64": "UkEKP3sidmVyc2lvbiI6MywiaG9zdCI6ImRlc2t0b3AiLCJwbGF0Zm9ybSI6Im1hY29zIiwiYmluZGluZ3MiOltdfQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "updateShortcuts",
+        "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}"
+      }
+    },
+    {
+      "name": "web_surface_ready",
+      "wireHex": "5a150a112f3f776f726b7370616365733d77732d311002",
+      "wireBase64": "WhUKES8/d29ya3NwYWNlcz13cy0xEAI=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "webSurfaceReady",
+        "route": "/?workspaces=ws-1",
+        "mountedTabs": 2
+      }
+    },
+    {
+      "name": "carrier_open_stream",
+      "wireHex": "62180801120b656e762d6c6f63616c2d312a070a1d2f7369676f",
+      "wireBase64": "YhgIARILZW52LWxvY2FsLTEqBwodL3NpZ28=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierOpenStream",
+        "streamId": 1,
+        "environmentId": "env-local-1",
+        "priority": 0,
+        "compressible": false,
+        "openHeaderHex": "0a1d2f7369676f"
+      }
+    },
+    {
+      "name": "carrier_stream_frame",
+      "wireHex": "6a0c08011206080112026f6b1801",
+      "wireBase64": "agwIARIGCAESAm9rGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamFrame",
+        "streamId": 1,
+        "dataHex": "080112026f6b",
+        "endStream": true
+      }
+    },
+    {
+      "name": "carrier_close_stream",
+      "wireHex": "72020801",
+      "wireBase64": "cgIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierCloseStream",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_reset_stream",
+      "wireHex": "7a0b0801120761626f72746564",
+      "wireBase64": "egsIARIHYWJvcnRlZA==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierResetStream",
+        "streamId": 1,
+        "reason": "aborted"
+      }
+    },
+    {
+      "name": "owner_access_list_devices",
+      "wireHex": "0a087265712d6f612d3182010f0a0b656e762d6c6f63616c2d311200",
+      "wireBase64": "CghyZXEtb2EtMYIBDwoLZW52LWxvY2FsLTESAA==",
+      "expected": {
+        "requestId": "req-oa-1",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "listOwnerDevices"
+      }
+    },
+    {
+      "name": "owner_access_approve_device",
+      "wireHex": "0a087265712d6f612d3282012f0a0b656e762d6c6f63616c2d311a200a0a6465762d697061642d311209414243442d45464748180120d8dfd9e4a834",
+      "wireBase64": "CghyZXEtb2EtMoIBLwoLZW52LWxvY2FsLTEaIAoKZGV2LWlwYWQtMRIJQUJDRC1FRkdIGAEg2N/Z5Kg0",
+      "expected": {
+        "requestId": "req-oa-2",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "approveOwnerDevice",
+        "deviceId": "dev-ipad-1",
+        "expectedCode": "ABCD-EFGH",
+        "hasExpectedApproval": true,
+        "expectedExpiresAtMs": 1797654999000
+      }
+    },
+    {
+      "name": "owner_access_set_policy",
+      "wireHex": "0a087265712d6f612d338201180a0b656e762d6c6f63616c2d3142090a07617070726f7665",
+      "wireBase64": "CghyZXEtb2EtM4IBGAoLZW52LWxvY2FsLTFCCQoHYXBwcm92ZQ==",
+      "expected": {
+        "requestId": "req-oa-3",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "setOwnerPolicy",
+        "policy": "approve"
+      }
+    }
+  ],
+  "nativeToWeb": [
+    {
+      "name": "account_token_authenticated",
+      "wireHex": "0a057265712d3112450801121368747470733a2f2f6170692e7369676f2e73681a186865616465722e7061796c6f61642e7369676e617475726520a0dad3e4a8342a0b616363742d303139346630",
+      "wireBase64": "CgVyZXEtMRJFCAESE2h0dHBzOi8vYXBpLnNpZ28uc2gaGGhlYWRlci5wYXlsb2FkLnNpZ25hdHVyZSCg2tPkqDQqC2FjY3QtMDE5NGYw",
+      "expected": {
+        "requestId": "req-1",
+        "payloadCase": "accountToken",
+        "status": 1,
+        "serviceOrigin": "https://api.sigo.sh",
+        "token": "header.payload.signature",
+        "expiresAtMs": 1797654900000,
+        "accountId": "acct-0194f0"
+      }
+    },
+    {
+      "name": "account_token_signed_out",
+      "wireHex": "0a057265712d3212170802121368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "CgVyZXEtMhIXCAISE2h0dHBzOi8vYXBpLnNpZ28uc2g=",
+      "expected": {
+        "requestId": "req-2",
+        "payloadCase": "accountToken",
+        "status": 2,
+        "serviceOrigin": "https://api.sigo.sh",
+        "token": "",
+        "expiresAtMs": 0,
+        "accountId": ""
+      }
+    },
+    {
+      "name": "session_cleared_push",
+      "wireHex": "1a240a1368747470733a2f2f6170692e7369676f2e7368120d757365725f7369676e5f6f7574",
+      "wireBase64": "GiQKE2h0dHBzOi8vYXBpLnNpZ28uc2gSDXVzZXJfc2lnbl9vdXQ=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "sessionCleared",
+        "serviceOrigin": "https://api.sigo.sh",
+        "reason": "user_sign_out"
+      }
+    },
+    {
+      "name": "created_personal_access_token_result",
+      "wireHex": "0a057265712d3322600a5e0a057061742d3112094349204465706c6f791a0d7369676f5f7061745f416243642080938ee0c5342880e39ce4a834322d7369676f5f7061745f4162436445664768496a4b6c4d6e4f705172537455765778597a30313233343536373839",
+      "wireBase64": "CgVyZXEtMyJgCl4KBXBhdC0xEglDSSBEZXBsb3kaDXNpZ29fcGF0X0FiQ2QggJOO4MU0KIDjnOSoNDItc2lnb19wYXRfQWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXowMTIzNDU2Nzg5",
+      "expected": {
+        "requestId": "req-3",
+        "payloadCase": "sensitiveAccountAction",
+        "outcomeCase": "createdPersonalAccessToken",
+        "id": "pat-1",
+        "name": "CI Deploy",
+        "displayPrefix": "sigo_pat_AbCd",
+        "expiresAtMs": 1805430000000,
+        "createdAtMs": 1797654000000,
+        "token": "sigo_pat_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+      }
+    },
+    {
+      "name": "sensitive_action_cancelled_error",
+      "wireHex": "0a057265712d3422291a2708011223557365722063616e63656c6c6564206e617469766520636f6e6669726d6174696f6e2e",
+      "wireBase64": "CgVyZXEtNCIpGicIARIjVXNlciBjYW5jZWxsZWQgbmF0aXZlIGNvbmZpcm1hdGlvbi4=",
+      "expected": {
+        "requestId": "req-4",
+        "payloadCase": "sensitiveAccountAction",
+        "outcomeCase": "error",
+        "code": 1,
+        "message": "User cancelled native confirmation.",
+        "httpStatus": 0
+      }
+    },
+    {
+      "name": "bridge_error",
+      "wireHex": "0a057265712d392a240a10756e747275737465645f6f726967696e12104f726967696e2072656a65637465642e",
+      "wireBase64": "CgVyZXEtOSokChB1bnRydXN0ZWRfb3JpZ2luEhBPcmlnaW4gcmVqZWN0ZWQu",
+      "expected": {
+        "requestId": "req-9",
+        "payloadCase": "error",
+        "code": "untrusted_origin",
+        "message": "Origin rejected."
+      }
+    },
+    {
+      "name": "navigate_web_surface",
+      "wireHex": "32350a097765622d7461622d3112262f3f776f726b7370616365733d77732d31267461736b4c6162656c3d6c626c2d757267656e741801",
+      "wireBase64": "MjUKCXdlYi10YWItMRImLz93b3Jrc3BhY2VzPXdzLTEmdGFza0xhYmVsPWxibC11cmdlbnQYAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "navigateWebSurface",
+        "tabId": "web-tab-1",
+        "route": "/?workspaces=ws-1&taskLabel=lbl-urgent",
+        "activate": true,
+        "peek": false
+      }
+    },
+    {
+      "name": "close_web_tab",
+      "wireHex": "3a0b0a097765622d7461622d31",
+      "wireBase64": "OgsKCXdlYi10YWItMQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "closeWebTab",
+        "tabId": "web-tab-1"
+      }
+    },
+    {
+      "name": "sync_preferences",
+      "wireHex": "4206080310021801",
+      "wireBase64": "QgYIAxACGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "syncPreferences",
+        "theme": 3,
+        "density": 2,
+        "reducedMotion": true
+      }
+    },
+    {
+      "name": "sync_shortcuts",
+      "wireHex": "4a560a3f7b2276657273696f6e223a332c22686f7374223a226465736b746f70222c22706c6174666f726d223a226d61636f73222c2262696e64696e6773223a5b5d7d1205636d642b6b1205636d642b771205636d642b31",
+      "wireBase64": "SlYKP3sidmVyc2lvbiI6MywiaG9zdCI6ImRlc2t0b3AiLCJwbGF0Zm9ybSI6Im1hY29zIiwiYmluZGluZ3MiOltdfRIFY21kK2sSBWNtZCt3EgVjbWQrMQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "syncShortcuts",
+        "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}",
+        "globalKeystrokes": ["cmd+k", "cmd+w", "cmd+1"]
+      }
+    },
+    {
+      "name": "focus_web_surface",
+      "wireHex": "520d0a097765622d7461622d311001",
+      "wireBase64": "Ug0KCXdlYi10YWItMRAB",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "focusWebSurface",
+        "tabId": "web-tab-1",
+        "restoreCaret": true
+      }
+    },
+    {
+      "name": "carrier_stream_opened",
+      "wireHex": "5a020801",
+      "wireBase64": "WgIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamOpened",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_stream_data",
+      "wireHex": "620a08011206000a03626f74",
+      "wireBase64": "YgoIARIGAAoDYm90",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamData",
+        "streamId": 1,
+        "dataHex": "000a03626f74"
+      }
+    },
+    {
+      "name": "carrier_stream_closed",
+      "wireHex": "6a020801",
+      "wireBase64": "agIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamClosed",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_stream_reset_denied",
+      "wireHex": "7273080210071a16636172726965725f736572766963655f64656e6965642255525043207365727669636520607369676f2e7465726d696e616c732e76312e5465726d696e616c53657276696365602069732064656e696564206f6e2074686520576562207375726661636520636172726965722e",
+      "wireBase64": "cnMIAhAHGhZjYXJyaWVyX3NlcnZpY2VfZGVuaWVkIlVSUEMgc2VydmljZSBgc2lnby50ZXJtaW5hbHMudjEuVGVybWluYWxTZXJ2aWNlYCBpcyBkZW5pZWQgb24gdGhlIFdlYiBzdXJmYWNlIGNhcnJpZXIu",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamReset",
+        "streamId": 2,
+        "statusCode": 7,
+        "domainCode": "carrier_service_denied",
+        "message": "RPC service `sigo.terminals.v1.TerminalService` is denied on the Web surface carrier."
+      }
+    },
+    {
+      "name": "owner_access_response_payload",
+      "wireHex": "0a087265712d6f612d317a3d0a3b7b22706f6c696379223a227472757374222c22617070726f76616c73223a5b5d2c2264657669636573223a5b5d2c227265766f6b6564223a5b5d7d",
+      "wireBase64": "CghyZXEtb2EtMXo9Cjt7InBvbGljeSI6InRydXN0IiwiYXBwcm92YWxzIjpbXSwiZGV2aWNlcyI6W10sInJldm9rZWQiOltdfQ==",
+      "expected": {
+        "requestId": "req-oa-1",
+        "payloadCase": "ownerAccessAction",
+        "outcomeCase": "payloadJson",
+        "payloadText": "{\"policy\":\"trust\",\"approvals\":[],\"devices\":[],\"revoked\":[]}"
+      }
+    },
+    {
+      "name": "owner_access_response_cancelled",
+      "wireHex": "0a087265712d6f612d327a1f121d08011219416374696f6e2063616e63656c6c656420627920757365722e",
+      "wireBase64": "CghyZXEtb2EtMnofEh0IARIZQWN0aW9uIGNhbmNlbGxlZCBieSB1c2VyLg==",
+      "expected": {
+        "requestId": "req-oa-2",
+        "payloadCase": "ownerAccessAction",
+        "outcomeCase": "error",
+        "code": 1,
+        "message": "Action cancelled by user.",
+        "httpStatus": 0
+      }
+    }
+  ]
+}

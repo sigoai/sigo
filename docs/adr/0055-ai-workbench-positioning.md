@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0087)
 ---
 
 # Product Positioning: AI Workbench, Not ADE
+
+> Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): Web no longer offers a workbench or shows terminals. Users run and supervise coding agents in `herdr-core` terminals on their own computers and continue that work from the Desktop app or Mobile.
 
 Date: 2026-12-11. This supersedes the "ADE" positioning stated in [ADR-0012](./0012-chat-view-from-agent-transcripts.md) and in Design Decisions [0021](../design/decisions/0021-pane-card-shell.md)-[0027](../design/decisions/0027-pane-card-tokens.md), and renames the "ADE experience" decision group (0035-0038, 0057).
 
@@ -14,10 +16,10 @@ Since 2026-11-27, design decisions described Sigo as an "ADE" (agent development
 
 ## Decision
 
-- Sigo's product positioning is **AI workbench**: one place to run, supervise, and answer coding agents running in `herdr-core` terminals on your own computers, and to continue that work from a browser, the desktop app, or a phone.
+- Sigo's product positioning is **AI workbench**: one place to run, supervise, and answer coding agents running in `herdr-core` terminals on your own computers, and to continue that work from the desktop app or a phone (amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md); Web no longer offers a workbench).
 - Cross-device continuity and access control stay core value propositions, now framed under the AI workbench rather than as the whole product.
 - Do not describe Sigo as an "ADE" in docs, UI copy, or store metadata. When referring to other products as a category, say "agent tools" or "AI workbenches".
-- The existing term **workbench** for the Desktop/Web window (see **Local workbench** in [GLOSSARY.md](../../GLOSSARY.md)) is unchanged; the window is the surface of the AI workbench.
+- The existing term **workbench** for the Desktop app window (see **AI workbench** and **Local workbench** in [GLOSSARY.md](../../GLOSSARY.md)) is unchanged; the window is the surface of the AI workbench.
 - Short app names stay `Sigo` (home screen, Dock, `productName`); store listings use `Sigo: AI Workbench`.
 
 ## Consequences

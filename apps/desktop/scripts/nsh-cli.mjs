@@ -1,0 +1,192 @@
+// Portable NSH CLI wrapper for apps/desktop (ADR-0087).
+// Resolves the `nsh` executable from NSH_BIN, PATH, or the standard per-user cache, and supports
+// staging an automation-enabled test build without touching the release `apps/desktop/nsh.json`.
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const REPO_ROOT = dirname(dirname(APP_DIR));
+const DEFAULT_CACHE_BIN = join(
+  homedir(),
+  ".cache",
+  "sigo-nsh",
+  "nsh-v0.10.1",
+  "target",
+  "release",
+  "nsh",
+);
+
+export function resolveNshBin(env = process.env) {
+  const configured = env.NSH_BIN?.trim();
+  if (configured) {
+    if (!existsSync(configured)) {
+      throw new Error(`NSH_BIN points to a missing executable: ${configured}`);
+    }
+    return configured;
+  }
+  const onPath = spawnSync("which", ["nsh"], { encoding: "utf8" });
+  if (onPath.status === 0) {
+    const resolved = onPath.stdout.trim();
+    if (resolved) return resolved;
+  }
+  if (existsSync(DEFAULT_CACHE_BIN)) {
+    return DEFAULT_CACHE_BIN;
+  }
+  throw new Error(
+    "Unable to locate the `nsh` (>= 0.10.0) CLI executable. Install `nsh` on PATH or set NSH_BIN.",
+  );
+}
+
+function repoTscPath() {
+  const localTsc = join(REPO_ROOT, "node_modules", ".bin", "tsc");
+  return existsSync(localTsc) ? localTsc : undefined;
+}
+
+function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
+  const bin = resolveNshBin(env);
+  const result = spawnSync(bin, args, {
+    cwd,
+    env: {
+      ...env,
+      CARGO_TARGET_DIR: env.CARGO_TARGET_DIR || join(REPO_ROOT, "target"),
+    },
+    stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
+
+function stageAutomationApp(stageDir) {
+  rmSync(stageDir, { recursive: true, force: true });
+  mkdirSync(stageDir, { recursive: true });
+  cpSync(join(APP_DIR, "App.tsx"), join(stageDir, "App.tsx"));
+  cpSync(join(APP_DIR, "src"), join(stageDir, "src"), { recursive: true });
+  cpSync(join(APP_DIR, "types"), join(stageDir, "types"), { recursive: true });
+
+  const releaseConfig = JSON.parse(readFileSync(join(APP_DIR, "nsh.json"), "utf8"));
+  const automationConfig = {
+    ...releaseConfig,
+    dependencies: {
+      ...releaseConfig.dependencies,
+      "sigo-native": {
+        path: join(APP_DIR, "ext", "sigo-native"),
+        features: ["automation"],
+      },
+    },
+  };
+  writeFileSync(join(stageDir, "nsh.json"), `${JSON.stringify(automationConfig, null, 2)}\n`);
+}
+
+function ensureWebDist(env = process.env) {
+  const configured = env.SIGO_WEB_DIST_DIR?.trim();
+  if (configured) {
+    const indexPath = join(configured, "index.html");
+    if (!existsSync(indexPath)) {
+      throw new Error(`SIGO_WEB_DIST_DIR does not contain index.html: ${indexPath}`);
+    }
+    return configured;
+  }
+  const distDir = join(REPO_ROOT, "apps", "web", "dist");
+  const indexPath = join(distDir, "index.html");
+  if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
+    const build = spawnSync("pnpm", ["--filter", "@sigo/web", "build"], {
+      cwd: REPO_ROOT,
+      env,
+      stdio: "inherit",
+    });
+    if (build.error) throw build.error;
+    if ((build.status ?? 1) !== 0) {
+      throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
+    }
+  }
+  if (!existsSync(indexPath)) {
+    throw new Error(`Expected built @sigo/web bundle at ${indexPath}`);
+  }
+  return distDir;
+}
+
+function bundleWebDistIntoApp(appBundle, env = process.env) {
+  if (!existsSync(appBundle)) {
+    throw new Error(`Expected packaged Sigo.app at ${appBundle}`);
+  }
+  const webDistSrc = ensureWebDist(env);
+  const webDistDest = join(appBundle, "Contents", "Resources", "web-dist");
+  rmSync(webDistDest, { recursive: true, force: true });
+  mkdirSync(webDistDest, { recursive: true });
+  cpSync(webDistSrc, webDistDest, { recursive: true });
+
+  if (process.platform === "darwin") {
+    const sign = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], {
+      cwd: APP_DIR,
+      env,
+      stdio: "inherit",
+    });
+    if (sign.error) throw sign.error;
+    if ((sign.status ?? 1) !== 0) {
+      throw new Error(`Failed to ad-hoc codesign ${appBundle} after bundling web-dist`);
+    }
+  }
+}
+
+function main(argv) {
+  const [command, ...rest] = argv;
+  if (!command) {
+    console.error(
+      "Usage: node apps/desktop/scripts/nsh-cli.mjs <run|check|build|test|package|package-automation> [args...]",
+    );
+    return 2;
+  }
+
+  switch (command) {
+    case "run":
+    case "dev":
+      return runNsh(["run", ".", ...rest]);
+    case "check": {
+      const tsc = repoTscPath();
+      return runNsh(["check", ".", ...(tsc ? ["--tsc", tsc] : []), ...rest]);
+    }
+    case "build":
+      return runNsh(["build", ".", ...rest]);
+    case "test":
+      return runNsh(["test", ".", ...rest]);
+    case "package": {
+      const outDir = resolve(APP_DIR, ".nsh/out/release");
+      const status = runNsh([
+        "package",
+        "--target",
+        "macos",
+        "--sign",
+        "-",
+        "--out",
+        outDir,
+        ".",
+        ...rest,
+      ]);
+      if (status !== 0) return status;
+      bundleWebDistIntoApp(join(outDir, "Sigo.app"));
+      return 0;
+    }
+    case "package-automation": {
+      const stageDir = resolve(APP_DIR, ".nsh/automation-app");
+      const outDir = resolve(APP_DIR, ".nsh/out/automation");
+      stageAutomationApp(stageDir);
+      const status = runNsh(
+        ["package", "--target", "macos", "--sign", "-", "--out", outDir, ".", ...rest],
+        { cwd: stageDir },
+      );
+      if (status !== 0) return status;
+      bundleWebDistIntoApp(join(outDir, "Sigo.app"));
+      return 0;
+    }
+    default:
+      return runNsh([command, ...rest]);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

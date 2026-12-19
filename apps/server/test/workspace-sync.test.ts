@@ -458,7 +458,7 @@ describe("WorkspaceStore sync protocol (Seam 1)", () => {
       getToken: () => desktopJwt,
       collections: [tasksCollectionDescriptor],
       connectWebSocket: createMiniflareConnector(service, {
-        origin: "sigo-local://workbench",
+        origin: "sigo-app://web",
         useSubprotocolOnly: true,
       }),
       fetch: createMiniflareFetch(service),

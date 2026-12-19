@@ -610,27 +610,27 @@ describe("TaskDetailView", () => {
     expect(activity).toHaveTextContent("Former member");
   });
 
-  it("rewrites Desktop sigo-local:// Copy link URLs to shareable Web URLs while preserving Web origins", () => {
+  it("rewrites Desktop sigo-app:// Copy link URLs to shareable Web URLs while preserving Web origins", () => {
     expect(
-      buildTaskShareUrl("sigo-local://workbench/?workspaces=ws-pay", "ws-pay", "PAY-41", {
+      buildTaskShareUrl("sigo-app://web/?workspaces=ws-pay", "ws-pay", "PAY-41", {
         serviceOrigin: "https://api.sigo.sh",
       }),
     ).toBe("https://sigo.sh/?workspaces=ws-pay&task=PAY-41");
 
     expect(
-      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+      buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://api.staging.sigo.sh",
       }),
     ).toBe("https://staging.sigo.sh/?workspaces=ws-pay&task=PAY-41");
 
     expect(
-      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+      buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://sigo.selfhost.example",
       }),
     ).toBe("https://sigo.selfhost.example/?workspaces=ws-pay&task=PAY-41");
 
     expect(
-      buildTaskShareUrl("sigo-local://workbench/", "ws-pay", "PAY-41", {
+      buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://api.custom.example",
         webOrigin: "https://web.custom.example",
       }),

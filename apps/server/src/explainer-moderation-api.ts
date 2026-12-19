@@ -1,9 +1,13 @@
 import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
-import type { AccountService } from "@sigo/accounts/server";
+import {
+  authenticateForPolicy,
+  SESSION_ONLY_CREDENTIAL,
+  type AccountService,
+} from "@sigo/accounts/server";
 import { publicReportProjectionSchema } from "@sigo/explainers/contract";
 import { z } from "zod";
 
-import { readBearerToken } from "./account-sync-auth.ts";
+import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import { jsonResponse, readBoundedText, timingSafeSecretMatch } from "./cloud-api-support.ts";
 import { reportEvidenceKey } from "./explainer-report-intake.ts";
 import {
@@ -47,10 +51,17 @@ export async function handleExplainerModeration(
   const bearer = readBearerToken(request);
   if (!bearer || isPersonalAccessTokenBearer(bearer))
     return jsonResponse({ error: "session_required" }, 401);
-  const operatorId = await accounts.authenticate({
-    headers: new Headers({ Authorization: `Bearer ${bearer}` }),
-  });
-  if (!operatorId) return jsonResponse({ error: "session_required" }, 401);
+  const auth = await authenticateForPolicy(
+    accounts,
+    bearerAuthRequest(bearer),
+    SESSION_ONLY_CREDENTIAL,
+  );
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? jsonResponse({ error: "credential_forbidden" }, 403)
+      : jsonResponse({ error: "session_required" }, 401);
+  }
+  const operatorId = auth.account.accountId;
 
   const active = credentialSchema.safeParse(parseJson(env.SIGO_EXPLAINER_MODERATION_CREDENTIAL));
   const provided = request.headers.get("X-Sigo-Moderation-Credential");

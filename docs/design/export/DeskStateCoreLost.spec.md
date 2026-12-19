@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, phase=connected / grace / reconnecting / warning | desktop | implemented | 2 |
-| platform=web, phase=connected / grace / reconnecting / warning | web | implemented | 2 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/export/DeskStateCoreLost/`, 2×, not committed):
 
@@ -38,14 +38,8 @@ State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/
 | platform=desktop, phase=reconnecting | light | `DeskStateCoreLost/platform-desktop__phase-reconnecting.light.png` |
 | platform=desktop, phase=warning | dark | `DeskStateCoreLost/platform-desktop__phase-warning.dark.png` |
 | platform=desktop, phase=warning | light | `DeskStateCoreLost/platform-desktop__phase-warning.light.png` |
-| platform=web, phase=connected | dark | `DeskStateCoreLost/platform-web__phase-connected.dark.png` |
-| platform=web, phase=connected | light | `DeskStateCoreLost/platform-web__phase-connected.light.png` |
-| platform=web, phase=grace | dark | `DeskStateCoreLost/platform-web__phase-grace.dark.png` |
-| platform=web, phase=grace | light | `DeskStateCoreLost/platform-web__phase-grace.light.png` |
-| platform=web, phase=reconnecting | dark | `DeskStateCoreLost/platform-web__phase-reconnecting.dark.png` |
-| platform=web, phase=reconnecting | light | `DeskStateCoreLost/platform-web__phase-reconnecting.light.png` |
-| platform=web, phase=warning | dark | `DeskStateCoreLost/platform-web__phase-warning.dark.png` |
-| platform=web, phase=warning | light | `DeskStateCoreLost/platform-web__phase-warning.light.png` |
+| platform=web | dark | `DeskStateCoreLost/platform-web.dark.png` |
+| platform=web | light | `DeskStateCoreLost/platform-web.light.png` |
 
 ## Shared components
 

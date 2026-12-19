@@ -18,7 +18,7 @@ import {
   useMigrateBotMutation,
   useProvisionCloudEnvironment,
 } from "../cloud/cloud-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { botLink } from "./bot-links.ts";
 
 export interface BotMigrationDestinationOption {
@@ -47,7 +47,7 @@ export function BotMigrationDialog({
   direction: "to_cloud" | "to_local";
   destinations?: readonly BotMigrationDestinationOption[] | undefined;
 }) {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const navigate = useNavigate();
   const cloudUsage = useCloudUsage();
   const provisionCloud = useProvisionCloudEnvironment();

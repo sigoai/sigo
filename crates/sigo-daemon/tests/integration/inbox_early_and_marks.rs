@@ -1,23 +1,14 @@
-//! Integration tests for `InboxService` (`GetInbox`, `StreamInbox`, early subscribe on even stream
-//! ID `2`, cursor resume, `MarkInbox` persisted marks + `herdr.seen`/`herdr.pinned` labels, and
-//! exact `sleep_until` Remind-later firing) against a live isolated `herdr-core` (`hc`).
+//! Integration tests for `InboxService` (`GetInbox`, `StreamInbox`, cursor resume, `MarkInbox`
+//! persisted marks + `herdr.seen`/`herdr.pinned` labels, and exact `sleep_until` Remind-later
+//! firing) against a live isolated `herdr-core` (`hc`) over the local Unix socket.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
-use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
-use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
-const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
-const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
-const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
@@ -26,10 +17,7 @@ use sigo_protocol::terminals::v1::{
     inbox_service::methods as inbox_methods, stream_inbox_response,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient};
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio::net::UnixStream;
 use uuid::Uuid;
 
 fn resolve_hc() -> Option<String> {
@@ -69,127 +57,12 @@ fn run_hc(hc: &str, root: &Path, socket: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-struct WsClientSender {
-    sink: futures_util::stream::SplitSink<
-        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
-        WsMessage,
-    >,
-    closer: CarrierCloser,
-}
-
-impl CarrierSender for WsClientSender {
-    fn max_frame_size(&self) -> usize {
-        LOCAL_CHANNEL_FRAME_BYTES
-    }
-
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
-        Box::pin(async move {
-            self.sink
-                .send(WsMessage::Binary(frame.into()))
-                .await
-                .map_err(|err| {
-                    let msg = err.to_string();
-                    self.closer.close(msg.clone());
-                    MuxError::SessionClosed(msg)
-                })
-        })
-    }
-}
-
-struct WsClientReceiver {
-    stream: futures_util::stream::SplitStream<
-        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
-    >,
-    closer: CarrierCloser,
-}
-
-impl CarrierReceiver for WsClientReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
-        Box::pin(async move {
-            loop {
-                match self.stream.next().await {
-                    Some(Ok(WsMessage::Binary(bytes))) => return Ok(bytes.to_vec()),
-                    Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_))) => continue,
-                    _ => {
-                        self.closer.close("closed");
-                        return Err(MuxError::SessionClosed("closed".into()));
-                    }
-                }
-            }
-        })
-    }
-}
-
-async fn connect_loopback_ws(origin: &str, cookie: &str, early_inbox: bool) -> MuxSession {
-    let ws_base = origin.replacen("http://", "ws://", 1);
-    let url = if early_inbox {
-        format!("{ws_base}{LOCAL_CHANNEL_PATH}?early=inbox")
-    } else {
-        format!("{ws_base}{LOCAL_CHANNEL_PATH}")
-    };
-    let mut req = url.into_client_request().expect("ws request");
-    req.headers_mut()
-        .insert("Origin", HeaderValue::from_str(origin).unwrap());
-    req.headers_mut()
-        .insert("Cookie", HeaderValue::from_str(cookie).unwrap());
-    req.headers_mut().insert(
-        "Sec-WebSocket-Protocol",
-        HeaderValue::from_static(LOCAL_CHANNEL_PROTOCOL),
-    );
-    let (ws, _) = tokio_tungstenite::connect_async(req)
+async fn connect_local_unix_mux(socket_path: &Path) -> MuxSession {
+    let stream = UnixStream::connect(socket_path)
         .await
-        .expect("connect loopback ws");
-    let (sink, stream) = ws.split();
-    let closer = CarrierCloser::new();
-    let carrier = CarrierParts::new(
-        LOCAL_CHANNEL_FRAME_BYTES,
-        Box::new(WsClientSender {
-            sink,
-            closer: closer.clone(),
-        }),
-        Box::new(WsClientReceiver {
-            stream,
-            closer: closer.clone(),
-        }),
-        closer,
-    )
-    .expect("carrier");
-    MuxSession::open_local(carrier, SessionRole::Initiator, SessionOptions::default())
-}
-
-async fn redeem_local_cookie(state_dir: &Path, origin: &str) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let info = read_local_owner_info(state_dir).expect("local credential");
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms);
-    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
-    let host_port = origin.strip_prefix("http://").expect("http origin");
-    let mut tcp = TcpStream::connect(host_port)
-        .await
-        .expect("connect loopback http");
-    let request = format!(
-        "POST /api/local/session HTTP/1.1\r\nHost: {host_port}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    tcp.write_all(request.as_bytes()).await.unwrap();
-    let mut raw = Vec::new();
-    tcp.read_to_end(&mut raw).await.unwrap();
-    let text = String::from_utf8_lossy(&raw);
-    assert!(
-        text.starts_with("HTTP/1.1 200"),
-        "unexpected response: {text}"
-    );
-    text.lines()
-        .find_map(|line| {
-            let (name, val) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("set-cookie")
-                .then(|| val.trim().split(';').next().unwrap().to_owned())
-        })
-        .expect("set-cookie header")
+        .expect("connect daemon unix socket");
+    MuxSession::open_local_unix(stream, SessionRole::Initiator, SessionOptions::default())
+        .expect("open local unix mux")
 }
 
 #[tokio::test]
@@ -266,7 +139,6 @@ for line in sys.stdin:
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,
@@ -283,22 +155,23 @@ for line in sys.stdin:
         panic!("daemon failed to start");
     };
 
-    let cookie = redeem_local_cookie(&state_dir, &daemon.origin).await;
-
-    // 1. Connect with `?early=inbox`: server MUST immediately push on even stream ID 2!
-    let early_session = connect_loopback_ws(&daemon.origin, &cookie, true).await;
+    // 1. Connect over the local Unix socket and open StreamInbox.
+    let early_session = connect_local_unix_mux(&daemon.socket_path).await;
     let early_client = RpcClient::new(early_session.clone());
-    let mut push_stream =
-        tokio::time::timeout(Duration::from_secs(5), early_client.accept_server_stream())
-            .await
-            .expect("timed out waiting for early push stream")
-            .expect("missing early push stream");
-    assert_eq!(push_stream.stream_id(), 2);
-    assert_eq!(push_stream.header().method, inbox_methods::STREAM_INBOX);
-    assert_eq!(push_stream.header().trace_id, "early-subscribe");
+    let mut push_stream = early_client
+        .server_stream::<_, StreamInboxResponse>(
+            inbox_methods::STREAM_INBOX,
+            &StreamInboxRequest {
+                resume_cursor: None,
+                enable_resume: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("open StreamInbox");
 
     let first_frame: StreamInboxResponse =
-        tokio::time::timeout(Duration::from_secs(5), push_stream.recv_response())
+        tokio::time::timeout(Duration::from_secs(5), push_stream.recv())
             .await
             .expect("timed out waiting for early snapshot")
             .unwrap()
@@ -404,11 +277,8 @@ for line in sys.stdin:
     let mut saw_reminded = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while !saw_reminded && tokio::time::Instant::now() < deadline {
-        if let Ok(Ok(Some(frame))) = tokio::time::timeout(
-            Duration::from_secs(2),
-            push_stream.recv_response::<StreamInboxResponse>(),
-        )
-        .await
+        if let Ok(Ok(Some(frame))) =
+            tokio::time::timeout(Duration::from_secs(2), push_stream.recv()).await
             && let Some(stream_inbox_response::Event::Entry(entry)) = frame.event
             && entry
                 .reference
@@ -612,7 +482,6 @@ for line in sys.stdin:
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,
@@ -628,16 +497,21 @@ for line in sys.stdin:
         panic!("daemon failed to start");
     };
 
-    let cookie = redeem_local_cookie(&state_dir, &daemon.origin).await;
-    let session = connect_loopback_ws(&daemon.origin, &cookie, true).await;
+    let session = connect_local_unix_mux(&daemon.socket_path).await;
     let client = RpcClient::new(session.clone());
-    let mut push_stream =
-        tokio::time::timeout(Duration::from_secs(5), client.accept_server_stream())
-            .await
-            .expect("early stream timeout")
-            .expect("missing early stream");
+    let mut push_stream = client
+        .server_stream::<_, StreamInboxResponse>(
+            inbox_methods::STREAM_INBOX,
+            &StreamInboxRequest {
+                resume_cursor: None,
+                enable_resume: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("open StreamInbox");
     let _initial: StreamInboxResponse =
-        tokio::time::timeout(Duration::from_secs(5), push_stream.recv_response())
+        tokio::time::timeout(Duration::from_secs(5), push_stream.recv())
             .await
             .expect("initial snapshot timeout")
             .unwrap()

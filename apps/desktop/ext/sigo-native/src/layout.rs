@@ -1,0 +1,2035 @@
+//! Safe workbench layout controller bridging `sigo-layout-client`, `WorkbenchManager`,
+//! `ShellRuntime`, and acyclic NSH view-model signals (ADR-0087, SIGO-1053).
+//!
+//! Zero `unsafe` code and zero `sigo-protocol` types appear here.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_environment_client::{WorktreeCatalogKindInfo, WorktreeSourceInfo};
+use sigo_layout_client::{
+    AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
+    LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
+    PeekStackFrame, SplitAxis, SplitChildSize, SplitDirection, SplitNode, TerminalLaunch,
+    ThemeMode,
+};
+use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
+use tokio::sync::watch;
+
+use crate::runtime::ShellRuntime;
+use crate::state::ShellError;
+use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
+
+/// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
+pub const PEEK_PANE_ID: &str = "__sigo_peek__";
+
+const CLOSED_HISTORY_FILE: &str = "closed-history.json";
+const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
+
+/// File-backed closed-history store (`0600` on Unix) so single-step Reopen Closed survives
+/// Desktop restarts (`DP-060`).
+struct FileClosedHistoryStore {
+    path: PathBuf,
+}
+
+impl FileClosedHistoryStore {
+    fn new(state_dir: &Path) -> Self {
+        Self {
+            path: state_dir.join(CLOSED_HISTORY_FILE),
+        }
+    }
+}
+
+impl ClosedHistoryStore for FileClosedHistoryStore {
+    fn load(&self) -> Vec<ClosedEntry> {
+        let Ok(raw) = std::fs::read_to_string(&self.path) else {
+            return Vec::new();
+        };
+        serde_json::from_str(&raw).unwrap_or_default()
+    }
+
+    fn save(&self, entries: &[ClosedEntry]) {
+        if let Some(parent) = self.path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let Ok(serialized) = serde_json::to_string(entries) else {
+            return;
+        };
+        if std::fs::write(&self.path, serialized).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ =
+                    std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+}
+
+/// Acyclic summary of one Space exposed to TSX sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceSummaryVm {
+    pub id: String,
+    pub name: String,
+    pub folder: String,
+    pub tab_count: u32,
+    pub active: bool,
+}
+
+/// Acyclic summary of one Tab inside the active Space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabSummaryVm {
+    pub id: String,
+    pub name: String,
+    pub pane_count: u32,
+    pub available: bool,
+    pub active: bool,
+}
+
+/// Acyclic chrome view model for one pane in the active Tab (zero terminal bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneChromeVm {
+    pub pane_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    /// Canonical agent state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`).
+    pub agent_state: String,
+    /// Canonical control state (`Observing`, `Controlled`, `Mounting`, `Taking`, `Unmounted`).
+    pub control_state: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub visible: bool,
+    pub focused: bool,
+    pub zoomed: bool,
+    pub solo: bool,
+    pub exited: bool,
+    /// `true` while an `Observing` viewer pane is locked to fixed fit ratio during split drag (`DP-073`).
+    pub fit_locked: bool,
+}
+
+/// Acyclic helper item shown in Terminal Peek nested branch browsing (`DP-068`, `DP-071`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekHelperVm {
+    pub terminal_id: String,
+    pub title: String,
+    pub agent_state: String,
+}
+
+/// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekSnapshotVm {
+    pub open: bool,
+    pub pane_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub parent_terminal_id: String,
+    pub parent_title: String,
+    pub agent_state: String,
+    pub control_mode: String,
+    pub fit_mode: String,
+    pub board_state: String,
+    pub loading: bool,
+    pub exited: bool,
+    pub exit_code: i32,
+    pub has_exit_code: bool,
+    pub cols: u16,
+    pub rows: u16,
+    pub menu_open: bool,
+    pub depth: u32,
+    pub helpers: Vec<PeekHelperVm>,
+}
+
+/// Acyclic worktree entry shown in the header Create -> Open worktree picker (`DP-078`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeEntryVm {
+    pub path: String,
+    pub branch: String,
+    pub head: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub is_main: bool,
+}
+
+/// Acyclic Worktree picker view model (`DP-078`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreePickerVm {
+    pub open: bool,
+    pub loading: bool,
+    pub query: String,
+    pub error: String,
+    pub source_common_dir: String,
+    pub source_checkout: String,
+    pub entries: Vec<WorktreeEntryVm>,
+}
+
+/// Acyclic Undo-Close toast view model matching `MainUndoClose.dc.html`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoToastVm {
+    pub visible: bool,
+    pub variant: String,
+    pub text: String,
+    pub detail: String,
+    pub can_undo: bool,
+}
+
+/// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutShellSnapshot {
+    pub connected: bool,
+    pub core_id: String,
+    pub version: u64,
+    pub revision: u64,
+    /// Always `"Sigo"`; pane rename never mutates the native window title (`DP-059`).
+    pub window_title: String,
+    /// `"dark"` or `"light"`.
+    pub theme: String,
+    pub full_screen: bool,
+    pub sidebar_collapsed: bool,
+    pub sidebar_toggle_x: u16,
+    pub search_icon_x: u16,
+    pub sidebar_toggle_aligned_with_search: bool,
+    pub active_space_id: String,
+    pub active_tab_id: String,
+    pub focused_pane_id: String,
+    pub zoomed_pane_id: String,
+    pub spaces: Vec<SpaceSummaryVm>,
+    pub tabs: Vec<TabSummaryVm>,
+    pub panes: Vec<PaneChromeVm>,
+    /// Compact JSON representation of the active Tab's recursive split tree (including live divider weights).
+    pub active_tree_json: String,
+    pub peek: PeekSnapshotVm,
+    pub undo_toast: UndoToastVm,
+    pub worktree_picker: WorktreePickerVm,
+    pub closed_history_len: u32,
+    pub edit_write_count: u64,
+    pub live_resize_present_count: u64,
+    pub last_copied_terminal_id: String,
+}
+
+impl Default for LayoutShellSnapshot {
+    fn default() -> Self {
+        Self {
+            connected: false,
+            core_id: String::new(),
+            version: 0,
+            revision: 0,
+            window_title: String::from("Sigo"),
+            theme: String::from("dark"),
+            full_screen: false,
+            sidebar_collapsed: false,
+            sidebar_toggle_x: 84,
+            search_icon_x: 12,
+            sidebar_toggle_aligned_with_search: false,
+            active_space_id: String::new(),
+            active_tab_id: String::new(),
+            focused_pane_id: String::new(),
+            zoomed_pane_id: String::new(),
+            spaces: Vec::new(),
+            tabs: Vec::new(),
+            panes: Vec::new(),
+            active_tree_json: String::new(),
+            peek: PeekSnapshotVm::default(),
+            undo_toast: UndoToastVm::default(),
+            worktree_picker: WorktreePickerVm::default(),
+            closed_history_len: 0,
+            edit_write_count: 0,
+            live_resize_present_count: 0,
+            last_copied_terminal_id: String::new(),
+        }
+    }
+}
+
+/// Typed layout intents dispatched from TSX (`SigoLayout.dispatch`) or the automation seam.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum LayoutShellIntent {
+    SyncLayout,
+    CreateSpace {
+        name: Option<String>,
+        folder: Option<String>,
+        command: Option<String>,
+    },
+    CreateTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        command: Option<String>,
+        name: Option<String>,
+    },
+    CreateAgentTab {
+        preset: AgentPreset,
+        name: Option<String>,
+    },
+    CreateSplit {
+        direction: SplitDirection,
+        command: Option<String>,
+        name: Option<String>,
+    },
+    SplitPane {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+        terminal: String,
+        direction: SplitDirection,
+        title: Option<String>,
+    },
+    ClosePane {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+        disposition: Option<CloseDisposition>,
+    },
+    CloseTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        disposition: Option<CloseDisposition>,
+    },
+    QueueRapidClosePane {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        disposition: Option<CloseDisposition>,
+    },
+    FlushRapidCloses,
+    ReopenClosed,
+    RenameSpace {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        name: String,
+    },
+    RenameTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        name: String,
+    },
+    RenamePane {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+        name: String,
+    },
+    MoveTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: String,
+        index: usize,
+    },
+    ReorderSpaces {
+        order: Vec<String>,
+    },
+    MovePane {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        #[serde(rename = "targetPaneId")]
+        target_pane_id: String,
+        zone: MovePaneZone,
+    },
+    ResizeSplit {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: Option<String>,
+        #[serde(rename = "splitId")]
+        split_id: String,
+        sizes: Vec<SplitChildSize>,
+    },
+    BeginDividerDrag {
+        #[serde(rename = "splitId")]
+        split_id: String,
+        #[serde(rename = "dividerIndex")]
+        divider_index: usize,
+        #[serde(rename = "writerMode")]
+        writer_mode: Option<bool>,
+    },
+    UpdateDividerDrag {
+        #[serde(rename = "deltaFraction")]
+        delta_fraction: f64,
+        #[serde(rename = "totalCols")]
+        total_cols: Option<u16>,
+        #[serde(rename = "totalRows")]
+        total_rows: Option<u16>,
+    },
+    FinishDividerDrag,
+    SelectSpace {
+        #[serde(rename = "spaceId")]
+        space_id: String,
+    },
+    SelectTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "tabId")]
+        tab_id: String,
+    },
+    StepTab {
+        delta: isize,
+    },
+    FocusPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    FocusTerminal {
+        #[serde(rename = "terminalId")]
+        terminal_id: String,
+    },
+    FocusPaneDirection {
+        direction: SplitDirection,
+    },
+    StepPaneFocus {
+        delta: isize,
+    },
+    ToggleZoomPane,
+    OpenPeek {
+        #[serde(rename = "terminalId")]
+        terminal_id: String,
+        title: Option<String>,
+        #[serde(rename = "parentTerminalId")]
+        parent_terminal_id: Option<String>,
+        #[serde(rename = "parentTitle")]
+        parent_title: Option<String>,
+        status: Option<AgentState>,
+        #[serde(rename = "initialCols")]
+        initial_cols: Option<u16>,
+        #[serde(rename = "initialRows")]
+        initial_rows: Option<u16>,
+        helpers: Option<Vec<PeekStackFrame>>,
+    },
+    MarkPeekFrameArrived,
+    PeekSendKey {
+        code: String,
+        text: Option<String>,
+        mods: Option<u16>,
+    },
+    PeekTakeControl,
+    PeekMarkExited {
+        #[serde(rename = "exitCode")]
+        exit_code: Option<i32>,
+    },
+    PeekToggleFit,
+    PeekToggleMenu,
+    PeekBrowseHelper {
+        #[serde(rename = "terminalId")]
+        terminal_id: String,
+        title: String,
+        status: Option<AgentState>,
+    },
+    PeekNavigateParent,
+    PinPeek {
+        direction: Option<SplitDirection>,
+    },
+    ClosePeek,
+    CopyTerminalId,
+    SetFullScreen {
+        #[serde(rename = "fullScreen")]
+        full_screen: bool,
+    },
+    ToggleSidebar,
+    SetTheme {
+        theme: ThemeMode,
+    },
+    DismissUndoToast,
+    /// Opens the header Create -> Open worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`).
+    OpenWorktreePicker,
+    /// Filters visible worktrees in the open Worktree picker (`DP-078`).
+    FilterWorktrees {
+        query: String,
+    },
+    /// Dismisses the Worktree picker dialog (`DP-078`).
+    CloseWorktreePicker,
+    /// Opens an existing worktree checkout via `WorktreeService/EnterWorktree`, creating + activating its Space (`DP-078`).
+    EnterWorktree {
+        path: String,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum ActiveTreeNodeJson {
+    Pane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        weight: f64,
+    },
+    Split {
+        id: String,
+        axis: String,
+        weight: f64,
+        children: Vec<ActiveTreeNodeJson>,
+    },
+}
+
+struct LayoutControllerInner {
+    workbench: WorkbenchManager,
+    client: RwLock<Option<LayoutClient>>,
+    snapshot_tx: watch::Sender<LayoutShellSnapshot>,
+    revision: AtomicU64,
+    live_resize_presents: AtomicU64,
+    clipboard: Mutex<String>,
+    /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
+    mounted_layout_panes: Mutex<BTreeMap<String, String>>,
+    /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
+    agent_states: RwLock<BTreeMap<String, AgentState>>,
+    /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
+    preferred_theme: RwLock<ThemeMode>,
+    /// Active Worktree picker dialog state (`DP-078`).
+    worktree_picker: Mutex<WorktreePickerState>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct WorktreePickerState {
+    open: bool,
+    loading: bool,
+    query: String,
+    error: String,
+    source: Option<WorktreeSourceInfo>,
+    all_entries: Vec<WorktreeEntryVm>,
+}
+
+impl WorktreePickerState {
+    fn to_vm(&self) -> WorktreePickerVm {
+        let needle = self.query.trim().to_ascii_lowercase();
+        let entries = if needle.is_empty() {
+            self.all_entries.clone()
+        } else {
+            self.all_entries
+                .iter()
+                .filter(|entry| {
+                    entry.path.to_ascii_lowercase().contains(&needle)
+                        || entry.branch.to_ascii_lowercase().contains(&needle)
+                        || entry.space_name.to_ascii_lowercase().contains(&needle)
+                })
+                .cloned()
+                .collect()
+        };
+        WorktreePickerVm {
+            open: self.open,
+            loading: self.loading,
+            query: self.query.clone(),
+            error: self.error.clone(),
+            source_common_dir: self
+                .source
+                .as_ref()
+                .map(|s| s.common_dir.clone())
+                .unwrap_or_default(),
+            source_checkout: self
+                .source
+                .as_ref()
+                .map(|s| s.checkout.clone())
+                .unwrap_or_default(),
+            entries,
+        }
+    }
+}
+
+/// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
+/// `sigo.divider` drags, `CATransaction` resize telemetry, and TSX view-model signals.
+#[derive(Clone)]
+pub struct LayoutController {
+    inner: Arc<LayoutControllerInner>,
+}
+
+impl LayoutController {
+    /// Creates a new layout controller bound to `workbench`.
+    #[must_use]
+    pub fn new(workbench: WorkbenchManager) -> Self {
+        let (snapshot_tx, _) = watch::channel(LayoutShellSnapshot::default());
+        Self {
+            inner: Arc::new(LayoutControllerInner {
+                workbench,
+                client: RwLock::new(None),
+                snapshot_tx,
+                revision: AtomicU64::new(0),
+                live_resize_presents: AtomicU64::new(0),
+                clipboard: Mutex::new(String::new()),
+                mounted_layout_panes: Mutex::new(BTreeMap::new()),
+                agent_states: RwLock::new(BTreeMap::new()),
+                preferred_theme: RwLock::new(ThemeMode::Dark),
+                worktree_picker: Mutex::new(WorktreePickerState::default()),
+            }),
+        }
+    }
+
+    /// Starts observing `WorkbenchManager::subscribe_connected_core()` so `LayoutClient` attaches
+    /// automatically as soon as the local Host daemon connects.
+    pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        let spawner = runtime.spawner();
+        let shutdown = runtime.shutdown_token();
+        let mut connected_rx = self.inner.workbench.subscribe_connected_core();
+
+        runtime.spawn_tracked(async move {
+            let initial = connected_rx.borrow_and_update().clone();
+            if let Some(handle) = initial {
+                controller.attach_connected_core(handle, &spawner).await;
+            }
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = connected_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let next_handle = connected_rx.borrow_and_update().clone();
+                        if let Some(handle) = next_handle {
+                            controller.attach_connected_core(handle, &spawner).await;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Returns the latest acyclic layout snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> LayoutShellSnapshot {
+        self.inner.snapshot_tx.borrow().clone()
+    }
+
+    /// Subscribes to layout snapshot updates.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<LayoutShellSnapshot> {
+        self.inner.snapshot_tx.subscribe()
+    }
+
+    /// Returns the latest clipboard text written by `CopyTerminalId` (`DP-049`).
+    #[must_use]
+    pub fn clipboard_text(&self) -> String {
+        self.inner
+            .clipboard
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// Records a synchronized `CATransaction` live-resize presentation (`DP-052`, Gate 8).
+    pub fn record_live_resize_present(&self) -> u64 {
+        let count = self
+            .inner
+            .live_resize_presents
+            .fetch_add(1, Ordering::AcqRel)
+            + 1;
+        if let Some(client) = self.current_client() {
+            self.publish_from_view(&client.snapshot());
+        }
+        count
+    }
+
+    /// Updates macOS native full-screen alignment state from `NSWindow` notifications (`DP-050`).
+    pub fn set_full_screen_from_window(&self, full_screen: bool) {
+        if let Some(client) = self.current_client() {
+            let view = client.set_full_screen(full_screen);
+            self.publish_from_view(&view);
+        }
+    }
+
+    /// Called directly from native AppKit `sigo.divider` on `mouseDown:` (zero JS).
+    pub fn handle_native_divider_drag_start(&self, split_id: &str, divider_index: usize) -> bool {
+        let Some(client) = self.current_client() else {
+            return false;
+        };
+        let writer_mode = self.infer_writer_mode(&client.snapshot());
+        self.inner.workbench.set_viewer_fit_locked(!writer_mode);
+        let ok = client.begin_divider_drag(split_id, divider_index, writer_mode);
+        if ok {
+            self.publish_from_view(&client.snapshot());
+        }
+        ok
+    }
+
+    /// Called directly from native AppKit `sigo.divider` on `mouseDragged:` (zero JS per frame).
+    pub fn handle_native_divider_drag_update(&self, delta_fraction: f64) {
+        let Some(client) = self.current_client() else {
+            return;
+        };
+        if let Some(drag) = client.update_divider_drag(delta_fraction) {
+            if drag.should_resize_pty() {
+                self.apply_drag_presize(&client.snapshot(), None, None);
+            }
+            self.publish_from_view(&client.snapshot());
+        }
+    }
+
+    /// Called directly from native AppKit `sigo.divider` on `mouseUp:` — persists layout ONCE (`DP-074`).
+    pub fn handle_native_divider_drag_end(&self, spawner: &crate::runtime::RuntimeSpawner) {
+        let controller = self.clone();
+        spawner.spawn_tracked(async move {
+            let _ = controller.finish_divider_drag_async().await;
+        });
+    }
+
+    /// Dispatches a typed [`LayoutShellIntent`] asynchronously.
+    pub async fn dispatch_intent_async(
+        &self,
+        intent: LayoutShellIntent,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        if let LayoutShellIntent::SetTheme { theme } = intent {
+            *self
+                .inner
+                .preferred_theme
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) = theme;
+            if let Some(client) = self.current_client() {
+                let view = client.set_theme(theme);
+                return Ok(self.publish_from_view(&view));
+            }
+            let mut next = self.snapshot();
+            next.theme = match theme {
+                ThemeMode::Light => String::from("light"),
+                ThemeMode::Dark => String::from("dark"),
+            };
+            next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
+            let _ = self.inner.snapshot_tx.send(next.clone());
+            return Ok(next);
+        }
+        let client = self.ensure_client().await?;
+        match intent {
+            LayoutShellIntent::SyncLayout => {
+                let view = client
+                    .refresh()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CreateSpace {
+                name,
+                folder,
+                command,
+            } => {
+                let run = match command {
+                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
+                    _ => TerminalLaunch::Shell,
+                };
+                let _ = client
+                    .create_space(name, folder, run)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CreateTab {
+                space_id,
+                command,
+                name,
+            } => {
+                let run = match command {
+                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
+                    _ => TerminalLaunch::Shell,
+                };
+                let _ = client
+                    .create_tab(space_id, run, name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CreateAgentTab { preset, name } => {
+                let _ = client
+                    .create_agent_tab(preset, name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CreateSplit {
+                direction,
+                command,
+                name,
+            } => {
+                let run = match command {
+                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
+                    _ => TerminalLaunch::Shell,
+                };
+                let _ = client
+                    .create_split(direction, run, name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::SplitPane {
+                space_id,
+                tab_id,
+                pane_id,
+                terminal,
+                direction,
+                title,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let pn = pane_id
+                    .or(snap.focused_pane_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
+                let _ = client
+                    .split_existing_terminal(sp, tb, pn, terminal, direction, title)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ClosePane {
+                space_id,
+                tab_id,
+                pane_id,
+                disposition,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let pn = pane_id
+                    .or(snap.focused_pane_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
+                let _ = client
+                    .close_pane(sp, tb, pn, disposition.unwrap_or(CloseDisposition::Keep))
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CloseTab {
+                space_id,
+                tab_id,
+                disposition,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let _ = client
+                    .close_tab(sp, tb, disposition.unwrap_or(CloseDisposition::Keep))
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::QueueRapidClosePane {
+                space_id,
+                tab_id,
+                pane_id,
+                disposition,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                client.queue_rapid_close(LayoutIntent::ClosePane {
+                    space_id: sp,
+                    tab_id: tb,
+                    pane_id,
+                    disposition: disposition.unwrap_or(CloseDisposition::Keep),
+                });
+                Ok(self.snapshot())
+            }
+            LayoutShellIntent::FlushRapidCloses => {
+                let _ = client
+                    .flush_coalesced_closes()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ReopenClosed => {
+                let _ = client
+                    .reopen_closed()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::RenameSpace { space_id, name } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let _ = client
+                    .rename_space_or_tab(sp, None, name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::RenameTab {
+                space_id,
+                tab_id,
+                name,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let _ = client
+                    .rename_space_or_tab(sp, Some(tb), name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::RenamePane {
+                space_id,
+                tab_id,
+                pane_id,
+                name,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let pn = pane_id
+                    .or(snap.focused_pane_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
+                let _ = client
+                    .rename_pane(sp, tb, pn, name)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::MoveTab {
+                space_id,
+                tab_id,
+                index,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let _ = client
+                    .move_tab(sp, tab_id, index)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::ReorderSpaces { order } => {
+                let _ = client
+                    .reorder_spaces(order)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::MovePane {
+                space_id,
+                tab_id,
+                pane_id,
+                target_pane_id,
+                zone,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let _ = client
+                    .move_pane(
+                        sp,
+                        tb,
+                        pane_id,
+                        MovePaneTarget {
+                            pane_id: target_pane_id,
+                            zone,
+                        },
+                    )
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ResizeSplit {
+                space_id,
+                tab_id,
+                split_id,
+                sizes,
+            } => {
+                let snap = client.snapshot();
+                let sp = space_id
+                    .or(snap.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let tb = tab_id
+                    .or(snap.active_tab_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+                let _ = client
+                    .resize_split(sp, tb, split_id, sizes)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::BeginDividerDrag {
+                split_id,
+                divider_index,
+                writer_mode,
+            } => {
+                let mode =
+                    writer_mode.unwrap_or_else(|| self.infer_writer_mode(&client.snapshot()));
+                self.inner.workbench.set_viewer_fit_locked(!mode);
+                let _ = client.begin_divider_drag(&split_id, divider_index, mode);
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::UpdateDividerDrag {
+                delta_fraction,
+                total_cols,
+                total_rows,
+            } => {
+                if let Some(drag) = client.update_divider_drag(delta_fraction)
+                    && drag.should_resize_pty()
+                {
+                    self.apply_drag_presize(&client.snapshot(), total_cols, total_rows);
+                    let _ = self
+                        .inner
+                        .live_resize_presents
+                        .fetch_add(1, Ordering::AcqRel);
+                }
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::FinishDividerDrag => self.finish_divider_drag_async().await,
+            LayoutShellIntent::SelectSpace { space_id } => {
+                let view = client.select_space(&space_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::SelectTab { space_id, tab_id } => {
+                let sp = space_id
+                    .or_else(|| client.snapshot().active_space_id)
+                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+                let view = client.select_tab(&sp, &tab_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::StepTab { delta } => {
+                let view = client.step_tab(delta);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::FocusPane { pane_id } => {
+                let view = client.focus_pane(&pane_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::FocusTerminal { terminal_id } => {
+                let view = client.focus_terminal(&terminal_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::FocusPaneDirection { direction } => {
+                let view = client.focus_pane_direction(direction);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::StepPaneFocus { delta } => {
+                let view = client.step_pane_focus(delta);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ToggleZoomPane => {
+                let view = client.toggle_zoom_focused_pane();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::OpenPeek {
+                terminal_id,
+                title,
+                parent_terminal_id,
+                parent_title,
+                status,
+                initial_cols,
+                initial_rows,
+                helpers,
+            } => {
+                let cols = initial_cols.unwrap_or(96).max(2);
+                let rows = initial_rows.unwrap_or(28).max(1);
+                let resolved_title = title.unwrap_or_else(|| terminal_id.clone());
+                let parent =
+                    parent_terminal_id.map(|pid| (pid.clone(), parent_title.unwrap_or(pid)));
+                // Publish Peek header immediately (`loading = true`) before mounting/first frame (`DP-067`, `DP-070`).
+                let view = client.open_peek(
+                    terminal_id.clone(),
+                    resolved_title,
+                    parent,
+                    status.unwrap_or(AgentState::InProgress),
+                    cols,
+                    rows,
+                    helpers.unwrap_or_default(),
+                );
+                let _ = self.publish_from_view(&view);
+
+                // Mount Peek terminal in `Observing` mode (`auto_take = false`) with requested initial grid (`DP-064`).
+                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                let _ = self
+                    .inner
+                    .workbench
+                    .mount_pane_with_options(
+                        String::from(PEEK_PANE_ID),
+                        Some(terminal_id),
+                        cols,
+                        rows,
+                        true,
+                        false,
+                        false,
+                    )
+                    .await;
+                let _ = self.inner.workbench.sync_store_snapshot();
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::MarkPeekFrameArrived => {
+                let view = client.mark_peek_frame_arrived();
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekSendKey { code, text, mods } => {
+                let view = client.peek_take_control();
+                if let Some(pane) = self.inner.workbench.terminal_pane(PEEK_PANE_ID) {
+                    pane.set_focused(true);
+                    let (key, unshifted) = keys::from_w3c_code(&code);
+                    let text_ref = text.as_deref().unwrap_or("");
+                    let key_mods = KeyMods::from_bits(mods.unwrap_or(0));
+                    let _ = pane.send_key(
+                        &KeyInput {
+                            action: KeyAction::Press,
+                            key,
+                            mods: key_mods,
+                            consumed_mods: KeyMods::NONE,
+                            composing: false,
+                            text: text_ref,
+                            unshifted_codepoint: unshifted,
+                        },
+                        OptionAsAlt::True,
+                    );
+                }
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekTakeControl => {
+                let view = client.peek_take_control();
+                if let Some(pane) = self.inner.workbench.terminal_pane(PEEK_PANE_ID) {
+                    pane.set_focused(true);
+                    pane.request_take();
+                }
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekMarkExited { exit_code } => {
+                let view = client.peek_mark_exited(exit_code);
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekToggleFit => {
+                let view = client.peek_toggle_fit();
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekToggleMenu => {
+                let view = client.peek_toggle_menu();
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PeekBrowseHelper {
+                terminal_id,
+                title,
+                status,
+            } => {
+                let cols = client
+                    .snapshot()
+                    .peek
+                    .as_ref()
+                    .map_or(96, |p| p.initial_cols);
+                let rows = client
+                    .snapshot()
+                    .peek
+                    .as_ref()
+                    .map_or(28, |p| p.initial_rows);
+                let view = client.peek_browse_helper(
+                    terminal_id.clone(),
+                    title,
+                    status.unwrap_or(AgentState::InProgress),
+                );
+                let _ = self.publish_from_view(&view);
+                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                let _ = self
+                    .inner
+                    .workbench
+                    .mount_pane_with_options(
+                        String::from(PEEK_PANE_ID),
+                        Some(terminal_id),
+                        cols,
+                        rows,
+                        true,
+                        false,
+                        false,
+                    )
+                    .await;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::PeekNavigateParent => {
+                let view = client.peek_navigate_parent();
+                if let Some(peek) = view.peek.as_ref() {
+                    self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                    let _ = self
+                        .inner
+                        .workbench
+                        .mount_pane_with_options(
+                            String::from(PEEK_PANE_ID),
+                            Some(peek.terminal_id.clone()),
+                            peek.initial_cols,
+                            peek.initial_rows,
+                            true,
+                            false,
+                            false,
+                        )
+                        .await;
+                }
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::PinPeek { direction } => {
+                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                let _ = client
+                    .pin_peek(direction.unwrap_or(SplitDirection::Right))
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.snapshot();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ClosePeek => {
+                self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+                let view = client.close_peek();
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::CopyTerminalId => {
+                let copied = client.active_copy_terminal_id().unwrap_or_default();
+                *self
+                    .inner
+                    .clipboard
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = copied;
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::SetFullScreen { full_screen } => {
+                let view = client.set_full_screen(full_screen);
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::ToggleSidebar => {
+                let view = client.toggle_sidebar();
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::SetTheme { theme } => {
+                let view = client.set_theme(theme);
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::DismissUndoToast => {
+                let view = client.dismiss_undo_toast();
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::OpenWorktreePicker => {
+                let connected =
+                    self.inner.workbench.connected_core().ok_or_else(|| {
+                        ShellError::Workbench("local core is not connected".into())
+                    })?;
+                let space_id = client
+                    .snapshot()
+                    .active_space_id
+                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
+                let catalog = connected
+                    .env
+                    .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+
+                let mut picker = self
+                    .inner
+                    .worktree_picker
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                picker.open = true;
+                picker.loading = false;
+                picker.query.clear();
+                if catalog.kind != WorktreeCatalogKindInfo::Repository {
+                    picker.error = String::from("Current Space is not a Git repository.");
+                    picker.source = None;
+                    picker.all_entries.clear();
+                } else {
+                    picker.error.clear();
+                    picker.source = catalog.source;
+                    picker.all_entries = catalog
+                        .checkouts
+                        .into_iter()
+                        .map(|c| WorktreeEntryVm {
+                            is_main: c.path == catalog.main,
+                            path: c.path,
+                            branch: c.branch.unwrap_or_default(),
+                            head: c.head.unwrap_or_default(),
+                            space_id: c.space.as_ref().map(|s| s.id.clone()).unwrap_or_default(),
+                            space_name: c.space.map(|s| s.name).unwrap_or_default(),
+                        })
+                        .collect();
+                }
+                drop(picker);
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::FilterWorktrees { query } => {
+                {
+                    let mut picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.query = query;
+                }
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::CloseWorktreePicker => {
+                {
+                    let mut picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.open = false;
+                    picker.query.clear();
+                    picker.error.clear();
+                }
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::EnterWorktree { path } => {
+                let connected =
+                    self.inner.workbench.connected_core().ok_or_else(|| {
+                        ShellError::Workbench("local core is not connected".into())
+                    })?;
+                let space_id = client
+                    .snapshot()
+                    .active_space_id
+                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
+                let source = {
+                    let picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.source.clone()
+                };
+                let source = match source {
+                    Some(src) => src,
+                    None => {
+                        let catalog = connected
+                            .env
+                            .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+                            .await
+                            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                        catalog.source.ok_or_else(|| {
+                            ShellError::Workbench("Current Space is not a Git repository.".into())
+                        })?
+                    }
+                };
+                let entered = connected
+                    .env
+                    .enter_worktree_open(&connected.core_id, &space_id, &source, &path)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                {
+                    let mut picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.open = false;
+                    picker.query.clear();
+                    picker.error.clear();
+                }
+                let _ = client
+                    .refresh()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.select_space(&entered.space_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+        }
+    }
+
+    /// Gracefully shuts down the active `LayoutClient` without blocking the caller's thread.
+    pub async fn shutdown_async(&self) {
+        let client = self
+            .inner
+            .client
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(client) = client {
+            client.shutdown().await;
+        }
+    }
+
+    async fn finish_divider_drag_async(&self) -> Result<LayoutShellSnapshot, ShellError> {
+        let client = self.ensure_client().await?;
+        let _ = client
+            .finish_divider_drag()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let view = client.snapshot();
+        self.reconcile_mounted_panes(&view).await;
+        Ok(self.publish_from_view(&view))
+    }
+
+    fn current_client(&self) -> Option<LayoutClient> {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    async fn ensure_client(&self) -> Result<LayoutClient, ShellError> {
+        if let Some(existing) = self.current_client() {
+            return Ok(existing);
+        }
+        if let Some(connected) = self.inner.workbench.connected_core() {
+            let store: Arc<dyn ClosedHistoryStore> =
+                Arc::new(FileClosedHistoryStore::new(&connected.state_dir));
+            let client = LayoutClient::connect_environment(
+                connected.env,
+                connected.core_id,
+                store,
+                LayoutClientConfig::default(),
+            )
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            let preferred = *self
+                .inner
+                .preferred_theme
+                .read()
+                .unwrap_or_else(|p| p.into_inner());
+            let view = client.set_theme(preferred);
+            *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
+            self.reconcile_mounted_panes(&view).await;
+            let _ = self.publish_from_view(&view);
+            return Ok(client);
+        }
+        Err(ShellError::Workbench(String::from(
+            "layout client not connected to a local core",
+        )))
+    }
+
+    async fn attach_connected_core(
+        &self,
+        handle: ConnectedCoreHandle,
+        spawner: &crate::runtime::RuntimeSpawner,
+    ) {
+        let prev = self
+            .inner
+            .client
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(old) = prev {
+            old.shutdown().await;
+        }
+        let store: Arc<dyn ClosedHistoryStore> =
+            Arc::new(FileClosedHistoryStore::new(&handle.state_dir));
+        let Ok(client) = LayoutClient::connect_environment(
+            handle.env,
+            handle.core_id,
+            store,
+            LayoutClientConfig::default(),
+        )
+        .await
+        else {
+            return;
+        };
+
+        let preferred = *self
+            .inner
+            .preferred_theme
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
+        let view = client.set_theme(preferred);
+        *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
+        // Publish the connected layout tree immediately so WorkbenchView renders without waiting
+        // for background tab panes to finish mounting.
+        let _ = self.publish_from_view(&view);
+        self.reconcile_mounted_panes(&view).await;
+        let _ = self.publish_from_view(&view);
+
+        // Watch `LayoutClient` updates and coalesce output-driven pane chrome metadata in Rust.
+        let mut rx = client.subscribe();
+        let controller = self.clone();
+        let shutdown = spawner.shutdown_token();
+        spawner.spawn_tracked(async move {
+            let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
+            coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let next_view = rx.borrow_and_update().clone();
+                        controller.reconcile_mounted_panes(&next_view).await;
+                        let _ = controller.publish_from_view(&next_view);
+                    }
+                    _ = coalesce_tick.tick() => {
+                        let Some(active_client) = controller.current_client() else {
+                            break;
+                        };
+                        let current = active_client.snapshot();
+                        // Detect first frame arrival on active Peek automatically (covers both
+                        // live PTY output chunks and initial VT snapshot delivery).
+                        if let Some(peek) = &current.peek
+                            && peek.loading
+                            && let Some(pane) = controller.inner.workbench.terminal_pane(PEEK_PANE_ID)
+                            && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
+                        {
+                            let updated = active_client.mark_peek_frame_arrived();
+                            let _ = controller.publish_from_view(&updated);
+                            continue;
+                        }
+                        let _ = controller.publish_if_changed(&current);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,
+    /// hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding),
+    /// and focuses the active pane.
+    async fn reconcile_mounted_panes(&self, view: &LayoutSceneView) {
+        let visible_set: HashSet<&str> = view.visible_pane_ids.iter().map(String::as_str).collect();
+        let focused_id = view.focused_pane_id.as_deref();
+
+        // Collect all terminal panes in deterministic document order (`space -> tab -> pane`).
+        let mut desired: Vec<(String, String)> = Vec::new();
+        let mut desired_ids: HashSet<String> = HashSet::new();
+        for space in &view.model.spaces {
+            for tab in &space.tabs {
+                for pane in tab.panes() {
+                    if let Some(tid) = pane.terminal_id()
+                        && desired_ids.insert(pane.id.clone())
+                    {
+                        desired.push((pane.id.clone(), tid.to_owned()));
+                    }
+                }
+            }
+        }
+
+        // Unmount layout panes removed from the document.
+        let removed: Vec<String> = {
+            let mounted = self
+                .inner
+                .mounted_layout_panes
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            mounted
+                .keys()
+                .filter(|id| !desired_ids.contains(*id))
+                .cloned()
+                .collect()
+        };
+        for id in removed {
+            self.inner.workbench.unmount_pane_if_present(&id);
+            self.inner
+                .mounted_layout_panes
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&id);
+        }
+
+        // Mount visible panes first (focused before non-focused) so the active tab renders
+        // immediately, then mount hidden background tabs.
+        desired.sort_by_key(|(pane_id, _)| {
+            let is_focused = focused_id == Some(pane_id.as_str());
+            let is_visible = visible_set.contains(pane_id.as_str());
+            match (is_focused, is_visible) {
+                (true, true) => 0u8,
+                (false, true) => 1u8,
+                (true, false) => 2u8,
+                (false, false) => 3u8,
+            }
+        });
+
+        // Mount newly added layout panes and synchronize visibility/focus on existing ones.
+        for (pane_id, terminal_id) in &desired {
+            let visible = visible_set.contains(pane_id.as_str());
+            let focused = focused_id == Some(pane_id.as_str());
+            let already_mounted = self.inner.workbench.terminal_pane(pane_id).is_some();
+            if !already_mounted {
+                self.inner
+                    .workbench
+                    .unmount_fallback_panes_for_terminal(terminal_id);
+                let _ = self
+                    .inner
+                    .workbench
+                    .mount_pane_with_options(
+                        pane_id.clone(),
+                        Some(terminal_id.clone()),
+                        80,
+                        24,
+                        visible,
+                        focused,
+                        true,
+                    )
+                    .await;
+                self.inner
+                    .mounted_layout_panes
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(pane_id.clone(), terminal_id.clone());
+            } else {
+                self.inner
+                    .workbench
+                    .set_pane_visibility_if_present(pane_id, visible);
+            }
+        }
+
+        if let Some(fid) = focused_id {
+            self.inner.workbench.focus_pane_if_present(fid);
+        }
+
+        // Refresh catalog-derived agent state map.
+        let mut states = self
+            .inner
+            .agent_states
+            .write()
+            .unwrap_or_else(|p| p.into_inner());
+        for (tid, _, state_str, _) in self.inner.workbench.catalog_terminals() {
+            states.insert(tid, AgentState::from_catalog_state(&state_str));
+        }
+
+        let _ = self.inner.workbench.sync_store_snapshot();
+    }
+
+    fn infer_writer_mode(&self, view: &LayoutSceneView) -> bool {
+        let Some(fid) = view.focused_pane_id.as_deref() else {
+            return true;
+        };
+        let Some(pane) = self.inner.workbench.terminal_pane(fid) else {
+            return true;
+        };
+        pane.view_model().control_state != "Observing"
+    }
+
+    fn apply_drag_presize(
+        &self,
+        view: &LayoutSceneView,
+        total_cols: Option<u16>,
+        total_rows: Option<u16>,
+    ) {
+        let Some(drag) = &view.divider_drag else {
+            return;
+        };
+        let sum: f64 = drag
+            .preview_weights
+            .iter()
+            .map(|(_, w)| if w.is_finite() && *w > 0.0 { *w } else { 1.0 })
+            .sum::<f64>()
+            .max(f64::EPSILON);
+
+        let fallback_cols = total_cols.unwrap_or(120).max(20);
+        let fallback_rows = total_rows.unwrap_or(36).max(8);
+
+        for (child_id, weight) in &drag.preview_weights {
+            let frac = (*weight / sum).clamp(0.1, 0.9);
+            if let Some(pane) = self.inner.workbench.terminal_pane(child_id) {
+                let vm = pane.view_model();
+                let (next_cols, next_rows) = match drag.axis {
+                    SplitAxis::Row => {
+                        let cols = ((f64::from(fallback_cols) * frac).round() as u16).max(10);
+                        let rows = total_rows.unwrap_or(vm.rows.max(12));
+                        (cols, rows)
+                    }
+                    SplitAxis::Column => {
+                        let cols = total_cols.unwrap_or(vm.cols.max(20));
+                        let rows = ((f64::from(fallback_rows) * frac).round() as u16).max(4);
+                        (cols, rows)
+                    }
+                };
+                if next_cols != vm.cols || next_rows != vm.rows {
+                    pane.resize(next_cols, next_rows, 0, 0);
+                }
+            }
+        }
+    }
+
+    fn build_snapshot(&self, view: &LayoutSceneView, next_rev: u64) -> LayoutShellSnapshot {
+        let spaces: Vec<SpaceSummaryVm> = view
+            .model
+            .spaces
+            .iter()
+            .map(|s| SpaceSummaryVm {
+                id: s.id.clone(),
+                name: s
+                    .name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| s.id.clone()),
+                folder: s.folder.clone().unwrap_or_default(),
+                tab_count: s.tabs.len() as u32,
+                active: view.active_space_id.as_deref() == Some(s.id.as_str()),
+            })
+            .collect();
+
+        let active_space = view
+            .active_space_id
+            .as_deref()
+            .and_then(|id| view.model.space(id));
+
+        let tabs: Vec<TabSummaryVm> = active_space
+            .map(|space| {
+                space
+                    .tabs
+                    .iter()
+                    .map(|t| TabSummaryVm {
+                        id: t.id.clone(),
+                        name: t
+                            .name
+                            .clone()
+                            .filter(|n| !n.trim().is_empty())
+                            .unwrap_or_else(|| t.id.clone()),
+                        pane_count: t.panes().len() as u32,
+                        available: t.is_available(),
+                        active: view.active_tab_id.as_deref() == Some(t.id.as_str()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let active_tab = active_space.and_then(|space| {
+            view.active_tab_id
+                .as_deref()
+                .and_then(|tid| space.tabs.iter().find(|t| t.id == tid))
+        });
+
+        let agent_states = self
+            .inner
+            .agent_states
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
+        let drag_viewer_lock = view
+            .divider_drag
+            .as_ref()
+            .is_some_and(|d| !d.should_resize_pty());
+        let visible_set: HashSet<&str> = view.visible_pane_ids.iter().map(String::as_str).collect();
+
+        let panes: Vec<PaneChromeVm> = active_tab
+            .map(|tab| {
+                let all_panes = tab.panes();
+                let solo = all_panes.len() == 1;
+                all_panes
+                    .into_iter()
+                    .map(|p| {
+                        let tid = p.terminal_id().unwrap_or("").to_owned();
+                        let live_vm = self
+                            .inner
+                            .workbench
+                            .terminal_pane(&p.id)
+                            .map(|tp| tp.view_model());
+                        let title = p
+                            .title
+                            .clone()
+                            .filter(|t| !t.trim().is_empty())
+                            .or_else(|| {
+                                live_vm
+                                    .as_ref()
+                                    .map(|v| v.title.clone())
+                                    .filter(|t| !t.trim().is_empty())
+                            })
+                            .unwrap_or_else(|| {
+                                if !tid.is_empty() {
+                                    tid.clone()
+                                } else {
+                                    p.id.clone()
+                                }
+                            });
+                        let agent_state = agent_states
+                            .get(&tid)
+                            .copied()
+                            .unwrap_or(AgentState::Idle)
+                            .label()
+                            .to_owned();
+                        let (cols, rows, control_state, exited) = match live_vm {
+                            Some(vm) => (
+                                vm.cols,
+                                vm.rows,
+                                vm.control_state.to_owned(),
+                                vm.unmounted_reason.is_some(),
+                            ),
+                            None => (80, 24, String::from("Observing"), false),
+                        };
+                        PaneChromeVm {
+                            pane_id: p.id.clone(),
+                            terminal_id: tid,
+                            title,
+                            agent_state,
+                            control_state: control_state.clone(),
+                            cols,
+                            rows,
+                            visible: visible_set.contains(p.id.as_str()),
+                            focused: view.focused_pane_id.as_deref() == Some(p.id.as_str()),
+                            zoomed: view.zoomed_pane_id.as_deref() == Some(p.id.as_str()),
+                            solo,
+                            exited,
+                            fit_locked: drag_viewer_lock && control_state == "Observing",
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let preview_override: Option<(&str, &[(String, f64)])> = view
+            .divider_drag
+            .as_ref()
+            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
+
+        let active_tree_json = active_tab
+            .and_then(|tab| {
+                let tree = if let Some(zoomed) = view.zoomed_pane_id.as_deref()
+                    && tab.root.find_pane(zoomed).is_some()
+                {
+                    ActiveTreeNodeJson::Pane {
+                        pane_id: zoomed.to_owned(),
+                        weight: 1.0,
+                    }
+                } else {
+                    encode_active_tree(&tab.root, preview_override)
+                };
+                serde_json::to_string(&tree).ok()
+            })
+            .unwrap_or_default();
+
+        let peek = match &view.peek {
+            Some(p) => {
+                let live_peek = self
+                    .inner
+                    .workbench
+                    .terminal_pane(PEEK_PANE_ID)
+                    .map(|tp| tp.view_model());
+                let (cols, rows) = match live_peek {
+                    Some(vm) => (vm.cols, vm.rows),
+                    None => (p.initial_cols, p.initial_rows),
+                };
+                PeekSnapshotVm {
+                    open: true,
+                    pane_id: String::from(PEEK_PANE_ID),
+                    terminal_id: p.terminal_id.clone(),
+                    title: p.title.clone(),
+                    parent_terminal_id: p.parent_terminal_id.clone().unwrap_or_default(),
+                    parent_title: p.parent_title.clone().unwrap_or_default(),
+                    agent_state: p.status.label().to_owned(),
+                    control_mode: p.control_mode.label().to_owned(),
+                    fit_mode: match p.fit_mode {
+                        PeekFitMode::Fitted => String::from("fitted"),
+                        PeekFitMode::ActualSize => String::from("actual"),
+                    },
+                    board_state: p.board_state().to_owned(),
+                    loading: p.loading,
+                    exited: p.exited,
+                    exit_code: p.exit_code.unwrap_or(0),
+                    has_exit_code: p.exit_code.is_some(),
+                    cols,
+                    rows,
+                    menu_open: p.menu_open,
+                    depth: p.back_stack.len() as u32,
+                    helpers: p
+                        .helper_terminals
+                        .iter()
+                        .map(|h| PeekHelperVm {
+                            terminal_id: h.terminal_id.clone(),
+                            title: h.title.clone(),
+                            agent_state: h.status.label().to_owned(),
+                        })
+                        .collect(),
+                }
+            }
+            None => PeekSnapshotVm::default(),
+        };
+
+        let undo_toast = match &view.undo_toast {
+            Some(t) => UndoToastVm {
+                visible: true,
+                variant: t.variant.clone(),
+                text: t.text.clone(),
+                detail: t.detail.clone().unwrap_or_default(),
+                can_undo: t.can_undo,
+            },
+            None => UndoToastVm::default(),
+        };
+
+        let worktree_picker = self
+            .inner
+            .worktree_picker
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .to_vm();
+
+        LayoutShellSnapshot {
+            connected: true,
+            core_id: view.core_id.clone(),
+            version: view.version,
+            revision: next_rev,
+            window_title: view.window_title.clone(),
+            theme: match view.theme {
+                ThemeMode::Dark => String::from("dark"),
+                ThemeMode::Light => String::from("light"),
+            },
+            full_screen: view.chrome.full_screen,
+            sidebar_collapsed: view.chrome.sidebar_collapsed,
+            sidebar_toggle_x: view.chrome.sidebar_toggle_x,
+            search_icon_x: view.chrome.search_icon_x,
+            sidebar_toggle_aligned_with_search: view.chrome.sidebar_toggle_aligned_with_search,
+            active_space_id: view.active_space_id.clone().unwrap_or_default(),
+            active_tab_id: view.active_tab_id.clone().unwrap_or_default(),
+            focused_pane_id: view.focused_pane_id.clone().unwrap_or_default(),
+            zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
+            spaces,
+            tabs,
+            panes,
+            active_tree_json,
+            peek,
+            undo_toast,
+            worktree_picker,
+            closed_history_len: view.closed_history_len as u32,
+            edit_write_count: view.edit_write_count,
+            live_resize_present_count: self.inner.live_resize_presents.load(Ordering::Acquire),
+            last_copied_terminal_id: self.clipboard_text(),
+        }
+    }
+
+    fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
+        let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
+        let next = self.build_snapshot(view, rev);
+        let _ = self.inner.snapshot_tx.send_replace(next.clone());
+        next
+    }
+
+    fn publish_if_changed(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
+        let current = self.snapshot();
+        let candidate = self.build_snapshot(view, current.revision);
+        if candidate == current {
+            return current;
+        }
+        self.publish_from_view(view)
+    }
+}
+
+fn encode_active_tree(
+    node: &SplitNode,
+    preview_override: Option<(&str, &[(String, f64)])>,
+) -> ActiveTreeNodeJson {
+    match node {
+        SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
+            pane_id: p.id.clone(),
+            weight: p.weight,
+        },
+        SplitNode::Split {
+            id,
+            axis,
+            weight,
+            children,
+            ..
+        } => {
+            let weights_for_this =
+                preview_override.and_then(|(sid, ws)| (sid == id.as_str()).then_some(ws));
+            let encoded_children = children
+                .iter()
+                .map(|c| {
+                    let mut child_node = encode_active_tree(c, preview_override);
+                    if let Some(ws) = weights_for_this
+                        && let Some((_, override_w)) = ws.iter().find(|(cid, _)| cid == c.id())
+                    {
+                        match &mut child_node {
+                            ActiveTreeNodeJson::Pane { weight, .. }
+                            | ActiveTreeNodeJson::Split { weight, .. } => {
+                                *weight = *override_w;
+                            }
+                        }
+                    }
+                    child_node
+                })
+                .collect();
+            ActiveTreeNodeJson::Split {
+                id: id.clone(),
+                axis: axis.as_doc_type().to_owned(),
+                weight: *weight,
+                children: encoded_children,
+            }
+        }
+        SplitNode::Unknown { id, weight, .. } => ActiveTreeNodeJson::Pane {
+            pane_id: id.clone(),
+            weight: *weight,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ShellStore;
+
+    #[test]
+    fn default_layout_snapshot_uses_canonical_title_and_windowed_chrome_metrics() {
+        let store = ShellStore::new();
+        let wb = WorkbenchManager::new(store);
+        let controller = LayoutController::new(wb);
+        let snap = controller.snapshot();
+        assert_eq!(snap.window_title, "Sigo");
+        assert_eq!(snap.theme, "dark");
+        assert_eq!(snap.sidebar_toggle_x, 84);
+        assert!(!snap.sidebar_toggle_aligned_with_search);
+        assert!(!snap.peek.open);
+    }
+}

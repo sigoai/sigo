@@ -306,11 +306,3 @@ test("status-grouped Task list and Kanban status columns", async ({ browser }) =
   test.setTimeout(160_000);
   await verifyTaskListStatuses(browser, "web");
 });
-
-test("status-grouped Task list and Kanban status columns in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifyTaskListStatuses(browser, "desktop");
-});

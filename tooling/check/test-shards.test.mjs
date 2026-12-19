@@ -235,10 +235,10 @@ test("loads checked-in e2e timing baselines and achieves balanced LPT partitions
   }
 });
 
-test("enables LPT sharding only for e2e and e2e-real-core while preserving desktop grep-invert", () => {
+test("enables LPT sharding only for e2e and e2e-real-core", () => {
   assert.equal(selectSuite("test-web", ["test-web"]).sharding, undefined);
   assert.equal(selectSuite("e2e", ["e2e"]).sharding, "lpt");
   const realCoreWithDesktop = selectSuite("e2e-real-core", ["e2e-real-core", "desktop"]);
   assert.equal(realCoreWithDesktop.sharding, "lpt");
-  assert.deepEqual(realCoreWithDesktop.command.slice(-2), ["--grep-invert", "@image-paste-web"]);
+  assert.deepEqual(realCoreWithDesktop.command.slice(-2), ["--project=web", "--forbid-only"]);
 });

@@ -20,6 +20,13 @@ export function pageHrefOr(fallback: string): string {
   return typeof window !== "undefined" ? window.location.href : fallback;
 }
 
+/** Current pathname + search route when running in a browser, or `fallback` in non-browser environments. */
+export function pageRouteOr(fallback = "/"): string {
+  return typeof window !== "undefined"
+    ? `${window.location.pathname}${window.location.search}`
+    : fallback;
+}
+
 /** Leave the SPA via full-page navigation (third-party sign-in, reload after switching service); use router for in-app navigation. */
 export function leaveApp(href: string): void {
   window.location.assign(href);

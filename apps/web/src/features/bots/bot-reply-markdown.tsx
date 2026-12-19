@@ -8,8 +8,8 @@ import {
   type StreamdownProps,
 } from "streamdown";
 
+import { MarkdownPre } from "../../ui/code/markdown-pre.tsx";
 import { thinScrollPointer } from "../../ui/index.ts";
-import { MarkdownPre } from "../files/markdown-preview.tsx";
 
 const ALLOWED_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
 const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [];

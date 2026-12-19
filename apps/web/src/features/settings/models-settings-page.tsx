@@ -26,11 +26,11 @@ import { useState } from "react";
 import { toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "../bots/add-provider/index.ts";
 import { useAccountBots } from "../bots/bots-api.ts";
+import { useComputers, type Computer } from "../environment/computer-list.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
-import { useComputers, type Computer } from "../workbench/computers.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import {
   ModelsSettingsPageView,
   type ModelsComputerSectionView,
@@ -143,7 +143,7 @@ function buildRowsForComputer(input: {
  * and opens `AddProviderDialog` for adding, managing, replacing, or disconnecting keys.
  */
 export function ModelsSettingsPage() {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const topology = useEnvironmentTopology(workbench.client, workbench.host, true);
   const { computers: rawComputers } = useComputers(topology.projection?.directory);
   const computers: readonly Computer[] =
@@ -202,7 +202,7 @@ export function ModelsSettingsPage() {
       return { environmentId: input.environmentId, terminal: started.terminal };
     },
     onSuccess: ({ environmentId, terminal }) => {
-      void openTerminal({ environmentId, ...terminal });
+      openTerminal({ environmentId, ...terminal });
     },
     onError: () => {
       toast.error("Could not open a terminal to sign in.");

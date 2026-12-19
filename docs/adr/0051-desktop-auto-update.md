@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0087
 ---
 
 # Desktop In-App Auto-Update
+
+> Superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): `nsh/updater` with a signed `latest.json` on R2 and a Sigo-owned signed minimum-version file replace `electron-updater` and the Electron manifest plane described below.
 
 Date: 2026-12-09. This extends [ADR-0043](./0043-desktop-release-publication.md), which established GitHub Releases as the first Desktop distribution channel and left in-app updates as a separate decision. It also builds on [ADR-0006](./0006-desktop-hosted-companion.md), [ADR-0014](./0014-one-environment-service-per-computer.md), and [ADR-0040](./0040-separate-api-and-relay-origins.md).
 

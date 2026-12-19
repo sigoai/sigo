@@ -1,8 +1,8 @@
 import type { OpenLivePreviewResponse } from "@sigo/bots/contract";
 import { environmentPreviewPath } from "@sigo/cloud-environments/contract";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
 
 /**
  * Resolve the reachable authenticated Live Preview redeem URL for either:
@@ -14,7 +14,7 @@ import type { Workbench } from "../workbench/workbench-context.ts";
 export async function resolveAuthenticatedPreviewRedeemUrl(options: {
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
-  readonly workbench?: Pick<Workbench, "localEnvironmentId" | "relayAccount"> | undefined;
+  readonly workbench?: Pick<EnvironmentSession, "localEnvironmentId" | "relayAccount"> | undefined;
 }): Promise<string> {
   const { grant, environmentId, workbench } = options;
   const isLocal = environmentId !== undefined && workbench?.localEnvironmentId === environmentId;
@@ -39,15 +39,15 @@ export async function resolveAuthenticatedPreviewRedeemUrl(options: {
  *   Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
  */
 export async function launchAuthenticatedPreview(options: {
-  readonly bridge: DesktopWorkbench | undefined;
+  readonly desktopHost?: DesktopHost | undefined;
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
-  readonly workbench?: Workbench | undefined;
+  readonly workbench?: EnvironmentSession | undefined;
 }): Promise<void> {
   const redeemUrl = await resolveAuthenticatedPreviewRedeemUrl(options);
-  if (options.bridge?.livePreview) {
+  if (options.desktopHost) {
     if (!URL.canParse(redeemUrl)) throw new Error("This computer returned no Live Preview origin.");
-    await options.bridge.livePreview.open({ title: options.grant.title, redeemUrl });
+    options.desktopHost.openExternalUrl(redeemUrl);
     return;
   }
   window.open(redeemUrl, "_blank", "noopener,noreferrer");

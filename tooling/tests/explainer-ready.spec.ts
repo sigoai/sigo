@@ -1,21 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import type { PublishExplainer } from "../../contexts/explainers/src/contract.ts";
-import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { withLocalDaemon } from "./desktop-daemon-client.ts";
-import { answerQuitDialog, launchDesktop, signInDesktop } from "./desktop-fixture.ts";
-import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 const theme = process.env.SIGO_READY_THEME === "dark" ? "dark" : "light";
@@ -85,8 +80,9 @@ test("announces an Explainer without changing the publishing PTY", async ({
       .parse(await (await localOwner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("The isolated terminal core did not register.");
+    const activeService = service;
     const publishFrom = (title: string, address = "t7", id?: string, fileKey = "a".repeat(64)) =>
-      publish(service!, owner.sessionToken, {
+      publish(activeService, owner.sessionToken, {
         id,
         title,
         html: `<meta name="color-scheme" content="light dark"><h1>${title}</h1><p>A terminal keeps running while you read.</p>`,
@@ -237,133 +233,6 @@ test("announces an Explainer without changing the publishing PTY", async ({
       () => local?.dispose(),
       () => service?.dispose(),
       () => core.stop(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
-
-test("opens and pins a ready Explainer without disturbing the Desktop PTY @desktop", async () => {
-  test.skip(
-    process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
-    "Requires Electron and an isolated real herdr-core.",
-  );
-  test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-desk-ready-");
-  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
-  const socket = join(root, "herdr-core", "default.sock");
-  const core = await startCore(join(root, "core"), "desktop-ready", socket);
-  const github = fakeGitHub();
-  const stateDirectory = join(root, "state");
-  let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    await seedSinglePaneSpace(core.socketPath);
-    site = await startAccountSite({ github, bindings: enabled });
-    const { service } = site;
-    const token = await signInOnWeb(service, github);
-    const headers = { Authorization: `Bearer ${token}` };
-    app = await launchDesktop(root, service.origin, {
-      env: { HC_SOCKET: socket, SIGO_HOST_DAEMON_BIN: compiledSigo() },
-    });
-    const window = await app.firstWindow({ timeout: 20_000 });
-    await window.emulateMedia({ colorScheme: theme });
-    await window.goto(new URL("/?settings=account", window.url()).href);
-    await signInDesktop(app, window, service, github, "keyboard");
-    await expect(window.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    const { catalog } = await withLocalDaemon(stateDirectory, (client) =>
-      client.listCatalog({ deadlineMs: 10_000 }),
-    );
-    const environmentId = catalog?.environmentId;
-    const coreId = catalog?.targets[0]?.id;
-    if (!environmentId || !coreId) throw new Error("The isolated terminal core did not register.");
-    await expect
-      .poll(async () => {
-        const response = await service.fetch("/v1/account/environments", { headers });
-        if (!response.ok) return false;
-        const linked = z
-          .object({ environments: z.array(z.object({ id: z.string() })) })
-          .parse(await response.json());
-        return linked.environments.some(({ id }) => id === environmentId);
-      })
-      .toBe(true);
-    await publish(service, token, {
-      title: "Already published",
-      html: "<h1>Already published</h1>",
-    });
-    await window.goto(new URL(`/computers/${environmentId}`, window.url()).href);
-    await window.setViewportSize({ width: 1440, height: 900 });
-    await window.getByRole("link", { name: "Explainers", exact: true }).press("Enter");
-    await expect(window.getByRole("link", { name: /Already published/ })).toBeVisible();
-    await window.getByRole("link", { name: "desktop-ready", exact: true }).press("Enter");
-    const input = window.getByRole("textbox", { name: "Terminal input" });
-    await input.fill("a");
-    await expect.poll(async () => (await core.probe()).keys).toBe("61");
-    const baseline = await core.probe();
-    expect(baseline.pid).toBeGreaterThan(0);
-    const unchanged = async () => {
-      const { grid, keys, winches } = await core.probe();
-      expect(grid).toEqual(baseline.grid);
-      expect(keys).toBe(baseline.keys);
-      expect(winches).toBe(baseline.winches);
-    };
-    const ready = window.locator('[data-slot="explainer-ready-card"]');
-    const peek = window.getByRole("dialog", { name: "Explainer Peek" });
-    const shared = {
-      environmentId,
-      terminal: { coreId, address: "t7" },
-      conversation: { agent: "codex" as const, id: "desktop-ready-test" },
-    };
-    const post = (title: string) =>
-      publish(service, token, {
-        title,
-        html: `<meta name="color-scheme" content="light dark"><h1>${title}</h1><p>A terminal keeps running while you read.</p>`,
-        origin: shared,
-        fileKey: "c".repeat(64),
-      });
-    const title = "How a terminal reaches your phone";
-    await post(title);
-    await expect(ready).toBeVisible();
-    await expect(input).toBeFocused();
-    await expect(peek).toHaveCount(0);
-    await unchanged();
-    await captureReaderShot(window, "ready");
-    await ready.getByRole("button", { name: /Open/ }).press("Enter");
-    await expect(peek).toBeFocused();
-    await expect(content(window).getByRole("heading", { name: title })).toBeVisible();
-    await unchanged();
-    await captureReaderShot(window, "peek");
-    await content(window)
-      .locator("body")
-      .evaluate((body) => {
-        body.tabIndex = -1;
-        body.focus();
-      });
-    await window.keyboard.press("Escape");
-    await expect(peek).toHaveCount(0);
-    await expect(input).toBeFocused();
-    await unchanged();
-    await post(title);
-    await expect(ready).toBeVisible();
-    await ready.getByRole("button", { name: /Open/ }).press("Enter");
-    await peek.getByRole("button", { name: /Open as pane/ }).press("Enter");
-    const pane = window.getByRole("region", { name: "Explainer pane" });
-    await expect(pane).toBeFocused();
-    await expect(content(window).getByRole("heading", { name: title })).toBeVisible();
-    await captureReaderShot(window, "pane");
-    await unchanged();
-    await pane.getByRole("button", { name: "Close pane" }).press("Enter");
-    await expect(input).toBeFocused();
-    await unchanged();
-  } finally {
-    await cleanUp(
-      async () => {
-        if (app) {
-          await answerQuitDialog(app, "quit");
-          await app.close();
-        }
-      },
-      () => core.stop(),
-      () => site?.dispose(),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }

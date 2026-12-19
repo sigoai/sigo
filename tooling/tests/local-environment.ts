@@ -1,23 +1,19 @@
 import { join } from "node:path";
 
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
+import { startAccountWebHost } from "./account-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 import {
   connectProtoLocalDaemon,
   defaultProtoBackendRegistry,
   encodeProtoOwnerCookie,
-  isProtoTestBackend,
 } from "./proto-backend/index.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
-// Environment on the local workbench (ADR-0014): a real Host daemon started by `sigo start`, unlinked from any Account or Relay.
-// The browser enters as the local owner: like `sigo open`, it reads the local credential from the state directory
-// to sign a one-time token, exchanges it at `/api/local/session` for an HttpOnly cookie in the page's BrowserContext,
-// and opens the workbench URL directly. Use this by default for browser-centric tests (Observing, Take control,
-// Spaces, Inbox, command palette, Panes, layouts); use `linked-environment.ts` for Account, Relay, and Trusted device tests.
+// Local Rust Host daemon fixture: starts a real Host daemon over its local Unix domain socket (`daemon.sock`)
+// alongside a static Miniflare Web host serving `apps/web/dist` for Group A Web specs.
 
 /** Take-control calls sent over the data channel from this page (`sigoLocalTakes` test hook), in send order. */
 export async function localTakes(
@@ -71,34 +67,16 @@ export interface LocalEnvironment {
   /** Environment variables shared by Host daemon and CLI (including the state directory). */
   env: NodeJS.ProcessEnv;
   hostDaemon: ReturnType<typeof runHostDaemon>;
-  /** Local listener origin (local workbench page and same-origin `/api`). */
+  /** Static Web origin serving `apps/web/dist`. */
   origin: string;
   environmentId: string;
-  /** Workbench URL for this computer `/computers/<environmentId>` (absolute URL). */
+  /** Base Web URL for this test host. */
   href: string;
-  /** Sign the page's BrowserContext in as the local owner (call before opening href; one take-control scope per context). */
+  /** Prepare page state before navigation. */
   signIn(page: Page): Promise<void>;
-  /** Node-side local owner: redeems a new session and returns a POST helper with cookie and Origin targeting the local listener directly. */
+  /** Node-side local owner: dispatches over the Rust Host daemon Unix socket (`daemon.sock`). */
   owner(): Promise<LocalOwnerFetch>;
   dispose(): Promise<void>;
-}
-
-/**
- * Redeem a local-owner cookie for a BrowserContext. Each redemption creates a new session, i.e. an independent
- * take-control scope: two "devices" each use their own BrowserContext. `stateDirectory` is Host daemon's `SIGO_STATE_DIR`.
- */
-export async function signInLocalOwner(
-  context: BrowserContext,
-  stateDirectory: string,
-  origin: string,
-) {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error(`没有本机凭据：${stateDirectory}`);
-  const response = await context.request.post(new URL("/api/local/session", origin).href, {
-    headers: { Origin: origin },
-    data: { token: issueLocalOwnerToken(credential) },
-  });
-  if (response.status() !== 200) throw new Error(`本机 token 兑换失败：${response.status()}`);
 }
 
 /** Node-side local owner request: `POST <path>`, JSON body (default `{}`), returns Web `Response` (raw stream). */
@@ -107,70 +85,43 @@ export type LocalOwnerFetch = ((
   body?: unknown,
   signal?: AbortSignal,
 ) => Promise<Response>) & {
-  /** Session cookie (attach when opening the `/api/terminal/records` data channel). */
+  /** Encoded state-directory token for Unix-socket proto-backend dispatch. */
   readonly cookie: string;
 };
 
 /**
- * Node-side local owner client: like `sigo open`, reads the local credential, signs a one-time token,
- * exchanges it for a cookie, and sends requests directly to the local listener (matching contract loopback transport).
- * Each call redeems a fresh session.
+ * Node-side local owner client talking directly to the Rust Host daemon over `daemon.sock`.
  */
 export async function localOwnerFetch(
   stateDirectory: string,
   origin: string,
 ): Promise<LocalOwnerFetch> {
-  if (isProtoTestBackend()) {
-    defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
-    const cookie = encodeProtoOwnerCookie(stateDirectory);
-    const post = (path: string, body: unknown = {}, signal?: AbortSignal) =>
-      defaultProtoBackendRegistry.dispatchLocalOwner(
-        { stateDirectory, origin, ...(signal && { signal }) },
-        path,
-        body,
-      );
-    return Object.assign(post, { cookie });
-  }
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error(`没有本机凭据：${stateDirectory}`);
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  if (redeemed.status !== 200) throw new Error(`本机 token 兑换失败：${redeemed.status}`);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("兑换没有下发 cookie。");
+  defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
+  const cookie = encodeProtoOwnerCookie(stateDirectory);
   const post = (path: string, body: unknown = {}, signal?: AbortSignal) =>
-    fetch(new URL(path, origin), {
-      method: "POST",
-      headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
-      body: JSON.stringify(body),
-      ...(signal && { signal }),
-    });
+    defaultProtoBackendRegistry.dispatchLocalOwner(
+      { stateDirectory, origin, ...(signal && { signal }) },
+      path,
+      body,
+    );
   return Object.assign(post, { cookie });
 }
 
-/** Local Environment ID embedded in the local page SPA shell (`<meta name="sigo-local-environment">`). */
+/** Read the local Environment ID from the Rust Host daemon over `daemon.sock`. */
 export async function readLocalEnvironmentId(origin: string) {
-  if (isProtoTestBackend()) {
-    const stateDirectory = defaultProtoBackendRegistry.resolveStateDirectoryForOrigin(origin);
-    if (stateDirectory) {
-      const client = await connectProtoLocalDaemon(stateDirectory);
-      try {
-        const hello = await client.hello();
-        const id = hello.daemon?.environmentId;
-        if (!id) throw new Error("Proto daemon HelloResponse omitted daemon.environmentId.");
-        return id;
-      } finally {
-        client.close();
-      }
-    }
+  const stateDirectory = defaultProtoBackendRegistry.resolveStateDirectoryForOrigin(origin);
+  if (!stateDirectory) {
+    throw new Error(`No registered Host daemon state directory for origin ${origin}.`);
   }
-  const html = await (await fetch(new URL("/", origin))).text();
-  const id = /<meta name="sigo-local-environment" content="([^"]+)"/.exec(html)?.[1];
-  if (!id) throw new Error("本机页面没有标记环境 id。");
-  return id;
+  const client = await connectProtoLocalDaemon(stateDirectory);
+  try {
+    const hello = await client.hello();
+    const id = hello.daemon?.environmentId;
+    if (!id) throw new Error("Proto daemon HelloResponse omitted daemon.environmentId.");
+    return id;
+  } finally {
+    client.close();
+  }
 }
 
 export async function startLocalEnvironment(
@@ -178,8 +129,6 @@ export async function startLocalEnvironment(
 ): Promise<LocalEnvironment> {
   const { root } = options;
   const stateDirectory = join(root, "state");
-  // Same environment as linked-environment (inherits test process SHELL, LANG, etc. needed by login shells in new Terminals),
-  // overriding only HOME, state directory, and core to point at this run's root; unlinked from Account and Relay.
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...options.env,
@@ -187,16 +136,15 @@ export async function startLocalEnvironment(
     SIGO_STATE_DIR: stateDirectory,
     HC_SOCKET: options.coreSocket,
     SIGO_CORE_SOCKETS: JSON.stringify(options.coreSockets ?? []),
-    SIGO_PORT: "0",
   };
   delete env.SIGO_RELAY_ORIGIN;
   if (options.scriptedCodingAgent) installScriptedCodingAgent(root);
   const hostDaemon = runHostDaemon(env, undefined, false, options.daemonExecutable);
+  const webHost = startAccountWebHost();
   try {
-    const origin = await hostDaemon.origin;
-    if (isProtoTestBackend()) {
-      defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
-    }
+    await hostDaemon.origin;
+    const origin = await webHost.ready;
+    defaultProtoBackendRegistry.registerLocalOrigin(origin, stateDirectory);
     const environmentId = await readLocalEnvironmentId(origin);
     if (options.scriptedCodingAgent) {
       // Discovery runs before any Bot exists, so a new Bot picks the scripted Codex.
@@ -209,16 +157,17 @@ export async function startLocalEnvironment(
       hostDaemon,
       origin,
       environmentId,
-      href: new URL(`/computers/${environmentId}`, origin).href,
+      href: new URL("/", origin).href,
       async signIn(page) {
         if (!options.uncalibratedKeyboard) await seedTerminalKeyboardCalibration(page, origin);
-        await signInLocalOwner(page.context(), stateDirectory, origin);
       },
       owner: () => localOwnerFetch(stateDirectory, origin),
-      dispose: () => hostDaemon.stop(),
+      async dispose() {
+        await Promise.allSettled([webHost.dispose(), hostDaemon.stop()]);
+      },
     };
   } catch (error) {
-    await hostDaemon.stop();
+    await Promise.allSettled([webHost.dispose(), hostDaemon.stop()]);
     throw error;
   }
 }

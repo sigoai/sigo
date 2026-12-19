@@ -1,12 +1,14 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0087)
 ---
 
 # Personal Access Tokens for CLI and Automation; Interactive Desktop Sign-in Stays OAuth
 
+> Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): in the Desktop app's embedded Web surface (which holds only a 15-minute Account JWT), personal access token creation is native-mediated: the Service refuses Account JWTs on PAT creation, the Web surface sends an intent over `sigo.desktop_bridge.v1`, and native shows a confirmation and calls the Service with the Keychain session credential.
+
 Date: 2026-12-09. Decided by the owner.
 
-Scripts, CI, the `sigo` CLI, and agents (including `pnpm dev:desktop --agent` against staging) need to sign into an account without a browser. We add **Personal access tokens**: created in Settings (Web and Desktop), shown once, named, optionally expiring, revocable. Production desktop sign-in remains system-browser OAuth with PKCE via the `sh.sigo.desktop` scheme; a packaged desktop app ignores `SIGO_TOKEN`. Staging login backdoors, key-only account creation, and keypair/mnemonic sign-in were rejected.
+Scripts, CI, the `sigo` CLI, and agents (including `pnpm dev:desktop --agent` against staging) need to sign into an account without a browser. We add **Personal access tokens**: created in Settings on Web or via native-mediated confirmation in Desktop Settings ([ADR-0087](./0087-native-desktop-workbench-on-nsh.md)), shown once, named, optionally expiring, revocable. Production desktop sign-in remains system-browser OAuth with PKCE via the `sh.sigo.desktop` scheme; a packaged desktop app ignores `SIGO_TOKEN`. Staging login backdoors, key-only account creation, and keypair/mnemonic sign-in were rejected.
 
 ## Decision
 

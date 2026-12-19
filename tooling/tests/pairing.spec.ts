@@ -33,27 +33,10 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const { target } = linked;
 
-    // Host daemon local listener (ADR-0014): the page is the Local workbench, and direct local API calls require the Local owner cookie;
-    // requests without the cookie (including device onboarding endpoints) receive 403. Trusted devices enter only via the Relay tunnel; no local pairing endpoint exists.
-    const local = await linked.hostDaemon.origin;
-    expect((await fetch(local)).status).toBe(200);
-    for (const path of ["/api/terminals", "/api/approval", "/api/grant"]) {
-      const unauthenticated = await fetch(`${local}${path}`, {
-        method: "POST",
-        headers: { Origin: local, "Content-Type": "application/json" },
-        body: "{}",
-      });
-      expect(unauthenticated.status, path).toBe(403);
-    }
-    expect(
-      (
-        await fetch(`${local}/api/pair`, {
-          method: "POST",
-          headers: { Origin: local, "Content-Type": "application/json" },
-          body: "{}",
-        })
-      ).status,
-    ).toBe(403);
+    // Host daemon communicates locally only over its Unix domain socket (`daemon.sock`, ADR-0087 §8);
+    // no loopback HTTP listener exists. Trusted devices enter only via the Relay tunnel.
+    const localSocket = await linked.hostDaemon.origin;
+    expect(localSocket).toMatch(/daemon\.sock$/);
 
     // Untrusted devices connecting with a key are rejected and cannot bypass the grant.
     const stranger = await createDevice();
@@ -66,25 +49,22 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     });
     await linked.signIn(page);
     await page.goto(linked.remoteHref);
-    // The sidebar lists this computer's terminals, linking to their addresses.
-    await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute(
-      "href",
-      /\/terminals\/[^/]+\/t7\?/,
-    );
+    const connectedSurface = page.locator('[data-slot="computer-surface"][data-connected="true"]');
+    await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
     expect(grants).toBe(1);
     await page.reload();
-    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
     expect(grants).toBe(1);
 
     // An account member on a different device cannot access the trusted browser's directory.
     const untrusted = await proveDevice(target, stranger, "directory");
     expect((await environmentRequest(target, "/api/terminals", untrusted)).status).toBe(401);
 
-    // Another unauthenticated browser opening the same URL cannot see terminals: the environment workbench is a protected route and redirects to login.
+    // Another unauthenticated browser opening the same URL cannot connect: the computer route redirects to login.
     const anonymous = await other.newPage();
     await anonymous.goto(linked.remoteHref);
     await expect(anonymous.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
-    // Login page carries the original URL (path + search) and returns to this computer's workbench after sign-in.
+    // Login page carries the original URL (path + search) and returns to this computer after sign-in.
     const login = new URL(anonymous.url());
     expect(login.pathname).toBe("/login");
     const back = new URL(login.searchParams.get("redirect") ?? "", login.origin);
@@ -93,7 +73,7 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
       pathname: opened.pathname,
       search: Object.fromEntries(opened.searchParams),
     });
-    await expect(anonymous.getByRole("link", { name, exact: true })).toHaveCount(0);
+    await expect(anonymous.locator('[data-slot="computer-surface"]')).toHaveCount(0);
 
     // After signing out, the session is invalidated; reconnecting uses the device key directly without requesting a new grant.
     await page
@@ -103,9 +83,9 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     await page.locator('[data-slot="settings-account-card"]').click();
     await page.getByRole("button", { name: "Sign out of this computer" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();
-    // After sign-out, settings close and the workbench offers "Reconnect"; once reconnected, the sidebar lists terminals directly.
+    // After sign-out, settings close and the page offers "Reconnect"; once reconnected, the Computer connects directly.
     await page.getByRole("button", { name: "Reconnect" }).click();
-    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
     expect(grants).toBe(1);
   } finally {
     await cleanUp(

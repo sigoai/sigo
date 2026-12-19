@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench for coding agents. Run and supervise agents in `herdr-core` terminals on your own computers, then sign in to a Sigo account to open those computers from a browser, iOS, or Android—view live terminals and type directly into them.
+Sigo is an AI workbench for coding agents. Run and supervise agents in `herdr-core` terminals on your own computers, then sign in to a Sigo account to open those computers from the Desktop app, iOS, or Android--view live terminals and type directly into them ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings are available on Web and inside Desktop as Web surfaces; Web has no terminal workbench.
 
 ## Installation
 
@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-To build the standalone Rust `sigo` executable (which includes the Host daemon and Local workbench) on macOS or Linux:
+To build the standalone Rust `sigo` executable (which includes the Host daemon and CLI) on macOS or Linux:
 
 ```sh
 pnpm build:cli
@@ -33,16 +33,16 @@ pnpm build:cli
 
    On startup it prints a core status line such as `Connected to core (local scan).`. If another Host daemon (the desktop app or another `sigo daemon run`) already holds the same state directory, `sigo daemon run` prints the current holder and exits with code 1. To keep Host daemon running continuously, see [Running as a daemon](#running-as-a-daemon).
 
-3. Sign in to the same account in a browser or on your phone and open this computer from **My computers** (see [Opening from a browser](#opening-from-a-browser) and [Viewing and typing on mobile](#viewing-and-typing-on-mobile)). There are no invite codes or manual pairing; other devices connect through your account and the relay. On the same computer (or via `ssh -L` port forwarding), you can open the local workbench directly without an account (see `sigo open` below).
-4. Click a running terminal name to enter the live view. The URL uses the path route `/computers/<environment-id>/terminals/<core-id>/<terminal-address>` (with `?service=`) identifying the computer, core instance, and terminal address. Refreshing the same URL in a trusted browser reloads the live screen from core. Opening a terminal or refocusing the window takes control at the current pane size so the view fills the pane; when another device takes control, Sigo does not automatically steal it back until you return to this page ([ADR-0016](./docs/adr/0016-size-follows-attention.md)). Scrolling never resizes the PTY on the computer.
-5. Type or paste directly in the terminal, or edit and send from **Reply draft**. Your first input automatically takes control, resizes the PTY to your browser viewport, and then sends the input. You can keep editing after committing IME candidates, and press Shift+Enter for a newline inside the draft.
-6. Other browsers connected to the same Host daemon receive control-change updates: after input elsewhere, the pane header shows `<Device> just typed`; typing here switches the PTY back to this viewport. CLI clients attached directly to core can still send input and resize the PTY. On disconnect, the page preserves unsent drafts. Use **Reconnect viewer** to resume viewing, then type to take control again.
-7. Use **Refresh terminals** to reload the catalog. Use **Sign out of this computer** to end this page's access session on the computer, and **Reconnect** to restore access using this browser's device key.
+3. Sign in to the same account in the Desktop app or on your phone and open this computer from **My computers** (see [Opening a computer remotely](#opening-a-computer-remotely) and [Viewing and typing on mobile](#viewing-and-typing-on-mobile)). There are no invite codes or manual pairing; other devices connect through your account and the relay. On a Mac running the Desktop app, the Local workbench connects directly to the local Host daemon over `daemon.sock` without requiring an account ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
+4. Open a running terminal to enter the live view. Opening a terminal or refocusing the window takes control at the current pane size so the view fills the pane; when another device takes control, Sigo does not automatically steal it back until you return attention to it ([ADR-0016](./docs/adr/0016-size-follows-attention.md)). Scrolling never resizes the PTY on the computer.
+5. Type or paste directly in the terminal on Desktop (or edit and send from the message box on Mobile). Your first input automatically takes control, resizes the PTY to your viewport, and then sends the input.
+6. Other clients connected to the same Host daemon receive control-change updates: after input elsewhere, the pane header shows `<Device> just typed`; typing here switches the PTY back to this viewport. CLI clients attached directly to core can still send input and resize the PTY.
+7. Use **Refresh terminals** to reload the catalog. Use **Sign out of this computer** to end this client's access session on the computer, and **Reconnect** to restore access using this device's key.
 8. On the **Devices** page, identify devices by name, type, and added date, and choose **Revoke** to remove another device's access. That device's sessions and active terminal streams close immediately, and the account can no longer authorize it again. If you revoked a device by mistake, run `sigo devices restore` on the computer (see below).
 
-In the workbench, select a terminal and give it a name to create a space or open a new tab in the current space. Use **Split right** or **Split down** to add the selected terminal to the current tab. In multi-core environments, select spaces by core in the sidebar; the URL records the selection with `?core=` and `?space=`. Layout updates for each core sync to other connected browsers. On narrow screens you can expand a single pane; font size and scroll position are stored locally in the browser. After closing a pane, you can still reopen the running program from **Terminals**.
+In the Desktop workbench, select a terminal and give it a name to create a space or open a new tab in the current space. Use **Split right** or **Split down** to add the selected terminal to the current tab. In multi-core environments, select spaces by core in the sidebar. Layout updates for each core sync to other connected clients. After closing a pane, you can still reopen the running program from **Terminals**.
 
-`SIGO_STATE_DIR` defaults to `~/.sigo`. When customized, pass the same directory to `login`, `devices`, and `start`, and keep it readable only by the current user. Host daemon listens only on loopback on an OS-assigned port: it serves the local workbench (as the local owner, without requiring an account) and receives API requests forwarded from the relay tunnel. Set `SIGO_PORT` if you need a fixed port. `sigo daemon run` prints a local URL with a one-time token (valid for 5 minutes, single-use); afterwards, run `sigo open` to mint a fresh URL and open your browser (`--print` prints the URL only, useful with `ssh -L` on a server).
+`SIGO_STATE_DIR` defaults to `~/.sigo`. When customized, pass the same directory to `login`, `devices`, and `daemon` commands, and keep it readable only by the current user. Host daemon serves local Desktop and CLI clients over its local Unix socket (`daemon.sock`) and receives remote API and terminal traffic over the end-to-end encrypted relay channel. Per [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), the loopback HTTP browser workbench is retired at Desktop cutover and `sigo open` launches the Desktop app instead of a browser.
 
 A single Host daemon can serve multiple local cores in the same environment. Point `HC_SOCKET` at the first socket and pass extra absolute paths as a JSON array in `SIGO_CORE_SOCKETS`, e.g. `SIGO_CORE_SOCKETS='["/path/to/second.sock"]'`. Observing terminals requires a core supporting framed attach and resize notifications (verified with `hc` 0.1.21).
 
@@ -125,17 +125,17 @@ launchctl bootout gui/$(id -u)/sh.sigo.companion                                
 
 When `sigo status` reports Host daemon running via CLI (with its PID), the service is up. LaunchAgent runs after user login; on a Mac with a graphical desktop, letting the desktop app launch at login and host Host daemon is simpler—do not run both against the same state directory.
 
-## Remote browser connections
+## Remote connections
 
-All cross-network connections go through a Sigo account and relay ([ADR-0002](./docs/adr/0002-accounts-and-relay-replace-invites.md), [ADR-0040](./docs/adr/0040-separate-api-and-relay-origins.md)). A Sigo Service has two roles: the API (better-auth accounts backed by D1 `sigo`, environment links, Cloud, push) and the Relay (encrypted WebSockets and Live Preview). Clients store only the API origin and learn the Relay origin from `/.well-known/sigo`. Host daemon opens an outbound connection to the relay and proves its identity by signing a relay challenge with the environment's private key—no shared secrets required. Only environments linked to an account can connect, and an environment whose key changed is rejected. Sign in to your account from an independently hosted Sigo Web workbench and open any online computer from **My computers** to view and type in terminals.
+All cross-network connections go through a Sigo account and relay ([ADR-0002](./docs/adr/0002-accounts-and-relay-replace-invites.md), [ADR-0040](./docs/adr/0040-separate-api-and-relay-origins.md)). A Sigo Service has two roles: the API (better-auth accounts backed by D1 `sigo`, environment links, Cloud, push) and the Relay (encrypted WebSockets and Live Preview). Clients store only the API origin and learn the Relay origin from `/.well-known/sigo`. Host daemon opens an outbound connection to the relay and proves its identity by signing a relay challenge with the environment's private key--no shared secrets required. Only environments linked to an account can connect, and an environment whose key changed is rejected. Sign in to your account in the Desktop app or Mobile app to open any online computer from **My computers** and view or type in terminals; Web hosts Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 
 ### Deployment
 
-The official Service runs three Workers, each with a `production` and a `staging` Wrangler environment that carries its custom domain and origins: `apps/web` (`sigo-web`, static workbench), `apps/server` (`sigo-server`, API), and `apps/relay` (`sigo-relay`, Relay). See the [deploy skill](./.agents/skills/deploy/SKILL.md) for the release order and verification. To run your own Service, deploy the combined self-host Worker below: one Worker, one URL.
+The official Service runs three Workers, each with a `production` and a `staging` Wrangler environment that carries its custom domain and origins: `apps/web` (`sigo-web`, static Web app), `apps/server` (`sigo-server`, API), and `apps/relay` (`sigo-relay`, Relay). See the [deploy skill](./.agents/skills/deploy/SKILL.md) for the release order and verification. To run your own Service, deploy the combined self-host Worker below: one Worker, one URL.
 
 ### Self-hosting
 
-The self-host Worker (`apps/self-host`) composes the API and Relay in one Worker and advertises its own URL as the Relay. Deploy it to your own Cloudflare account in one click using the standalone bundle on the `self-host` branch (via the "Deploy to Cloudflare" button, or generated locally with `pnpm turbo run build --filter @sigo/self-host && pnpm --filter @sigo/self-host pack:self-host <dir>` and deployed from the CLI). See [apps/self-host/bundle/README.md](apps/self-host/bundle/README.md) for deployment steps and OAuth app setup. Host `apps/web/dist` (from `pnpm build`) on a trusted HTTPS static host whose origin is separate from the Worker, or use the official Web workbench. At the bottom of the Web and mobile sign-in screens, choose **Use self-hosted server** and enter your service URL (`https://` may be omitted): the client fetches and validates `/.well-known/sigo` before switching, explaining any error while staying on the current service. See [docs/self-host.md](docs/self-host.md) for design details, native `idToken` analysis, and the Docker evaluation.
+The self-host Worker (`apps/self-host`) composes the API and Relay in one Worker and advertises its own URL as the Relay. Deploy it to your own Cloudflare account in one click using the standalone bundle on the `self-host` branch (via the "Deploy to Cloudflare" button, or generated locally with `pnpm turbo run build --filter @sigo/self-host && pnpm --filter @sigo/self-host pack:self-host <dir>` and deployed from the CLI). See [apps/self-host/bundle/README.md](apps/self-host/bundle/README.md) for deployment steps and OAuth app setup. Host `apps/web/dist` (from `pnpm build`) on a trusted HTTPS static host whose origin is separate from the Worker, or use the official Web app. At the bottom of the Web and mobile sign-in screens, choose **Use self-hosted server** and enter your service URL (`https://` may be omitted): the client fetches and validates `/.well-known/sigo` before switching, explaining any error while staying on the current service. See [docs/self-host.md](docs/self-host.md) for design details, native `idToken` analysis, and the Docker evaluation.
 
 When building Web, you can set `VITE_SIGO_OFFICIAL_SERVICE=<official service origin>` so the sign-in screen shows the official server indicator and a **Switch back to official** action. When unset, the same static bundle still connects to any service via `?service=`.
 
@@ -159,16 +159,16 @@ printf '%s\n' "$TOKEN_FROM_SECRET_STORE" | SIGO_SERVICE_ORIGIN=https://<Worker> 
 
 For a one-time link, the CLI checks the token's format and checksum locally before contacting the service, uses it once to register the `EnvironmentLink`, never writes it to disk, and does not sign it out. It warns when the token expires within 7 days, and asks you to create a new token when the service rejects it (expired, revoked, or issued by another service).
 
-### Opening from a browser
+### Opening a computer remotely
 
-1. Open `https://<Web site>/?service=https://<Worker>` and sign in with GitHub or Google to reach **My computers** (`/`). Opening a computer navigates to `/computers/<environment-id>`; Settings opens as a dialog over the workbench (`?settings=<section>` for appearance, account, and devices). Each computer shows online status, Host daemon-to-relay latency, or last-seen time when offline.
-2. Click **Open** on an online computer. The first time a browser opens a computer, the relay issues a one-time `BootstrapGrant` bound to that browser's device public key (valid for 60 seconds and only for that computer and key). The browser and Host daemon perform an end-to-end encrypted handshake over the relay, present the grant and proof of key possession inside the encrypted channel, and the environment redeems it to trust the browser and create an access session. Subsequent visits connect directly using the browser's device key without requesting another grant.
-3. After a relay restart, Host daemon reconnects automatically; use **Reconnect viewer** on the page to resume viewing. **Sign out of this computer** ends only this browser's access session on that computer, and **Reconnect** restores it using the device key.
-4. Any trusted browser can revoke other devices from **Devices**. Revocation immediately closes that browser's sessions and prevents the account from issuing new grants for it; the revoked page shows that it can no longer open the computer.
+1. Sign in with GitHub or Google in the Desktop app or Mobile app to view **My computers** (and use `https://<Web site>/?service=https://<Worker>` in a browser for Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings). Each computer shows online status, Host daemon-to-relay latency, or last-seen time when offline.
+2. Open an online computer. The first time a client opens a computer, the relay issues a one-time `BootstrapGrant` bound to that device's public key (valid for 60 seconds and only for that computer and key). The client and Host daemon perform an end-to-end encrypted handshake over the relay, present the grant and proof of key possession inside the encrypted channel, and the environment redeems it to trust the device and create an access session. Subsequent visits connect directly using the device key without requesting another grant.
+3. After a relay restart, Host daemon reconnects automatically. **Sign out of this computer** ends only this client's access session on that computer, and **Reconnect** restores it using the device key.
+4. Any trusted device can revoke other devices from **Devices**. Revocation immediately closes that device's sessions and prevents the account from issuing new grants for it.
 
 ### New-device notices and device list
 
-When a new device connects via your account for the first time, Host daemon logs a new-device notice locally, and already-trusted browsers show a banner at the top of the workbench (`<Device> just connected to this computer through your account`) with **That was me** and **Not me, revoke** actions. **Devices** lists every device allowed to access the computer: name, type, how it was added, date added, and last active time. Device names are self-reported (e.g., browsers report `Chrome · macOS` from the User-Agent) for identification only and are never used for trust decisions.
+When a new device connects via your account for the first time, Host daemon logs a new-device notice locally, and already-trusted devices show a banner (`<Device> just connected to this computer through your account`) with **That was me** and **Not me, revoke** actions. **Devices** lists every device allowed to access the computer: name, type, how it was added, date added, and last active time. Device names are self-reported for identification only and are never used for trust decisions.
 
 On the environment itself, the CLI provides the same operations (identify a device by a prefix of at least 8 characters from the list):
 
@@ -183,7 +183,7 @@ Revocation deletes all access sessions for that device in a single transaction, 
 
 ### New-device approval and verification codes
 
-Enable **New-device approval** at the bottom of **Devices**, or run `sigo devices approval on` on the environment. Once enabled, any new device signed into the same account lands on a waiting screen (`Waiting for <Computer> to approve`) displaying an `XXXX-XXXX` verification code. The exact same code appears in Host daemon's local output, `sigo devices`, and the approval banner on trusted browsers. Approve only after confirming the codes match:
+Enable **New-device approval** at the bottom of **Devices**, or run `sigo devices approval on` on the environment. Once enabled, any new device signed into the same account lands on a waiting screen (`Waiting for <Computer> to approve`) displaying an `XXXX-XXXX` verification code. The exact same code appears in Host daemon's local output, `sigo devices`, and the approval banner on trusted devices. Approve only after confirming the codes match:
 
 ```sh
 sigo devices approval on|off     # Can only be changed locally or from a trusted device
@@ -203,31 +203,31 @@ You can delete your account from the bottom of **My computers** (requires a sign
 
 `https://<Worker>/.well-known/sigo` returns the service version, enabled sign-in providers, JWKS URL, and allowed Web origin; Host daemon verifies grants against that JWKS. Web stores the account session token in `localStorage` for its own origin, removing it and revoking the server session on sign-out.
 
-## Desktop local workbench
+## Desktop workbench
 
-On a macOS or Linux desktop running `herdr-core`, build and launch Electron:
+Sigo Desktop is a native macOS Apple Silicon (macOS 14+) app built on NSH with a Rust client core, per-pane native `CAMetalLayer` terminal views, native Chat views, and embedded Web surfaces at `sigo-app://web/` ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). Linux computers run the Rust Host daemon and `sigo` CLI and are reached from Desktop on macOS or from Mobile.
+
+On Apple Silicon macOS running `herdr-core`, build and launch the native Desktop app:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm --filter @sigo/desktop start
+pnpm dev:desktop
 ```
 
-The first Electron launch downloads its runtime. On startup, Desktop discovers cores from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, click **Change** next to the local core status to pick one; if core is unreachable, click **Choose another socket**. The selection is persisted in the state directory and shared by the workbench, desktop-hosted Host daemon, and CLI Host daemon across restarts. If the saved core is unavailable, Desktop reports that it cannot reach the local core instead of silently switching to another core. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker. Use **Refresh terminals** or **Reconnect now** to discover newly started cores.
+On startup, Desktop discovers local `herdr-core` instances from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, pick one from **This computer**; the selection is persisted in `SIGO_STATE_DIR` (default `~/.sigo`) and shared by Desktop and the CLI Host daemon across restarts. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker.
 
-Desktop and Web share the same core layout. Select a terminal to create a tab or split right/down, and navigate the workbench with Tab and Enter. Typing in a terminal implicitly takes control and resizes the PTY to the current window. On Desktop, press Enter on the terminal output region to enter input mode, and Shift+Escape to return to output. On Web, first click **Calibrate exit key**, test the shortcut in the dialog to confirm that the OS, browser, and assistive technologies do not intercept it, and save; before calibration, terminal output and pane menus remain accessible. Calibration is saved per browser origin and OS and survives refreshes and sign-outs; if a combination conflicts, test another in the dialog. Desktop windows, local browsers, and phones are all Host daemon clients, so Host daemon arbitrates control uniformly. Direct `hc` CLI connections to core can still send input and resize the PTY.
+Desktop and Mobile share the same core layout. Select a terminal to create a tab or split right/down, and navigate panes with native keyboard shortcuts or the Command palette (`⌘K`). Typing in a terminal implicitly takes control and resizes the PTY to the active pane. Closing a pane, closing a window, or quitting Sigo only disconnects the viewer—core keeps the program running so you can reopen it later. To stop a program inside core, run `hc kill <terminal-address>`.
 
-Closing a pane, closing a window, or quitting Sigo only disconnects the corresponding viewer—core keeps the program running so you can reopen it from the terminal list later. To stop a program inside core, run `hc kill <terminal-address>`.
+Desktop supervises the bundled Rust Host daemon (`Contents/Resources/host-daemon/sigo`) in the background over `daemon.sock` with zero loopback HTTP listeners. When signed in via the system browser (`sh.sigo.desktop:` / `sigo:` deep links), Desktop links the computer to your account, Host daemon connects to the relay, and the computer appears online in **My computers**. Closing all windows keeps Sigo and Host daemon running in the macOS menu bar and Dock; quitting stops the desktop-managed Host daemon (prompting when online, skipping the prompt on OS shutdown/logout). If a CLI `sigo daemon run` is already running against the same state directory, Desktop attaches to it without taking ownership and leaves it running when Desktop quits.
 
-Desktop hosts Host daemon in the background as an Electron utility process. It discovers the same local cores, uses `SIGO_STATE_DIR` (default `~/.sigo`), and binds an OS-assigned loopback port. When `SIGO_SERVICE_ORIGIN` is configured, the workbench shows sign-in buttons such as **Continue with GitHub**: signing in via the system browser returns to Desktop over the `sh.sigo.desktop:` deep link, Desktop links the computer to the account with the environment key, Host daemon connects to the relay, and the computer appears online in Web **My computers**. The desktop window accesses the local core through this Host daemon as well (the main process forwards requests over loopback as the local owner), so it continues working without signing in or when offline; if Host daemon exits unexpectedly, the view briefly disconnects and reconnects automatically after Desktop restarts it. Closing all windows keeps Sigo and Host daemon running: all platforms show a tray icon (menu bar on macOS) whose first row displays Host daemon status along with open/quit actions, and macOS also restores windows from the Dock. Quitting Sigo stops the hosted Host daemon too; when online, quitting from the tray, app menu, Dock, or Cmd+Q prompts for confirmation (OS shutdown/logout skips the prompt). You cannot start a second `sigo daemon run` against the same state directory—the later process reports the holder and exits. Conversely, if `sigo daemon run` is already running when you launch Desktop, Desktop connects directly to that Host daemon, displays that Host daemon is managed by the CLI in the tray and settings, and leaves it running when Desktop quits; if the CLI Host daemon stops later, Desktop takes over hosting and the page reconnects automatically.
-
-The desktop main process holds no environment state. It owns only native shell responsibilities—window chrome, title bar, menu shortcuts, tray, launch-at-login, deep links, OS notifications, Host daemon lifecycle, and the desktop account session—while terminals, Inbox, device management, and core selection all come from Host daemon so desktop windows and local browsers see the exact same state ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
+The native Desktop shell holds no domain state—`herdr-core` owns terminals and Host daemon owns environment state, Inbox, layout, and device trust ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
 
 ### Releasing Desktop
 
 Use the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md) to release the next patch or supply an explicit version.
 
-The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. The tagged commit declares its installer targets in [the Desktop target list](.github/desktop-targets.json). CI runs Desktop E2E, builds and verifies every declared installer, then publishes them with `SHA256SUMS` in an immutable GitHub Release. The current list includes separate signed and notarized DMGs for Apple Silicon (arm64) and Intel (x64), an unsigned Windows x64 NSIS installer, and Linux x64 and ARM64 AppImages. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
+The **Desktop NSH package** workflow (`.github/workflows/desktop-nsh-package.yml`) runs when a new `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag is pushed on a `main` commit whose `ci-ok` job passed. CI packages the Apple Silicon (`arm64`) `Sigo.app`, bundles the `arm64` Rust Host daemon, signs inside-out with Developer ID + Hardened Runtime, notarizes and staples with Apple `notarytool`/`stapler`, builds the complete-app `.tar.gz` update archive and `SHA256SUMS`, verifies the bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`, and publishes the immutable GitHub Release and signed R2 update feed. Users install [herdr-core](https://herdr.dev/core/) separately.
 
 ```sh
 git fetch origin
@@ -235,9 +235,9 @@ git tag -a desktop-v0.1.0 <verified-main-sha> -m "Sigo Desktop 0.1.0"
 git push origin desktop-v0.1.0
 ```
 
-Check a downloaded installer's digest against `SHA256SUMS` from the same release. To verify Linux build provenance with the GitHub CLI, run `gh attestation verify <AppImage> --repo sigoai/sigo`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
+Check a downloaded archive's digest against `SHA256SUMS` from the same release. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
 
-To test one installer without releasing, open **Desktop release** in **Actions**, choose **Run workflow**, and select a branch and target. The installer is available as a workflow artifact. macOS preview DMGs are ad-hoc signed.
+To test a package without releasing, open **Desktop NSH package** in **Actions**, choose **Run workflow**, and select a branch. Preview bundles are ad-hoc signed.
 
 Keep immutable releases enabled in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
 
@@ -249,34 +249,31 @@ Keep immutable releases enabled in GitHub settings. Restrict creation of `deskto
 | `APPLE_API_KEY_ID`     | App Store Connect Key ID                                              |
 | `APPLE_API_ISSUER`     | App Store Connect Issuer ID                                           |
 
-The Windows installer filename ends in `.unsigned.exe`. Windows may display an unverified publisher warning. See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) for the release rules.
+See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) and [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md) for the release and packaging rules.
 
 In the tag-restricted `desktop-release` environment, configure `DESKTOP_RELEASE_APP_ID` and the `DESKTOP_RELEASE_APP_PRIVATE_KEY` secret for a GitHub App installed on this repository with read-only Administration permission. CI uses its short-lived token to check that immutable releases are enabled. The workflow token handles Release creation and uploads.
 
-The main CI gate uses the prebuilt terminal engine pinned by [`wasm.json`](./packages/terminal-vt/wasm.json). If the pinned GitHub Release asset is missing, publish it with the [Terminal VT wasm workflow](./.github/workflows/terminal-vt-wasm.yml) before running main CI. The Desktop release workflow rebuilds this engine from source and checks it against the pin before packaging.
+Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json). `packages/terminal-vt` provides pure TypeScript flow/layout helpers (`./flow` and `./layout`) for Mobile.
 
 ### Building a local macOS preview
 
-Install Rust with the `wasm32-unknown-unknown` target. The terminal VT downloads a prebuilt release when Zig is unavailable. See [Local terminal engine](#local-terminal-engine-wasm-libghostty-vt) for the source build. The local DMG is ad-hoc signed by default. Its bundle ID is `sh.sigo.desktop`, matching the sign-in callback scheme.
+On Apple Silicon macOS, package and verify a local ad-hoc signed `Sigo.app` bundle (`sh.sigo.desktop`):
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec turbo run build --filter=@sigo/desktop...
-pnpm --filter @sigo/desktop package:mac 0.1.0
-# Use arm64 on Apple Silicon, x64 on Intel.
-bash apps/desktop/scripts/verify-dmg.sh .scratch/desktop-package/Sigo-0.1.0-mac-arm64.dmg
+pnpm build
+bash apps/desktop/scripts/package-nsh-mac.sh --mode release --version 0.1.0
+bash apps/desktop/scripts/verify-nsh-bundle.sh \
+  --app apps/desktop/.nsh/out/release/Sigo.app \
+  --mode release \
+  --expected-version 0.1.0
 ```
 
-See [macOS DMG packaging research](./docs/research/desktop-packaging.md) for upstream workflow details and trade-offs.
-
-In environments with a graphical session, you can run desktop E2E acceptance tests against a real core; tests start and stop an isolated core automatically.
+In environments with a graphical session, you can run native desktop E2E acceptance tests (`@desktop-native`) against a real core; tests start and stop an isolated core automatically.
 
 ### Local terminal engine (wasm libghostty-vt)
 
-`packages/terminal-vt` compiles the pinned Ghostty commit, the search patch, and Sigo's wasm bindings (`zig/sigo_vt.zig`: row-packed cell export, event buffers, history, and search) into a `wasm32-freestanding` `ReleaseSmall` `dist/ghostty-vt.wasm` that runs inside the parser worker pool ([ADR-0028](./docs/adr/0028-local-terminal-presentation.md)). Binaries are not committed to git; `wasm.json` records the build-input digest and artifact SHA-256:
-
-- Local builds download the release artifact per `wasm.json`, verify its SHA-256, and cache it under the gitignored `packages/terminal-vt/prebuilds/` directory. Set `SIGO_TERMINAL_VT_PREBUILT=1` to require the prebuilt artifact or `SIGO_TERMINAL_VT_PREBUILD_BASE=<url-or-dir>` to override where it comes from.
-- CI and `node packages/terminal-vt/scripts/build.ts --source` build from the version and patches in [ghostty.json](./packages/terminal-vt/ghostty.json), download and verify the pinned Zig compiler, and check the resulting hash against `wasm.json`. After changing the source inputs, run `node packages/terminal-vt/scripts/build.ts --update` to update `wasm.json` and publish the artifact with the Terminal VT wasm workflow.
+`packages/terminal-vt` exports pure TypeScript flow and layout projections (`./flow` and `./layout`) for Mobile, while native Ghostty VT compilation uses the pinned commit and patches in [ghostty.json](./tooling/ghostty/ghostty.json) ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 
 Unit tests load the exact same wasm in Node. When `SIGO_TEST_HC` is set, the `core-parity` test feeds identical bytes into an isolated core and compares directly against `hc read --lines`; when unset, it compares against recorded fixtures in `test/fixtures` (update with `SIGO_VT_FIXTURE_UPDATE=1`).
 
@@ -288,7 +285,7 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test
 
 ## Viewing and typing on mobile
 
-iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `packages/terminal-vt/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
+iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `tooling/ghostty/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
 
 ```sh
 pnpm install --frozen-lockfile

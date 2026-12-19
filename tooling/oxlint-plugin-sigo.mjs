@@ -27,6 +27,7 @@ import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
+import { webWorkbenchBoundaryRule } from "./web-workbench-boundary-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -68,6 +69,7 @@ const disableReasonRule = {
 const SHELL_SCOPES = [
   { shell: "web", path: /^apps\/web\/src\/(?!ui\/).*(?<!\.test)\.tsx?$/ },
   { shell: "mobile", path: /^apps\/mobile\/src\/(?!ui\/|platform\/theme\/).*(?<!\.test)\.tsx?$/ },
+  { shell: "desktop", path: /^apps\/desktop\/src\/(?!ui\/).*(?<!\.test)\.tsx?$/ },
 ];
 const pxArbitrary = /\[[^\]\s]*\dpx[^\]\s]*\]/;
 const pxLength = /(?:^|[\s(,])-?(?:\d+\.?\d*|\.\d+)px\b/;
@@ -170,7 +172,7 @@ const shellVisualLiteralRule = {
  * modules. Comments and RegExp literals are never checked here (comments are checked by
  * `sigo/english-comments`).
  */
-const UI_COPY_SCOPE = /^apps\/(?:web|mobile)\/src\/.*\.tsx?$/;
+const UI_COPY_SCOPE = /^apps\/(?:web|mobile|desktop)\/src\/.*\.tsx?$/;
 const UI_COPY_EXCLUDED =
   /(?:\.test\.|\.spec\.|\/test\/|\/testing\/|\.generated\.|^apps\/mobile\/src\/platform\/theme\/)/;
 const UI_COPY_EXEMPT_FILES = new Set(["apps/web/src/features/workbench/font-warmup.ts"]);
@@ -263,6 +265,7 @@ export default {
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
+    "web-workbench-boundary": webWorkbenchBoundaryRule,
     ...designDecisionRules,
   },
 };

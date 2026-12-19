@@ -1,7 +1,7 @@
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 
 import { toast } from "../../ui/index.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
+import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import { useModelAccessMutations } from "./model-access-api.ts";
 
 /**
@@ -16,7 +16,7 @@ export function useCodingPlanSignIn(environmentId: string) {
     start(codingPlan: CliSubscriptionKind) {
       signIn.mutate(codingPlan, {
         onSuccess: ({ terminal }) => {
-          void openTerminal({ environmentId, ...terminal });
+          openTerminal({ environmentId, ...terminal });
         },
         onError: () => toast.error("Could not open a terminal to sign in."),
       });

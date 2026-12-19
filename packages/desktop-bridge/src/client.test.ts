@@ -1,0 +1,332 @@
+import { describe, expect, test, vi } from "vitest";
+
+import {
+  AccountTokenStatus,
+  computeAccountTokenRefreshDelayMs,
+  createDesktopBridgeClient,
+  decodeWebToNative,
+  DensityPreference,
+  DesktopBridgeActionError,
+  encodeNativeToWeb,
+  SensitiveActionErrorCode,
+  ThemePreference,
+  type DesktopBridgeFocusEvent,
+  type DesktopBridgeNavigateEvent,
+  type DesktopBridgePreferences,
+  type DesktopBridgeShortcutsSyncEvent,
+  type DesktopBridgeTransport,
+  type NativeToWebInit,
+  type WebToNative,
+} from "./index.ts";
+
+function createTestTransport(serviceOrigin = "https://api.sigo.sh") {
+  const sent: WebToNative[] = [];
+  const listeners = new Set<(bytes: Uint8Array) => void>();
+  const transport: DesktopBridgeTransport = {
+    host: "desktop",
+    serviceOrigin,
+    send(bytes) {
+      sent.push(decodeWebToNative(bytes));
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  const deliver = (message: NativeToWebInit) => {
+    const bytes = encodeNativeToWeb(message);
+    for (const listener of listeners) listener(bytes);
+  };
+  return { transport, sent, deliver };
+}
+
+describe("computeAccountTokenRefreshDelayMs", () => {
+  test("refreshes 15-minute tokens two minutes before expiry", () => {
+    const now = 1_000_000;
+    const fifteenMin = 15 * 60 * 1_000;
+    expect(computeAccountTokenRefreshDelayMs(now + fifteenMin, now)).toBe(13 * 60 * 1_000);
+  });
+
+  test("refreshes short-TTL tokens at 60% of remaining TTL without spinning", () => {
+    const now = 1_000_000;
+    expect(computeAccountTokenRefreshDelayMs(now + 5_000, now)).toBe(3_000);
+    expect(computeAccountTokenRefreshDelayMs(now + 20, now)).toBe(50);
+    expect(computeAccountTokenRefreshDelayMs(now - 10, now)).toBe(0);
+  });
+});
+
+describe("createDesktopBridgeClient", () => {
+  test("requests, caches in memory, deduplicates concurrent reads, and proactively refreshes JWT before expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-18T12:00:00.000Z"));
+      const { transport, sent, deliver } = createTestTransport();
+      const client = createDesktopBridgeClient(transport);
+
+      const p1 = client.getAccountToken();
+      const p2 = client.getAccountToken();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.payload.case).toBe("requestAccountToken");
+      const firstReqId = sent[0]?.requestId ?? "";
+
+      deliver({
+        requestId: firstReqId,
+        payload: {
+          case: "accountToken",
+          value: {
+            status: AccountTokenStatus.AUTHENTICATED,
+            serviceOrigin: "https://api.sigo.sh",
+            token: "jwt-v1",
+            expiresAtMs: BigInt(Date.now() + 10_000),
+            accountId: "acct-1",
+          },
+        },
+      });
+
+      await expect(p1).resolves.toBe("jwt-v1");
+      await expect(p2).resolves.toBe("jwt-v1");
+      expect(client.getSnapshot()).toMatchObject({
+        status: "authenticated",
+        accountId: "acct-1",
+        hasToken: true,
+      });
+
+      // Cached read returns without sending another bridge message.
+      await expect(client.getAccountToken()).resolves.toBe("jwt-v1");
+      expect(sent).toHaveLength(1);
+
+      // Advance to proactive refresh point (60% of 10s = 6s).
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]?.payload).toEqual({
+        case: "requestAccountToken",
+        value: expect.objectContaining({ forceRefresh: true }),
+      });
+
+      deliver({
+        requestId: sent[1]?.requestId ?? "",
+        payload: {
+          case: "accountToken",
+          value: {
+            status: AccountTokenStatus.AUTHENTICATED,
+            serviceOrigin: "https://api.sigo.sh",
+            token: "jwt-v2",
+            expiresAtMs: BigInt(Date.now() + 900_000),
+            accountId: "acct-1",
+          },
+        },
+      });
+
+      // Next read receives the seamlessly refreshed token without interrupting callers.
+      await expect(client.getAccountToken()).resolves.toBe("jwt-v2");
+      client.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("clears in-memory token on native SessionCleared push and requestSignOut", async () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+
+    deliver({
+      requestId: "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.AUTHENTICATED,
+          serviceOrigin: "https://api.sigo.sh",
+          token: "jwt-live",
+          expiresAtMs: BigInt(Date.now() + 600_000),
+          accountId: "acct-1",
+        },
+      },
+    });
+    expect(client.getSnapshot().status).toBe("authenticated");
+    await expect(client.getAccountToken()).resolves.toBe("jwt-live");
+
+    deliver({
+      requestId: "",
+      payload: {
+        case: "sessionCleared",
+        value: {
+          serviceOrigin: "https://api.sigo.sh",
+          reason: "signed_out",
+        },
+      },
+    });
+    expect(client.getSnapshot()).toMatchObject({
+      status: "signed_out",
+      hasToken: false,
+      accountId: undefined,
+    });
+
+    client.requestSignOut("https://api.sigo.sh");
+    expect(sent.at(-1)?.payload.case).toBe("requestSignOut");
+    client.dispose();
+  });
+
+  test("dispatches PAT creation intent over bridge and maps created result and typed errors", async () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+
+    const createdPromise = client.createPersonalAccessToken({
+      name: "Release bot",
+      expiresInDays: 30,
+    });
+    expect(sent).toHaveLength(1);
+    const req = sent[0];
+    expect(req?.payload).toMatchObject({
+      case: "sensitiveAccountAction",
+      value: {
+        action: {
+          case: "createPersonalAccessToken",
+          value: {
+            name: "Release bot",
+            expiresInDays: 30,
+          },
+        },
+      },
+    });
+
+    deliver({
+      requestId: req?.requestId ?? "",
+      payload: {
+        case: "sensitiveAccountAction",
+        value: {
+          outcome: {
+            case: "createdPersonalAccessToken",
+            value: {
+              id: "pat-42",
+              name: "Release bot",
+              displayPrefix: "sigo_pat_1234",
+              expiresAtMs: 1_800_000_000_000n,
+              createdAtMs: 1_797_408_000_000n,
+              token: "sigo_pat_123456789012345678901234567890abcdef",
+            },
+          },
+        },
+      },
+    });
+
+    await expect(createdPromise).resolves.toEqual({
+      id: "pat-42",
+      name: "Release bot",
+      displayPrefix: "sigo_pat_1234",
+      expiresAt: 1_800_000_000_000,
+      createdAt: 1_797_408_000_000,
+      token: "sigo_pat_123456789012345678901234567890abcdef",
+    });
+
+    const cancelledPromise = client.createPersonalAccessToken({
+      name: "Denied",
+      expiresInDays: null,
+    });
+    const req2 = sent[1];
+    deliver({
+      requestId: req2?.requestId ?? "",
+      payload: {
+        case: "sensitiveAccountAction",
+        value: {
+          outcome: {
+            case: "error",
+            value: {
+              code: SensitiveActionErrorCode.CANCELLED,
+              message: "Cancelled by user.",
+              httpStatus: 0,
+            },
+          },
+        },
+      },
+    });
+
+    await expect(cancelledPromise).rejects.toThrow(DesktopBridgeActionError);
+    await expect(cancelledPromise).rejects.toMatchObject({
+      code: SensitiveActionErrorCode.CANCELLED,
+    });
+    client.dispose();
+  });
+
+  test("sends navigation and sync intents and delivers incoming native push events", () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+
+    const navigated: DesktopBridgeNavigateEvent[] = [];
+    const closed: string[] = [];
+    const syncedPrefs: DesktopBridgePreferences[] = [];
+    const syncedShortcuts: DesktopBridgeShortcutsSyncEvent[] = [];
+    const focused: DesktopBridgeFocusEvent[] = [];
+
+    client.onNavigate((e) => navigated.push(e));
+    client.onCloseTab((id) => closed.push(id));
+    client.onSyncPreferences((p) => syncedPrefs.push(p));
+    client.onSyncShortcuts((s) => syncedShortcuts.push(s));
+    client.onFocusSurface((f) => focused.push(f));
+
+    client.openExternalUrl("https://sigo.sh/docs");
+    client.openTerminalPane({
+      environmentId: "env-1",
+      terminalId: "t-1",
+      coreId: "c-1",
+      peek: true,
+    });
+    client.reportWebRoute({ tabId: "tab-1", route: "/?workspaces=ws-1", title: "WS", peek: false });
+    client.updatePreferences({ theme: "light", density: "compact", reducedMotion: true });
+    client.updateShortcuts('{"version":3}');
+    client.notifyWebSurfaceReady("/?workspaces=ws-1", 1);
+
+    expect(sent.map((m) => m.payload.case)).toEqual([
+      "openExternalUrl",
+      "openTerminalPane",
+      "reportWebRoute",
+      "updatePreferences",
+      "updateShortcuts",
+      "webSurfaceReady",
+    ]);
+
+    deliver({
+      requestId: "",
+      payload: {
+        case: "navigateWebSurface",
+        value: { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      },
+    });
+    deliver({ requestId: "", payload: { case: "closeWebTab", value: { tabId: "tab-1" } } });
+    deliver({
+      requestId: "",
+      payload: {
+        case: "syncPreferences",
+        value: {
+          theme: ThemePreference.LIGHT,
+          density: DensityPreference.COMPACT,
+          reducedMotion: true,
+        },
+      },
+    });
+    deliver({
+      requestId: "",
+      payload: {
+        case: "syncShortcuts",
+        value: { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
+      },
+    });
+    deliver({
+      requestId: "",
+      payload: { case: "focusWebSurface", value: { tabId: "tab-1", restoreCaret: true } },
+    });
+
+    expect(navigated).toEqual([
+      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+    ]);
+    expect(closed).toEqual(["tab-1"]);
+    expect(syncedPrefs).toEqual([{ theme: "light", density: "compact", reducedMotion: true }]);
+    expect(syncedShortcuts).toEqual([
+      { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
+    ]);
+    expect(focused).toEqual([{ tabId: "tab-1", restoreCaret: true }]);
+
+    client.dispose();
+  });
+});

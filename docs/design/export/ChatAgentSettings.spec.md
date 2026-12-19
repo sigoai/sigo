@@ -23,7 +23,6 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | desktop | implemented | 0 |
-| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatAgentSettings` into `docs/design/export/ChatAgentSettings/`, 2×, not committed):
 

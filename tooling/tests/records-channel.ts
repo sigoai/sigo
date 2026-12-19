@@ -18,7 +18,7 @@ import {
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
 import {
-  connectProtoLoopbackDaemon,
+  connectProtoLocalDaemon,
   defaultProtoBackendRegistry,
   isProtoTestBackend,
   openProtoDeviceRecords,
@@ -142,8 +142,11 @@ export async function pageCookie(page: Page): Promise<string> {
 export async function referenceFor(page: Page, terminalId: string): Promise<TerminalReference> {
   if (isProtoTestBackend()) {
     const origin = new URL(page.url()).origin;
-    const cookie = await pageCookie(page);
-    const client = await connectProtoLoopbackDaemon(origin, cookie);
+    const stateDirectory = defaultProtoBackendRegistry.resolveStateDirectoryForOrigin(origin);
+    if (!stateDirectory) {
+      throw new Error(`No registered local daemon state directory for ${origin}.`);
+    }
+    const client = await connectProtoLocalDaemon(stateDirectory);
     try {
       const { catalog } = await client.listCatalog();
       const target = catalog?.targets.find((candidate) =>

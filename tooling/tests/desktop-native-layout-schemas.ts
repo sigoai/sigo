@@ -1,0 +1,120 @@
+// Zod schemas for native NSH Desktop layout/workbench automation snapshots (`SIGO-1053`).
+import { z } from "zod";
+
+export const spaceSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  folder: z.string(),
+  tabCount: z.number(),
+  active: z.boolean(),
+});
+
+export const tabSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  paneCount: z.number(),
+  available: z.boolean(),
+  active: z.boolean(),
+});
+
+export const paneChromeSchema = z.object({
+  paneId: z.string(),
+  terminalId: z.string(),
+  title: z.string(),
+  agentState: z.string(),
+  controlState: z.string(),
+  cols: z.number(),
+  rows: z.number(),
+  visible: z.boolean(),
+  focused: z.boolean(),
+  zoomed: z.boolean(),
+  solo: z.boolean(),
+  exited: z.boolean(),
+  fitLocked: z.boolean(),
+});
+
+export const peekHelperSchema = z.object({
+  terminalId: z.string(),
+  title: z.string(),
+  agentState: z.string(),
+});
+
+export const peekSnapshotSchema = z.object({
+  open: z.boolean(),
+  paneId: z.string(),
+  terminalId: z.string(),
+  title: z.string(),
+  parentTerminalId: z.string(),
+  parentTitle: z.string(),
+  agentState: z.string(),
+  controlMode: z.string(),
+  fitMode: z.string(),
+  boardState: z.string(),
+  loading: z.boolean(),
+  exited: z.boolean(),
+  exitCode: z.number(),
+  hasExitCode: z.boolean(),
+  cols: z.number(),
+  rows: z.number(),
+  menuOpen: z.boolean(),
+  depth: z.number(),
+  helpers: z.array(peekHelperSchema),
+});
+
+export const worktreeEntrySchema = z.object({
+  path: z.string(),
+  branch: z.string(),
+  head: z.string(),
+  spaceId: z.string(),
+  spaceName: z.string(),
+  isMain: z.boolean(),
+});
+
+export const worktreePickerSchema = z.object({
+  open: z.boolean(),
+  loading: z.boolean(),
+  query: z.string(),
+  error: z.string(),
+  sourceCommonDir: z.string(),
+  sourceCheckout: z.string(),
+  entries: z.array(worktreeEntrySchema),
+});
+
+export const undoToastSchema = z.object({
+  visible: z.boolean(),
+  variant: z.string(),
+  text: z.string(),
+  detail: z.string(),
+  canUndo: z.boolean(),
+});
+
+export const layoutSnapshotSchema = z.object({
+  connected: z.boolean(),
+  coreId: z.string(),
+  version: z.number(),
+  revision: z.number(),
+  windowTitle: z.string(),
+  theme: z.string(),
+  fullScreen: z.boolean(),
+  sidebarCollapsed: z.boolean(),
+  sidebarToggleX: z.number(),
+  searchIconX: z.number(),
+  sidebarToggleAlignedWithSearch: z.boolean(),
+  activeSpaceId: z.string(),
+  activeTabId: z.string(),
+  focusedPaneId: z.string(),
+  zoomedPaneId: z.string(),
+  spaces: z.array(spaceSummarySchema),
+  tabs: z.array(tabSummarySchema),
+  panes: z.array(paneChromeSchema),
+  activeTreeJson: z.string(),
+  peek: peekSnapshotSchema,
+  undoToast: undoToastSchema,
+  worktreePicker: worktreePickerSchema.optional(),
+  closedHistoryLen: z.number(),
+  editWriteCount: z.number(),
+  liveResizePresentCount: z.number(),
+  lastCopiedTerminalId: z.string(),
+});
+
+export type LayoutShellSnapshot = z.infer<typeof layoutSnapshotSchema>;

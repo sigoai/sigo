@@ -181,8 +181,8 @@ export function runHostDaemon(
     stdout.on("data", (chunk: string) => {
       output += chunk;
       const match = json
-        ? /"type":"daemon_ready","origin":"(http:\/\/127\.0\.0\.1:\d+)".*\n/.exec(output)
-        : /Listening at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(output);
+        ? /"type":"daemon_ready","socket":"([^"]+)".*\n/.exec(output)
+        : /Listening on ([^\n]+)\n/.exec(output);
       if (match?.[1]) resolve(match[1]);
     });
   }).finally(() => clearTimeout(startupTimer));

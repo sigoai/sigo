@@ -16,7 +16,6 @@ import {
 } from "./dev-core.ts";
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
 import { readEnvLocal } from "./dev-environment.ts";
-import { loadOrCreateDevSecret } from "./dev-secret.ts";
 import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
 import { registerInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
@@ -123,7 +122,7 @@ async function main(): Promise<number> {
   }
   const home = devHome();
   const instance = basename(repositoryRoot);
-  // Agent mode (SIGO-538): SIGO_TOKEN comes from the shell or this worktree's .env.local and is handed to Electron only.
+  // Agent mode (SIGO-538): SIGO_TOKEN comes from the shell or this worktree's .env.local and is handed to Desktop only.
   const agentEnv = parsed.agent ? readEnvLocal(repositoryRoot, process.env) : undefined;
   const agentToken = agentEnv?.["SIGO_TOKEN"]?.trim();
   if (agentEnv && !agentToken) {
@@ -160,26 +159,19 @@ async function main(): Promise<number> {
 
   try {
     const vitePort = await freePort(5173);
-    const pageOrigins = [`http://127.0.0.1:${vitePort}`, `http://localhost:${vitePort}`];
     const hostDaemon = new DevHostDaemon(
       {
         stateDirectory,
         coreSocket: core.socket,
-        port: 0,
-        pageOrigins,
-        localSecret: loadOrCreateDevSecret(stateDirectory),
-        webAssets: join(repositoryRoot, "apps/web/dist"),
       },
       // Agent mode: each worktree is its own computer in "My computers", named after the worktree.
       { computerName: parsed.agent ? instance : undefined },
     );
     cleanups.push(() => hostDaemon.stop());
     const ready = await hostDaemon.start();
-    const hostDaemonOrigin = `http://127.0.0.1:${ready.port}`;
 
     const vite = await startViteDev({
       port: vitePort,
-      hostDaemonOrigin,
       environmentId: loadEnvironmentId(stateDirectory),
       instance,
       branch,
@@ -187,13 +179,13 @@ async function main(): Promise<number> {
     cleanups.push(() => vite.close());
 
     const page = `http://127.0.0.1:${vitePort}/`;
-    // Desktop window: connects to this instance's Host daemon and loads the page from this instance's Vite; closing the app leaves the browser and dev server running.
+    // Desktop window: connects to this instance's Host daemon over Unix socket and loads Web surfaces from Vite.
     const desktop = parsed.desktop
       ? startDevDesktop({
           ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
           webOrigin: `http://127.0.0.1:${vitePort}`,
           stateDirectory,
-          userData: join(repositoryRoot, ".scratch/dev/electron"),
+          userData: join(repositoryRoot, ".scratch/dev/desktop"),
           coreSocket: core.socket,
           onExit: (code) => {
             // Agent mode: Desktop exiting (e.g. a rejected token) ends this instance with the same status.
@@ -217,26 +209,21 @@ async function main(): Promise<number> {
         branch,
         worktree: repositoryRoot,
         page,
-        companionPort: ready.port,
+        companionPort: 0,
         core: { kind: core.kind, socket: core.socket },
         startedAt: Date.now(),
       }),
     );
 
-    // Local owner: forward the single-use token issued by Host daemon onto the Vite URL so the page exchanges it for this instance's cookie.
-    const token = new URL(ready.localWorkbenchUrl).searchParams.get("token") ?? "";
-    const entry = new URL(page);
-    entry.searchParams.set("token", token);
     console.log(`
 Sigo dev instance ${instance} (branch ${branch})
   Page        ${page}
   Core        ${core.label}: ${core.socket}
-  Host daemon   ${hostDaemonOrigin} (state dir ${stateDirectory})${desktop ? `\n  Desktop     Electron pid ${desktop.pid} (loads Vite above, uses same Host daemon)` : ""}
-  Local owner ${entry.href} (single-use, valid for 5 min)
+  Host daemon ${ready.socket} (state dir ${stateDirectory})${desktop ? `\n  Desktop     NSH Desktop pid ${desktop.pid} (loads Web surfaces from Vite above, connects via daemon.sock)` : ""}
 
-Edits under apps/web hot-reload; edits under Host daemon / contexts / packages restart Host daemon automatically. Press Ctrl+C to stop this instance.
+Edits under apps/web hot-reload; edits under crates/ or proto/ restart Host daemon automatically. Press Ctrl+C to stop this instance.
 `);
-    if (parsed.open) openInBrowser(entry.href);
+    if (parsed.open) openInBrowser(page);
     return await new Promise<number>(() => undefined);
   } catch (error: unknown) {
     await cleanup();
