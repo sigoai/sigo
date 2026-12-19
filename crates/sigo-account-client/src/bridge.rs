@@ -4,16 +4,21 @@
 
 use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
-    AccountTokenResponse, AccountTokenStatus, BridgeError, CreatedPersonalAccessTokenResult,
-    NativeToWeb, SensitiveAccountActionCompleted, SensitiveAccountActionError,
-    SensitiveAccountActionResponse, SensitiveActionErrorCode, SessionCleared, WebToNative,
-    native_to_web, sensitive_account_action_request, sensitive_account_action_response,
-    web_to_native,
+    AccountTokenResponse, AccountTokenStatus, BridgeError, CloseWebTab,
+    CreatedPersonalAccessTokenResult, DensityPreference, FocusWebSurface, NativeToWeb,
+    NavigateWebSurface, SensitiveAccountActionCompleted, SensitiveAccountActionError,
+    SensitiveAccountActionResponse, SensitiveActionErrorCode, SessionCleared, SyncPreferences,
+    SyncShortcuts, ThemePreference, WebToNative, native_to_web, sensitive_account_action_request,
+    sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::environments::EnvironmentLinkOutcome;
 
+use crate::bridge_types::{
+    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgePreferences,
+    BridgeThemePreference,
+};
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
 use crate::jwt::AccountJwt;
@@ -68,6 +73,15 @@ pub(crate) async fn dispatch_bridge_frame(
                     expires_at_ms: jwt.expires_at_ms,
                     account_id: jwt.account_id,
                 })
+            } else if client.view_model().phase == crate::AccountPhase::SigningIn {
+                // Never overwrite an active PKCE sign-in flow with a duplicate browser launch.
+                native_to_web::Payload::AccountToken(AccountTokenResponse {
+                    status: AccountTokenStatus::SignedOut as i32,
+                    service_origin: active_origin,
+                    token: String::new(),
+                    expires_at_ms: 0,
+                    account_id: String::new(),
+                })
             } else {
                 match client.begin_sign_in(None, None).await {
                     Ok(_) => native_to_web::Payload::AccountToken(AccountTokenResponse {
@@ -110,6 +124,18 @@ pub(crate) async fn dispatch_bridge_frame(
                 })
             }
         }
+        Some(
+            web_to_native::Payload::OpenExternalUrl(_)
+            | web_to_native::Payload::OpenTerminalPane(_)
+            | web_to_native::Payload::ReportWebRoute(_)
+            | web_to_native::Payload::UpdatePreferences(_)
+            | web_to_native::Payload::UpdateShortcuts(_)
+            | web_to_native::Payload::WebSurfaceReady(_),
+        ) => native_to_web::Payload::Error(BridgeError {
+            code: "non_account_payload".into(),
+            message: "Navigation and sync payloads must be routed through decode_bridge_incoming."
+                .into(),
+        }),
         None => native_to_web::Payload::Error(BridgeError {
             code: "empty_payload".into(),
             message: "Desktop bridge frame had no payload.".into(),
@@ -366,6 +392,204 @@ pub(crate) fn encode_account_token_push_frame(jwt: &AccountJwt) -> Vec<u8> {
     .encode_to_vec()
 }
 
+fn from_proto_theme(raw: i32) -> BridgeThemePreference {
+    match ThemePreference::try_from(raw) {
+        Ok(ThemePreference::System) => BridgeThemePreference::System,
+        Ok(ThemePreference::Dark) => BridgeThemePreference::Dark,
+        Ok(ThemePreference::Light) => BridgeThemePreference::Light,
+        _ => BridgeThemePreference::Unspecified,
+    }
+}
+
+fn to_proto_theme(theme: BridgeThemePreference) -> i32 {
+    match theme {
+        BridgeThemePreference::Unspecified => ThemePreference::Unspecified as i32,
+        BridgeThemePreference::System => ThemePreference::System as i32,
+        BridgeThemePreference::Dark => ThemePreference::Dark as i32,
+        BridgeThemePreference::Light => ThemePreference::Light as i32,
+    }
+}
+
+fn from_proto_density(raw: i32) -> BridgeDensityPreference {
+    match DensityPreference::try_from(raw) {
+        Ok(DensityPreference::Comfortable) => BridgeDensityPreference::Comfortable,
+        Ok(DensityPreference::Compact) => BridgeDensityPreference::Compact,
+        _ => BridgeDensityPreference::Unspecified,
+    }
+}
+
+fn to_proto_density(density: BridgeDensityPreference) -> i32 {
+    match density {
+        BridgeDensityPreference::Unspecified => DensityPreference::Unspecified as i32,
+        BridgeDensityPreference::Comfortable => DensityPreference::Comfortable as i32,
+        BridgeDensityPreference::Compact => DensityPreference::Compact as i32,
+    }
+}
+
+/// Decodes a raw `sigo.desktop_bridge.v1.WebToNative` protobuf frame into a domain-neutral enum
+/// so Layer 4 (`sigo-native`) can route navigation/sync frames without importing `sigo_protocol`.
+pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDecodeError> {
+    let incoming = WebToNative::decode(frame)
+        .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
+    let request_id = incoming.request_id;
+    let decoded = match incoming.payload {
+        Some(web_to_native::Payload::RequestNativeSignIn(req)) => BridgeIncoming::AccountRequest {
+            request_id,
+            passive_sign_in: req.reason != "user_action",
+        },
+        Some(
+            web_to_native::Payload::RequestAccountToken(_)
+            | web_to_native::Payload::RequestSignOut(_)
+            | web_to_native::Payload::SensitiveAccountAction(_),
+        ) => BridgeIncoming::AccountRequest {
+            request_id,
+            passive_sign_in: false,
+        },
+        Some(web_to_native::Payload::OpenExternalUrl(intent)) => BridgeIncoming::OpenExternalUrl {
+            request_id,
+            url: intent.url,
+        },
+        Some(web_to_native::Payload::OpenTerminalPane(intent)) => {
+            BridgeIncoming::OpenTerminalPane {
+                request_id,
+                environment_id: intent.environment_id,
+                terminal_id: intent.terminal_id,
+                core_id: intent.core_id,
+                peek: intent.peek,
+            }
+        }
+        Some(web_to_native::Payload::ReportWebRoute(report)) => BridgeIncoming::ReportWebRoute {
+            request_id,
+            tab_id: report.tab_id,
+            route: report.route,
+            title: report.title,
+            peek: report.peek,
+        },
+        Some(web_to_native::Payload::UpdatePreferences(intent)) => {
+            BridgeIncoming::UpdatePreferences {
+                request_id,
+                preferences: BridgePreferences {
+                    theme: from_proto_theme(intent.theme),
+                    density: from_proto_density(intent.density),
+                    reduced_motion: intent.reduced_motion,
+                },
+            }
+        }
+        Some(web_to_native::Payload::UpdateShortcuts(intent)) => BridgeIncoming::UpdateShortcuts {
+            request_id,
+            preferences_json: intent.preferences_json,
+        },
+        Some(web_to_native::Payload::WebSurfaceReady(ready)) => BridgeIncoming::WebSurfaceReady {
+            request_id,
+            route: ready.route,
+            mounted_tabs: ready.mounted_tabs,
+        },
+        None => BridgeIncoming::Empty { request_id },
+    };
+    Ok(decoded)
+}
+
+/// Encodes a domain-neutral `BridgeOutgoing` message into a `sigo.desktop_bridge.v1.NativeToWeb`
+/// protobuf wire frame.
+#[must_use]
+pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
+    let envelope = match outgoing {
+        BridgeOutgoing::NavigateWebSurface {
+            request_id,
+            tab_id,
+            route,
+            activate,
+            peek,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::NavigateWebSurface(
+                NavigateWebSurface {
+                    tab_id: tab_id.clone(),
+                    route: route.clone(),
+                    activate: *activate,
+                    peek: *peek,
+                },
+            )),
+        },
+        BridgeOutgoing::CloseWebTab { request_id, tab_id } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::CloseWebTab(CloseWebTab {
+                tab_id: tab_id.clone(),
+            })),
+        },
+        BridgeOutgoing::SyncPreferences {
+            request_id,
+            theme,
+            density,
+            reduced_motion,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::SyncPreferences(SyncPreferences {
+                theme: to_proto_theme(*theme),
+                density: to_proto_density(*density),
+                reduced_motion: *reduced_motion,
+            })),
+        },
+        BridgeOutgoing::SyncShortcuts {
+            request_id,
+            preferences_json,
+            global_keystrokes,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::SyncShortcuts(SyncShortcuts {
+                preferences_json: preferences_json.clone(),
+                global_keystrokes: global_keystrokes.clone(),
+            })),
+        },
+        BridgeOutgoing::FocusWebSurface {
+            request_id,
+            tab_id,
+            restore_caret,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::FocusWebSurface(FocusWebSurface {
+                tab_id: tab_id.clone(),
+                restore_caret: *restore_caret,
+            })),
+        },
+        BridgeOutgoing::SessionCleared {
+            service_origin,
+            reason,
+        } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::SessionCleared(SessionCleared {
+                service_origin: service_origin.clone(),
+                reason: reason.clone(),
+            })),
+        },
+        BridgeOutgoing::Error {
+            request_id,
+            code,
+            message,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::Error(BridgeError {
+                code: code.clone(),
+                message: message.clone(),
+            })),
+        },
+        BridgeOutgoing::AccountSignedOut {
+            request_id,
+            service_origin,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::AccountToken(AccountTokenResponse {
+                status: AccountTokenStatus::SignedOut as i32,
+                service_origin: service_origin.clone(),
+                token: String::new(),
+                expires_at_ms: 0,
+                account_id: String::new(),
+            })),
+        },
+    };
+    envelope.encode_to_vec()
+}
+
 fn origin_matches(requested: &str, active: &str) -> bool {
     requested.is_empty() || requested == active
 }
@@ -375,4 +599,100 @@ fn origin_mismatch_payload(requested: &str, active: &str) -> native_to_web::Payl
         code: "origin_mismatch".into(),
         message: format!("Requested service origin {requested} does not match active {active}."),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_navigation_and_sync_incoming_frames() {
+        let open_ext = WebToNative {
+            request_id: "r1".into(),
+            payload: Some(web_to_native::Payload::OpenExternalUrl(
+                sigo_protocol::desktop_bridge::v1::OpenExternalUrlIntent {
+                    url: "https://sigo.sh".into(),
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&open_ext).unwrap(),
+            BridgeIncoming::OpenExternalUrl {
+                request_id: "r1".into(),
+                url: "https://sigo.sh".into(),
+            }
+        );
+
+        let prefs = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::UpdatePreferences(
+                sigo_protocol::desktop_bridge::v1::UpdatePreferencesIntent {
+                    theme: ThemePreference::Light as i32,
+                    density: DensityPreference::Compact as i32,
+                    reduced_motion: Some(true),
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&prefs).unwrap(),
+            BridgeIncoming::UpdatePreferences {
+                request_id: String::new(),
+                preferences: BridgePreferences {
+                    theme: BridgeThemePreference::Light,
+                    density: BridgeDensityPreference::Compact,
+                    reduced_motion: Some(true),
+                },
+            }
+        );
+
+        let ready = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::WebSurfaceReady(
+                sigo_protocol::desktop_bridge::v1::WebSurfaceReady {
+                    route: "/?workspaces=ws-1".into(),
+                    mounted_tabs: 2,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&ready).unwrap(),
+            BridgeIncoming::WebSurfaceReady {
+                request_id: String::new(),
+                route: "/?workspaces=ws-1".into(),
+                mounted_tabs: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn encodes_outgoing_navigation_and_sync_frames() {
+        let nav_bytes = encode_bridge_outgoing(&BridgeOutgoing::NavigateWebSurface {
+            request_id: String::new(),
+            tab_id: "tab-1".into(),
+            route: "/?explainers=exp-1".into(),
+            activate: true,
+            peek: true,
+        });
+        let decoded = NativeToWeb::decode(nav_bytes.as_slice()).unwrap();
+        assert!(matches!(
+            decoded.payload,
+            Some(native_to_web::Payload::NavigateWebSurface(nav))
+                if nav.tab_id == "tab-1" && nav.route == "/?explainers=exp-1" && nav.activate && nav.peek
+        ));
+
+        let focus_bytes = encode_bridge_outgoing(&BridgeOutgoing::FocusWebSurface {
+            request_id: String::new(),
+            tab_id: "tab-1".into(),
+            restore_caret: true,
+        });
+        let decoded_focus = NativeToWeb::decode(focus_bytes.as_slice()).unwrap();
+        assert!(matches!(
+            decoded_focus.payload,
+            Some(native_to_web::Payload::FocusWebSurface(f))
+                if f.tab_id == "tab-1" && f.restore_caret
+        ));
+    }
 }

@@ -1,13 +1,13 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
-import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx";
 import { AccountHeader } from "../account/account-chrome.tsx";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { selectedService } from "../account/service-choice.ts";
 import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pending.tsx";
+import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
@@ -35,17 +35,17 @@ function SignedInHome({ service }: { service: URL }) {
       <DesktopHostAuthPending service={service} desktopHost={desktopHost} />
     ) : null;
   }
-  if (desktopHost && search.settings === "tokens") {
+  if (desktopHost) {
+    const initialRoute =
+      typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
     return (
-      <BrowserAccountServiceContext value={service}>
-        <main
-          data-layout="settings"
-          className="mx-auto flex min-h-dvh max-w-180 flex-col gap-6 bg-surface-ground px-8 pt-6 pb-8 text-fg"
-        >
-          <h1 className="m-0 text-headline font-semibold text-fg">Personal access tokens</h1>
-          <AccessTokensSection />
-        </main>
-      </BrowserAccountServiceContext>
+      <DesktopHostSurface
+        desktopHost={desktopHost}
+        service={service}
+        accountName={session.user.name}
+        accountImage={session.user.image}
+        initialRoute={initialRoute}
+      />
     );
   }
   if (search.explainers) {

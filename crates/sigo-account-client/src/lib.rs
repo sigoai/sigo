@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod bridge;
+mod bridge_types;
 mod client;
 mod error;
 mod jwt;
@@ -15,6 +16,11 @@ mod lifecycle;
 mod ports;
 mod sensitive;
 
+pub use crate::bridge::{decode_bridge_incoming, encode_bridge_outgoing};
+pub use crate::bridge_types::{
+    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgePreferences,
+    BridgeThemePreference,
+};
 pub use crate::client::{AccountClient, AccountClientPorts};
 pub use crate::error::{AccountError, BridgeDecodeError};
 pub use crate::jwt::{

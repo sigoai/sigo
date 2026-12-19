@@ -14,8 +14,10 @@ import {
 import {
   AccountTokenStatus,
   decodeWebToNativeBase64,
+  DensityPreference,
   encodeNativeToWebBase64,
   SensitiveActionErrorCode,
+  ThemePreference,
   type NativeToWebInit,
   type WebToNative,
 } from "../../packages/desktop-bridge/src/index.ts";
@@ -504,6 +506,168 @@ test("host: desktop creates PAT via native confirmation while direct JWT create 
       ).json(),
     );
     expect(listed.tokens).toEqual([]);
+    expect(await bridge.readTokenStorageAudit()).toEqual([]);
+  } finally {
+    await site.dispose();
+  }
+});
+
+test("host: desktop hides Web chrome, preserves mounted tab pool across switches, syncs preferences, and restores caret", async ({
+  page,
+}) => {
+  const site = await startAccountSite();
+  try {
+    const account = await createTestAccount(await site.service.d1(), { name: "Margaret Hamilton" });
+    const workspace = await seedWorkspaceWithTask(
+      site.service,
+      account.sessionToken,
+      "Desktop Pool WS",
+      "Keep draft alive across tabs",
+    );
+    const jwt = await mintAccountJwt(site.service, account.sessionToken);
+
+    const bridge = await installFakeDesktopBridge(
+      page,
+      site.service.origin.origin,
+      async (msg, deliver) => {
+        if (msg.payload.case === "requestAccountToken") {
+          await deliver({
+            requestId: msg.requestId,
+            payload: {
+              case: "accountToken",
+              value: {
+                status: AccountTokenStatus.AUTHENTICATED,
+                serviceOrigin: site.service.origin.origin,
+                token: jwt,
+                expiresAtMs: BigInt(Date.now() + 900_000),
+                accountId: account.accountId,
+              },
+            },
+          });
+        }
+      },
+    );
+
+    await page.goto(`${site.entry}&workspaces=${encodeURIComponent(workspace.id)}`, {
+      waitUntil: "domcontentloaded",
+    });
+
+    await expect(page.getByText("Keep draft alive across tabs")).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(() => bridge.received.some((msg) => msg.payload.case === "webSurfaceReady"))
+      .toBe(true);
+
+    // Web AccountHeader sign-out button must not appear in desktop host mode.
+    await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+
+    // Pressing Meta+K must NOT open a Web Command palette (native NSH owns the single palette).
+    await page.keyboard.press("Meta+k");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+
+    // SyncPreferences from native applies Light theme, Compact density, and reduced motion.
+    await bridge.deliver({
+      requestId: "",
+      payload: {
+        case: "syncPreferences",
+        value: {
+          theme: ThemePreference.LIGHT,
+          density: DensityPreference.COMPACT,
+          reducedMotion: true,
+        },
+      },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          dark: document.documentElement.classList.contains("dark"),
+          density: document.documentElement.dataset.density ?? null,
+          reduced: document.documentElement.dataset.reducedMotion ?? null,
+        })),
+      )
+      .toEqual({ dark: false, density: "compact", reduced: "true" });
+
+    // NavigateWebSurface mounts a second tab (Appearance) while keeping the first tab mounted.
+    await bridge.deliver({
+      requestId: "",
+      payload: {
+        case: "navigateWebSurface",
+        value: {
+          tabId: "tab-ws",
+          route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+          activate: true,
+          peek: false,
+        },
+      },
+    });
+    await bridge.deliver({
+      requestId: "",
+      payload: {
+        case: "navigateWebSurface",
+        value: {
+          tabId: "tab-appearance",
+          route: "/?settings=appearance",
+          activate: true,
+          peek: false,
+        },
+      },
+    });
+
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(page.locator('[data-slot="desktop-web-tab"]')).toHaveCount(3);
+
+    // Changing theme in Web Appearance settings emits UpdatePreferencesIntent back to native.
+    await page.getByRole("radio", { name: "Dark" }).click();
+    await expect
+      .poll(() =>
+        bridge.received.some(
+          (msg) =>
+            msg.payload.case === "updatePreferences" &&
+            msg.payload.value.theme === ThemePreference.DARK,
+        ),
+      )
+      .toBe(true);
+
+    // Switching back to tab-ws keeps it mounted without remounting; CloseWebTab evicts tab-appearance.
+    await bridge.deliver({
+      requestId: "",
+      payload: {
+        case: "navigateWebSurface",
+        value: {
+          tabId: "tab-ws",
+          route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+          activate: true,
+          peek: false,
+        },
+      },
+    });
+    await expect(
+      page.locator('[data-slot="desktop-web-tab"][data-tab-id="tab-ws"]'),
+    ).toHaveAttribute("data-active", "true");
+
+    await bridge.deliver({
+      requestId: "",
+      payload: { case: "closeWebTab", value: { tabId: "tab-appearance" } },
+    });
+    await expect(
+      page.locator('[data-slot="desktop-web-tab"][data-tab-id="tab-appearance"]'),
+    ).toHaveCount(0);
+
+    // FocusWebSurface with restoreCaret focuses active editable input cleanly.
+    await page.evaluate(() => {
+      const active = document.querySelector('[data-slot="desktop-web-tab"][data-active="true"]');
+      const editor = document.createElement("div");
+      editor.id = "sigo-caret-probe";
+      editor.setAttribute("contenteditable", "true");
+      editor.textContent = "hello caret";
+      active?.appendChild(editor);
+    });
+    await bridge.deliver({
+      requestId: "",
+      payload: { case: "focusWebSurface", value: { tabId: "tab-ws", restoreCaret: true } },
+    });
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.id))
+      .toBe("sigo-caret-probe");
     expect(await bridge.readTokenStorageAudit()).toEqual([]);
   } finally {
     await site.dispose();

@@ -70,6 +70,46 @@ export type SensitiveAccountActionInit = NonNullable<
   MessageInitShape<typeof SensitiveAccountActionRequestSchema>["action"]
 >;
 
+export type DesktopBridgeTheme = "system" | "dark" | "light";
+export type DesktopBridgeDensity = "comfortable" | "compact";
+
+export interface DesktopBridgePreferences {
+  readonly theme: DesktopBridgeTheme;
+  readonly density: DesktopBridgeDensity;
+  readonly reducedMotion: boolean;
+}
+
+export interface DesktopBridgeNavigateEvent {
+  readonly tabId: string;
+  readonly route: string;
+  readonly activate: boolean;
+  readonly peek: boolean;
+}
+
+export interface DesktopBridgeFocusEvent {
+  readonly tabId: string;
+  readonly restoreCaret: boolean;
+}
+
+export interface DesktopBridgeShortcutsSyncEvent {
+  readonly preferencesJson: string;
+  readonly globalKeystrokes: readonly string[];
+}
+
+export interface DesktopBridgeOpenTerminalPaneInput {
+  readonly environmentId?: string | undefined;
+  readonly terminalId: string;
+  readonly coreId?: string | undefined;
+  readonly peek?: boolean | undefined;
+}
+
+export interface DesktopBridgeReportWebRouteInput {
+  readonly tabId: string;
+  readonly route: string;
+  readonly title: string;
+  readonly peek?: boolean | undefined;
+}
+
 export interface DesktopBridgeClient {
   readonly serviceOrigin: string | undefined;
   getSnapshot(): DesktopBridgeAccountSnapshot;
@@ -88,5 +128,20 @@ export interface DesktopBridgeClient {
     action: SensitiveAccountActionInit,
     serviceOrigin?: string,
   ): Promise<SensitiveAccountActionResponse>;
+  openExternalUrl(url: string): void;
+  openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
+  reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updatePreferences(input: {
+    readonly theme?: DesktopBridgeTheme | undefined;
+    readonly density?: DesktopBridgeDensity | undefined;
+    readonly reducedMotion?: boolean | undefined;
+  }): void;
+  updateShortcuts(preferencesJson: string): void;
+  notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
+  onCloseTab(listener: (tabId: string) => void): () => void;
+  onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
+  onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
+  onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
   dispose(): void;
 }

@@ -1,0 +1,164 @@
+//! Document-start `WKUserScript` generators for `sigo.webview` (ADR-0087 §5, SIGO-1059).
+//!
+//! Installed with `forMainFrameOnly: YES` BEFORE the first navigation so `window.sigoDesktopBridge`
+//! is available synchronously when the embedded Web SPA boots, and completely invisible to
+//! sandboxed Explainer iframes.
+
+use crate::appkit::webview::policy::js_string_literal;
+
+/// `WKScriptMessageHandler` name registered on `WKUserContentController`.
+pub const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
+
+/// Generates the document-start `WKUserScript` that installs:
+/// 1. Frozen `window.sigoDesktopBridge` (`host: "desktop"`, `serviceOrigin`, `send`, `subscribe`),
+/// 2. Hidden `window.__sigoDesktopBridgeDeliver(b64)` delivery hook invoked from Rust,
+/// 3. Selection / caret keeper (`window.__sigoRestoreCaret()`) so TipTap / `contenteditable`
+///    editors restore their exact caret across hidden -> visible and `makeFirstResponder` handoffs,
+/// 4. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
+#[must_use]
+pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: bool) -> String {
+    let origin_expr = match service_origin {
+        Some(origin) if !origin.is_empty() => js_string_literal(origin),
+        _ => "undefined".to_owned(),
+    };
+
+    let audit_block = if audit_storage {
+        r#"
+  const tokenStorageTouches = [];
+  const recordTouch = (op, key) => {
+    if (typeof key === "string" && key.startsWith("sigo-account:")) {
+      tokenStorageTouches.push(op + ":" + key);
+    }
+  };
+  const origGet = Storage.prototype.getItem;
+  const origSet = Storage.prototype.setItem;
+  const origRemove = Storage.prototype.removeItem;
+  Storage.prototype.getItem = function(key) {
+    if (this === window.localStorage) recordTouch("get", key);
+    return origGet.call(this, key);
+  };
+  Storage.prototype.setItem = function(key, val) {
+    if (this === window.localStorage) recordTouch("set", key);
+    return origSet.call(this, key, val);
+  };
+  Storage.prototype.removeItem = function(key) {
+    if (this === window.localStorage) recordTouch("remove", key);
+    return origRemove.call(this, key);
+  };
+  Object.defineProperty(window, "__sigoTokenStorageAudit", {
+    value: () => [...tokenStorageTouches],
+    configurable: false,
+    writable: false,
+  });"#
+    } else {
+        ""
+    };
+
+    format!(
+        r#"(() => {{
+  if (window.sigoDesktopBridge) return;
+  if (window !== window.top) return;{audit_block}
+  const listeners = new Set();
+  const toBase64 = (bytes) => {{
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i] || 0);
+    return btoa(binary);
+  }};
+  const fromBase64 = (b64) => {{
+    const binary = atob(b64);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  }};
+  Object.defineProperty(window, "__sigoDesktopBridgeDeliver", {{
+    value: (b64) => {{
+      const bytes = fromBase64(b64);
+      for (const listener of listeners) {{
+        try {{ listener(bytes); }} catch (err) {{ console.error("[sigo-bridge]", err); }}
+      }}
+    }},
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
+  Object.defineProperty(window, "sigoDesktopBridge", {{
+    value: Object.freeze({{
+      host: "desktop",
+      serviceOrigin: {origin_expr},
+      send(bytes) {{
+        const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.{BRIDGE_HANDLER_NAME};
+        if (handler) handler.postMessage(toBase64(bytes));
+      }},
+      subscribe(listener) {{
+        listeners.add(listener);
+        return () => {{ listeners.delete(listener); }};
+      }},
+    }}),
+    configurable: false,
+    writable: false,
+  }});
+
+  // Caret and selection keeper for WKWebView first-responder handoffs (ADR-0087 §5).
+  let savedRange = null;
+  let savedActiveElement = null;
+  let savedTextSelection = null;
+  const captureSelection = () => {{
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) {{
+      savedActiveElement = active;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {{
+        savedTextSelection = {{
+          el: active,
+          start: active.selectionStart,
+          end: active.selectionEnd,
+        }};
+      }} else {{
+        savedTextSelection = null;
+      }}
+    }}
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount > 0) {{
+      try {{ savedRange = sel.getRangeAt(0).cloneRange(); }} catch {{}}
+    }}
+  }};
+  document.addEventListener("selectionchange", () => {{
+    if (!document.hasFocus()) return;
+    captureSelection();
+  }});
+  window.addEventListener("blur", captureSelection);
+  const restoreCaret = () => {{
+    if (savedActiveElement && savedActiveElement.isConnected && typeof savedActiveElement.focus === "function") {{
+      try {{ savedActiveElement.focus({{ preventScroll: true }}); }} catch {{}}
+    }}
+    if (savedTextSelection && savedTextSelection.el && savedTextSelection.el.isConnected) {{
+      try {{
+        if (typeof savedTextSelection.start === "number" && typeof savedTextSelection.end === "number") {{
+          savedTextSelection.el.setSelectionRange(savedTextSelection.start, savedTextSelection.end);
+          return true;
+        }}
+      }} catch {{}}
+    }}
+    if (savedRange && savedRange.startContainer && savedRange.startContainer.isConnected) {{
+      try {{
+        const sel = window.getSelection && window.getSelection();
+        if (sel) {{
+          sel.removeAllRanges();
+          sel.addRange(savedRange);
+          return true;
+        }}
+      }} catch {{}}
+    }}
+    return false;
+  }};
+  Object.defineProperty(window, "__sigoRestoreCaret", {{
+    value: restoreCaret,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
+  window.addEventListener("focus", () => {{
+    setTimeout(() => {{ restoreCaret(); }}, 0);
+  }});
+}})();"#
+    )
+}

@@ -30,6 +30,7 @@ pub mod shortcuts;
 pub mod state;
 pub mod terminal_interactions;
 pub mod updater;
+pub mod web_surface;
 pub mod workbench;
 
 use std::sync::OnceLock;
@@ -72,6 +73,7 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
+pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 
 struct CompositionRoot {
@@ -87,6 +89,7 @@ struct CompositionRoot {
     shortcuts: ShortcutsController,
     inbox: InboxController,
     handoff: HandoffController,
+    web_surface: WebSurfaceController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -98,6 +101,7 @@ static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static SHORTCUTS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static INBOX_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static WEB_SURFACE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
@@ -120,6 +124,13 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         inbox.start_auto_attach(&runtime);
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         handoff.start_auto_watch(&runtime);
+        let web_surface = WebSurfaceController::from_env(
+            store.clone(),
+            layout.clone(),
+            account.clone(),
+            shortcuts.clone(),
+        );
+        web_surface.start_watchers(&runtime);
         #[cfg(feature = "automation")]
         if let Err(err) = automation::start_from_env(
             &runtime,
@@ -134,6 +145,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts.clone(),
             inbox.clone(),
             handoff.clone(),
+            web_surface.clone(),
         ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
@@ -150,6 +162,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts,
             inbox,
             handoff,
+            web_surface,
         })
     });
     match entry {
@@ -169,6 +182,28 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 pub(crate) fn layout_handles() -> Result<(tokio::runtime::Handle, LayoutController), ShellError> {
     let active = root()?;
     Ok((active.runtime.handle(), active.layout.clone()))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn web_surface_handles()
+-> Result<(tokio::runtime::Handle, WebSurfaceController), ShellError> {
+    let active = root()?;
+    Ok((active.runtime.handle(), active.web_surface.clone()))
+}
+
+/// Ensures the NSH engine-thread bridge forwards Web surface snapshots into NSH signals.
+fn ensure_web_surface_signal_bridge(web_surface: &WebSurfaceController) {
+    if WEB_SURFACE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<WebSurfaceSnapshot>().set(web_surface.snapshot());
+    let mut snapshots = web_surface.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<WebSurfaceSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards explicit Terminal <-> Chat view mode toggles.
@@ -344,6 +379,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
     registry.module::<SigoInbox>();
+    registry.module::<SigoWebSurface>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -1222,6 +1258,153 @@ impl SigoInbox {
     pub fn handoff_state(_cx: &mut ModuleCx) -> Result<HandoffStateVm, ShellError> {
         let active = root()?;
         Ok(active.handoff.snapshot())
+    }
+}
+
+/// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
+///
+/// Manages the single long-lived `sigo.webview` tab visibility, bounded mounted tab pool,
+/// Explainer Peek overlay, appearance sync, and bidirectional focus handoff (ADR-0087 §5).
+#[module]
+pub struct SigoWebSurface;
+
+#[module]
+impl SigoWebSurface {
+    /// Returns a read-only reactive signal of the Web surface view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_web_surface_signal_bridge(&active.web_surface);
+        }
+        global::<WebSurfaceSnapshot>()
+    }
+
+    /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
+    pub fn open_tab(
+        tab_id: String,
+        route: String,
+        title: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let tid = (!tab_id.trim().is_empty()).then_some(tab_id);
+        let ttl = (!title.trim().is_empty()).then_some(title);
+        let updated = active.web_surface.open_tab(tid, route, ttl);
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Activates an existing Web tab without unmounting other tabs.
+    pub fn select_tab(
+        tab_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let updated = active.web_surface.select_tab(&tab_id);
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
+    pub fn close_tab(tab_id: String, _cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let updated = active.web_surface.close_tab(&tab_id);
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
+    pub fn hide(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let updated = active.web_surface.hide();
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens an Explainer Peek floating above the native terminal pane grid (`DP-132`).
+    pub fn open_explainer_peek(
+        route: String,
+        title: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let ttl = (!title.trim().is_empty()).then_some(title);
+        let updated = active.web_surface.open_explainer_peek(route, ttl);
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Pins the currently open Explainer Peek into a full Web tab (`DP-132`).
+    pub fn pin_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let updated = active.web_surface.pin_explainer_peek();
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Closes the floating Explainer Peek without disturbing underlying terminal panes.
+    pub fn close_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let updated = active.web_surface.close_explainer_peek();
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Moves AppKit first responder to `sigo.webview` and requests caret restoration.
+    pub fn focus_web(
+        restore_caret: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let ws = active.web_surface.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = ws.focus_web(restore_caret).await;
+        });
+        Ok(active.web_surface.snapshot())
+    }
+
+    /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
+    pub fn focus_pane(
+        pane_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let ws = active.web_surface.clone();
+        let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
+        active.runtime.spawn_tracked(async move {
+            let _ = ws.focus_pane(pid).await;
+        });
+        Ok(active.web_surface.snapshot())
+    }
+
+    /// Updates theme and/or density across native shell and Web surface (`DP-118`).
+    pub fn set_appearance(
+        theme: String,
+        density: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        ensure_web_surface_signal_bridge(&active.web_surface);
+        let ws = active.web_surface.clone();
+        let parsed_theme = (!theme.trim().is_empty())
+            .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
+        let parsed_density = (!density.trim().is_empty())
+            .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
+        let updated = active
+            .runtime
+            .handle()
+            .block_on(async move { ws.set_appearance(parsed_theme, parsed_density, None).await });
+        global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
     }
 }
 

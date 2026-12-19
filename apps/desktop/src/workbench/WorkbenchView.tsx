@@ -1,5 +1,5 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import type { LayoutShellSnapshot, ShellSnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, ShellSnapshot, WebSurfaceSnapshot } from "sigo-native";
 
 import { UndoCloseToast } from "./chrome/UndoCloseToast.tsx";
 import { TerminalPeekOverlay } from "./peek/TerminalPeekOverlay.tsx";
@@ -12,6 +12,7 @@ import { workbenchTokens } from "./tokens.ts";
 export interface WorkbenchViewProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
 }
 
 /**
@@ -30,8 +31,11 @@ export function WorkbenchView(props: WorkbenchViewProps) {
   });
 
   const surfaceGround = computed(
-    () => workbenchTokens(props.layout?.().theme ?? "dark").surfaceGround,
+    () =>
+      workbenchTokens(props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark")
+        .surfaceGround,
   );
+  const compactDensity = computed(() => props.webSurface?.().density === "compact");
 
   const paneIdsKey = computed(() =>
     props
@@ -52,7 +56,7 @@ export function WorkbenchView(props: WorkbenchViewProps) {
               style={{ backgroundColor: surfaceGround() }}
             >
               <Sidebar layout={layoutAccessor} />
-              <View class="flex-1 gap-2 p-2">
+              <View class={compactDensity() ? "flex-1 gap-1 p-1" : "flex-1 gap-2 p-2"}>
                 <TabBar layout={layoutAccessor} />
                 <SplitTree layout={layoutAccessor} snapshot={props.snapshot} />
                 <TerminalPeekOverlay layout={layoutAccessor} />

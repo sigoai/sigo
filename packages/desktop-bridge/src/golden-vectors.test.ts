@@ -8,9 +8,11 @@ import {
   bytesToBase64,
   decodeNativeToWeb,
   decodeWebToNative,
+  DensityPreference,
   encodeNativeToWeb,
   encodeWebToNative,
   SensitiveActionErrorCode,
+  ThemePreference,
   type NativeToWebInit,
   type WebToNativeInit,
 } from "./index.ts";
@@ -228,6 +230,126 @@ const FIXTURES: VectorFixture = {
         actionCase: "deleteAccount",
       },
     },
+    {
+      name: "open_external_url_intent",
+      init: {
+        requestId: "",
+        payload: {
+          case: "openExternalUrl",
+          value: {
+            url: "https://docs.sigo.sh/guide",
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "openExternalUrl",
+        url: "https://docs.sigo.sh/guide",
+      },
+    },
+    {
+      name: "open_terminal_pane_intent",
+      init: {
+        requestId: "",
+        payload: {
+          case: "openTerminalPane",
+          value: {
+            environmentId: "env-local-1",
+            terminalId: "term-42",
+            coreId: "core-a",
+            peek: true,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "openTerminalPane",
+        environmentId: "env-local-1",
+        terminalId: "term-42",
+        coreId: "core-a",
+        peek: true,
+      },
+    },
+    {
+      name: "report_web_route",
+      init: {
+        requestId: "",
+        payload: {
+          case: "reportWebRoute",
+          value: {
+            tabId: "web-tab-1",
+            route: "/?workspaces=ws-1&tab=projects",
+            title: "Projects",
+            peek: false,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "reportWebRoute",
+        tabId: "web-tab-1",
+        route: "/?workspaces=ws-1&tab=projects",
+        title: "Projects",
+        peek: false,
+      },
+    },
+    {
+      name: "update_preferences_intent",
+      init: {
+        requestId: "",
+        payload: {
+          case: "updatePreferences",
+          value: {
+            theme: ThemePreference.LIGHT,
+            density: DensityPreference.COMPACT,
+            reducedMotion: true,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "updatePreferences",
+        theme: ThemePreference.LIGHT,
+        density: DensityPreference.COMPACT,
+        reducedMotion: true,
+      },
+    },
+    {
+      name: "update_shortcuts_intent",
+      init: {
+        requestId: "",
+        payload: {
+          case: "updateShortcuts",
+          value: {
+            preferencesJson: '{"version":3,"host":"desktop","platform":"macos","bindings":[]}',
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "updateShortcuts",
+        preferencesJson: '{"version":3,"host":"desktop","platform":"macos","bindings":[]}',
+      },
+    },
+    {
+      name: "web_surface_ready",
+      init: {
+        requestId: "",
+        payload: {
+          case: "webSurfaceReady",
+          value: {
+            route: "/?workspaces=ws-1",
+            mountedTabs: 2,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "webSurfaceReady",
+        route: "/?workspaces=ws-1",
+        mountedTabs: 2,
+      },
+    },
   ],
   nativeToWeb: [
     {
@@ -376,6 +498,105 @@ const FIXTURES: VectorFixture = {
         payloadCase: "error",
         code: "untrusted_origin",
         message: "Origin rejected.",
+      },
+    },
+    {
+      name: "navigate_web_surface",
+      init: {
+        requestId: "",
+        payload: {
+          case: "navigateWebSurface",
+          value: {
+            tabId: "web-tab-1",
+            route: "/?workspaces=ws-1&taskLabel=lbl-urgent",
+            activate: true,
+            peek: false,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "navigateWebSurface",
+        tabId: "web-tab-1",
+        route: "/?workspaces=ws-1&taskLabel=lbl-urgent",
+        activate: true,
+        peek: false,
+      },
+    },
+    {
+      name: "close_web_tab",
+      init: {
+        requestId: "",
+        payload: {
+          case: "closeWebTab",
+          value: {
+            tabId: "web-tab-1",
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "closeWebTab",
+        tabId: "web-tab-1",
+      },
+    },
+    {
+      name: "sync_preferences",
+      init: {
+        requestId: "",
+        payload: {
+          case: "syncPreferences",
+          value: {
+            theme: ThemePreference.LIGHT,
+            density: DensityPreference.COMPACT,
+            reducedMotion: true,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "syncPreferences",
+        theme: ThemePreference.LIGHT,
+        density: DensityPreference.COMPACT,
+        reducedMotion: true,
+      },
+    },
+    {
+      name: "sync_shortcuts",
+      init: {
+        requestId: "",
+        payload: {
+          case: "syncShortcuts",
+          value: {
+            preferencesJson: '{"version":3,"host":"desktop","platform":"macos","bindings":[]}',
+            globalKeystrokes: ["cmd+k", "cmd+w", "cmd+1"],
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "syncShortcuts",
+        preferencesJson: '{"version":3,"host":"desktop","platform":"macos","bindings":[]}',
+        globalKeystrokes: ["cmd+k", "cmd+w", "cmd+1"],
+      },
+    },
+    {
+      name: "focus_web_surface",
+      init: {
+        requestId: "",
+        payload: {
+          case: "focusWebSurface",
+          value: {
+            tabId: "web-tab-1",
+            restoreCaret: true,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "focusWebSurface",
+        tabId: "web-tab-1",
+        restoreCaret: true,
       },
     },
   ],

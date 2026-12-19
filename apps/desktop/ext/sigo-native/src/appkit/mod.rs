@@ -6,6 +6,7 @@
 pub mod divider;
 pub mod glyph_cache;
 pub mod pane;
+pub mod webview;
 
 use nsh_platform_macos::Components;
 
@@ -13,6 +14,7 @@ use nsh_platform_macos::Components;
 pub fn register(components: &Components) {
     pane::register(components);
     divider::register(components);
+    webview::register(components);
 }
 
 /// Gracefully joins background GPU submitter and glyph cache worker threads and disables Secure

@@ -35,7 +35,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 8);
+    assert_eq!(web_cases.len(), 14);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -123,6 +123,60 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
+            "openExternalUrl" => match &decoded.payload {
+                Some(web_to_native::Payload::OpenExternalUrl(req)) => {
+                    assert_eq!(req.url, expected["url"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "openTerminalPane" => match &decoded.payload {
+                Some(web_to_native::Payload::OpenTerminalPane(req)) => {
+                    assert_eq!(
+                        req.environment_id,
+                        expected["environmentId"].as_str().unwrap()
+                    );
+                    assert_eq!(req.terminal_id, expected["terminalId"].as_str().unwrap());
+                    assert_eq!(req.core_id, expected["coreId"].as_str().unwrap());
+                    assert_eq!(req.peek, expected["peek"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "reportWebRoute" => match &decoded.payload {
+                Some(web_to_native::Payload::ReportWebRoute(req)) => {
+                    assert_eq!(req.tab_id, expected["tabId"].as_str().unwrap());
+                    assert_eq!(req.route, expected["route"].as_str().unwrap());
+                    assert_eq!(req.title, expected["title"].as_str().unwrap());
+                    assert_eq!(req.peek, expected["peek"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "updatePreferences" => match &decoded.payload {
+                Some(web_to_native::Payload::UpdatePreferences(req)) => {
+                    assert_eq!(req.theme, expected["theme"].as_i64().unwrap() as i32);
+                    assert_eq!(req.density, expected["density"].as_i64().unwrap() as i32);
+                    assert_eq!(req.reduced_motion, expected["reducedMotion"].as_bool());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "updateShortcuts" => match &decoded.payload {
+                Some(web_to_native::Payload::UpdateShortcuts(req)) => {
+                    assert_eq!(
+                        req.preferences_json,
+                        expected["preferencesJson"].as_str().unwrap()
+                    );
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "webSurfaceReady" => match &decoded.payload {
+                Some(web_to_native::Payload::WebSurfaceReady(req)) => {
+                    assert_eq!(req.route, expected["route"].as_str().unwrap());
+                    assert_eq!(
+                        req.mounted_tabs,
+                        expected["mountedTabs"].as_u64().unwrap() as u32
+                    );
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
             other => panic!("unhandled payloadCase {other}"),
         }
 
@@ -137,7 +191,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let native_cases = vectors["nativeToWeb"]
         .as_array()
         .expect("nativeToWeb array");
-    assert_eq!(native_cases.len(), 6);
+    assert_eq!(native_cases.len(), 11);
     for case in native_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -228,6 +282,58 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 Some(native_to_web::Payload::Error(err)) => {
                     assert_eq!(err.code, expected["code"].as_str().unwrap());
                     assert_eq!(err.message, expected["message"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "navigateWebSurface" => match &decoded.payload {
+                Some(native_to_web::Payload::NavigateWebSurface(nav)) => {
+                    assert_eq!(nav.tab_id, expected["tabId"].as_str().unwrap());
+                    assert_eq!(nav.route, expected["route"].as_str().unwrap());
+                    assert_eq!(nav.activate, expected["activate"].as_bool().unwrap());
+                    assert_eq!(nav.peek, expected["peek"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "closeWebTab" => match &decoded.payload {
+                Some(native_to_web::Payload::CloseWebTab(close)) => {
+                    assert_eq!(close.tab_id, expected["tabId"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "syncPreferences" => match &decoded.payload {
+                Some(native_to_web::Payload::SyncPreferences(sync)) => {
+                    assert_eq!(sync.theme, expected["theme"].as_i64().unwrap() as i32);
+                    assert_eq!(sync.density, expected["density"].as_i64().unwrap() as i32);
+                    assert_eq!(
+                        sync.reduced_motion,
+                        expected["reducedMotion"].as_bool().unwrap()
+                    );
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "syncShortcuts" => match &decoded.payload {
+                Some(native_to_web::Payload::SyncShortcuts(sync)) => {
+                    assert_eq!(
+                        sync.preferences_json,
+                        expected["preferencesJson"].as_str().unwrap()
+                    );
+                    let expected_keys: Vec<&str> = expected["globalKeystrokes"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap())
+                        .collect();
+                    assert_eq!(sync.global_keystrokes, expected_keys);
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "focusWebSurface" => match &decoded.payload {
+                Some(native_to_web::Payload::FocusWebSurface(focus)) => {
+                    assert_eq!(focus.tab_id, expected["tabId"].as_str().unwrap());
+                    assert_eq!(
+                        focus.restore_caret,
+                        expected["restoreCaret"].as_bool().unwrap()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

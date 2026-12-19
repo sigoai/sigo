@@ -68,7 +68,7 @@ export const Route = createFileRoute("/")({
       !service ||
       deps.workspaces ||
       deps.explainers ||
-      (desktopHost && deps.settings === "tokens")
+      (desktopHost && (deps.settings === "tokens" || deps.settings === "appearance"))
     )
       return;
     if (desktopHost) {

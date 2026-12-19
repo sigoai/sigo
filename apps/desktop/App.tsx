@@ -9,6 +9,7 @@ import {
   SigoShell,
   SigoShortcuts,
   SigoUpdater,
+  SigoWebSurface,
 } from "sigo-native";
 
 import { DesktopShell } from "./src/DesktopShell.tsx";
@@ -21,6 +22,7 @@ const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
 const shortcuts = await SigoShortcuts.snapshot();
 const inbox = await SigoInbox.snapshot();
+const webSurface = await SigoWebSurface.snapshot();
 
 mount(() => (
   <Window id="main" title={snapshot().windowTitle}>
@@ -34,6 +36,7 @@ mount(() => (
         computerSnapshot={computerSnapshot}
         shortcuts={shortcuts}
         inbox={inbox}
+        webSurface={webSurface}
       />
     )}
   </Window>

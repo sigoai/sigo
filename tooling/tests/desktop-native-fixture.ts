@@ -37,6 +37,8 @@ import {
   traySnapshotSchema,
   updateHandoffSchema,
   updaterSnapshotSchema,
+  webSurfaceSnapshotSchema,
+  webTabSchema,
   type AccountJwtSummary,
   type AccountSnapshot,
   type AutomationHealth,
@@ -49,6 +51,7 @@ import {
   type TraySnapshot,
   type UpdateHandoff,
   type UpdaterSnapshot,
+  type WebSurfaceSnapshot,
 } from "./desktop-native-schemas.ts";
 
 export {
@@ -75,6 +78,8 @@ export {
   undoToastSchema,
   updateHandoffSchema,
   updaterSnapshotSchema,
+  webSurfaceSnapshotSchema,
+  webTabSchema,
   type AccountJwtSummary,
   type AccountSnapshot,
   type AutomationHealth,
@@ -88,6 +93,7 @@ export {
   type TraySnapshot,
   type UpdateHandoff,
   type UpdaterSnapshot,
+  type WebSurfaceSnapshot,
 };
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -566,6 +572,68 @@ export class NativeDesktopClient {
       .object({ attempts: z.number() })
       .parse(await this.call("updater.installAttempts"));
     return res.attempts;
+  }
+
+  async webviewState(): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
+  }
+
+  async webviewEval(script: string): Promise<unknown> {
+    const res = z.object({ value: z.unknown() }).parse(await this.call("webview.eval", { script }));
+    return res.value;
+  }
+
+  async webviewOpenTab(params: {
+    readonly tabId?: string;
+    readonly route: string;
+    readonly title?: string;
+  }): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.openTab", params));
+  }
+
+  async webviewSelectTab(tabId: string): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.selectTab", { tabId }));
+  }
+
+  async webviewCloseTab(tabId: string): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.closeTab", { tabId }));
+  }
+
+  async webviewHide(): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.hide"));
+  }
+
+  async webviewOpenExplainerPeek(params: {
+    readonly route: string;
+    readonly title?: string;
+  }): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.openExplainerPeek", params));
+  }
+
+  async webviewPinExplainerPeek(): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.pinExplainerPeek"));
+  }
+
+  async webviewCloseExplainerPeek(): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.closeExplainerPeek"));
+  }
+
+  async webviewFocus(params: {
+    readonly target: "webview" | "pane";
+    readonly paneId?: string;
+    readonly restoreCaret?: boolean;
+  }): Promise<{ readonly focused: boolean; readonly snapshot: WebSurfaceSnapshot }> {
+    return z
+      .object({ focused: z.boolean(), snapshot: webSurfaceSnapshotSchema })
+      .parse(await this.call("webview.focus", params));
+  }
+
+  async webviewSetAppearance(params: {
+    readonly theme?: "system" | "dark" | "light";
+    readonly density?: "comfortable" | "compact";
+    readonly reducedMotion?: boolean;
+  }): Promise<WebSurfaceSnapshot> {
+    return webSurfaceSnapshotSchema.parse(await this.call("webview.setAppearance", params));
   }
 
   async requestQuit(): Promise<void> {
