@@ -14,6 +14,7 @@ mod types;
 pub use pane::TerminalPane;
 pub use session::TerminalSession;
 pub use sigo_environment_client::TerminalStreamPriority;
+pub use sigo_records::records::{PasteResult, TerminalImageType};
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, OptionAsAlt, RenderState, ScrollbackConfig, keys,
 };

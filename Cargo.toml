@@ -33,6 +33,7 @@ sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environmen
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-relay-initiator = { version = "0.1.0", path = "crates/sigo-relay-initiator" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
