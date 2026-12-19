@@ -196,7 +196,7 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
             icon="arrow-down"
             label="Back to latest"
             accessibilityLabel="Back to latest"
-            class="rounded-(--radius-capsule) bg-surface-float border-line-hair"
+            class="rounded-(--radius-capsule) bg-surface-popover border-line-hair"
             onPress={() => {
               void SigoShell.dispatch(
                 JSON.stringify({
