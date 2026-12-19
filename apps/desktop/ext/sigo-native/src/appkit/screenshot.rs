@@ -95,27 +95,40 @@ pub struct CapturedWindowPng {
     pub method: CaptureMethod,
 }
 
+/// Typed error returned by window sizing and screenshot capture operations.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct ScreenshotError(String);
+
+impl ScreenshotError {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
 /// Validates a requested logical window content size.
-pub fn validate_window_size(width: f64, height: f64) -> Result<(f64, f64), String> {
+pub fn validate_window_size(width: f64, height: f64) -> Result<(f64, f64), ScreenshotError> {
     if !width.is_finite() || !height.is_finite() {
-        return Err("window width and height must be finite numbers".to_owned());
+        return Err(ScreenshotError::new(
+            "window width and height must be finite numbers",
+        ));
     }
     if !(MIN_WINDOW_DIM..=MAX_WINDOW_DIM).contains(&width)
         || !(MIN_WINDOW_DIM..=MAX_WINDOW_DIM).contains(&height)
     {
-        return Err(format!(
+        return Err(ScreenshotError::new(format!(
             "window size must be within {MIN_WINDOW_DIM}..={MAX_WINDOW_DIM} points, got {width}x{height}"
-        ));
+        )));
     }
     Ok((width.round(), height.round()))
 }
 
 /// Validates a requested pixel scale factor.
-pub fn validate_scale(scale: f64) -> Result<f64, String> {
+pub fn validate_scale(scale: f64) -> Result<f64, ScreenshotError> {
     if !scale.is_finite() || !(MIN_CAPTURE_SCALE..=MAX_CAPTURE_SCALE).contains(&scale) {
-        return Err(format!(
+        return Err(ScreenshotError::new(format!(
             "capture scale must be within {MIN_CAPTURE_SCALE}..={MAX_CAPTURE_SCALE}, got {scale}"
-        ));
+        )));
     }
     Ok(scale)
 }
@@ -128,28 +141,34 @@ pub fn resolve_pixel_crop(
     content_height: f64,
     image_pixel_width: usize,
     image_pixel_height: usize,
-) -> Result<PixelRect, String> {
+) -> Result<PixelRect, ScreenshotError> {
     if !region.x.is_finite()
         || !region.y.is_finite()
         || !region.width.is_finite()
         || !region.height.is_finite()
     {
-        return Err("region coordinates must be finite numbers".to_owned());
+        return Err(ScreenshotError::new(
+            "region coordinates must be finite numbers",
+        ));
     }
     if region.x < 0.0 || region.y < 0.0 || region.width <= 0.0 || region.height <= 0.0 {
-        return Err(format!(
+        return Err(ScreenshotError::new(format!(
             "region must have x>=0, y>=0, width>0, height>0, got ({}, {}, {}, {})",
             region.x, region.y, region.width, region.height
-        ));
+        )));
     }
-    if content_width <= 0.0 || content_height <= 0.0 || image_pixel_width == 0 || image_pixel_height == 0 {
-        return Err("window content bounds are empty".to_owned());
+    if content_width <= 0.0
+        || content_height <= 0.0
+        || image_pixel_width == 0
+        || image_pixel_height == 0
+    {
+        return Err(ScreenshotError::new("window content bounds are empty"));
     }
     if region.x >= content_width || region.y >= content_height {
-        return Err(format!(
+        return Err(ScreenshotError::new(format!(
             "region origin ({}, {}) lies outside content bounds ({content_width}x{content_height})",
             region.x, region.y
-        ));
+        )));
     }
 
     let scale_x = image_pixel_width as f64 / content_width;
@@ -167,7 +186,7 @@ pub fn resolve_pixel_crop(
     let width = right.saturating_sub(left);
     let height = bottom.saturating_sub(top);
     if width == 0 || height == 0 {
-        return Err("region cropped to zero pixels".to_owned());
+        return Err(ScreenshotError::new("region cropped to zero pixels"));
     }
     Ok(PixelRect {
         x: left,
@@ -178,18 +197,18 @@ pub fn resolve_pixel_crop(
 }
 
 /// Computes target pixel dimensions for a logical size at a requested pixel scale.
-pub fn target_pixel_dimensions(logical_width: f64, logical_height: f64, scale: f64) -> (usize, usize) {
+pub fn target_pixel_dimensions(
+    logical_width: f64,
+    logical_height: f64,
+    scale: f64,
+) -> (usize, usize) {
     let w = (logical_width * scale).round().max(1.0) as usize;
     let h = (logical_height * scale).round().max(1.0) as usize;
     (w, h)
 }
 
 #[cfg(target_os = "macos")]
-type CreateImageFromArray = unsafe extern "C" fn(
-    CGRect,
-    *const CFArray,
-    u32,
-) -> *mut CGImage;
+type CreateImageFromArray = unsafe extern "C" fn(CGRect, *const CFArray, u32) -> *mut CGImage;
 
 #[cfg(target_os = "macos")]
 const IMAGE_BEST_RESOLUTION: u32 = 1 << 3;
@@ -204,7 +223,7 @@ pub(crate) async fn set_main_window_size(
     width: f64,
     height: f64,
     target_scale: Option<f64>,
-) -> Result<WindowSizeSnapshot, String> {
+) -> Result<WindowSizeSnapshot, ScreenshotError> {
     let (width, height) = validate_window_size(width, height)?;
     if let Some(scale) = target_scale {
         let _ = validate_scale(scale)?;
@@ -218,7 +237,7 @@ pub(crate) async fn set_main_window_size(
     });
     let snap = rx
         .await
-        .map_err(|_| "main thread dropped window.setSize reply".to_owned())??;
+        .map_err(|_| ScreenshotError::new("main thread dropped window.setSize reply"))??;
     tokio::time::sleep(PRESENT_DELAY).await;
     Ok(snap)
 }
@@ -228,17 +247,16 @@ unsafe fn set_main_window_size_on_main(
     width: f64,
     height: f64,
     target_scale: Option<f64>,
-) -> Result<WindowSizeSnapshot, String> {
+) -> Result<WindowSizeSnapshot, ScreenshotError> {
     // SAFETY: Caller guarantees main thread.
     let window = unsafe { super::window_placement::find_main_window_on_main() }
-        .ok_or_else(|| "primary workbench window not found".to_owned())?;
+        .ok_or_else(|| ScreenshotError::new("primary workbench window not found"))?;
 
     // SAFETY: Standard main-thread `NSWindow` selectors.
     unsafe {
         let old_frame: NSRect = msg_send![&*window, frame];
         let content_rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
-        let target_frame_size: NSRect =
-            msg_send![&*window, frameRectForContentRect: content_rect];
+        let target_frame_size: NSRect = msg_send![&*window, frameRectForContentRect: content_rect];
         let mut frame = NSRect::new(
             NSPoint::new(
                 old_frame.origin.x,
@@ -251,10 +269,10 @@ unsafe fn set_main_window_size_on_main(
         if let Some(screen) = screen {
             let visible: NSRect = msg_send![&*screen, visibleFrame];
             if frame.size.width <= visible.size.width {
-                frame.origin.x = frame
-                    .origin
-                    .x
-                    .clamp(visible.origin.x, visible.origin.x + visible.size.width - frame.size.width);
+                frame.origin.x = frame.origin.x.clamp(
+                    visible.origin.x,
+                    visible.origin.x + visible.size.width - frame.size.width,
+                );
             } else {
                 frame.origin.x = visible.origin.x;
             }
@@ -306,7 +324,7 @@ unsafe fn set_main_window_size_on_main(
 pub(crate) async fn capture_main_window_png(
     region: Option<CaptureRegion>,
     target_scale: Option<f64>,
-) -> Result<CapturedWindowPng, String> {
+) -> Result<CapturedWindowPng, ScreenshotError> {
     if let Some(scale) = target_scale {
         let _ = validate_scale(scale)?;
     }
@@ -327,14 +345,11 @@ pub(crate) async fn capture_main_window_png(
         let _ = tx.send(result);
     });
     rx.await
-        .map_err(|_| "main thread dropped window.screenshot reply".to_owned())?
+        .map_err(|_| ScreenshotError::new("main thread dropped window.screenshot reply"))?
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn collect_window_numbers_front_to_back(
-    window: &AnyObject,
-    ids: &mut Vec<u32>,
-) {
+unsafe fn collect_window_numbers_front_to_back(window: &AnyObject, ids: &mut Vec<u32>) {
     // SAFETY: Standard main-thread `NSWindow` getters.
     unsafe {
         let sheet: Option<Retained<AnyObject>> = msg_send![window, attachedSheet];
@@ -364,7 +379,7 @@ unsafe fn collect_window_numbers_front_to_back(
 unsafe fn capture_composited_cgimage(
     window: &AnyObject,
     content_view: &AnyObject,
-) -> Result<CFRetained<CGImage>, String> {
+) -> Result<CFRetained<CGImage>, ScreenshotError> {
     // SAFETY: `dlsym` only looks up the exported CoreGraphics symbol.
     let symbol = unsafe {
         libc::dlsym(
@@ -373,7 +388,9 @@ unsafe fn capture_composited_cgimage(
         )
     };
     if symbol.is_null() {
-        return Err("CGWindowListCreateImageFromArray symbol unavailable".to_owned());
+        return Err(ScreenshotError::new(
+            "CGWindowListCreateImageFromArray symbol unavailable",
+        ));
     }
     // SAFETY: CoreGraphics symbol signature matches `CreateImageFromArray`.
     let create: CreateImageFromArray = unsafe { std::mem::transmute(symbol) };
@@ -384,7 +401,7 @@ unsafe fn capture_composited_cgimage(
             msg_send![nsh_platform_macos::objc2::class!(NSScreen), screens];
         let primary_screen = screens
             .and_then(|arr| arr.iter().next())
-            .ok_or_else(|| "no NSScreen available".to_owned())?;
+            .ok_or_else(|| ScreenshotError::new("no NSScreen available"))?;
         let primary_frame: NSRect = msg_send![&*primary_screen, frame];
         let bounds: NSRect = msg_send![content_view, bounds];
         let in_window: NSRect =
@@ -403,7 +420,7 @@ unsafe fn capture_composited_cgimage(
     // SAFETY: Main thread.
     unsafe { collect_window_numbers_front_to_back(window, &mut ids) };
     if ids.is_empty() {
-        return Err("window has no windowNumber".to_owned());
+        return Err(ScreenshotError::new("window has no windowNumber"));
     }
     let mut values: Vec<*const std::ffi::c_void> = ids
         .iter()
@@ -418,37 +435,39 @@ unsafe fn capture_composited_cgimage(
             std::ptr::null(),
         )
     }
-    .ok_or_else(|| "failed to construct CFArray of window numbers".to_owned())?;
+    .ok_or_else(|| ScreenshotError::new("failed to construct CFArray of window numbers"))?;
 
     // SAFETY: Returns a +1 retained `CGImage` or null.
     let raw_image = unsafe { create(rect, &*array, IMAGE_BEST_RESOLUTION) };
     let non_null = std::ptr::NonNull::new(raw_image)
-        .ok_or_else(|| "window server returned no composited image".to_owned())?;
+        .ok_or_else(|| ScreenshotError::new("window server returned no composited image"))?;
     // SAFETY: Caller owns the +1 retained `CGImage`.
     let image = unsafe { CFRetained::from_raw(non_null) };
     if CGImage::width(Some(&image)) == 0 || CGImage::height(Some(&image)) == 0 {
-        return Err("window server returned an empty image".to_owned());
+        return Err(ScreenshotError::new(
+            "window server returned an empty image",
+        ));
     }
     Ok(image)
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn capture_drawn_cgimage(content_view: &AnyObject) -> Result<CFRetained<CGImage>, String> {
+unsafe fn capture_drawn_cgimage(
+    content_view: &AnyObject,
+) -> Result<CFRetained<CGImage>, ScreenshotError> {
     // SAFETY: Standard main-thread `NSView` bitmap caching selectors.
     unsafe {
         let bounds: NSRect = msg_send![content_view, bounds];
         let rep: Option<Retained<NSBitmapImageRep>> =
             msg_send![content_view, bitmapImageRepForCachingDisplayInRect: bounds];
-        let rep = rep.ok_or_else(|| "failed to allocate NSBitmapImageRep".to_owned())?;
-        let _: () =
-            msg_send![content_view, cacheDisplayInRect: bounds, toBitmapImageRep: &*rep];
+        let rep = rep.ok_or_else(|| ScreenshotError::new("failed to allocate NSBitmapImageRep"))?;
+        let _: () = msg_send![content_view, cacheDisplayInRect: bounds, toBitmapImageRep: &*rep];
         let cg_ptr: *mut CGImage = msg_send![&*rep, CGImage];
         let non_null = std::ptr::NonNull::new(cg_ptr)
-            .ok_or_else(|| "NSBitmapImageRep produced null CGImage".to_owned())?;
+            .ok_or_else(|| ScreenshotError::new("NSBitmapImageRep produced null CGImage"))?;
         // `-[NSBitmapImageRep CGImage]` returns an unowned (autoreleased/interior) pointer, so
         // retain it before wrapping in `CFRetained`.
-        objc2_core_foundation::CFRetained::retain(non_null)
-            .pipe_ok()
+        objc2_core_foundation::CFRetained::retain(non_null).pipe_ok()
     }
 }
 
@@ -467,15 +486,15 @@ fn resample_cgimage(
     image: &CGImage,
     target_width: usize,
     target_height: usize,
-) -> Result<CFRetained<CGImage>, String> {
-    let color_space =
-        CGColorSpace::new_device_rgb().ok_or_else(|| "failed to create RGB color space".to_owned())?;
+) -> Result<CFRetained<CGImage>, ScreenshotError> {
+    let color_space = CGColorSpace::new_device_rgb()
+        .ok_or_else(|| ScreenshotError::new("failed to create RGB color space"))?;
     let bytes_per_row = target_width
         .checked_mul(4)
-        .ok_or_else(|| "image row byte overflow".to_owned())?;
+        .ok_or_else(|| ScreenshotError::new("image row byte overflow"))?;
     let total_bytes = bytes_per_row
         .checked_mul(target_height)
-        .ok_or_else(|| "image buffer size overflow".to_owned())?;
+        .ok_or_else(|| ScreenshotError::new("image buffer size overflow"))?;
     let mut buffer = vec![0u8; total_bytes];
     // SAFETY: `buffer` stays alive while `context` draws and creates the output `CGImage`.
     let context = unsafe {
@@ -489,25 +508,25 @@ fn resample_cgimage(
             CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
         )
     }
-    .ok_or_else(|| "failed to create CGBitmapContext for scaling".to_owned())?;
+    .ok_or_else(|| ScreenshotError::new("failed to create CGBitmapContext for scaling"))?;
     let dest = CGRect::new(
         CGPoint::ZERO,
         CGSize::new(target_width as f64, target_height as f64),
     );
     CGContext::draw_image(Some(&context), dest, Some(image));
     CGBitmapContextCreateImage(Some(&context))
-        .ok_or_else(|| "failed to create scaled CGImage".to_owned())
+        .ok_or_else(|| ScreenshotError::new("failed to create scaled CGImage"))
 }
 
 #[cfg(target_os = "macos")]
-fn encode_cgimage_png(image: &CGImage) -> Result<Vec<u8>, String> {
+fn encode_cgimage_png(image: &CGImage) -> Result<Vec<u8>, ScreenshotError> {
     let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
     let properties = NSDictionary::<NSBitmapImageRepPropertyKey, AnyObject>::new();
     // SAFETY: Empty property dictionary is valid for PNG encoding.
     let data =
         unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties) };
     Ok(data
-        .ok_or_else(|| "failed to encode PNG from NSBitmapImageRep".to_owned())?
+        .ok_or_else(|| ScreenshotError::new("failed to encode PNG from NSBitmapImageRep"))?
         .to_vec())
 }
 
@@ -515,28 +534,33 @@ fn encode_cgimage_png(image: &CGImage) -> Result<Vec<u8>, String> {
 unsafe fn capture_main_window_png_on_main(
     region: Option<CaptureRegion>,
     target_scale: Option<f64>,
-) -> Result<CapturedWindowPng, String> {
+) -> Result<CapturedWindowPng, ScreenshotError> {
     // SAFETY: Caller guarantees main thread.
     let window = unsafe { super::window_placement::find_main_window_on_main() }
-        .ok_or_else(|| "primary workbench window not found".to_owned())?;
+        .ok_or_else(|| ScreenshotError::new("primary workbench window not found"))?;
     // SAFETY: Main-thread `NSWindow` getters.
     let (visible, content_view, content_bounds, backing_scale) = unsafe {
         let visible: Bool = msg_send![&*window, isVisible];
         let content_view: Option<Retained<AnyObject>> = msg_send![&*window, contentView];
-        let content_view =
-            content_view.ok_or_else(|| "primary workbench window has no contentView".to_owned())?;
+        let content_view = content_view
+            .ok_or_else(|| ScreenshotError::new("primary workbench window has no contentView"))?;
         let bounds: NSRect = msg_send![&*content_view, bounds];
         let scale: f64 = msg_send![&*window, backingScaleFactor];
         (visible.as_bool(), content_view, bounds, scale)
     };
     if !visible {
-        return Err("primary workbench window is not visible".to_owned());
+        return Err(ScreenshotError::new(
+            "primary workbench window is not visible",
+        ));
     }
 
     // SAFETY: Main thread.
     let (mut image, method) = match unsafe { capture_composited_cgimage(&window, &content_view) } {
         Ok(img) => (img, CaptureMethod::Composited),
-        Err(_) => (unsafe { capture_drawn_cgimage(&content_view) }?, CaptureMethod::Drawn),
+        Err(_) => (
+            unsafe { capture_drawn_cgimage(&content_view) }?,
+            CaptureMethod::Drawn,
+        ),
     };
 
     let logical_w = content_bounds.size.width;
@@ -551,7 +575,7 @@ unsafe fn capture_main_window_png_on_main(
             CGSize::new(crop.width as f64, crop.height as f64),
         );
         image = CGImage::with_image_in_rect(Some(&image), crop_rect)
-            .ok_or_else(|| "CGImage::with_image_in_rect returned null".to_owned())?;
+            .ok_or_else(|| ScreenshotError::new("CGImage::with_image_in_rect returned null"))?;
         (
             region.width.min(logical_w - region.x),
             region.height.min(logical_h - region.y),

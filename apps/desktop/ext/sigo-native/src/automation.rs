@@ -1629,7 +1629,7 @@ async fn dispatch_method(
                 let scale = params.get("scale").and_then(Value::as_f64);
                 match crate::appkit::screenshot::set_main_window_size(width, height, scale).await {
                     Ok(snap) => RpcResponse::ok(id, json!(snap)),
-                    Err(err) => RpcResponse::err(id, -32602, err, None),
+                    Err(err) => RpcResponse::err(id, -32602, err.to_string(), None),
                 }
             }
             #[cfg(not(target_os = "macos"))]
@@ -1723,7 +1723,7 @@ async fn dispatch_method(
                             )
                         }
                     }
-                    Err(err) => RpcResponse::err(id, -32005, err, None),
+                    Err(err) => RpcResponse::err(id, -32005, err.to_string(), None),
                 }
             }
             #[cfg(not(target_os = "macos"))]
