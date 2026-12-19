@@ -2,7 +2,7 @@ import type { JSX as NshJsx } from "./index.d.ts";
 
 export namespace JSX {
   export type Element = NshJsx.Element;
-  export type ElementType = (props: never) => Element;
+  export type ElementType = (props: never) => Element | null;
   export interface ElementChildrenAttribute {
     children: {};
   }
