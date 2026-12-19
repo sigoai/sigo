@@ -1,0 +1,336 @@
+import { z } from "zod";
+
+export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
+
+/**
+ * Stand-in for Claude Code speaking real `~/.claude/sessions/<pid>.json`, project JSONL
+ * transcripts, OSC 7501 agent status, normal/draft/trust/permission screens, and PTY stdin input.
+ */
+export const NATIVE_CHAT_AGENT = String.raw`
+import base64, json, os, re, shutil, sys, termios, tty
+
+home, fixture, session = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(home + '/.claude/sessions', exist_ok=True)
+os.makedirs(home + '/.claude/projects/-work-app', exist_ok=True)
+transcript = home + '/.claude/projects/-work-app/' + session + '.jsonl'
+shutil.copy(fixture, transcript)
+with open(home + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
+    json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
+
+def report(state):
+    print('\x1b]7501;state=' + state + ':app=claude-code\x1b\\', end='', flush=True)
+
+def draw_prompt(draft=''):
+    rule = '\u2500' * 48
+    print('\x1b[2J\x1b[H' + rule + '\n\u276f ' + draft + '\n' + rule, flush=True)
+
+def strip_ansi_and_ctrl(raw):
+    # Strip bracketed paste wrappers and line-clear control bytes sent by replace_draft.
+    cleaned = raw.replace('\x1b[200~', '').replace('\x1b[201~', '')
+    cleaned = re.sub(r'\x1b\[[0-9;]*[A-Za-z~]', '', cleaned)
+    cleaned = re.sub(r'[\x00-\x1f\x7f]', '', cleaned)
+    return cleaned.strip()
+
+report('idle')
+draw_prompt()
+append_n = 0
+typed_n = 0
+awaiting_perm = False
+
+fd = sys.stdin.fileno()
+old_attrs = termios.tcgetattr(fd)
+tty.setcbreak(fd)
+buf = bytearray()
+
+try:
+    while True:
+        ch = os.read(fd, 1)
+        if not ch:
+            break
+        if awaiting_perm and ch in (b'1', b'2'):
+            choice = ch.decode('ascii')
+            awaiting_perm = False
+            buf.clear()
+            report('idle')
+            draw_prompt()
+            reply = 'permission confirmed choice ' + choice
+            print(reply, flush=True)
+            rec = {
+                'type': 'assistant',
+                'uuid': 'perm-confirmed-' + choice,
+                'isSidechain': False,
+                'message': {
+                    'id': 'msg_perm_' + choice,
+                    'role': 'assistant',
+                    'content': [{'type': 'text', 'text': reply}],
+                },
+            }
+            with open(transcript, 'a') as f:
+                f.write(json.dumps(rec) + '\n')
+            continue
+        if ch not in (b'\r', b'\n'):
+            buf.extend(ch)
+            continue
+        line = strip_ansi_and_ctrl(buf.decode('utf-8', errors='replace'))
+        buf.clear()
+        if not line:
+            continue
+        if line == 'a':
+            append_n += 1
+            fence = chr(96) * 3
+            rec = {
+                'type': 'assistant',
+                'uuid': 'appended-' + str(append_n),
+                'isSidechain': False,
+                'message': {
+                    'id': 'msg_appended_' + str(append_n),
+                    'role': 'assistant',
+                    'content': [{
+                        'type': 'text',
+                        'text': 'appended reply #' + str(append_n) + '\n\n' + fence + 'rust\nfn chat_ok() -> bool { true }\n' + fence,
+                    }],
+                },
+            }
+            with open(transcript, 'a') as f:
+                f.write(json.dumps(rec) + '\n')
+        elif line == 'b':
+            awaiting_perm = True
+            msg_b64 = base64.b64encode('Allow cargo test?'.encode()).decode()
+            report('blocked:kind=permission:msg=' + msg_b64)
+            print('\x1b[2J\x1b[HDo you want to proceed?\n\n  cargo test\n\n\u276f 1. Yes\n  2. No\n\nEsc to cancel', flush=True)
+        elif line == 't':
+            print('\x1b[2J\x1b[HDo you trust the files in this folder?\n\n/work/app\n\n\u276f 1. Yes, proceed\n  2. No, exit\n\nEnter to confirm', flush=True)
+        elif line == 'd':
+            draw_prompt('unsent terminal draft')
+        elif line == 'r':
+            report('idle')
+            draw_prompt()
+        elif line == 'x':
+            break
+        else:
+            report('idle')
+            draw_prompt()
+            typed_n += 1
+            rec = {
+                'type': 'user',
+                'uuid': 'typed-' + str(typed_n),
+                'isSidechain': False,
+                'message': {'role': 'user', 'content': line},
+            }
+            with open(transcript, 'a') as f:
+                f.write(json.dumps(rec) + '\n')
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old_attrs)
+`;
+
+/**
+ * Stand-in for Codex (`--no-daemon`) speaking real `~/.codex/sessions/rollout-*.jsonl`,
+ * OSC 7501 `app=codex` agent status, Codex 0.177+ approval prompts, and PTY stdin input.
+ */
+export const NATIVE_CODEX_AGENT = String.raw`
+import base64, json, os, pathlib, re, sys, termios, tty
+
+home = pathlib.Path(sys.argv[1])
+sessions = home / ".codex" / "sessions"
+sessions.mkdir(parents=True, exist_ok=True)
+rollout = sessions / "rollout-2026-12-19T10-00-00-codex.jsonl"
+rollout_fd = open(rollout, "w+", encoding="utf-8")
+
+def write_line(obj):
+    rollout_fd.write(json.dumps(obj) + "\n")
+    rollout_fd.flush()
+
+write_line({
+    "type": "session_meta",
+    "payload": {"id": "codex-native-sess-1", "cwd": str(home), "cli_version": "0.180.0"},
+})
+write_line({
+    "type": "event_msg",
+    "payload": {
+        "type": "item_completed",
+        "item": {
+            "type": "UserMessage",
+            "id": "codex-u0",
+            "content": [{"type": "text", "text": "Inspect Codex rollout"}],
+        },
+    },
+})
+write_line({
+    "type": "event_msg",
+    "payload": {
+        "type": "item_completed",
+        "item": {
+            "type": "AgentMessage",
+            "id": "codex-a0",
+            "content": [{"type": "Text", "text": "Codex ready for native Chat."}],
+        },
+    },
+})
+
+def report(state):
+    print("\x1b]7501;state=" + state + ":app=codex\x1b\\", end="", flush=True)
+
+def strip_ansi_and_ctrl(raw):
+    cleaned = raw.replace("\x1b[200~", "").replace("\x1b[201~", "")
+    cleaned = re.sub(r"\x1b\[[0-9;]*[A-Za-z~]", "", cleaned)
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", cleaned)
+    return cleaned.strip()
+
+def show_prompt():
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write("Codex CLI 0.180.0\n\n")
+    sys.stdout.write("\u203a \n")
+    sys.stdout.flush()
+
+def show_permission():
+    sys.stdout.write("\x1b[2J\x1b[H")
+    sys.stdout.write("Would you like to run the following command?\n\n")
+    sys.stdout.write("  $ cargo test --workspace\n\n")
+    sys.stdout.write("\u203a 1. Yes, proceed\n")
+    sys.stdout.write("  2. No, and tell Codex what to do differently\n\n")
+    sys.stdout.write("Press enter to confirm or esc to cancel\n")
+    sys.stdout.flush()
+
+report("idle")
+show_prompt()
+
+waiting_perm = False
+seq = 0
+in_fd = sys.stdin.fileno()
+old_attrs = termios.tcgetattr(in_fd)
+tty.setcbreak(in_fd)
+buf = bytearray()
+
+try:
+    while True:
+        ch = os.read(in_fd, 1)
+        if not ch:
+            break
+        if waiting_perm and ch in (b"1", b"2"):
+            choice = ch.decode("ascii")
+            waiting_perm = False
+            buf.clear()
+            seq += 1
+            reply = "codex permission confirmed choice " + choice
+            write_line({
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "AgentMessage",
+                        "id": f"codex-perm-{seq}",
+                        "content": [{"type": "Text", "text": reply}],
+                    },
+                },
+            })
+            report("idle")
+            show_prompt()
+            sys.stdout.write(reply + "\n")
+            sys.stdout.flush()
+            continue
+        if ch not in (b"\r", b"\n"):
+            buf.extend(ch)
+            continue
+        line = strip_ansi_and_ctrl(buf.decode("utf-8", errors="replace"))
+        buf.clear()
+        if not line:
+            continue
+        if line == "b":
+            waiting_perm = True
+            show_permission()
+            msg_b64 = base64.b64encode("Allow Codex cargo test?".encode()).decode()
+            report("blocked:kind=permission:msg=" + msg_b64)
+        else:
+            seq += 1
+            write_line({
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "UserMessage",
+                        "id": f"codex-u-{seq}",
+                        "content": [{"type": "text", "text": line}],
+                    },
+                },
+            })
+            reply = f"codex echoed: {line}"
+            write_line({
+                "type": "event_msg",
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "AgentMessage",
+                        "id": f"codex-a-{seq}",
+                        "content": [{"type": "Text", "text": reply}],
+                    },
+                },
+            })
+            show_prompt()
+            sys.stdout.write(reply + "\n")
+            sys.stdout.flush()
+finally:
+    termios.tcsetattr(in_fd, termios.TCSADRAIN, old_attrs)
+`;
+
+export const chatRowSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  role: z.string(),
+  title: z.string(),
+  text: z.string(),
+  status: z.string(),
+});
+
+export const chatPermissionSchema = z.object({
+  entryId: z.string(),
+  source: z.string(),
+  question: z.string(),
+  options: z.array(
+    z.object({
+      label: z.string(),
+      keys: z.array(z.string()),
+    }),
+  ),
+  settled: z.boolean(),
+  settledLabel: z.string().nullable(),
+});
+
+export const chatSnapshotSchema = z.object({
+  version: z.number(),
+  status: z.string(),
+  conversationId: z.string(),
+  terminalLabel: z.string(),
+  agentName: z.string(),
+  rows: z.array(chatRowSchema),
+  activePermission: chatPermissionSchema.nullable(),
+  composerState: z.string(),
+  draftConflict: z.string().nullable(),
+  unavailableReason: z.string().nullable(),
+  unavailableMessage: z.string().nullable(),
+  needsTerminalReason: z.string().nullable(),
+  needsTerminalMessage: z.string().nullable(),
+  lastError: z.string().nullable(),
+  streaming: z.boolean(),
+  reopenCount: z.number(),
+  stats: z.object({
+    totalEvents: z.number(),
+    snapshotsPublished: z.number(),
+    rowCount: z.number(),
+    hasCodeBlock: z.boolean(),
+    hasDiff: z.boolean(),
+    hasPermission: z.boolean(),
+  }),
+});
+
+export const viewModeResultSchema = z.object({
+  mode: z.enum(["terminal", "chat"]),
+  persisted: z.boolean(),
+  terminalId: z.string().nullable(),
+});
+
+export const setViewModeResultSchema = z.object({
+  ok: z.literal(true),
+  paneId: z.string(),
+  mode: z.enum(["terminal", "chat"]),
+  toggleElapsedMs: z.number(),
+});

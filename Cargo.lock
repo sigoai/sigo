@@ -3250,6 +3250,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-conversation-client"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "serde",
+ "sigo-environment-client",
+ "sigo-protocol",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "sigo-conversations"
 version = "0.1.0"
 dependencies = [
@@ -3317,6 +3332,7 @@ name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "prost",
  "serde_json",
  "sigo-channel",
  "sigo-environment-machine",
@@ -3503,6 +3519,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-account-client",
+ "sigo-conversation-client",
  "sigo-environment-client",
  "sigo-host-core",
  "sigo-layout-client",

@@ -22,11 +22,14 @@ use sigo_relay_initiator::{
     InitiatorTarget, RelayCarrierOpener, RelayInitiatorError, WebsocketRelayCarrierOpener,
     connect_and_enroll, poll_approval_status, sanitize_computer_label,
 };
-use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header, new_trace_id};
+use sigo_rpc::{
+    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, encode_open_header, new_trace_id,
+};
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
+use crate::conversations_port::{ConversationsChannelStream, open_conversations_channel_on_rpc};
 use crate::proto_edge::{
     build_create_terminal_request, build_rename_space_request, map_catalog, map_diagnostics,
     map_edit_layout, map_hello, map_inbox, map_read_layout, map_remote_devices, map_rpc_error,
@@ -34,6 +37,7 @@ use crate::proto_edge::{
 };
 use crate::transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    RpcResponseStreamPort,
 };
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -557,6 +561,49 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         Ok(Box::new(RelayRecordsStream { stream }))
     }
 
+    fn unary_rpc_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        request: Vec<u8>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let method = method.to_owned();
+        Box::pin(async move {
+            let rpc = rpc?;
+            rpc.unary_bytes(method, request, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)
+        })
+    }
+
+    fn open_server_stream_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        request: Vec<u8>,
+    ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let method = method.to_owned();
+        Box::pin(async move {
+            let rpc = rpc?;
+            let call = rpc
+                .open_call(method, RpcCallOptions::default())
+                .map_err(map_rpc_error)?;
+            call.send_request_bytes(request)
+                .await
+                .map_err(map_rpc_error)?;
+            call.close_requests();
+            Ok(Box::new(RelayRpcResponseStream { call }) as Box<dyn RpcResponseStreamPort>)
+        })
+    }
+
+    fn open_conversations_channel(
+        &self,
+    ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
+        let rpc = self.rpc()?;
+        open_conversations_channel_on_rpc(&rpc)
+    }
+
     fn close(&self) {
         let old = self
             .session
@@ -605,6 +652,20 @@ impl RecordsStreamPort for RelayRecordsStream {
 
     fn close(&self) {
         self.stream.reset();
+    }
+}
+
+struct RelayRpcResponseStream {
+    call: RpcCallStream,
+}
+
+impl RpcResponseStreamPort for RelayRpcResponseStream {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async move { self.call.recv_response_bytes().await.map_err(map_rpc_error) })
+    }
+
+    fn cancel(&self) {
+        self.call.cancel();
     }
 }
 

@@ -14,6 +14,7 @@ mod appkit;
 pub mod automation;
 #[cfg(feature = "automation")]
 mod automation_terminal;
+pub mod chat;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
@@ -35,6 +36,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use nsh_core::prelude::*;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::chat::{ChatController, ChatViewModesSnapshot};
 pub use crate::computers::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
     ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
@@ -70,6 +72,7 @@ struct CompositionRoot {
     store: ShellStore,
     workbench: WorkbenchManager,
     layout: LayoutController,
+    chat: ChatController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -80,6 +83,7 @@ struct CompositionRoot {
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static LAYOUT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static CHAT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
@@ -91,6 +95,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         let layout = LayoutController::new(workbench.clone());
+        let chat = ChatController::new(workbench.clone());
         layout.start_auto_attach(&runtime);
         workbench.start_auto_connect(&runtime);
         let account = AccountController::from_env(&runtime, store.clone())?;
@@ -107,6 +112,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store.clone(),
             workbench.clone(),
             layout.clone(),
+            chat.clone(),
             account.clone(),
             computers.clone(),
             updater.clone(),
@@ -120,6 +126,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store,
             workbench,
             layout,
+            chat,
             account,
             computers,
             updater,
@@ -144,6 +151,21 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 pub(crate) fn layout_handles() -> Result<(tokio::runtime::Handle, LayoutController), ShellError> {
     let active = root()?;
     Ok((active.runtime.handle(), active.layout.clone()))
+}
+
+/// Ensures the NSH engine-thread bridge forwards explicit Terminal <-> Chat view mode toggles.
+fn ensure_chat_view_modes_bridge(chat: &ChatController) {
+    if CHAT_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<ChatViewModesSnapshot>().set(chat.view_modes_snapshot());
+    let mut snapshots = chat.subscribe_view_modes();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ChatViewModesSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards layout snapshot changes into NSH.
@@ -258,6 +280,7 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
         while quit_rx.changed().await.is_ok() {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
+                    active_root.chat.shutdown();
                     active_root.layout.shutdown(&active_root.runtime);
                     active_root.computers.shutdown(&active_root.runtime);
                     active_root.workbench.shutdown(&active_root.runtime);
@@ -280,6 +303,7 @@ fn native(registry: &mut Registry) {
     let _ = root();
     registry.module::<SigoShell>();
     registry.module::<SigoLayout>();
+    registry.module::<SigoChat>();
     registry.module::<SigoAccount>();
     registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
@@ -899,6 +923,176 @@ impl SigoShortcuts {
             active.workbench.focus_pane_if_present(&pane_id);
         }
         Ok(())
+    }
+}
+
+/// Native desktop Chat bridge exposed to TSX via `import { SigoChat } from "sigo-native"`.
+///
+/// Uses per-session `tokio::sync::watch` awaited via `next_snapshot` so Chat streaming never
+/// mutates global shell/layout signals or re-renders terminal panes (ADR-0086, ADR-0087).
+#[module]
+pub struct SigoChat;
+
+#[module]
+impl SigoChat {
+    /// Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle).
+    pub fn view_modes(_cx: &mut ModuleCx) -> Signal<ChatViewModesSnapshot> {
+        if let Ok(active) = root() {
+            ensure_chat_view_modes_bridge(&active.chat);
+        }
+        global::<ChatViewModesSnapshot>()
+    }
+
+    /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
+    pub fn get_view_mode(pane_id: String, terminal_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        Ok(active.chat.view_mode_for_pane(&pane_id, tid))
+    }
+
+    /// Toggles same-pane Terminal <-> Chat visibility without unmounting the terminal surface.
+    pub fn set_view_mode(
+        pane_id: String,
+        terminal_id: String,
+        mode: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ChatViewModesSnapshot, ShellError> {
+        let active = root()?;
+        ensure_chat_view_modes_bridge(&active.chat);
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        let (updated, _elapsed_ms) = active.chat.set_pane_view_mode(&pane_id, tid, &mode)?;
+        global::<ChatViewModesSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens (or reuses) a live conversation session for `pane_id` and returns its opaque session id.
+    pub fn open(
+        pane_id: String,
+        terminal_id: String,
+        core_id: String,
+        env_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        let cid = (!core_id.trim().is_empty()).then_some(core_id.as_str());
+        let eid = (!env_id.trim().is_empty()).then_some(env_id.as_str());
+        active
+            .chat
+            .open_session(&active.runtime, &pane_id, tid, cid, eid)
+    }
+
+    /// Returns the latest JSON-encoded `ConversationSnapshot` for `session_id`.
+    pub fn snapshot(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let snap = active.chat.snapshot(&session_id)?;
+        serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Awaits the next `ConversationSnapshot` whose version exceeds `after_version` (zero polling,
+    /// zero `!Send` callbacks). Returns an empty string once the session closes.
+    pub async fn next_snapshot(
+        session_id: String,
+        after_version: u64,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        match active
+            .chat
+            .next_snapshot(&session_id, after_version)
+            .await?
+        {
+            Some(snap) => {
+                serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
+            }
+            None => Ok(String::new()),
+        }
+    }
+
+    /// Sends a user message to the agent terminal (`replace_draft = true` after `HasDraft`).
+    pub async fn send_message(
+        session_id: String,
+        text: String,
+        replace_draft: bool,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .send_message(&session_id, text, replace_draft)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Answers an active permission or question prompt using hybrid Inbox/Conversation routing.
+    pub async fn answer_permission(
+        session_id: String,
+        entry_id: String,
+        keys_json: String,
+        label: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let keys: Vec<String> = serde_json::from_str(&keys_json)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid keys JSON: {err}")))?;
+        let chosen = (!label.trim().is_empty()).then_some(label);
+        let outcome = active
+            .chat
+            .answer_permission(&session_id, entry_id, keys, chosen)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Requests stopping the agent's active turn.
+    pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active.chat.stop_turn(&session_id).await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Loads an older page of transcript entries.
+    pub async fn load_older(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active.chat.load_older(&session_id).await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Changes an agent setting (Model, Effort, Permissions).
+    pub async fn set_config(
+        session_id: String,
+        config_id: String,
+        value: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .set_config(&session_id, config_id, value)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Clears a `HasDraft` conflict banner without sending.
+    pub fn clear_draft_conflict(session_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.clear_draft_conflict(&session_id)?;
+        Ok(true)
+    }
+
+    /// Forces an immediate channel reopen ("Try again").
+    pub fn retry(session_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.retry(&session_id)?;
+        Ok(true)
+    }
+
+    /// Closes an active Chat session.
+    pub fn close(session_id: String) -> bool {
+        if let Ok(active) = root() {
+            active.chat.close_session(&session_id);
+            return true;
+        }
+        false
+    }
+
+    /// Monotonic high-resolution milliseconds for toggle latency telemetry.
+    pub fn now_ms() -> f64 {
+        ChatController::now_ms()
     }
 }
 
