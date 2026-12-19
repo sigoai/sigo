@@ -1,21 +1,8 @@
-import { BRAND_ACCENT, RADIUS, tokenColor, tokenLiteral } from "@sigo/design-tokens";
+import { BRAND_ACCENT, RADIUS } from "@sigo/design-tokens";
+
+import { resolveNativeColor } from "../tokens.ts";
 
 export type ChatTheme = "dark" | "light";
-
-function resolveChatColor(name: string, mode: "web-dark" | "web-light"): string {
-  const rgba = tokenColor(name, mode);
-  if (rgba) {
-    const r = Math.min(255, Math.max(0, Math.round(rgba.r * 255)));
-    const g = Math.min(255, Math.max(0, Math.round(rgba.g * 255)));
-    const b = Math.min(255, Math.max(0, Math.round(rgba.b * 255)));
-    if (rgba.alpha >= 0.999) {
-      return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-    }
-    // oxlint-disable-next-line sigo/shell-visual-literal -- Serializes resolved @sigo/design-tokens RGBA for NSH native styles.
-    return `rgba(${r}, ${g}, ${b}, ${rgba.alpha.toFixed(3)})`;
-  }
-  return tokenLiteral(name, mode) ?? "";
-}
 
 export interface ChatVisualTokens {
   readonly accent: string;
@@ -55,26 +42,26 @@ export function chatTokens(theme: string): ChatVisualTokens {
   const mode = normalized === "dark" ? "web-dark" : "web-light";
   return {
     accent: normalized === "dark" ? BRAND_ACCENT.dark : BRAND_ACCENT.light,
-    surfaceGround: resolveChatColor("surface-ground", mode),
-    surfaceCard: resolveChatColor("surface-card", mode),
-    surfaceFloat: resolveChatColor("surface-float", mode),
-    surfacePopover: resolveChatColor("surface-popover", mode),
-    fg: resolveChatColor("fg", mode),
-    fgMuted: resolveChatColor("fg-muted", mode),
-    fgSubtle: resolveChatColor("fg-subtle", mode),
-    fgOnPrimary: resolveChatColor("fg-on-primary", mode),
-    fgDiffAdded: resolveChatColor("fg-diff-added", mode),
-    fgDiffRemoved: resolveChatColor("fg-diff-removed", mode),
-    fillPrimary: resolveChatColor("fill-primary", mode),
-    fillRegular: resolveChatColor("fill-regular", mode),
-    fillFaint: resolveChatColor("fill-faint", mode),
-    fillHover: resolveChatColor("fill-hover", mode),
-    fillSelected: resolveChatColor("fill-selected", mode),
-    line: resolveChatColor("line", mode),
-    lineHair: resolveChatColor("line-hair", mode),
-    statusAttention: resolveChatColor("status-attention", mode),
-    statusDone: resolveChatColor("status-done", mode),
-    danger: resolveChatColor("danger", mode),
+    surfaceGround: resolveNativeColor("surface-ground", mode),
+    surfaceCard: resolveNativeColor("surface-card", mode),
+    surfaceFloat: resolveNativeColor("surface-float", mode),
+    surfacePopover: resolveNativeColor("surface-popover", mode),
+    fg: resolveNativeColor("fg", mode),
+    fgMuted: resolveNativeColor("fg-muted", mode),
+    fgSubtle: resolveNativeColor("fg-subtle", mode),
+    fgOnPrimary: resolveNativeColor("fg-on-primary", mode),
+    fgDiffAdded: resolveNativeColor("fg-diff-added", mode),
+    fgDiffRemoved: resolveNativeColor("fg-diff-removed", mode),
+    fillPrimary: resolveNativeColor("fill-primary", mode),
+    fillRegular: resolveNativeColor("fill-regular", mode),
+    fillFaint: resolveNativeColor("fill-faint", mode),
+    fillHover: resolveNativeColor("fill-hover", mode),
+    fillSelected: resolveNativeColor("fill-selected", mode),
+    line: resolveNativeColor("line", mode),
+    lineHair: resolveNativeColor("line-hair", mode),
+    statusAttention: resolveNativeColor("status-attention", mode),
+    statusDone: resolveNativeColor("status-done", mode),
+    danger: resolveNativeColor("danger", mode),
     radiusCard: RADIUS.card,
     radiusBubble: RADIUS.xl,
     radiusRow: RADIUS.md,

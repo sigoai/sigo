@@ -203,33 +203,31 @@ You can delete your account from the bottom of **My computers** (requires a sign
 
 `https://<Worker>/.well-known/sigo` returns the service version, enabled sign-in providers, JWKS URL, and allowed Web origin; Host daemon verifies grants against that JWKS. Web stores the account session token in `localStorage` for its own origin, removing it and revoking the server session on sign-out.
 
-## Desktop local workbench
+## Desktop workbench
 
-> Architecture direction ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), accepted): Sigo Desktop is migrating to a native macOS Apple Silicon (macOS 14+) app on NSH with a Rust client core, per-pane native `CAMetalLayer` terminal views, native Chat views, and embedded Web surfaces at `sigo-app://web/`. At cutover, Electron, Intel macOS (x64), Linux/Windows Desktop builds, and the browser workbench are retired; Linux computers keep the Rust Host daemon and `sigo` CLI and are reached from Desktop on macOS or from Mobile. Until cutover lands, the existing Electron commands and packaging details below remain active.
+Sigo Desktop is a native macOS Apple Silicon (macOS 14+) app built on NSH with a Rust client core, per-pane native `CAMetalLayer` terminal views, native Chat views, and embedded Web surfaces at `sigo-app://web/` ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). Linux computers run the Rust Host daemon and `sigo` CLI and are reached from Desktop on macOS or from Mobile.
 
-On a macOS or Linux desktop running `herdr-core`, build and launch the pre-cutover Electron app:
+On Apple Silicon macOS running `herdr-core`, build and launch the native Desktop app:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm --filter @sigo/desktop start
+pnpm dev:desktop
 ```
 
-The first Electron launch downloads its runtime. On startup, Desktop discovers cores from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, click **Change** next to the local core status to pick one; if core is unreachable, click **Choose another socket**. The selection is persisted in the state directory and shared by the workbench, desktop-hosted Host daemon, and CLI Host daemon across restarts. If the saved core is unavailable, Desktop reports that it cannot reach the local core instead of silently switching to another core. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker. Use **Refresh terminals** or **Reconnect now** to discover newly started cores.
+On startup, Desktop discovers local `herdr-core` instances from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, pick one from **This computer**; the selection is persisted in `SIGO_STATE_DIR` (default `~/.sigo`) and shared by Desktop and the CLI Host daemon across restarts. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker.
 
-Desktop and Web share the same core layout. Select a terminal to create a tab or split right/down, and navigate the workbench with Tab and Enter. Typing in a terminal implicitly takes control and resizes the PTY to the current window. On Desktop, press Enter on the terminal output region to enter input mode, and Shift+Escape to return to output. On Web, first click **Calibrate exit key**, test the shortcut in the dialog to confirm that the OS, browser, and assistive technologies do not intercept it, and save; before calibration, terminal output and pane menus remain accessible. Calibration is saved per browser origin and OS and survives refreshes and sign-outs; if a combination conflicts, test another in the dialog. Desktop windows, local browsers, and phones are all Host daemon clients, so Host daemon arbitrates control uniformly. Direct `hc` CLI connections to core can still send input and resize the PTY.
+Desktop and Mobile share the same core layout. Select a terminal to create a tab or split right/down, and navigate panes with native keyboard shortcuts or the Command palette (`⌘K`). Typing in a terminal implicitly takes control and resizes the PTY to the active pane. Closing a pane, closing a window, or quitting Sigo only disconnects the viewer—core keeps the program running so you can reopen it later. To stop a program inside core, run `hc kill <terminal-address>`.
 
-Closing a pane, closing a window, or quitting Sigo only disconnects the corresponding viewer—core keeps the program running so you can reopen it from the terminal list later. To stop a program inside core, run `hc kill <terminal-address>`.
+Desktop supervises the bundled Rust Host daemon (`Contents/Resources/host-daemon/sigo`) in the background over `daemon.sock` with zero loopback HTTP listeners. When signed in via the system browser (`sh.sigo.desktop:` / `sigo:` deep links), Desktop links the computer to your account, Host daemon connects to the relay, and the computer appears online in **My computers**. Closing all windows keeps Sigo and Host daemon running in the macOS menu bar and Dock; quitting stops the desktop-managed Host daemon (prompting when online, skipping the prompt on OS shutdown/logout). If a CLI `sigo daemon run` is already running against the same state directory, Desktop attaches to it without taking ownership and leaves it running when Desktop quits.
 
-Desktop hosts Host daemon in the background as an Electron utility process. It discovers the same local cores, uses `SIGO_STATE_DIR` (default `~/.sigo`), and binds an OS-assigned loopback port. When `SIGO_SERVICE_ORIGIN` is configured, the workbench shows sign-in buttons such as **Continue with GitHub**: signing in via the system browser returns to Desktop over the `sh.sigo.desktop:` deep link, Desktop links the computer to the account with the environment key, Host daemon connects to the relay, and the computer appears online in Web **My computers**. The desktop window accesses the local core through this Host daemon as well (the main process forwards requests over loopback as the local owner), so it continues working without signing in or when offline; if Host daemon exits unexpectedly, the view briefly disconnects and reconnects automatically after Desktop restarts it. Closing all windows keeps Sigo and Host daemon running: all platforms show a tray icon (menu bar on macOS) whose first row displays Host daemon status along with open/quit actions, and macOS also restores windows from the Dock. Quitting Sigo stops the hosted Host daemon too; when online, quitting from the tray, app menu, Dock, or Cmd+Q prompts for confirmation (OS shutdown/logout skips the prompt). You cannot start a second `sigo daemon run` against the same state directory—the later process reports the holder and exits. Conversely, if `sigo daemon run` is already running when you launch Desktop, Desktop connects directly to that Host daemon, displays that Host daemon is managed by the CLI in the tray and settings, and leaves it running when Desktop quits; if the CLI Host daemon stops later, Desktop takes over hosting and the page reconnects automatically.
-
-The desktop main process holds no environment state. It owns only native shell responsibilities—window chrome, title bar, menu shortcuts, tray, launch-at-login, deep links, OS notifications, Host daemon lifecycle, and the desktop account session—while terminals, Inbox, device management, and core selection all come from Host daemon so desktop windows and local browsers see the exact same state ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
+The native Desktop shell holds no domain state—`herdr-core` owns terminals and Host daemon owns environment state, Inbox, layout, and device trust ([ADR-0014](./docs/adr/0014-one-environment-service-per-computer.md)).
 
 ### Releasing Desktop
 
 Use the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md) to release the next patch or supply an explicit version.
 
-The **Desktop release** workflow runs when a new `desktop-vX.Y.Z` tag is pushed. Select a commit on `main` whose `ci-ok` job passed. The tagged commit declares its installer targets in [the Desktop target list](.github/desktop-targets.json). CI runs Desktop E2E, builds and verifies every declared installer, then publishes them with `SHA256SUMS` in an immutable GitHub Release. The current list includes separate signed and notarized DMGs for Apple Silicon (arm64) and Intel (x64), an unsigned Windows x64 NSIS installer, and Linux x64 and ARM64 AppImages. Users install [herdr-core](https://herdr.dev/core/) separately. On Windows, Desktop discovers the local Core's named pipe and uses a state directory inside the current user's profile.
+The **Desktop NSH package** workflow (`.github/workflows/desktop-nsh-package.yml`) runs when a new `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag is pushed on a `main` commit whose `ci-ok` job passed. CI packages the Apple Silicon (`arm64`) `Sigo.app`, bundles the `arm64` Rust Host daemon, signs inside-out with Developer ID + Hardened Runtime, notarizes and staples with Apple `notarytool`/`stapler`, builds the complete-app `.tar.gz` update archive and `SHA256SUMS`, verifies the bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`, and publishes the immutable GitHub Release and signed R2 update feed. Users install [herdr-core](https://herdr.dev/core/) separately.
 
 ```sh
 git fetch origin
@@ -237,9 +235,9 @@ git tag -a desktop-v0.1.0 <verified-main-sha> -m "Sigo Desktop 0.1.0"
 git push origin desktop-v0.1.0
 ```
 
-Check a downloaded installer's digest against `SHA256SUMS` from the same release. To verify Linux build provenance with the GitHub CLI, run `gh attestation verify <AppImage> --repo sigoai/sigo`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
+Check a downloaded archive's digest against `SHA256SUMS` from the same release. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
 
-To test one installer without releasing, open **Desktop release** in **Actions**, choose **Run workflow**, and select a branch and target. The installer is available as a workflow artifact. macOS preview DMGs are ad-hoc signed.
+To test a package without releasing, open **Desktop NSH package** in **Actions**, choose **Run workflow**, and select a branch. Preview bundles are ad-hoc signed.
 
 Keep immutable releases enabled in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
 
@@ -251,7 +249,7 @@ Keep immutable releases enabled in GitHub settings. Restrict creation of `deskto
 | `APPLE_API_KEY_ID`     | App Store Connect Key ID                                              |
 | `APPLE_API_ISSUER`     | App Store Connect Issuer ID                                           |
 
-The Windows installer filename ends in `.unsigned.exe`. Windows may display an unverified publisher warning. See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) for the release rules.
+See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) and [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md) for the release and packaging rules.
 
 In the tag-restricted `desktop-release` environment, configure `DESKTOP_RELEASE_APP_ID` and the `DESKTOP_RELEASE_APP_PRIVATE_KEY` secret for a GitHub App installed on this repository with read-only Administration permission. CI uses its short-lived token to check that immutable releases are enabled. The workflow token handles Release creation and uploads.
 
@@ -259,19 +257,19 @@ Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty
 
 ### Building a local macOS preview
 
-Install Rust with the `wasm32-unknown-unknown` target. The terminal VT downloads a prebuilt release when Zig is unavailable. See [Local terminal engine](#local-terminal-engine-wasm-libghostty-vt) for the source build. The local DMG is ad-hoc signed by default. Its bundle ID is `sh.sigo.desktop`, matching the sign-in callback scheme.
+On Apple Silicon macOS, package and verify a local ad-hoc signed `Sigo.app` bundle (`sh.sigo.desktop`):
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec turbo run build --filter=@sigo/desktop...
-pnpm --filter @sigo/desktop package:mac 0.1.0
-# Use arm64 on Apple Silicon, x64 on Intel.
-bash apps/desktop/scripts/verify-dmg.sh .scratch/desktop-package/Sigo-0.1.0-mac-arm64.dmg
+pnpm build
+bash apps/desktop/scripts/package-nsh-mac.sh --mode release --version 0.1.0
+bash apps/desktop/scripts/verify-nsh-bundle.sh \
+  --app apps/desktop/.nsh/out/release/Sigo.app \
+  --mode release \
+  --expected-version 0.1.0
 ```
 
-See [macOS DMG packaging research](./docs/research/desktop-packaging.md) for upstream workflow details and trade-offs.
-
-In environments with a graphical session, you can run desktop E2E acceptance tests against a real core; tests start and stop an isolated core automatically.
+In environments with a graphical session, you can run native desktop E2E acceptance tests (`@desktop-native`) against a real core; tests start and stop an isolated core automatically.
 
 ### Local terminal engine (wasm libghostty-vt)
 

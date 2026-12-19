@@ -23,6 +23,7 @@ import {
 } from "@sigo/desktop-bridge";
 import { readRelayOrigin } from "@sigo/relay/contract";
 
+import { pageRouteOr } from "../account/page-location.ts";
 import {
   applyDesktopOwnerAccessAction,
   listDesktopOwnerDevices,
@@ -81,6 +82,8 @@ export interface DesktopHost {
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
   getTabPool(): WebTabPoolState;
   subscribeTabPool(listener: () => void): () => void;
+  registerTabCaretRestorer(restorer: (tabId?: string) => boolean): () => void;
+  restoreTabCaret(tabId?: string): boolean;
   dispose(): void;
 }
 
@@ -123,10 +126,10 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
   const client = createDesktopBridgeClient(transport);
   const configuredService = readRelayOrigin(transport.serviceOrigin);
   let signInRequestedForOrigin: string | undefined;
-  const initialLocationRoute =
-    typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
+  const initialLocationRoute = pageRouteOr("/");
   let tabPool: WebTabPoolState = createInitialWebTabPool(initialLocationRoute);
   const tabPoolListeners = new Set<() => void>();
+  let tabCaretRestorer: ((tabId?: string) => boolean) | undefined;
 
   function emitTabPool() {
     for (const listener of tabPoolListeners) {
@@ -273,11 +276,23 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
         tabPoolListeners.delete(listener);
       };
     },
+    registerTabCaretRestorer(restorer) {
+      tabCaretRestorer = restorer;
+      return () => {
+        if (tabCaretRestorer === restorer) {
+          tabCaretRestorer = undefined;
+        }
+      };
+    },
+    restoreTabCaret(tabId) {
+      return tabCaretRestorer ? tabCaretRestorer(tabId) : false;
+    },
     dispose() {
       unregisterActiveDesktopHost(host);
       offTabNav();
       offTabClose();
       tabPoolListeners.clear();
+      tabCaretRestorer = undefined;
       unsubscribeReset();
       client.dispose();
     },

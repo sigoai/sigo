@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 
+import { pageRouteOr } from "../account/page-location.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
 
-interface SigoWindowHelpers {
-  __sigoRestoreTabCaret?: (tabId?: string) => boolean;
+interface SigoWindowCaretHelper {
   __sigoRestoreCaret?: () => boolean;
 }
 
@@ -37,10 +37,9 @@ export function DesktopHostBridgeSync() {
 
     const offFocus = desktopHost.onFocusSurface((event) => {
       if (!event.restoreCaret) return;
-      const win = window as unknown as SigoWindowHelpers;
-      if (win.__sigoRestoreTabCaret?.(event.tabId) === true) return;
-      const restored = win.__sigoRestoreCaret?.() === true;
-      if (restored) return;
+      if (desktopHost.restoreTabCaret(event.tabId)) return;
+      const win = window as unknown as SigoWindowCaretHelper;
+      if (win.__sigoRestoreCaret?.() === true) return;
       const tabSelector = event.tabId
         ? `[data-slot="desktop-web-tab"][data-tab-id="${CSS.escape(event.tabId)}"]`
         : '[data-slot="desktop-web-tab"][data-active="true"]';
@@ -51,8 +50,7 @@ export function DesktopHostBridgeSync() {
       editable?.focus({ preventScroll: true });
     });
 
-    const currentRoute = `${window.location.pathname}${window.location.search}`;
-    desktopHost.notifyWebSurfaceReady(currentRoute, 1);
+    desktopHost.notifyWebSurfaceReady(pageRouteOr("/"), 1);
 
     return () => {
       offPrefs();

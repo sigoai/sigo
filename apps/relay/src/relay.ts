@@ -20,7 +20,7 @@ export { isRelayPath } from "./routes.ts";
 export interface RelayEnv {
   DB: D1Database;
   ENVIRONMENT_RELAY: DurableObjectNamespace<EnvironmentRelay>;
-  /** The only browser origin (besides loopback workbenches and the native apps) allowed to open a browser socket. */
+  /** The only browser origin (besides local dev origins and the native clients) allowed to open a client socket. */
   SIGO_WEB_ORIGIN?: string;
   /** API origin: issuer and audience of the Account JWTs that browsers present. */
   SIGO_SERVICE_ORIGIN?: string;
@@ -46,7 +46,7 @@ async function admitBrowser(
   db: Database,
   ctx: ExecutionContext,
 ): Promise<Response> {
-  // Browsers are limited to the hosted Web origin and loopback Local workbench pages; the mobile app uses its own scheme origin and the desktop workbench renderer uses its custom protocol page origin (web pages cannot forge either Origin).
+  // Browsers are limited to the hosted Web origin (and loopback dev origins); the mobile app uses its own scheme origin and the Rust Host daemon peer pool / Desktop client presents DESKTOP_WORKBENCH_ORIGIN (web pages cannot forge either Origin).
   const origin = request.headers.get("Origin");
   if (
     !isAllowedWebOrigin(env.SIGO_WEB_ORIGIN, origin) &&

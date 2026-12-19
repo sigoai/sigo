@@ -131,10 +131,6 @@ interface SavedTabSelection {
   readonly textEnd?: number | undefined;
 }
 
-interface SigoTabCaretWindow {
-  __sigoRestoreTabCaret?: (tabId?: string) => boolean;
-}
-
 export function DesktopHostSurface({
   desktopHost,
   service,
@@ -149,19 +145,17 @@ export function DesktopHostSurface({
   const tabNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevActiveRef = useRef<string | undefined>(pool.activeTabId);
 
+  // Continuously capture per-tab caret, selection, and focused element inside the active Web tab,
+  // and clear per-tab scroll/selection state when tabs close.
   useEffect(() => {
+    let restoringUntilMs = 0;
+    let pendingRafId: number | undefined;
+    let pendingFocusTimerId: ReturnType<typeof setTimeout> | undefined;
+
     const offClose = desktopHost.onCloseTab((tabId) => {
       scrollByTabRef.current.delete(tabId);
       selectionByTabRef.current.delete(tabId);
     });
-    return () => {
-      offClose();
-    };
-  }, [desktopHost]);
-
-  // Continuously capture per-tab caret, selection, and focused element inside the active Web tab.
-  useEffect(() => {
-    let restoringUntilMs = 0;
 
     const captureActiveTabSelection = (fromFocusOnly = false) => {
       if (Date.now() < restoringUntilMs) return;
@@ -227,7 +221,11 @@ export function DesktopHostSurface({
       const tabNode = tabNodesRef.current.get(targetId);
       if (tabNode && tabNode.inert) {
         if (retryOnInert) {
-          requestAnimationFrame(() => {
+          if (pendingRafId !== undefined) {
+            cancelAnimationFrame(pendingRafId);
+          }
+          pendingRafId = requestAnimationFrame(() => {
+            pendingRafId = undefined;
             restoreTabCaret(targetId, false);
           });
         }
@@ -272,13 +270,18 @@ export function DesktopHostSurface({
     const onWindowFocus = () => {
       // Hold capture until after WebKit and document-start focus hooks finish settling.
       restoringUntilMs = Date.now() + 120;
-      setTimeout(() => {
+      if (pendingFocusTimerId !== undefined) {
+        clearTimeout(pendingFocusTimerId);
+      }
+      pendingFocusTimerId = setTimeout(() => {
+        pendingFocusTimerId = undefined;
         restoreTabCaret();
       }, 25);
     };
 
-    const win = window as unknown as SigoTabCaretWindow;
-    win.__sigoRestoreTabCaret = restoreTabCaret;
+    const offCaretRestorer = desktopHost.registerTabCaretRestorer((tabId) =>
+      restoreTabCaret(tabId),
+    );
 
     const offNavCapture = desktopHost.onNavigate(() => {
       // Snapshot the departing tab's live selection synchronously before React marks it inert.
@@ -288,13 +291,18 @@ export function DesktopHostSurface({
     document.addEventListener("focusin", onFocusIn);
     window.addEventListener("focus", onWindowFocus);
     return () => {
+      if (pendingRafId !== undefined) {
+        cancelAnimationFrame(pendingRafId);
+      }
+      if (pendingFocusTimerId !== undefined) {
+        clearTimeout(pendingFocusTimerId);
+      }
+      offClose();
+      offCaretRestorer();
       offNavCapture();
       document.removeEventListener("selectionchange", onSelectionChange);
       document.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("focus", onWindowFocus);
-      if (win.__sigoRestoreTabCaret === restoreTabCaret) {
-        delete win.__sigoRestoreTabCaret;
-      }
     };
   }, [desktopHost]);
 
@@ -318,11 +326,10 @@ export function DesktopHostSurface({
         nextNode.scrollTop = saved.top;
         nextNode.scrollLeft = saved.left;
       }
-      const win = window as unknown as SigoTabCaretWindow;
-      win.__sigoRestoreTabCaret?.(nextId);
+      desktopHost.restoreTabCaret(nextId);
     }
     prevActiveRef.current = nextId;
-  }, [pool.activeTabId]);
+  }, [desktopHost, pool.activeTabId]);
 
   useEffect(() => {
     const activeTab = pool.tabs.find((tab) => tab.tabId === pool.activeTabId);

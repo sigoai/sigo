@@ -8,7 +8,6 @@ import {
   type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
-  SigoShell,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
@@ -67,24 +66,11 @@ export function DesktopShell(props: DesktopShellProps) {
               {() => props.snapshot().windowTitle}
             </Text>
             <Text testID="desktop-shell-status">{() => props.snapshot().statusLabel}</Text>
-            <Text testID="desktop-shell-counter">
-              {() => `Counter: ${props.snapshot().counter} (rev ${props.snapshot().revision})`}
-            </Text>
             <Text testID="desktop-shell-runtime">
               {() =>
                 `Runtime: ${props.snapshot().runtimeReady ? "ready" : "starting"} | Commands: ${metadata.commandsPackage}`
               }
             </Text>
-            <View
-              testID="desktop-shell-increment"
-              role="button"
-              class="rounded-md px-3 py-2"
-              onPress={() => {
-                void SigoShell.increment();
-              }}
-            >
-              <Text>Increment</Text>
-            </View>
             {props.account ? <AccountPanel account={props.account} /> : null}
             {props.computerSnapshot ? (
               <ComputerServiceCard snapshot={props.computerSnapshot} />
@@ -98,13 +84,13 @@ export function DesktopShell(props: DesktopShellProps) {
       {props.webSurface ? (
         <ExplainerPeek
           webSurface={props.webSurface}
-          {...(props.layout ? { theme: props.layout().theme } : {})}
+          {...(props.layout ? { theme: () => props.layout!().theme } : {})}
         />
       ) : null}
       {props.webSurface ? (
         <WebSurfaceView
           webSurface={props.webSurface}
-          {...(props.layout ? { theme: props.layout().theme } : {})}
+          {...(props.layout ? { theme: () => props.layout!().theme } : {})}
         />
       ) : null}
       {props.account ? <SensitiveActionDialog account={props.account} /> : null}

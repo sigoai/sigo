@@ -13,7 +13,7 @@ import { WORKBENCH_SPRING, workbenchTokens } from "../workbench/tokens.ts";
 
 export interface ExplainerPeekProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
-  readonly theme?: string;
+  readonly theme?: string | Accessor<string>;
   readonly onPin?: () => void;
   readonly onClose?: () => void;
 }
@@ -25,7 +25,10 @@ export interface ExplainerPeekProps {
  * Uses NSH `AnimatedValue` (snapping under `reduceMotion`) so Peek transitions stay off QuickJS.
  */
 export function ExplainerPeek(props: ExplainerPeekProps) {
-  const tokens = computed(() => workbenchTokens(props.theme ?? props.webSurface().resolvedTheme));
+  const tokens = computed(() => {
+    const resolvedTheme = typeof props.theme === "function" ? props.theme() : props.theme;
+    return workbenchTokens(resolvedTheme ?? props.webSurface().resolvedTheme);
+  });
   const opacityAnim = createAnimatedValue(props.webSurface().peekOpen ? 1 : 0);
   let lastOpen = props.webSurface().peekOpen;
 

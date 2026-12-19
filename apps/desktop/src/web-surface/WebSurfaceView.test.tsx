@@ -4,14 +4,14 @@ test("renders pre-warm skeleton before ready, Web tabs, and Explainer Peek pin/c
   const app = await open("./WebSurfaceView.fixture.tsx");
 
   // Pre-warm skeleton displays while WebSurfaceReady has not yet arrived.
-  expect(app.shows("Preparing workspace surface")).toBe(true);
+  expect(app.shows("Loading...")).toBe(true);
   expect(app.shows("Workspaces")).toBe(true);
   expect(app.shows("Documents")).toBe(true);
   expect(app.shows("Workbench")).toBe(true);
 
   // Marking WebSurfaceReady removes the skeleton.
   await app.press("Mark ready");
-  expect(app.shows("Preparing workspace surface")).toBe(false);
+  expect(app.shows("Loading...")).toBe(false);
 
   // Selecting a Web tab dispatches selectTab.
   await app.press("Documents");

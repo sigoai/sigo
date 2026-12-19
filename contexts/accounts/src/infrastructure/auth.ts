@@ -194,7 +194,7 @@ function createAuth(
     secret: config.secret,
     // Mobile app scheme: the expo plugin treats expo-origin as the origin, and sign-in callbackURL must stay under it.
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
-    // Loopback origins (local workbench pages, any port, matching isLoopbackOrigin): pages call account APIs with Bearer tokens.
+    // Loopback origins (local development and Miniflare test origins, any port, matching isLoopbackOrigin): call account APIs with Bearer tokens.
     trustedOrigins: [
       ...(config.webOrigin ? [config.webOrigin] : []),
       ...LOOPBACK_ORIGIN_PATTERNS,

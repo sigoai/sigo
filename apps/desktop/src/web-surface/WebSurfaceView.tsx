@@ -16,7 +16,7 @@ const NativeWebView = nativeComponent<{
 
 export interface WebSurfaceViewProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
-  readonly theme?: string;
+  readonly theme?: string | Accessor<string>;
   readonly onSelectTab?: (tabId: string) => void;
   readonly onCloseTab?: (tabId: string) => void;
   readonly onHide?: () => void;
@@ -30,7 +30,10 @@ export interface WebSurfaceViewProps {
  * survive Web <-> Terminal and Web <-> Web switches with sub-20 ms flip latency.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
-  const tokens = computed(() => workbenchTokens(props.theme ?? props.webSurface().resolvedTheme));
+  const tokens = computed(() => {
+    const resolvedTheme = typeof props.theme === "function" ? props.theme() : props.theme;
+    return workbenchTokens(resolvedTheme ?? props.webSurface().resolvedTheme);
+  });
   const isShown = computed(() => props.webSurface().visible || props.webSurface().peekOpen);
   const isFullTab = computed(() => props.webSurface().visible && !props.webSurface().peekOpen);
   const showSkeleton = computed(() => isShown() && !props.webSurface().ready);
@@ -140,7 +143,7 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
                 ? props.webSurface().peekTitle || "Loading Explainer"
                 : props.webSurface().activeTitle || "Loading Web surface"}
             </Text>
-            <Text style={{ color: tokens().fgMuted }}>Preparing workspace surface</Text>
+            <Text style={{ color: tokens().fgMuted }}>Loading...</Text>
           </View>
         ) : null
       }
