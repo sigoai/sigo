@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:bb726ed2e8e57b80`
+- Source hash: `sha256:88e4f259f08e137b`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading / project / project-menu / sub-task / sub-tasks / hide-completed / progress-tip / all-canceled / direct-done / all-done / composer / composer-first / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / sub-task-deleted / undo-conflict / convert / converted / convert-conflict / guest-sub-tasks / siblings / deep / parent-picker / moved-project / deleted-with-parent / deleted-no-restore / offline-top-level / offline-no-project / labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels | "reviewer" |
+| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading / project / project-menu / sub-task / sub-tasks / hide-completed / progress-tip / all-canceled / direct-done / all-done / composer / composer-first / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / sub-task-deleted / undo-conflict / convert / converted / convert-conflict / guest-sub-tasks / siblings / deep / parent-picker / moved-project / deleted-with-parent / deleted-no-restore / offline-top-level / offline-no-project / labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels / status-menu | "reviewer" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=drag-order / drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=drag-order / drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -49,7 +49,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=web | web | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=web | web | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
-| state=drag-order / drag-nest, width=wide / narrow, platform=web | web | partial | 0 |
+| state=drag-order / drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=web | web | partial | 0 |
 | state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
@@ -58,9 +58,11 @@ Manifest records (`docs/design/manifest.json`):
 | state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 1 |
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=status-menu, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=agent-labels, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
 | state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=status-menu, width=wide / narrow, platform=web | web | partial | 1 |
 | state=agent-labels, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels, platform=web, width=wide / narrow | web | partial | 0 |
 | state=label-picker, platform=web, width=wide | web | partial | 0 |
@@ -449,6 +451,10 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=label-not-added, width=wide | light | `DeskTaskDetail/platform-desktop__state-label-not-added__width-wide.light.png` |
 | platform=desktop, state=label-not-added, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-label-not-added__width-narrow.dark.png` |
 | platform=desktop, state=label-not-added, width=narrow | light | `DeskTaskDetail/platform-desktop__state-label-not-added__width-narrow.light.png` |
+| platform=desktop, state=status-menu, width=wide | dark | `DeskTaskDetail/platform-desktop__state-status-menu__width-wide.dark.png` |
+| platform=desktop, state=status-menu, width=wide | light | `DeskTaskDetail/platform-desktop__state-status-menu__width-wide.light.png` |
+| platform=desktop, state=status-menu, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-status-menu__width-narrow.dark.png` |
+| platform=desktop, state=status-menu, width=narrow | light | `DeskTaskDetail/platform-desktop__state-status-menu__width-narrow.light.png` |
 | platform=desktop, state=agent-labels, width=wide | dark | `DeskTaskDetail/platform-desktop__state-agent-labels__width-wide.dark.png` |
 | platform=desktop, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-desktop__state-agent-labels__width-wide.light.png` |
 | platform=desktop, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-agent-labels__width-narrow.dark.png` |
@@ -477,6 +483,10 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=labels-undo-refused, width=wide | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-wide.light.png` |
 | platform=web, state=labels-undo-refused, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.dark.png` |
 | platform=web, state=labels-undo-refused, width=narrow | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.light.png` |
+| platform=web, state=status-menu, width=wide | dark | `DeskTaskDetail/platform-web__state-status-menu__width-wide.dark.png` |
+| platform=web, state=status-menu, width=wide | light | `DeskTaskDetail/platform-web__state-status-menu__width-wide.light.png` |
+| platform=web, state=status-menu, width=narrow | dark | `DeskTaskDetail/platform-web__state-status-menu__width-narrow.dark.png` |
+| platform=web, state=status-menu, width=narrow | light | `DeskTaskDetail/platform-web__state-status-menu__width-narrow.light.png` |
 | platform=web, state=agent-labels, width=wide | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.dark.png` |
 | platform=web, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.light.png` |
 | platform=web, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-narrow.dark.png` |
@@ -488,10 +498,11 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 - **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed, guest={{guest}})
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state={{cardState}}, preview=ready, viewer={{cardViewer}})
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
+- **StatusPicker** (theme={{theme}}, state=menu, placed=true)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`
 
 ## Structure
 
@@ -828,7 +839,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{p.isRow}}`
             - “{{p.label}}”
             - if `{{p.isButton}}`
-              - button aria-label=“{{p.aria}}” type=“button”
+              - button aria-label=“{{p.aria}}” aria-expanded=“{{p.open}}” type=“button”
                 - if `{{p.isGlyph}}`
                   - svg
                 - if `{{p.isPriority}}`
@@ -935,6 +946,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.isCurrent}}` “Current parent”
 - if `{{labelPicker}}`
   - component **LabelPicker**
+- if `{{statusMenu}}`
+  - component **StatusPicker**
 - if `{{menuOpen}}`
   - div role=“menu” aria-label=“More actions”
     - each `{{menu}}` as `m`
@@ -1055,11 +1068,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M”
 - “Backlog”
 - “Planned”
+- “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
+- “Staging”
 - “Accepted”
 - “Canceled”
+- “Duplicate”
 - “M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8”
 - “M5 8.2 7.1 10.3 11 6”
 - “Needs reproduction on a physical iPhone or iPad”
@@ -1208,12 +1224,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Failed”
 - “Finished”
 - “Labels”
+- “Status”
 - “Instant payouts”
 - “Payments v2”
 - “Follows”
 - “Created”
 - “Updated”
-- “Status”
 - “Priority”
 - “Owner”
 - “Project”

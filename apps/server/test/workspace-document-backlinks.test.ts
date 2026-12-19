@@ -112,6 +112,7 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
         title: "Safari pay button",
         statusName: "In progress",
         statusCategory: "started",
+        statusColor: "label-yellow",
         excerpt: "Steps are in Checkout runbook. Roll back first if pay stops.",
       });
 
@@ -132,6 +133,30 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
         title: "Safari pay fix",
         statusName: "Accepted",
         statusCategory: "completed",
+        statusColor: "label-green",
+      });
+
+      // A Task stored in a merged status resolves to its live target in Backlinks.
+      store.run(
+        `INSERT INTO task_statuses (
+           id, name, name_key, description, color, category, position,
+           merged_into_id, deleted_at, created_by, updated_by,
+           created_at, updated_at
+         ) VALUES ('status_staging', 'Staging', 'staging', '', 'label-violet', 'started', 3,
+           'status_accepted', NULL, '', '', 0, 0)`,
+      );
+      await mutate(UPDATE_TASK_MUTATION, { id: taskId, statusId: "status_staging" });
+      const merged = listDocumentBacklinksResultSchema.parse(
+        await kernel.query({
+          accountId: "owner",
+          type: LIST_DOCUMENT_BACKLINKS_QUERY,
+          payload: targetDocId,
+        }),
+      );
+      expect(merged.find((row) => row.sourceType === "task")).toMatchObject({
+        statusName: "Accepted",
+        statusCategory: "completed",
+        statusColor: "label-green",
       });
 
       // Soft-delete Task -> immediately hidden from Backlinks.

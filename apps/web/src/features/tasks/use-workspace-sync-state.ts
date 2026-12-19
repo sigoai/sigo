@@ -56,6 +56,10 @@ import {
 } from "./task-draft-storage.ts";
 import { taskLabelReplayNotice } from "./task-label-replay-notice.ts";
 import {
+  isTaskStatusMoveMutationType,
+  taskStatusMoveReplayNotice,
+} from "./task-status-move-notice.ts";
+import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
   formatMutationRejectionMessage,
@@ -192,6 +196,13 @@ export function useWorkspaceSyncState({
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const statusNotice = isTaskStatusMoveMutationType(type)
+      ? taskStatusMoveReplayNotice(type, result)
+      : undefined;
+    if (statusNotice) {
+      showToast(statusNotice);
+      return;
+    }
     const skippedNotice = taskLabelReplayNotice(type, result);
     if (skippedNotice) {
       showToast(skippedNotice);

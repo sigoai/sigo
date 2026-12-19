@@ -142,6 +142,14 @@ pub fn generate_trailing_sort_key(last: Option<&str>) -> String {
     generate_sort_key_between(last, None).unwrap_or_else(|_| format!("a{MID_CHAR}"))
 }
 
+/// Stable first-position preview for an outbox Task. The server assigns the authoritative key.
+pub fn leading_manual_order_key(first: Option<&str>) -> String {
+    let Some(first) = first else {
+        return format!("a{MID_CHAR}");
+    };
+    midpoint_between(&FIRST_CHAR.to_string(), first)
+}
+
 // ---- RFC 9562 UUIDv7 Document IDs & Canonical Links (ADR-0069) ----
 
 /// Generates an RFC 9562 UUIDv7 at `now_ms` (Unix ms timestamp in top 48 bits, random trailing 48 bits).
@@ -229,7 +237,7 @@ pub fn find_linked_document<'a>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskSibling {
     pub id: String,
-    pub sort_key: String,
+    pub sub_task_order_key: String,
 }
 
 pub fn compare_task_positions(
@@ -250,18 +258,24 @@ pub fn order_task_insertion(
     before_task_id: Option<&str>,
 ) -> Option<Vec<String>> {
     let mut ordered = siblings.to_vec();
-    ordered
-        .sort_by(|a, b| compare_task_positions(&a.id, Some(&a.sort_key), &b.id, Some(&b.sort_key)));
+    ordered.sort_by(|a, b| {
+        compare_task_positions(
+            &a.id,
+            Some(&a.sub_task_order_key),
+            &b.id,
+            Some(&b.sub_task_order_key),
+        )
+    });
 
     let index = match before_task_id {
         None => ordered.len(),
         Some(target) => ordered.iter().position(|s| s.id == target)?,
     };
-    let after = ordered.get(index).map(|s| s.sort_key.as_str());
+    let after = ordered.get(index).map(|s| s.sub_task_order_key.as_str());
     let mut before = index
         .checked_sub(1)
         .and_then(|prev| ordered.get(prev))
-        .map(|s| s.sort_key.clone());
+        .map(|s| s.sub_task_order_key.clone());
     if let (Some(b), Some(a)) = (before.as_deref(), after)
         && b == a
     {
@@ -285,12 +299,12 @@ pub fn task_siblings<'a>(
     let mut siblings = Vec::new();
     for task in tasks {
         if task.parent_task_id.as_deref() == Some(parent_task_id)
-            && let Some(ref key) = task.sort_key
+            && let Some(ref key) = task.sub_task_order_key
             && !exclude.contains(&task.id)
         {
             siblings.push(TaskSibling {
                 id: task.id.clone(),
-                sort_key: key.clone(),
+                sub_task_order_key: key.clone(),
             });
         }
     }
@@ -311,7 +325,7 @@ pub struct MoveTaskPositionInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskMovePatch {
     pub parent_task_id: Option<Option<String>>,
-    pub sort_key: Option<Option<String>>,
+    pub sub_task_order_key: Option<Option<String>>,
     pub project_id: Option<Option<String>>,
     pub updated_at: Option<i64>,
 }
@@ -407,7 +421,7 @@ pub fn preview_task_move(
             id.clone(),
             TaskMovePatch {
                 parent_task_id: Some(mv.parent_task_id.clone()),
-                sort_key: Some(keys.as_ref().and_then(|k| k.get(index)).cloned()),
+                sub_task_order_key: Some(keys.as_ref().and_then(|k| k.get(index)).cloned()),
                 project_id: Some(project_id.clone()),
                 updated_at: Some(now),
             },
@@ -421,7 +435,7 @@ pub fn preview_task_move(
                 child.id.clone(),
                 TaskMovePatch {
                     parent_task_id: None,
-                    sort_key: None,
+                    sub_task_order_key: None,
                     project_id: Some(project_id.clone()),
                     updated_at: None,
                 },

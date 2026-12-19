@@ -219,13 +219,13 @@ test("tabs of one Computer share one mux stream for each of the four subscriptio
         expect(tab.value(1)).toEqual({ "core-1": { version: 3, value: null } });
         expect(tab.value(2)).toEqual({ "core-1:t1": "$ ls" });
       }
-      expect(opened.toSorted()).toEqual(
+      expect(opened.toSorted((left, right) => left.localeCompare(right))).toEqual(
         [
           EnvironmentStreamService.method.streamEnvironment.path,
           InboxService.method.streamInbox.path,
           LayoutService.method.watchLayout.path,
           TerminalDirectoryService.method.streamTerminalPreviews.path,
-        ].toSorted(),
+        ].toSorted((left, right) => left.localeCompare(right)),
       );
     });
     expect(sessions).toHaveLength(1);

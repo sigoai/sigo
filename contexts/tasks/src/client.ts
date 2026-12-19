@@ -19,6 +19,11 @@ export {
   type UpdateTaskOptimisticallyInput,
 } from "./client/task-mutations.ts";
 export {
+  moveManualTaskOrderOptimistically,
+  moveTaskBoardOptimistically,
+  inverseTaskBoardPositions,
+} from "./client/task-manual-order-mutations.ts";
+export {
   getDeletedTaskInfo,
   listProjectTaskCompletions,
   listTaskEvents,
@@ -70,3 +75,35 @@ export {
   restoreTaskLabelOptimistically,
   undoTaskLabelLifecycleOptimistically,
 } from "./client/task-label-lifecycle.ts";
+export {
+  createTaskStatusOptimistically,
+  moveTaskStatusOptimistically,
+  moveTaskStatusRoleOptimistically,
+  undoTaskStatusOptimistically,
+  undoTaskStatusRoleMoveOptimistically,
+  updateTaskStatusOptimistically,
+  type CreateTaskStatusOptimisticallyHandle,
+  type CreateTaskStatusOptimisticallyInput,
+  type MoveTaskStatusOptimisticallyHandle,
+  type MoveTaskStatusRoleOptimisticallyHandle,
+  type MoveTaskStatusRoleOptimisticallyInput,
+  type UndoTaskStatusOptimisticallyInput,
+  type UndoTaskStatusRoleMoveOptimisticallyInput,
+  type UpdateTaskStatusOptimisticallyHandle,
+  type UpdateTaskStatusOptimisticallyInput,
+} from "./client/task-status-mutations.ts";
+export {
+  deleteTaskStatusOptimistically,
+  undoTaskStatusDeleteOptimistically,
+  type DeleteTaskStatusOptimisticallyHandle,
+  type DeleteTaskStatusOptimisticallyInput,
+  type UndoTaskStatusDeleteOptimisticallyInput,
+} from "./client/task-status-delete-mutations.ts";
+
+export {
+  findTaskStatusByRole,
+  resolveTaskStatus,
+  taskStatusNameKey,
+  taskStatusPieFraction,
+  type TaskStatusReference,
+} from "./contract.ts";

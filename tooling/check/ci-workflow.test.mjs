@@ -5,12 +5,25 @@ import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
 const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+const prepareBinaryAction = readFileSync(
+  new URL("../../.github/actions/prepare-e2e-binary/action.yml", import.meta.url),
+  "utf8",
+);
 
 /** The source of one step of the `rust` job, without its neighbors. */
 function rustStep(name) {
   const job = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   const step = job.split(/^ {6}- /m).find((source) => source.startsWith(`name: ${name}\n`));
   assert.ok(step, `the rust job has no step named "${name}"`);
+  return step;
+}
+
+/** The source of one step in `.github/actions/prepare-e2e-binary/action.yml`. */
+function prepareBinaryStep(name) {
+  const step = prepareBinaryAction
+    .split(/^ {4}- /m)
+    .find((source) => source.includes(`name: ${name}\n`));
+  assert.ok(step, `prepare-e2e-binary has no step named "${name}"`);
   return step;
 }
 
@@ -38,4 +51,24 @@ test("a forced full run raises the Secure channel interop check to 128 iteration
     step,
     /^ {10}SIGO_FUZZ_ITERS: \$\{\{ needs\.plan\.outputs\.force == 'true' && '128' \|\| '24' \}\}$/m,
   );
+});
+
+test("prepare-e2e-binary installs cargo-bloat whenever a build or bloat check can run", () => {
+  const installBloat = prepareBinaryStep("Install cargo-bloat");
+  assert.match(
+    installBloat,
+    /if: inputs\.check-size-budget == 'true' && \(steps\.restore\.outputs\.hit != 'true' \|\| inputs\.require-bloat == 'true'\)/,
+  );
+  assert.doesNotMatch(installBloat, /runner\.os == 'Linux'/);
+
+  for (const name of [
+    "Guard release binary linkage and size (Linux)",
+    "Guard release binary linkage and size (macOS)",
+  ]) {
+    const guardStep = prepareBinaryStep(name);
+    assert.match(
+      guardStep,
+      /BLOAT_FLAG: \$\{\{ inputs\.require-bloat == 'true' && '--bloat' \|\| \(steps\.restore\.outputs\.hit == 'true' && '--no-bloat' \|\| ''\) \}\}/,
+    );
+  }
 });

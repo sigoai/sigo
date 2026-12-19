@@ -1,4 +1,5 @@
 export * from "./contract/tasks.ts";
+export * from "./contract/task-status-settings.ts";
 export * from "./contract/task-labels.ts";
 export * from "./contract/task-label-merge.ts";
 export * from "./contract/task-context.ts";
@@ -57,22 +58,53 @@ export {
   type TaskPriority,
 } from "./domain/priority.ts";
 export {
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   TASK_CATEGORY_LABELS,
   TASK_CATEGORY_LIST_ORDER,
-  TASK_STATUS_ANCHORS,
   TASK_STATUS_CATEGORIES,
+  TASK_STATUS_COLORS,
+  TASK_STATUS_DESCRIPTION_LIMIT,
+  TASK_STATUS_NAME_LIMIT,
+  TASK_STATUS_ROLES,
+  TASK_STATUS_ROLE_ALLOWED_TEXT,
+  TASK_STATUS_ROLE_CATEGORIES,
+  TASK_STATUS_ROLE_LABELS,
+  TASK_STATUS_ROLE_ROW_LABELS,
+  TASK_STATUS_ROLE_WHY,
+  WORKSPACE_TASK_STATUS_LIMIT,
+  findTaskStatusByRole,
+  isCanonicalTaskStatus,
   isStatusCategoryClosed,
   isStatusCategoryDefaultFolded,
-  taskStatusAnchorSchema,
+  isStatusCategoryOpen,
+  isTaskStatusRoleAllowedInCategory,
+  leastUsedTaskStatusColor,
+  compareTaskStatusSettingsOrder,
+  orderTaskStatusesForBoard,
+  orderTaskStatusesForList,
+  resolveTaskStatus,
+  resolveTaskStatusFilterSet,
+  sortTaskStatusRoles,
   taskStatusCategorySchema,
+  taskStatusColorSchema,
+  taskStatusDescriptionSchema,
+  taskStatusNameKey,
+  taskStatusNameSchema,
+  taskStatusPieFraction,
+  taskStatusRoleSchema,
   taskStatusRowSchema,
-  type TaskStatusAnchor,
   type TaskStatusCategory,
+  type TaskStatusColor,
+  type TaskStatusReference,
+  type TaskStatusRole,
   type TaskStatusRow,
   type TaskStatusRow as TaskStatus,
 } from "./domain/statuses.ts";
+export {
+  areTaskStatusCategoriesMergeCompatible,
+  canMergeTaskStatus,
+  taskStatusDeleteTargets,
+} from "./domain/task-status-merge.ts";
 
 export {
   queryTasks,
@@ -80,12 +112,14 @@ export {
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
+  type TaskStatusGroup,
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,
   type TaskSearchMatch,
 } from "./domain/query.ts";
+export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 
 export { taskStatusRowSchema as taskStatusSchema } from "./domain/statuses.ts";
 
@@ -120,16 +154,19 @@ export {
   type WorkspaceTaskHit,
 } from "./task-search.ts";
 
+export * from "./contract/task-manual-order.ts";
+export * from "./contract/task-board-move.ts";
 export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
 export { previewTaskMove } from "./contract/task-move-preview.ts";
 export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";
 export { selectSubTaskProgress, type SubTaskProgress } from "./domain/sub-task-progress.ts";
 export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";
 
-export type {
-  SubTaskDisplayMode,
-  TaskListPresentationOptions,
-  TaskListPresentationRow,
+export {
+  buildTaskListRows,
+  type SubTaskDisplayMode,
+  type TaskListPresentationOptions,
+  type TaskListPresentationRow,
 } from "./domain/task-list-rows.ts";
 
 export {

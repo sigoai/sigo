@@ -44,13 +44,25 @@ message WorkspaceEntry {
 }
 
 message TaskStatusEntry {
+  // Numbers 5-7 were removed in SIGO-1074; keep them reserved so old and new clients do not misalign.
+  reserved 5, 6, 7;
+
   string id = 1;
   string name = 2;
   string category = 3;
   int64 position = 4 [jstype = JS_NUMBER];
-  string anchor = 5;
-  bool has_anchor = 6;
-  bool is_default = 7;
+  string name_key = 8;
+  string description = 9;
+  string color = 10;
+  repeated string roles = 11;
+  bool has_merged_into_id = 12;
+  string merged_into_id = 13;
+  bool has_deleted_at = 14;
+  int64 deleted_at = 15 [jstype = JS_NUMBER];
+  string created_by = 16;
+  string updated_by = 17;
+  int64 created_at = 18 [jstype = JS_NUMBER];
+  int64 updated_at = 19 [jstype = JS_NUMBER];
 }
 
 message TaskEntry {
@@ -79,8 +91,10 @@ message TaskEntry {
   int64 deleted_at = 23 [jstype = JS_NUMBER];
   bool has_deleted_by = 24;
   string deleted_by = 25;
-  bool has_sort_key = 26;
-  string sort_key = 27;
+  bool has_sub_task_order_key = 26;
+  string sub_task_order_key = 27;
+  string manual_order_key = 28;
+  repeated string label_ids = 29;
 }
 
 message TaskCommentEntry {

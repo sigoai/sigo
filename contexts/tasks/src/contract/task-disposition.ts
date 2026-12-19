@@ -6,7 +6,12 @@ import {
   taskLabelChangesSchema,
   WORKSPACE_TASK_LABEL_LIMIT,
 } from "./task-labels.ts";
-import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
+import {
+  taskIdSchema,
+  taskRowSchema,
+  taskStatusMoveNoticeSchema,
+  updateTaskInputSchema,
+} from "./tasks.ts";
 
 export const UPDATE_MANY_TASKS_MUTATION = "tasks.updateMany";
 export const UNDO_TASK_DISPOSITION_MUTATION = "tasks.undoDisposition";
@@ -70,10 +75,12 @@ export const taskBatchUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
   labelChanges: z.ZodOptional<z.ZodArray<typeof taskBatchLabelChangesSchema>>;
   skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
+  statusMoves: z.ZodOptional<z.ZodArray<typeof taskStatusMoveNoticeSchema>>;
 }> = z.object({
   tasks: z.array(taskRowSchema),
   skippedLabels: skippedTaskLabelsSchema.optional(),
   labelChanges: z.array(taskBatchLabelChangesSchema).optional(),
+  statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
 });
 
 export type TaskBatchUpdateResult = z.infer<typeof taskBatchUpdateResultSchema>;

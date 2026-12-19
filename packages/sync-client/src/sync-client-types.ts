@@ -97,6 +97,7 @@ export interface OpenSyncSessionOptions {
     | {
         readonly version: number;
         upgradeRow(collection: string, row: Record<string, unknown>): Record<string, unknown>;
+        upgradePatch(collection: string, patch: Record<string, unknown>): Record<string, unknown>;
         upgradeMutation(input: SyncMutateInput): SyncMutateInput | null;
         readonly rejectedMutationReason: string;
       }

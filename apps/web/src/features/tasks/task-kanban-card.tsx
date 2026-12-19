@@ -6,7 +6,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
-import { useState, type DragEventHandler, type ReactNode } from "react";
+import { useState, type KeyboardEventHandler, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -19,6 +19,7 @@ import {
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
+import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export function TaskKanbanCard({
   task,
@@ -31,11 +32,18 @@ export function TaskKanbanCard({
   now,
   onOpen,
   onChangeStatus,
-  onDragStart,
-  onDragEnd,
+  dragRef,
+  occurrenceId,
+  hideOwner,
+  ghost,
   labels,
   excludedLabelId,
   moveMenu,
+  onMoveToEdge,
+  selection,
+  onMoveKeyDown,
+  onMoveBlur,
+  preview,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -47,11 +55,20 @@ export function TaskKanbanCard({
   readonly now: number;
   readonly onOpen: () => void;
   readonly onChangeStatus: (id: string) => void;
-  readonly onDragStart: DragEventHandler<HTMLElement>;
+  readonly occurrenceId?: string | undefined;
+  readonly hideOwner?: boolean | undefined;
+  readonly dragRef?: (element: HTMLElement | null) => void;
+  readonly ghost?: boolean;
+  readonly selection?: TaskSelectionToggle | undefined;
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly excludedLabelId?: string | undefined;
   readonly moveMenu?: ReactNode;
-  readonly onDragEnd: DragEventHandler<HTMLElement>;
+  readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
+  readonly onMoveBlur?: (() => void) | undefined;
+  readonly preview?: boolean;
+  readonly onMoveToEdge?:
+    | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
+    | undefined;
 }) {
   const due =
     task.dueDate && shouldShowDueDateInRow(task.dueDate, now)
@@ -60,10 +77,18 @@ export function TaskKanbanCard({
   const [labelsOpen, setLabelsOpen] = useState(false);
   return (
     <article
-      draggable={canMutate}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      className="ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair"
+      ref={dragRef}
+      data-task-board-card={preview ? undefined : (occurrenceId ?? task.id)}
+      data-task-id={preview ? undefined : task.id}
+      data-bulk-selected={selection?.checked === true ? "true" : undefined}
+      data-drag-ghost={ghost ? "true" : undefined}
+      className={cn(
+        "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
+        canMutate && "cursor-grab",
+        ghost && "opacity-25",
+        selection?.checked === true && "ring-1 ring-accent",
+        preview && "ring-2 ring-line-focus",
+      )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <TaskPriorityIcon priority={task.priority} size="sm" />
@@ -81,24 +106,69 @@ export function TaskKanbanCard({
                 aria-label={`Status: ${status.name}`}
                 className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
               >
-                <TaskStatusGlyph status={status} size="sm" />
+                <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
               </button>
             }
           />
         )}
         {moveMenu}
-        <TaskOwnerAvatar name={ownerName} size="sm" />
+        {!hideOwner && <TaskOwnerAvatar name={ownerName} size="sm" />}
       </div>
       {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
       <a
+        data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
+        draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
         aria-label={task.identifier ? `${task.identifier} ${task.title}` : task.title}
         onClick={(event) => {
           event.preventDefault();
+          if (selection && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+            selection.toggle(event.shiftKey);
+            return;
+          }
           onOpen();
         }}
-        aria-keyshortcuts={canMutate && labels ? "L" : undefined}
+        aria-keyshortcuts={
+          selection ? (canMutate && labels ? "X L" : "X") : canMutate && labels ? "L" : undefined
+        }
+        aria-description={
+          onMoveKeyDown
+            ? selection?.checked === true
+              ? "Selected. Press Space to move."
+              : "Press Space to move."
+            : selection?.checked === true
+              ? "Selected"
+              : undefined
+        }
+        onBlur={onMoveBlur}
         onKeyDown={(event) => {
+          onMoveKeyDown?.(event);
+          if (event.defaultPrevented) return;
+          if (
+            selection &&
+            event.key.toLowerCase() === "x" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            if (!event.repeat) selection.toggle(false);
+            return;
+          }
+          if (
+            onMoveToEdge &&
+            event.altKey &&
+            event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            (event.key === "ArrowUp" || event.key === "ArrowDown")
+          ) {
+            event.preventDefault();
+            onMoveToEdge(event.key === "ArrowUp" ? "top" : "bottom");
+            return;
+          }
           if (
             canMutate &&
             labels &&
@@ -131,6 +201,7 @@ export function TaskKanbanCard({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         <SubTaskProgressChip
           progress={progress}
+          statuses={statuses}
           appearance="plain"
           readOnly={!canMutate}
           className="relative z-10"

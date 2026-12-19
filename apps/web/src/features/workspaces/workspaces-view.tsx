@@ -44,13 +44,13 @@ import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
 import { WorkspaceSwitcher } from "./workspace-switcher.tsx";
+import { taskCardLinks } from "./workspace-task-links.ts";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import {
   WorkspacesForeignLoading,
   WorkspacesForeignProjectError,
 } from "./workspaces-foreign-state.tsx";
 import {
-  clearWorkspaceLabelTasksLink,
   closeTaskLink,
   closeWorkspacesLink,
   documentLink,
@@ -82,6 +82,7 @@ interface WorkspacesViewProps {
   readonly tab?: "projects" | "documents" | "explainers" | undefined;
   readonly sharedExplainer?: string | undefined;
   readonly taskLabel?: string | undefined;
+  readonly taskStatus?: string | undefined;
 }
 
 export function WorkspacesView(props: WorkspacesViewProps) {
@@ -97,6 +98,7 @@ function SignedInWorkspacesView({
   tab,
   sharedExplainer,
   taskLabel,
+  taskStatus,
 }: WorkspacesViewProps & { readonly api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -237,6 +239,7 @@ function SignedInWorkspacesView({
     isSuccess: workspaces.isSuccess,
   });
 
+  const taskLinks = taskCardLinks(activeWorkspace?.id, requested, taskLabel, taskStatus, navigate);
   const content = (
     <div data-slot="workspaces-view" className="workspaces-view flex-1">
       <header data-slot="workspace-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
@@ -355,10 +358,7 @@ function SignedInWorkspacesView({
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
-            linkedLabelId={activeWorkspace.id === requested ? taskLabel : undefined}
-            onClearLinkedLabel={
-              taskLabel ? () => void navigate(clearWorkspaceLabelTasksLink()) : undefined
-            }
+            {...taskLinks}
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
             onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
@@ -399,7 +399,7 @@ function SignedInWorkspacesView({
       workspace={activeWorkspace}
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
-      linkedLabelId={activeWorkspace?.id === requested ? taskLabel : undefined}
+      {...taskLinks}
       api={api}
       queryClient={queryClient}
       onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}

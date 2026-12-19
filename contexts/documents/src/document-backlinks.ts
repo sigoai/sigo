@@ -26,7 +26,7 @@ export interface DocumentBacklinkItem {
   readonly taskNumber?: number | undefined;
   readonly statusName?: string | null | undefined;
   readonly statusCategory?: string | null | undefined;
-  readonly statusAnchor?: string | null | undefined;
+  readonly statusColor?: string | null | undefined;
   readonly projectStatus?: string | null | undefined;
 }
 
@@ -42,7 +42,7 @@ export const documentBacklinkItemSchema: z.ZodType<DocumentBacklinkItem> = z.obj
   taskNumber: z.number().int().positive().optional(),
   statusName: z.string().nullable().optional(),
   statusCategory: z.string().nullable().optional(),
-  statusAnchor: z.string().nullable().optional(),
+  statusColor: z.string().nullable().optional(),
   projectStatus: z.string().nullable().optional(),
 });
 

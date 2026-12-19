@@ -1,5 +1,5 @@
 import type { TaskRow } from "../contract/tasks.ts";
-import type { TaskStatusRow } from "./statuses.ts";
+import { resolveTaskStatus, type TaskStatusRow } from "./statuses.ts";
 
 export interface SubTaskProgress {
   readonly completed: number;
@@ -20,7 +20,8 @@ export function selectSubTaskProgress(
   for (const task of tasks) {
     if (task.parentTaskId === null || task.deletedAt !== null) continue;
     const counts = countsByParent.get(task.parentTaskId) ?? new Map<string, number>();
-    counts.set(task.statusId, (counts.get(task.statusId) ?? 0) + 1);
+    const statusId = resolveTaskStatus(task.statusId, statusesById)?.id ?? task.statusId;
+    counts.set(statusId, (counts.get(statusId) ?? 0) + 1);
     countsByParent.set(task.parentTaskId, counts);
   }
 

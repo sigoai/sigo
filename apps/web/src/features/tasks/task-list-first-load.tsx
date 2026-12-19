@@ -1,4 +1,6 @@
 import { cn } from "../../ui/index.ts";
+import { TaskUndoToast } from "./task-undo-toast.tsx";
+import type { TaskToastNotice } from "./workspace-tasks-sync-context.tsx";
 
 const FIRST_LOAD_SKELETON_WIDTHS = [
   "w-3/5",
@@ -156,5 +158,32 @@ export function WorkspaceTaskListEmptyState({
         </div>
       )}
     </section>
+  );
+}
+
+export function WorkspaceTaskListEmptyView({
+  workspaceName,
+  solo,
+  onNewTask,
+  notice,
+  onUndo,
+  onDismiss,
+}: {
+  workspaceName: string;
+  solo: boolean;
+  onNewTask: (() => void) | undefined;
+  notice: TaskToastNotice | null;
+  onUndo: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="relative flex min-h-0 w-full flex-1 flex-col">
+      <WorkspaceTaskListEmptyState
+        workspaceName={workspaceName}
+        solo={solo}
+        onNewTask={onNewTask}
+      />
+      {notice && <TaskUndoToast notice={notice} onUndo={onUndo} onDismiss={onDismiss} />}
+    </div>
   );
 }

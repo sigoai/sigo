@@ -100,22 +100,25 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
       row.getByRole("button", { name: "1/3 sub-tasks completed" });
     const root = taskRow("PAY-1");
     const review = taskRow("PAY-2");
+    const child = taskRow("PAY-3");
+    const grandchild = taskRow("PAY-4");
+    const greatGrandchild = taskRow("PAY-5");
     const list = page.getByRole("region", { name: "Task groups" });
-    const started = list.getByRole("heading", { name: "Started 5" });
+    const inReviewHeading = list.getByRole("heading", { name: "In review 1" });
+    const inProgressHeading = list.getByRole("heading", { name: "In progress 4" });
 
-    await expect(started).toBeVisible();
+    await expect(inReviewHeading).toBeVisible();
+    await expect(inProgressHeading).toBeVisible();
     await expect(review).toHaveCount(1);
-    await expect(review).toHaveAttribute("data-depth", "1");
-    await expect(parentTitle(review)).toHaveCount(0);
-    const thirdPriority = await taskRow("PAY-4")
-      .getByRole("button", { name: /^Priority/ })
-      .boundingBox();
-    const fourthPriority = await taskRow("PAY-5")
-      .getByRole("button", { name: /^Priority/ })
-      .boundingBox();
-    expect(thirdPriority).not.toBeNull();
-    expect(fourthPriority).not.toBeNull();
-    expect(thirdPriority?.x).toBe(fourthPriority?.x);
+    // PAY-2 is in In review while its parent PAY-1 is in In progress: it stands alone with the parent title.
+    await expect(review).toHaveAttribute("data-depth", "0");
+    await expect(parentTitle(review)).toHaveCount(1);
+    // Same-status descendants nest under their parent inside In progress.
+    await expect(child).toHaveAttribute("data-depth", "0");
+    await expect(parentTitle(child)).toHaveAttribute("title", "PAY-2 Fix Safari pay click");
+    await expect(grandchild).toHaveAttribute("data-depth", "1");
+    await expect(greatGrandchild).toHaveAttribute("data-depth", "2");
+    await expect(root).toHaveAttribute("data-depth", "0");
     await expect(parentTitle(taskRow("PAY-6"))).toHaveAttribute(
       "title",
       "PAY-1 Safari checkout fixes",
@@ -126,17 +129,25 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     await expect(page.getByRole("tooltip")).toContainText("Canceled, not counted");
     await shot("progress-tip");
 
-    await root.getByRole("button", { name: "Collapse Safari checkout fixes" }).press("Enter");
-    await expect(review).toHaveCount(0);
-    await expect(started).toBeVisible();
+    await child
+      .getByRole("button", { name: "Collapse Replace the passive event listener" })
+      .press("Enter");
+    await expect(grandchild).toHaveCount(0);
+    await expect(greatGrandchild).toHaveCount(0);
+    await expect(child).toBeVisible();
     await page.reload();
-    await expect(root.getByRole("button", { name: "Expand Safari checkout fixes" })).toBeVisible();
-    await expect(review).toHaveCount(0);
-    await root.getByRole("button", { name: "Expand Safari checkout fixes" }).press("Enter");
+    await expect(
+      child.getByRole("button", { name: "Expand Replace the passive event listener" }),
+    ).toBeVisible();
+    await expect(grandchild).toHaveCount(0);
+    await child
+      .getByRole("button", { name: "Expand Replace the passive event listener" })
+      .press("Enter");
 
     await page.getByRole("radio", { name: "My tasks" }).click();
     await expect(root).toHaveCount(0);
     await expect(review).toHaveCount(1);
+    await expect(review).toHaveAttribute("data-depth", "0");
     await expect(parentTitle(review)).toHaveText("Safari checkout fixes");
     await shot("parent-filtered");
     await page.getByRole("radio", { name: "All tasks" }).click();
@@ -180,12 +191,12 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     await expect(inProgress.getByRole("heading")).toHaveText("In progress1");
     await expect(inProgress.getByRole("button", { name: "1/3 sub-tasks completed" })).toBeVisible();
     await page.getByRole("radio", { name: "List", exact: true }).click();
-    await expect(list.getByRole("heading", { name: "Started 1" })).toBeVisible();
+    await expect(list.getByRole("heading", { name: "In progress 1" })).toBeVisible();
     await expect(review).toHaveCount(0);
     await expect(progress(root)).toBeVisible();
     await shot("hidden");
     await page.reload();
-    await expect(list.getByRole("heading", { name: "Started 1" })).toBeVisible();
+    await expect(list.getByRole("heading", { name: "In progress 1" })).toBeVisible();
 
     await page.keyboard.press(OPEN_PALETTE);
     const palette = page.getByRole("dialog", { name: "Command palette" });

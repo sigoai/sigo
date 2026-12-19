@@ -133,7 +133,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Task 1: In progress, High, assigned to Leen (self)
       await titleInput.fill("Safari checkout fixes");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "In progress" }).click();
+      await page.getByRole("option", { name: "In progress" }).click();
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "High" }).click();
       await dialog.getByRole("button", { name: "Owner: Unassigned" }).click();
@@ -171,19 +171,19 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Task 4: Backlog
       await titleInput.fill("Saved cards for returning customers");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Backlog" }).click();
+      await page.getByRole("option", { name: "Backlog" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
-      // Task 5: Accepted (Completed folded group)
+      // Task 5: Accepted (folded Completed status group)
       await titleInput.fill("Migrate receipts to PDF");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
-      // Task 6: Canceled (Canceled folded group)
+      // Task 6: Canceled (folded Canceled status group)
       await titleInput.fill("Legacy IE11 fallback");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Canceled" }).click();
+      await page.getByRole("option", { name: "Canceled" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
       await dialog.getByRole("button", { name: "Close" }).click();
@@ -193,20 +193,25 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await expect(page.getByText("PAY-1", { exact: true })).toBeVisible();
       await expect(page.getByText("PAY-3", { exact: true })).toBeVisible();
 
-      // Verify category group order: Started -> Unstarted -> Backlog.
-      const groupCategories = await page
+      // Verify status group order: Started -> Unstarted -> Backlog, one header per status.
+      const groupStatuses = await page
         .locator('[data-slot="task-group-header"]')
-        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-category")));
-      expect(groupCategories).toEqual(["started", "unstarted", "backlog"]);
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-status-id")));
+      expect(groupStatuses).toEqual(["status_in_progress", "status_planned", "status_backlog"]);
+      await expect(page.locator('[data-slot="task-group-header"]')).toHaveText([
+        "In progress1",
+        "Planned2",
+        "Backlog1",
+      ]);
 
-      // Verify Completed and Canceled are folded by default with counts.
-      const completedToggle = page.getByRole("button", { name: /Completed\s*1/ });
+      // Each closed status starts folded with its own count.
+      const acceptedToggle = page.getByRole("button", { name: /Accepted\s*1/ });
       const canceledToggle = page.getByRole("button", { name: /Canceled\s*1/ });
-      await expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(acceptedToggle).toHaveAttribute("aria-expanded", "false");
       await expect(canceledToggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByText("Migrate receipts to PDF")).toHaveCount(0);
 
-      // Verify priority ordering inside Unstarted: Urgent (Fix Safari pay click) before Low (Remove legacy coupon table).
+      // Verify priority ordering inside Planned: Urgent (Fix Safari pay click) before Low (Remove legacy coupon table).
       const rowTitles = await page
         .locator('[data-slot="task-row"] a')
         .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim() ?? ""));
@@ -220,11 +225,11 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         theme: "light",
       });
 
-      // Expand Completed folded row in place.
-      await completedToggle.click();
-      await expect(completedToggle).toHaveAttribute("aria-expanded", "true");
+      // Expand Accepted folded row in place.
+      await acceptedToggle.click();
+      await expect(acceptedToggle).toHaveAttribute("aria-expanded", "true");
       await expect(page.getByText("Migrate receipts to PDF")).toBeVisible();
-      await completedToggle.click();
+      await acceptedToggle.click();
       await expect(page.getByText("Migrate receipts to PDF")).toHaveCount(0);
 
       // Switch to My tasks -> Mei's task disappears, Leen's stay.
@@ -250,7 +255,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Keyboard shortcuts on selected row: select PAY-1 (first row), press S -> Accepted -> Undo toast + Cmd+Z.
       await page.locator('[data-slot="task-row"]').first().hover();
       await page.keyboard.press("s");
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       const undoToast = page.locator('[data-slot="task-toast"]');
       await expect(undoToast).toContainText("PAY-1 moved to Accepted");
       await recordDesignShot(page, {
@@ -395,13 +400,13 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       expect(createSyncMs).toBeLessThanOrEqual(1_000);
       await expect(memberPage.getByText("PAY-1", { exact: true })).toBeVisible({ timeout: 2_000 });
 
-      // Owner updates status to In progress -> Member sees it under Started within 1000ms.
+      // Owner updates status to In progress -> Member sees it under In progress within 1000ms.
       await ownerPage.locator('[data-slot="task-row"]').first().hover();
       await ownerPage.keyboard.press("s");
       const updateStartedAt = Date.now();
-      await ownerPage.getByRole("menuitem", { name: "In progress" }).click();
+      await ownerPage.getByRole("option", { name: "In progress" }).click();
       await expect(
-        memberPage.locator('[data-slot="task-group-header"][data-category="started"]'),
+        memberPage.locator('[data-slot="task-group-header"][data-status-id="status_in_progress"]'),
       ).toBeVisible({ timeout: 1_000 });
       const updateSyncMs = Date.now() - updateStartedAt;
       expect(updateSyncMs).toBeLessThanOrEqual(1_000);

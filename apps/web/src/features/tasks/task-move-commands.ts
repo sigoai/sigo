@@ -19,6 +19,7 @@ export type TaskParentCommands = Partial<Record<TaskParentCommandId, () => void>
 export interface TaskMoveCommandContext extends ExecutionContext {
   readonly taskParentCommands?: TaskParentCommands | undefined;
   readonly moveFocusedSubTask?: (direction: -1 | 1) => void;
+  readonly moveBoardTasks?: () => void;
 }
 
 export const activeTaskParentCommands = createStore<{ commands: TaskParentCommands | null }>(
@@ -35,6 +36,19 @@ function keys(chord?: string): DefaultBindings {
 }
 
 export const taskMoveCommands: readonly Command<TaskMoveCommandContext, undefined>[] = [
+  {
+    id: "move-board-tasks",
+    title: "Move Tasks",
+    subject: undefined,
+    target: "Tasks",
+    defaultBindings: keys(),
+    visible: (context) => !!context.moveBoardTasks,
+    availability: (context) =>
+      context.moveBoardTasks
+        ? { available: true }
+        : { available: false, reason: "Choose a Task destination" },
+    run: (context) => context.moveBoardTasks?.(),
+  },
   ...Object.keys(taskParentActions)
     .filter(isTaskParentCommand)
     .map((id) => ({

@@ -1,11 +1,14 @@
 import {
   deleteTaskBatch,
-  updateTaskBatch,
   updateTaskBatchLabels,
   type TaskBulkMutationHandle,
 } from "@sigo/tasks/client";
 import {
   TASK_UPDATE_MANY_LIMIT,
+  planTaskBoardMove,
+  type TaskBoardMember,
+  type TaskStatusRow,
+  type TaskBoardGroup,
   type TaskBulkPatch,
   type TaskLabelDiff,
   type TaskLabelRow,
@@ -13,6 +16,7 @@ import {
 } from "@sigo/tasks/contract";
 import { useState } from "react";
 
+import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import type { TaskBulkPicker } from "./task-bulk-bar.tsx";
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-context.tsx";
 
@@ -28,6 +32,8 @@ export function useTaskBulkActions(
   session: WorkspaceTasksContextValue["session"],
   recordUndo: WorkspaceTasksContextValue["recordWorkspaceUndo"],
   clear: () => void,
+  statuses: readonly TaskStatusRow[],
+  members: readonly TaskBoardMember[],
 ) {
   const selectionKey =
     selected.length > 0 ? JSON.stringify(selected.map(({ id }) => id).sort()) : "";
@@ -59,8 +65,31 @@ export function useTaskBulkActions(
   function edit(patch: TaskBulkPatch, field: string) {
     setPicker(null);
     if (!session || !canApply) return;
-    const handle = updateTaskBatch(session, selected, patch);
-    if (handle) record(handle, `${field} changed on ${taskCount(handle.count)}`);
+    const column: TaskBoardGroup | undefined =
+      patch.statusId !== undefined
+        ? { dimension: "status", value: patch.statusId }
+        : patch.priority !== undefined
+          ? { dimension: "priority", value: patch.priority }
+          : patch.ownerId !== undefined
+            ? { dimension: "owner", value: patch.ownerId }
+            : undefined;
+    if (!column) return;
+    const plan = planTaskBoardMove({
+      tasks: selected,
+      destination: { column },
+      destinationTasks: [],
+      statuses,
+      members,
+      ordering: "priority",
+      canMutate: true,
+    });
+    if (plan.allowed && plan.positions.length)
+      moveWorkspaceBoardTasks(
+        session,
+        plan.positions,
+        recordUndo,
+        field + " changed on " + taskCount(plan.positions.length),
+      );
   }
 
   function commitLabels() {

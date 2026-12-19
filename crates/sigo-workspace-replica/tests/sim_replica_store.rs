@@ -71,7 +71,7 @@ fn task_value(
         "descriptionSource": "client",
         "projectId": project,
         "parentTaskId": null,
-        "sortKey": format!("a{number:020}"),
+        "subTaskOrderKey": format!("a{number:020}"),
         "createdBy": "acct-owner",
         "createdAt": FIXED_NOW + number,
         "updatedAt": FIXED_NOW + number,
@@ -399,10 +399,9 @@ impl Model {
         let statuses = self.statuses(workspace_id);
         let default_status_id = statuses
             .iter()
-            .find(|status| status.is_default)
-            .map(|status| status.id.as_str())
-            .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID)
-            .to_owned();
+            .find(|status| status.roles.contains(&TaskStatusRole::NewTask))
+            .map(|status| status.id.clone())
+            .unwrap_or_default();
         let account_id = self.account_for(workspace_id);
         for entry in self.overlay_entries(workspace_id) {
             let mutation = &entry.mutation;
@@ -417,6 +416,12 @@ impl Model {
                     if rows.contains_key(id) {
                         continue;
                     }
+                    let first = rows
+                        .values()
+                        .filter(|task| task.deleted_at.is_none())
+                        .map(|task| task.manual_order_key.as_str())
+                        .min();
+                    let manual_order_key = leading_manual_order_key(first);
                     rows.insert(
                         id.to_owned(),
                         TaskRow {
@@ -464,7 +469,9 @@ impl Model {
                                 .get("parentTaskId")
                                 .and_then(Value::as_str)
                                 .map(ToOwned::to_owned),
-                            sort_key: None,
+                            sub_task_order_key: None,
+                            manual_order_key,
+                            label_ids: vec![],
                             created_by: account_id.to_owned(),
                             created_at: entry.queued_at,
                             updated_at: entry.queued_at,

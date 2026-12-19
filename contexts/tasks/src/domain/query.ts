@@ -1,12 +1,14 @@
 import type { TaskRow } from "../contract.ts";
 import { computeDueDateWindow } from "./due-date.ts";
-import { TASK_PRIORITY_WEIGHT, type TaskPriority } from "./priority.ts";
+import type { TaskPriority } from "./priority.ts";
 import {
   DEFAULT_TASK_STATUSES,
-  TASK_CATEGORY_LABELS,
-  TASK_CATEGORY_LIST_ORDER,
+  fallbackTaskStatus,
   isStatusCategoryClosed,
   isStatusCategoryDefaultFolded,
+  orderTaskStatusesForList,
+  resolveTaskStatus,
+  resolveTaskStatusFilterSet,
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "./statuses.ts";
@@ -24,6 +26,7 @@ import {
   type TaskListPresentationOptions,
   type TaskListPresentationRow,
 } from "./task-list-rows.ts";
+import { compareTasksByOrdering, type TaskOrdering } from "./task-ordering.ts";
 
 // Fast local-replica Task query engine: scope (My tasks / All tasks), filters, category grouping,
 // within-group priority sorting, and identifier/title/description search with match snippets.
@@ -50,8 +53,14 @@ export interface TaskSearchMatch {
   readonly matchEnd: number;
 }
 
-export interface TaskCategoryGroup {
+export interface TaskStatusGroup {
+  /** Live status id that owns this group (also the collapse/collapse-key identity). */
+  readonly statusId: string;
+  /** Full live status row, including color, category, and settings position for glyphs. */
+  readonly status: TaskStatusRow;
   readonly category: TaskStatusCategory;
+  readonly name: string;
+  /** Alias of `name`, kept for the existing group header callers. */
   readonly label: string;
   readonly isClosed: boolean;
   readonly defaultFolded: boolean;
@@ -60,8 +69,12 @@ export interface TaskCategoryGroup {
   readonly count: number;
 }
 
+/** Existing name for status groups; list groups are now one status each (Decision 0154). */
+export type TaskCategoryGroup = TaskStatusGroup;
+
 export interface QueryTasksOptions {
   readonly tasks: readonly TaskRow[];
+  readonly ordering?: TaskOrdering | undefined;
   readonly statuses?: readonly TaskStatusRow[] | undefined;
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
@@ -75,10 +88,12 @@ export interface QueryTasksOptions {
 }
 
 export interface QueryTasksResult {
-  readonly groups: readonly TaskCategoryGroup[];
+  readonly groups: readonly TaskStatusGroup[];
   readonly totalCount: number;
   readonly openCount: number;
   readonly labelCounts: ReadonlyMap<TaskLabelFilterOption, number>;
+  /** Live status counts under every filter except `statusIds`, used by the Status filter. */
+  readonly statusCounts: ReadonlyMap<string, number>;
   readonly matchesByTaskId: ReadonlyMap<string, TaskSearchMatch>;
 }
 
@@ -253,15 +268,6 @@ function matchTaskSearch(
   };
 }
 
-function compareTasksByPriority(a: TaskRow, b: TaskRow): number {
-  const weightDiff = TASK_PRIORITY_WEIGHT[a.priority] - TASK_PRIORITY_WEIGHT[b.priority];
-  if (weightDiff !== 0) return weightDiff;
-  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
-  const numA = a.number ?? Number.MAX_SAFE_INTEGER;
-  const numB = b.number ?? Number.MAX_SAFE_INTEGER;
-  return numB - numA;
-}
-
 function matchesDueDateFilter(
   dueDate: string | null,
   filter: TaskDueDateFilter,
@@ -281,23 +287,27 @@ function matchesDueDateFilter(
 }
 
 /**
- * Filters, searches, groups by fixed status category (`Started -> Unstarted -> Backlog ->
- * folded Completed & Canceled`), and sorts within each group by Priority.
+ * Filters, searches, groups by live status (Decision 0154: open statuses in reverse settings order
+ * within Started -> Unstarted -> Backlog, then each Completed and Canceled status in settings order),
+ * and sorts within each group by Priority.
  */
 export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const statuses =
     options.statuses && options.statuses.length > 0 ? options.statuses : DEFAULT_TASK_STATUSES;
-  const categoryByStatusId = new Map<string, TaskStatusCategory>();
-  for (let i = 0; i < statuses.length; i += 1) {
-    const status = statuses[i];
-    if (status) categoryByStatusId.set(status.id, status.category);
-  }
+  const statusById = new Map<string, TaskStatusRow>();
+  for (const status of statuses) statusById.set(status.id, status);
+  const orderedStatuses = orderTaskStatusesForList(statuses);
+  const groupById = new Map<
+    string,
+    { readonly status: TaskStatusRow; readonly bucket: TaskRow[] }
+  >();
+  for (const status of orderedStatuses) groupById.set(status.id, { status, bucket: [] });
+  const unknownStatuses = new Map<string, TaskStatusRow>();
 
   const filters = options.filters;
   const scope = options.scope ?? "all";
   const currentAccountId = options.currentAccountId ?? null;
-  const statusIdSet =
-    filters?.statusIds && filters.statusIds.length > 0 ? new Set(filters.statusIds) : null;
+  const statusIdSet = resolveTaskStatusFilterSet(filters?.statusIds, statusById);
   const categorySet =
     filters?.categories && filters.categories.length > 0 ? new Set(filters.categories) : null;
   const prioritySet =
@@ -315,15 +325,9 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const hasSearch = normalizedSearch.length > 0;
   const searchTokens = hasSearch ? normalizedSearch.split(/\s+/).filter(Boolean) : [];
 
-  const buckets: Record<TaskStatusCategory, TaskRow[]> = {
-    started: [],
-    unstarted: [],
-    backlog: [],
-    completed: [],
-    canceled: [],
-  };
   const matchesByTaskId = new Map<string, TaskSearchMatch>();
   const labelCounts = new Map<TaskLabelFilterOption, number>();
+  const statusCounts = new Map<string, number>();
   const labelIndex = options.labelIndex;
   // Most labeled Tasks have one label. Reuse its resolved membership across Tasks in this query.
   const singleLabelMembership = new Map<string, ReadonlySet<TaskLabelFilterOption>>();
@@ -349,7 +353,25 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (scope === "mine" && (currentAccountId === null || task.ownerId !== currentAccountId)) {
       continue;
     }
-    if (statusIdSet !== null && !statusIdSet.has(task.statusId)) continue;
+    let group = groupById.get(task.statusId);
+    if (group === undefined) {
+      const resolved = resolveTaskStatus(task.statusId, statusById);
+      const existing = resolved === undefined ? undefined : groupById.get(resolved.id);
+      if (existing !== undefined) {
+        group = existing;
+      } else {
+        const id = resolved?.id ?? task.statusId;
+        let status = resolved ?? unknownStatuses.get(id);
+        if (status === undefined) {
+          status = fallbackTaskStatus(id);
+          unknownStatuses.set(id, status);
+        }
+        group = { status, bucket: [] };
+        groupById.set(id, group);
+      }
+    }
+    const status = group.status;
+    const resolvedStatusId = status.id;
     if (prioritySet !== null && !prioritySet.has(task.priority)) continue;
     if (ownerIdSet !== null && !ownerIdSet.has(task.ownerId)) continue;
     if (projectIdSet !== null && (task.projectId === null || !projectIdSet.has(task.projectId)))
@@ -361,7 +383,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       continue;
     }
 
-    const category: TaskStatusCategory = categoryByStatusId.get(task.statusId) ?? "unstarted";
+    const category: TaskStatusCategory = status.category;
     if (categorySet !== null && !categorySet.has(category)) continue;
 
     const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;
@@ -380,40 +402,44 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
         if (matchesLabels && !matchesLabels(membership)) continue;
       }
     }
+    statusCounts.set(resolvedStatusId, (statusCounts.get(resolvedStatusId) ?? 0) + 1);
+    if (statusIdSet !== null && !statusIdSet.has(resolvedStatusId)) continue;
     if (match) matchesByTaskId.set(task.id, match);
-    buckets[category].push(task);
+    group.bucket.push(task);
     totalCount += 1;
   }
 
   const includeEmptyOpenGroups = options.includeEmptyOpenGroups ?? false;
-  const groups: TaskCategoryGroup[] = [];
-
-  for (let i = 0; i < TASK_CATEGORY_LIST_ORDER.length; i += 1) {
-    const category = TASK_CATEGORY_LIST_ORDER[i];
-    if (!category) continue;
-    const bucket = buckets[category];
-    const closed = isStatusCategoryClosed(category);
+  const groups: TaskStatusGroup[] = [];
+  const pushGroup = (status: TaskStatusRow) => {
+    const bucket = groupById.get(status.id)?.bucket ?? [];
+    const closed = isStatusCategoryClosed(status.category);
     if (!closed) openCount += bucket.length;
-    if (bucket.length === 0 && (closed || !includeEmptyOpenGroups)) {
-      continue;
-    }
-    bucket.sort(compareTasksByPriority);
+    if (bucket.length === 0 && (closed || !includeEmptyOpenGroups)) return;
+    bucket.sort((a, b) => compareTasksByOrdering(a, b, options.ordering ?? "priority"));
     groups.push({
-      category,
-      label: TASK_CATEGORY_LABELS[category],
+      statusId: status.id,
+      status,
+      category: status.category,
+      name: status.name,
+      label: status.name,
       isClosed: closed,
-      defaultFolded: isStatusCategoryDefaultFolded(category),
+      defaultFolded: isStatusCategoryDefaultFolded(status.category),
       tasks: bucket,
       listRows: options.list && buildTaskListRows(bucket, options.list),
       count: bucket.length,
     });
-  }
+  };
+
+  for (const status of orderedStatuses) pushGroup(status);
+  for (const status of unknownStatuses.values()) pushGroup(status);
 
   return {
     groups,
     totalCount,
     openCount,
     labelCounts,
+    statusCounts,
     matchesByTaskId,
   };
 }

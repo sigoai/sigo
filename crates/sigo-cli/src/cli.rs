@@ -428,8 +428,9 @@ enum TaskCommand {
         #[arg(long)]
         due_date: Option<String>,
     },
-    /// Move a Task to a completed status.
-    Close {
+    /// Move a Task to the status that holds the accepted role.
+    #[command(alias = "close")]
+    Done {
         task: String,
         #[arg(long)]
         workspace: Option<String>,
@@ -875,11 +876,11 @@ pub fn dispatch(
                 },
                 output,
             ),
-            TaskCommand::Close {
+            TaskCommand::Done {
                 task: selector,
                 workspace,
                 no_wait,
-            } => task::run_close(selector, workspace, no_wait, output),
+            } => task::run_done(selector, workspace, no_wait, output),
             TaskCommand::Comment {
                 task: selector,
                 text,

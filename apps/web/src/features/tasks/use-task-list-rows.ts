@@ -1,12 +1,18 @@
-import type { TaskListFilters, TaskStatusCategory } from "@sigo/tasks/contract";
+import type {
+  TaskListFilters,
+  TaskOrdering,
+  TaskListPresentationOptions,
+} from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
+import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { TaskGrouping, TaskLabelSection } from "./task-label-grouping.ts";
 import {
   flattenGroups,
   flattenLabelSections,
   flattenProjects,
+  flattenPropertyColumns,
   taskOccurrence,
   type VirtualListItem,
 } from "./task-list-items.ts";
@@ -40,6 +46,9 @@ function taskListRowOrder(items: readonly VirtualListItem[]): TaskListRowOrder {
 export function useTaskListRows({
   groups,
   grouping,
+  columns,
+  ordering,
+  presentation,
   labelSections,
   isProjectList,
   hasFilters,
@@ -50,10 +59,13 @@ export function useTaskListRows({
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
   readonly grouping: TaskGrouping;
+  readonly columns?: readonly TaskBoardColumn[];
+  readonly ordering: TaskOrdering;
+  readonly presentation: TaskListPresentationOptions;
   readonly labelSections: readonly TaskLabelSection[] | undefined;
   readonly isProjectList: boolean;
   readonly hasFilters: boolean;
-  readonly expandedClosed: ReadonlySet<TaskStatusCategory>;
+  readonly expandedClosed: ReadonlySet<string>;
   readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
   readonly selectedTaskId: string | null;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
@@ -63,10 +75,23 @@ export function useTaskListRows({
     const flatItems: VirtualListItem[] = labelSections
       ? flattenLabelSections(labelSections)
       : grouping === "project" && !isProjectList
-        ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined)
-        : flattenGroups(groups, expandedClosed);
+        ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined, ordering)
+        : columns && (grouping === "priority" || grouping === "owner")
+          ? flattenPropertyColumns(columns, ordering, presentation)
+          : flattenGroups(groups, expandedClosed);
     return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };
-  }, [groups, grouping, labelSections, isProjectList, hasFilters, expandedClosed, projectsById]);
+  }, [
+    groups,
+    grouping,
+    columns,
+    ordering,
+    presentation,
+    labelSections,
+    isProjectList,
+    hasFilters,
+    expandedClosed,
+    projectsById,
+  ]);
 
   // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
   const getRowOrder = () => taskListRowOrder(flatItems);

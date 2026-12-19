@@ -2,7 +2,10 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import {
   CREATE_TASK_MUTATION,
+  createTaskResultSchema,
   MOVE_TASK_MUTATION,
+  TASKS_COLLECTION,
+  taskRowSchema,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
@@ -52,7 +55,13 @@ async function setup(browser: Browser, platform: ProjectPlatform) {
       { id: leafId, title: "Confirm balance", parentTaskId: firstId },
       { id: destinationId, title: destination, projectId: newProject },
     ]) {
-      await client.mutate({ mutationId: crypto.randomUUID(), type: CREATE_TASK_MUTATION, payload });
+      const response = await client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_MUTATION,
+        payload,
+      });
+      expect(response, JSON.stringify(response)).toHaveProperty("result");
+      createTaskResultSchema.parse(response.result);
     }
     return { ...fixture, firstId, secondId, thirdId, parentTaskId, destinationId };
   } catch (error) {
@@ -193,6 +202,19 @@ async function verifyReordering(browser: Browser, platform: ProjectPlatform) {
     const page = await fixture.openMember();
     await openTask(page, title);
     await expectOrder(page, [first, second, third]);
+    const readThirdTask = async () => {
+      const snapshot = await fixture.client.pull({ sinceSeq: 0 });
+      if (snapshot.mode !== "snapshot") throw new Error("Expected Task snapshot");
+      const tasks = taskRowSchema
+        .array()
+        .parse(
+          snapshot.collections?.find(({ collection }) => collection === TASKS_COLLECTION)?.items,
+        );
+      const task = tasks.find(({ id }) => id === fixture.thirdId);
+      if (!task) throw new Error("Expected third sub-task");
+      return task;
+    };
+    const initial = await readThirdTask();
     const firstButton = row(page, first).getByRole("button", { name: first, exact: true });
     await firstButton.focus();
     await page.keyboard.press("Alt+ArrowDown");
@@ -208,48 +230,52 @@ async function verifyReordering(browser: Browser, platform: ProjectPlatform) {
       `${first} moved to position 1 of 3.`,
     );
 
-    for (const [ratio, marker, state] of [
-      [0.1, "before", "drag-order"],
-      [0.5, "inside", "drag-nest"],
-    ] as const) {
-      const handle = dragHandle(page, third);
-      const target = row(page, first);
+    const handle = dragHandle(page, third);
+    await handle.focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expectOrder(page, [first, third, second]);
+    await expect(handle).toBeFocused();
+    await toast(page).getByRole("button", { name: /Undo/ }).click();
+    await expectOrder(page, [first, second, third]);
+
+    await handle.focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Escape");
+    await expectOrder(page, [first, second, third]);
+
+    const dragTo = async (targetName: string) => {
+      const source = await handle.boundingBox();
+      const target = row(page, targetName);
       const bounds = await target.boundingBox();
-      if (!bounds) throw new Error("Expected a visible drop target");
-      if (!process.env.SIGO_DESIGN_SHOTS) {
-        await handle.dragTo(target, {
-          targetPosition: { x: bounds.width / 2, y: bounds.height * ratio },
-        });
-      } else {
-        const transfer = await page.evaluateHandle(() => new DataTransfer());
-        try {
-          await handle.dispatchEvent("dragstart", { dataTransfer: transfer });
-          await expect(row(page, third)).toHaveAttribute("data-dragging", "true");
-          const event = { dataTransfer: transfer, clientY: bounds.y + bounds.height * ratio };
-          await target.dispatchEvent("dragover", event);
-          await expect(target).toHaveAttribute("data-drop-position", marker);
-          await capture(page, platform, state);
-          // Capture cycles the viewport and theme. Re-read coordinates before dropping.
-          const afterCapture = await target.boundingBox();
-          if (!afterCapture) throw new Error("Expected a visible drop target");
-          await target.dispatchEvent("drop", {
-            ...event,
-            clientY: afterCapture.y + afterCapture.height * ratio,
-          });
-        } finally {
-          await transfer.dispose();
-        }
-      }
-      await expectOrder(
-        page,
-        marker === "before" ? [third, first, second] : [first, "Confirm balance", third, second],
-      );
-      await toast(page).getByRole("button", { name: /Undo/ }).click();
-      await expectOrder(
-        page,
-        marker === "before" ? [first, second, third] : [first, "Confirm balance", second, third],
-      );
-    }
+      if (!source || !bounds) throw new Error("Expected visible drag rows");
+      await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + source.width / 2, bounds.y + bounds.height / 2, {
+        steps: 12,
+      });
+    };
+    await dragTo(first);
+    await expect(row(page, first)).toHaveAttribute("data-drop-position", "before");
+    await capture(page, platform, "drag-order");
+    await page.mouse.up();
+    await expectOrder(page, [third, first, second]);
+    await expect
+      .poll(async () => (await readThirdTask()).subTaskOrderKey)
+      .not.toBe(initial.subTaskOrderKey);
+    const reordered = await readThirdTask();
+    expect(reordered.manualOrderKey).toBe(initial.manualOrderKey);
+    expect(reordered.parentTaskId).toBe(initial.parentTaskId);
+    await toast(page).getByRole("button", { name: /Undo/ }).click();
+    await expectOrder(page, [first, second, third]);
+
+    await row(page, first).getByRole("button", { name: "Expand Check fees" }).click();
+    await expectOrder(page, [first, "Confirm balance", second, third]);
+    await dragTo("Confirm balance");
+    await page.mouse.up();
+    await expectOrder(page, [first, "Confirm balance", second, third]);
   } finally {
     await fixture.dispose();
   }
@@ -332,10 +358,9 @@ test("Task parent picker, cross-Project feedback, and Undo", async ({ browser })
   await verifyTaskParentPicker(browser, "web");
 });
 
-test("Task drag reorder and nest with keyboard focus", async ({ browser }) => {
+test("Task sibling drag reorder with keyboard focus", async ({ browser }) => {
   await verifyReordering(browser, "web");
 });
-
 test("Task move and guarded Undo reconcile after reconnect", async ({ browser }) => {
   await verifyMoveConflicts(browser, "web");
 });

@@ -14,8 +14,8 @@ import {
   claimTaskDescriptionConversion,
   recordTaskDescriptionConversion,
 } from "./task-description-conversion.ts";
+import { createTask } from "./task-store-create.ts";
 import { handleDeleteTask } from "./task-store-deletion.ts";
-import { createTask } from "./task-store-mutations.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
 import { readStoredTask } from "./task-store-schema.ts";
 
@@ -97,6 +97,9 @@ function createBatch(
     createdIds.add(input.id);
     return result;
   });
+  for (const { task } of tasks) {
+    task.manualOrderKey = readStoredTask(ctx.tx, task.id)?.manual_order_key ?? task.manualOrderKey;
+  }
   const result = { operationId: ctx.mutationId, tasks };
   ctx.tx.run(
     "INSERT INTO task_create_batches (id, actor_id, result_json) VALUES (?, ?, ?)",

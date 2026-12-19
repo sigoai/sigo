@@ -197,6 +197,23 @@ test("--bloat runs the analysis for a small binary", () => {
   assert.match(output, /sigo_daemon/);
 });
 
+test("--no-bloat skips cargo bloat at the watermark while still enforcing the size budget", () => {
+  const atWatermark = macos(SYSTEM_LIBRARIES, { size: WATERMARK });
+  const passed = atWatermark.run(["--no-bloat"], { CI: "true" });
+  assert.equal(passed.status, 0, passed.output);
+  assert.deepEqual(atWatermark.cargoCalls(), []);
+
+  const overBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1 });
+  const failed = overBudget.run(["--no-bloat"], { CI: "true" });
+  assert.equal(failed.status, 1, failed.output);
+  assert.match(failed.output, /FAIL: 16777217 bytes exceeds the 16 MiB size budget/);
+  assert.deepEqual(overBudget.cargoCalls(), []);
+
+  const conflicting = macos(SYSTEM_LIBRARIES).run(["--bloat", "--no-bloat"]);
+  assert.notEqual(conflicting.status, 0, conflicting.output);
+  assert.match(conflicting.output, /--bloat and --no-bloat cannot be used together/);
+});
+
 test("a failed bloat analysis fails CI and only warns locally", () => {
   const local = macos(SYSTEM_LIBRARIES, { size: WATERMARK }).run();
   assert.equal(local.status, 0, local.output);

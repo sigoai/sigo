@@ -2,19 +2,14 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
-  DEFAULT_TASK_STATUSES,
   formatTaskIdentifier,
   taskDescriptionSourceSchema,
   taskEventKindSchema,
   taskEventPayloadSchema,
   taskLabelIdsSchema,
   taskPrioritySchema,
-  taskStatusAnchorSchema,
-  taskStatusCategorySchema,
   type TaskEvent,
   type TaskRow,
-  type TaskStatusRow,
 } from "../contract.ts";
 import { taskLabelIdsSql } from "./task-label-records.ts";
 
@@ -29,15 +24,6 @@ export function taskPurgeAlarmOwner(taskId: string): string {
 
 export { TASK_NUMBER_COUNTER };
 
-const storedStatusRowSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  category: taskStatusCategorySchema,
-  position: z.number().int(),
-  anchor: taskStatusAnchorSchema.nullable(),
-  is_default: z.number().int(),
-});
-
 const storedTaskRowSchema = z.object({
   id: z.string(),
   number: z.number().int().positive(),
@@ -50,7 +36,8 @@ const storedTaskRowSchema = z.object({
   description_source: taskDescriptionSourceSchema,
   project_id: z.string().nullable(),
   parent_task_id: z.string().nullable(),
-  sort_key: z.string().nullable(),
+  sub_task_order_key: z.string().nullable(),
+  manual_order_key: z.string(),
   delete_root_id: z.string().nullable(),
   position_operation_id: z.string().nullable(),
   label_ids: z.string(),
@@ -73,7 +60,8 @@ export interface StoredTaskRow {
   readonly description_source: TaskRow["descriptionSource"];
   readonly project_id: string | null;
   readonly parent_task_id: string | null;
-  readonly sort_key: string | null;
+  readonly sub_task_order_key: string | null;
+  readonly manual_order_key: string;
   readonly delete_root_id: string | null;
   readonly position_operation_id: string | null;
   readonly label_ids: string;
@@ -105,21 +93,9 @@ const storedEventRowSchema = z.object({
 export const TASK_SELECT_COLUMNS: string = `
   id, number, title, status_id, priority, owner_id, due_date,
   description_markdown, description_source, project_id, parent_task_id,
-  sort_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
+  sub_task_order_key, manual_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
 `;
-
-export function toStatusRow(raw: Record<string, unknown>): TaskStatusRow {
-  const row = storedStatusRowSchema.parse(raw);
-  return {
-    id: row.id,
-    name: row.name,
-    category: row.category,
-    position: row.position,
-    anchor: row.anchor,
-    isDefault: row.is_default === 1,
-  };
-}
 
 function isTaskPriorityValue(value: unknown): value is TaskRow["priority"] {
   return (
@@ -143,7 +119,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const descriptionSource = raw["description_source"];
   const projectId = raw["project_id"];
   const parentTaskId = raw["parent_task_id"];
-  const sortKey = raw["sort_key"];
+  const subTaskOrderKey = raw["sub_task_order_key"];
+  const manualOrderKey = raw["manual_order_key"];
   const deleteRootId = raw["delete_root_id"];
   const operationId = raw["position_operation_id"];
   const labelIds = raw["label_ids"];
@@ -168,7 +145,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     (descriptionSource === "client" || descriptionSource === "markdown") &&
     (projectId === null || typeof projectId === "string") &&
     (parentTaskId === null || typeof parentTaskId === "string") &&
-    (sortKey === null || typeof sortKey === "string") &&
+    (subTaskOrderKey === null || typeof subTaskOrderKey === "string") &&
+    typeof manualOrderKey === "string" &&
     (deleteRootId === null || typeof deleteRootId === "string") &&
     (operationId === null || typeof operationId === "string") &&
     typeof labelIds === "string" &&
@@ -191,7 +169,8 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       description_source: descriptionSource,
       project_id: projectId,
       parent_task_id: parentTaskId,
-      sort_key: sortKey,
+      sub_task_order_key: subTaskOrderKey,
+      manual_order_key: manualOrderKey,
       delete_root_id: deleteRootId,
       position_operation_id: operationId,
       label_ids: labelIds,
@@ -228,7 +207,8 @@ export function toTaskRow(
     descriptionSource: row.description_source,
     projectId,
     parentTaskId: row.parent_task_id,
-    sortKey: row.sort_key,
+    subTaskOrderKey: row.sub_task_order_key,
+    manualOrderKey: row.manual_order_key,
     labelIds: row.label_ids === "[]" ? [] : taskLabelIdsSchema.parse(JSON.parse(row.label_ids)),
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -262,40 +242,14 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
   };
 }
 
-export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
-  for (const status of DEFAULT_TASK_STATUSES) {
-    tx.run(
-      `INSERT OR IGNORE INTO task_statuses (id, name, category, position, anchor, is_default, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      status.id,
-      status.name,
-      status.category,
-      status.position,
-      status.anchor,
-      status.isDefault ? 1 : 0,
-      now,
-    );
-  }
-}
-
-export function ensureStatusesPresent(tx: SqliteExecutor, now: number): void {
-  const existing = tx.get("SELECT id FROM task_statuses LIMIT 1");
-  if (!existing) seedDefaultStatuses(tx, now);
-}
-
-export function readStatusById(tx: SqliteExecutor, statusId: string): TaskStatusRow | null {
-  const raw = tx.get(
-    "SELECT id, name, category, position, anchor, is_default FROM task_statuses WHERE id = ?",
-    statusId,
-  );
-  return raw ? toStatusRow(raw) : null;
-}
-
-export function readDefaultStatusId(tx: SqliteExecutor): string {
-  const raw = tx.get("SELECT id FROM task_statuses WHERE is_default = 1 LIMIT 1");
-  if (raw && typeof raw["id"] === "string") return raw["id"];
-  return DEFAULT_NEW_TASK_STATUS_ID;
-}
+export {
+  ensureStatusesPresent,
+  readStatusById,
+  readTaskStatusRoleStatusId,
+  readTaskStatuses,
+  seedDefaultStatuses,
+  toStatusRow,
+} from "./task-status-records.ts";
 
 export function readStoredTask(tx: SqliteExecutor, id: string): StoredTaskRow | null {
   const raw = tx.get(`SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE id = ?`, id);

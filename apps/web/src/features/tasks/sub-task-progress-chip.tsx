@@ -1,4 +1,4 @@
-import type { SubTaskProgress } from "@sigo/tasks/contract";
+import type { SubTaskProgress, TaskStatusRow } from "@sigo/tasks/contract";
 import type { ComponentPropsWithRef } from "react";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from "../../ui/index.ts";
@@ -6,14 +6,16 @@ import { TaskStatusGlyph } from "./task-glyphs.tsx";
 
 export function SubTaskProgressChip({
   progress,
+  statuses,
   appearance = "chip",
   readOnly = false,
   className,
   ...buttonProps
 }: Omit<ComponentPropsWithRef<"button">, "children"> & {
   readonly progress: SubTaskProgress | undefined;
-  readonly appearance?: "chip" | "plain";
-  readonly readOnly?: boolean;
+  readonly statuses?: readonly TaskStatusRow[] | undefined;
+  readonly appearance?: "chip" | "plain" | undefined;
+  readonly readOnly?: boolean | undefined;
 }) {
   if (!progress || progress.total === 0) return null;
   const { total, completed, started, counts, canceled } = progress;
@@ -93,7 +95,11 @@ export function SubTaskProgressChip({
           <div className="grid gap-1">
             {counts.map(({ status, count }) => (
               <div key={status.id} className="flex items-center gap-1.5">
-                <TaskStatusGlyph status={status} size="sm" />
+                <TaskStatusGlyph
+                  status={status}
+                  statuses={statuses ?? counts.map((entry) => entry.status)}
+                  size="sm"
+                />
                 <span className="flex-1">{status.name}</span>
                 <span>{count}</span>
               </div>

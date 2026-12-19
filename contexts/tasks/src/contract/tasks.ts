@@ -59,7 +59,8 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: typeof taskDescriptionSourceSchema;
   projectId: z.ZodNullable<z.ZodString>;
   parentTaskId: z.ZodNullable<z.ZodString>;
-  sortKey: z.ZodNullable<z.ZodString>;
+  subTaskOrderKey: z.ZodNullable<z.ZodString>;
+  manualOrderKey: z.ZodString;
   labelIds: z.ZodDefault<typeof taskLabelIdsSchema>;
   createdBy: z.ZodString;
   createdAt: z.ZodNumber;
@@ -79,7 +80,8 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: taskDescriptionSourceSchema,
   projectId: taskProjectIdSchema.nullable(),
   parentTaskId: taskIdSchema.nullable(),
-  sortKey: z.string().min(1).nullable(),
+  subTaskOrderKey: z.string().min(1).nullable(),
+  manualOrderKey: z.string().min(1),
   labelIds: taskLabelIdsSchema.default(() => []),
   createdBy: z.string(),
   createdAt: z.number().int(),
@@ -142,14 +144,37 @@ export const createTaskInputSchema: z.ZodObject<{
 });
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
+export const taskStatusMoveNoticeSchema: z.ZodObject<{
+  taskId: z.ZodString;
+  taskIdentifier: z.ZodString;
+  sourceStatusId: z.ZodString;
+  sourceStatusName: z.ZodString;
+  targetStatusId: z.ZodString;
+  targetStatusName: z.ZodString;
+  deletedByAccountId: z.ZodNullable<z.ZodString>;
+  deletedByName: z.ZodNullable<z.ZodString>;
+}> = z.object({
+  taskId: taskIdSchema,
+  taskIdentifier: z.string().min(1),
+  sourceStatusId: taskStatusIdSchema,
+  sourceStatusName: z.string(),
+  targetStatusId: taskStatusIdSchema,
+  targetStatusName: z.string(),
+  deletedByAccountId: z.string().nullable(),
+  deletedByName: z.string().nullable(),
+});
+export type TaskStatusMoveNotice = z.infer<typeof taskStatusMoveNoticeSchema>;
+
 export const createTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
   skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
+  statusMoves: z.ZodOptional<z.ZodArray<typeof taskStatusMoveNoticeSchema>>;
 }> = z.object({
   task: taskRowSchema,
   recovery: taskParentRecoverySchema.optional(),
   skippedLabels: skippedTaskLabelsSchema.optional(),
+  statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
@@ -232,10 +257,12 @@ export const updateTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   labelChanges: z.ZodOptional<typeof taskLabelChangesSchema>;
   skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
+  statusMoves: z.ZodOptional<z.ZodArray<typeof taskStatusMoveNoticeSchema>>;
 }> = z.object({
   task: taskRowSchema,
   labelChanges: taskLabelChangesSchema.optional(),
   skippedLabels: skippedTaskLabelsSchema.optional(),
+  statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
 });
 export type UpdateTaskResult = z.infer<typeof updateTaskResultSchema>;
 

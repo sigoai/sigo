@@ -1,4 +1,9 @@
-import type { SubTaskProgress, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import {
+  resolveTaskStatus,
+  type SubTaskProgress,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
 import { Ellipsis } from "lucide-react";
 import { Fragment } from "react";
 
@@ -81,6 +86,7 @@ export function TaskParentLine({
   readonly progress: SubTaskProgress | undefined;
   readonly onOpenTask: (task: TaskRow) => void;
 }) {
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   return (
     <div className="mt-2 flex min-w-0 items-center gap-2 text-fg-muted">
       <button
@@ -98,6 +104,7 @@ export function TaskParentLine({
           <DropdownMenuTrigger asChild>
             <SubTaskProgressChip
               progress={progress}
+              statuses={statuses}
               aria-label={`${String(progress.completed)}/${String(progress.total)} sub-tasks completed. Show siblings`}
             />
           </DropdownMenuTrigger>
@@ -114,7 +121,8 @@ export function TaskParentLine({
                 className="aria-[current=page]:bg-fill-selected"
               >
                 <TaskStatusGlyph
-                  status={statuses.find(({ id }) => id === sibling.statusId)}
+                  status={resolveTaskStatus(sibling.statusId, statusById)}
+                  statuses={statuses}
                   size="sm"
                 />
                 <span className="flex-none text-fg-subtle tabular-nums">

@@ -82,6 +82,7 @@ export function ComputerRouteBody() {
         tab={search.tab}
         sharedExplainer={search.sharedExplainer}
         taskLabel={search.taskLabel}
+        taskStatus={search.taskStatus}
       />
     );
   }

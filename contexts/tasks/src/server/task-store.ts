@@ -30,14 +30,24 @@ import {
   UPDATE_TASK_MUTATION,
   UNDO_TASK_LABELS_MUTATION,
   UNDO_TASK_LABEL_MERGE_MUTATION,
+  CREATE_TASK_STATUS_MUTATION,
+  UPDATE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_ROLE_MUTATION,
+  UNDO_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
+  DELETE_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_DELETE_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
   type SkippedTaskLabel,
+  type TaskStatusMoveNotice,
   type UpdateTaskResult,
 } from "../contract.ts";
+import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
@@ -53,6 +63,7 @@ import {
   RESTORE_TASK_LABEL_MUTATION,
   UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
 } from "../contract/task-label-lifecycle.ts";
+import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
@@ -68,13 +79,27 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
+import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
+import {
+  handleMoveTaskStatusRole,
+  handleUndoTaskStatusRoleMove,
+} from "./task-status-role-settings.ts";
+import { handleUndoTaskStatus } from "./task-status-settings-undo.ts";
+import {
+  handleCreateTaskStatus,
+  handleMoveTaskStatus,
+  handleUpdateTaskStatus,
+} from "./task-status-settings.ts";
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
+import { handleCreateTask } from "./task-store-create.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
+import { handleTaskBoardMove, handleTaskManualOrder } from "./task-store-manual-order.ts";
 import { handleMoveTask } from "./task-store-move.ts";
-import { applyTaskUpdate, handleCreateTask } from "./task-store-mutations.ts";
+import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -97,8 +122,6 @@ import {
   parseStoredTaskRow,
   parseStoredTaskRowFast,
   readStoredTask,
-  seedDefaultStatuses,
-  toStatusRow,
   toTaskRow,
 } from "./task-store-schema.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
@@ -112,18 +135,21 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   }
   let labelChanges: TaskLabelChanges | undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
+  const statusMoves: TaskStatusMoveNotice[] = [];
   const task = applyTaskUpdate(ctx, parsed.data, {
-    onLabelChanges: parsed.data.labelOperationId
-      ? (changes) => {
-          labelChanges = changes;
-        }
-      : undefined,
+    ...(parsed.data.labelOperationId && {
+      onLabelChanges: (changes) => {
+        labelChanges = changes;
+      },
+    }),
     skippedLabels,
+    statusMoves,
   });
   return {
     task,
     ...(labelChanges && { labelChanges }),
     ...(skippedLabels.length && { skippedLabels }),
+    ...(statusMoves.length && { statusMoves }),
   };
 }
 
@@ -149,6 +175,14 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
         [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
         [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
+        [CREATE_TASK_STATUS_MUTATION]: handleCreateTaskStatus,
+        [UPDATE_TASK_STATUS_MUTATION]: handleUpdateTaskStatus,
+        [MOVE_TASK_STATUS_MUTATION]: handleMoveTaskStatus,
+        [MOVE_TASK_STATUS_ROLE_MUTATION]: handleMoveTaskStatusRole,
+        [UNDO_TASK_STATUS_MUTATION]: handleUndoTaskStatus,
+        [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: handleUndoTaskStatusRoleMove,
+        [DELETE_TASK_STATUS_MUTATION]: handleDeleteTaskStatus,
+        [UNDO_TASK_STATUS_DELETE_MUTATION]: handleUndoTaskStatusDelete,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
@@ -156,6 +190,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
         [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
+        [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
+        [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [COMMENT_TASK_MUTATION]: handleCommentTask,
@@ -207,22 +243,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       },
     ],
     readSnapshot: (tx, workspaceKey) => {
-      const statusRows = tx.all(
-        `SELECT id, name, category, position, anchor, is_default
-         FROM task_statuses
-         ORDER BY
-           CASE category
-             WHEN 'backlog' THEN 0
-             WHEN 'unstarted' THEN 1
-             WHEN 'started' THEN 2
-             WHEN 'completed' THEN 3
-             WHEN 'canceled' THEN 4
-             ELSE 5
-           END ASC,
-           position ASC`,
-      );
-      const statuses =
-        statusRows.length > 0 ? statusRows.map(toStatusRow) : [...DEFAULT_TASK_STATUSES];
+      const statusRows = readTaskStatuses(tx);
+      const statuses = statusRows.length > 0 ? statusRows : [...DEFAULT_TASK_STATUSES];
 
       // Stream open Tasks before closed Tasks (ADR-0059 / SIGO-647 spec).
       const taskRows = tx.all(
@@ -233,7 +255,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
-                t.sort_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
+                t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id

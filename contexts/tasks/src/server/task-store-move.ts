@@ -23,7 +23,7 @@ import { readStoredTask, toTaskRow, type StoredTaskRow } from "./task-store-sche
 
 const positionSchema = z.object({
   parentTaskId: z.string().nullable(),
-  sortKey: z.string().nullable(),
+  subTaskOrderKey: z.string().nullable(),
   projectId: z.string().nullable(),
 });
 
@@ -70,7 +70,7 @@ function readLiveTask(ctx: WorkspaceMutationContext, id: string): StoredTaskRow 
 function readPosition(ctx: WorkspaceMutationContext, row: StoredTaskRow): Position {
   return {
     parentTaskId: row.parent_task_id,
-    sortKey: row.sort_key,
+    subTaskOrderKey: row.sub_task_order_key,
     projectId: projectForTask(ctx.tx, row),
   };
 }
@@ -98,7 +98,7 @@ function planMove(ctx: WorkspaceMutationContext, input: MoveTaskPositionInput): 
     previous,
     next: {
       parentTaskId,
-      sortKey: keys[index] ?? null,
+      subTaskOrderKey: keys[index] ?? null,
       projectId:
         parentTaskId === null
           ? previous.projectId
@@ -154,7 +154,7 @@ function validatePositions(ctx: WorkspaceMutationContext, changes: readonly Posi
         const parent = readLiveTask(ctx, parentId);
         current = {
           parentTaskId: parent.parent_task_id,
-          sortKey: parent.sort_key,
+          subTaskOrderKey: parent.sub_task_order_key,
           projectId: parent.project_id,
         };
       }
@@ -177,10 +177,10 @@ function applyPositions(
   validatePositions(ctx, positions);
   for (const { id, previous, next } of positions) {
     ctx.tx.run(
-      `UPDATE tasks SET parent_task_id = ?, sort_key = ?, project_id = ?,
+      `UPDATE tasks SET parent_task_id = ?, sub_task_order_key = ?, project_id = ?,
          position_operation_id = ?, updated_at = ? WHERE id = ?`,
       next.parentTaskId,
-      next.sortKey,
+      next.subTaskOrderKey,
       next.parentTaskId === null ? next.projectId : null,
       ctx.mutationId,
       ctx.now,

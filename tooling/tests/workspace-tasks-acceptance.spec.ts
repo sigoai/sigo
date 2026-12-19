@@ -518,15 +518,15 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       const firstLoadWallMs = Date.now() - firstLoadNavStart;
 
       // Verify all 10,000 Tasks arrived (3,000 Started + 2,000 Unstarted + 2,000 Backlog = 7,000 open;
-      // plus 2,000 Completed + 1,000 Canceled folded at bottom of the virtualized list).
+      // plus 2,000 Accepted + 1,000 Canceled folded at bottom of the virtualized list).
       await expect(
         ownerPage.getByText("7,000 open").or(ownerPage.getByText("7000 open")),
       ).toBeVisible();
-      // Scroll virtualized list to bottom to confirm folded Completed (2000) & Canceled (1000) groups.
+      // Scroll virtualized list to bottom to confirm folded Accepted (2000) & Canceled (1000) groups.
       await ownerPage.locator('section[aria-label="Task groups"]').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
-      await expect(ownerPage.getByRole("button", { name: /Completed\s*2000/ })).toBeVisible();
+      await expect(ownerPage.getByRole("button", { name: /Accepted\s*2000/ })).toBeVisible();
       await expect(ownerPage.getByRole("button", { name: /Canceled\s*1000/ })).toBeVisible();
       await ownerPage.locator('section[aria-label="Task groups"]').evaluate((el) => {
         el.scrollTop = 0;
@@ -741,7 +741,8 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         .getByRole("textbox", { name: "Title" })
         .fill("Live 10k remote sync verification");
       await createDialog.getByRole("button", { name: "Status: Planned" }).click();
-      await ownerPage.getByRole("menuitem", { name: "In progress" }).click();
+      // Changes requested is the first Started status in list order, so the new urgent Task is visible at the top.
+      await ownerPage.getByRole("option", { name: "Changes requested" }).click();
       await createDialog.getByRole("button", { name: "Priority: Priority" }).click();
       await ownerPage.getByRole("menuitem", { name: "Urgent" }).click();
 

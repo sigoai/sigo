@@ -1,6 +1,7 @@
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
+  resolveTaskStatus,
   shouldShowDueDateInRow,
   type SubTaskProgress,
   type TaskRow,
@@ -10,6 +11,7 @@ import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { Calendar, ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
+import { useReorderRow } from "../../ui/use-row-reordering.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import {
   TaskOwnerAvatar,
@@ -18,6 +20,7 @@ import {
   formatShortDueDate,
 } from "./task-glyphs.tsx";
 import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
 const propertyButton =
@@ -56,7 +59,8 @@ export function SubTaskRow({
     message: string,
   ) => void;
 }) {
-  const status = statuses.find(({ id }) => id === task.statusId);
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const status = resolveTaskStatus(task.statusId, statusById);
   const name = members.find(({ accountId }) => accountId === task.ownerId)?.name;
   const identifier = task.identifier ?? "New";
   const taskRef = task.identifier ?? task.title;
@@ -65,24 +69,23 @@ export function SubTaskRow({
   const ownerLabel = name ?? "Unassigned";
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const hasDueDate = task.dueDate !== null && shouldShowDueDateInRow(task.dueDate, now);
+  const { ref: dragRef, handleRef, isDragSource } = useReorderRow(task.id, !move);
 
   return (
     <div
+      ref={dragRef}
       role="group"
       aria-label={task.title}
       data-slot="sub-task-row"
       data-conversion-highlight={highlighted || undefined}
-      data-dragging={move?.dragged || undefined}
+      data-dragging={isDragSource || move?.keyboardLifted || undefined}
       data-drop-position={move?.dropPosition}
-      onDragOver={move?.onDragOver}
-      onDragLeave={move?.onDragLeave}
-      onDrop={move?.onDrop}
       onKeyDown={move?.onKeyDown}
       className={cn(
         "relative flex min-h-8.5 min-w-0 items-center gap-1 rounded-inner text-body hover:bg-fill-faint sm:gap-2",
-        move?.dragged && "opacity-50",
+        isDragSource && "opacity-25",
+        move?.keyboardLifted && "bg-fill-regular shadow-overlay",
         highlighted && "bg-fill-selected",
-        move?.dropPosition === "inside" && "bg-fill-selected ring-1 ring-accent ring-inset",
         depth === 1 && "pl-4",
         depth === 2 && "pl-8",
         depth >= 3 && "pl-12",
@@ -98,16 +101,18 @@ export function SubTaskRow({
         />
       )}
       {move && (
-        <span
-          aria-hidden="true"
+        <button
+          type="button"
+          aria-label={`Drag to reorder ${task.title}`}
+          aria-keyshortcuts="Space ArrowUp ArrowDown Enter Escape"
           data-slot="sub-task-drag-handle"
-          draggable
-          onDragStart={move.onDragStart}
-          onDragEnd={move.onDragEnd}
-          className="grid h-6 w-3 shrink-0 cursor-grab place-items-center text-fg-subtle active:cursor-grabbing"
+          data-drag-handle
+          ref={handleRef}
+          onBlur={move.onBlur}
+          className="grid h-6 w-3 shrink-0 cursor-grab place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-line-focus active:cursor-grabbing"
         >
-          <GripVertical className="pointer-events-none size-3" />
-        </span>
+          <GripVertical aria-hidden="true" className="pointer-events-none size-3" />
+        </button>
       )}
       {onToggle ? (
         <button
@@ -127,9 +132,14 @@ export function SubTaskRow({
           value={task.statusId}
           statuses={statuses}
           onChange={(statusId) => {
-            if (statusId === task.statusId) return;
-            const label = statuses.find(({ id }) => id === statusId)?.name ?? statusId;
-            onUpdate(task, { statusId }, `${taskRef} moved to ${label}`);
+            const targetStatus = resolveTaskStatus(statusId, statusById);
+            const targetStatusId = targetStatus?.id ?? statusId;
+            if (resolvedTaskStatusId(task.statusId, statusById) === targetStatusId) return;
+            onUpdate(
+              task,
+              { statusId: targetStatusId },
+              `${taskRef} moved to ${targetStatus?.name ?? statusId}`,
+            );
           }}
           trigger={
             <button
@@ -138,7 +148,7 @@ export function SubTaskRow({
               title={statusLabel}
               className={propertyButton}
             >
-              <TaskStatusGlyph status={status} />
+              <TaskStatusGlyph status={status} statuses={statuses} />
             </button>
           }
         />
@@ -149,14 +159,18 @@ export function SubTaskRow({
           aria-label={statusLabel}
           title={statusLabel}
         >
-          <TaskStatusGlyph status={status} />
+          <TaskStatusGlyph status={status} statuses={statuses} />
         </span>
       )}
       <span className="flex-none text-fg-subtle tabular-nums">{identifier}</span>
       <button
         type="button"
+        data-sub-task-title
+        onBlur={move?.onBlur}
         onClick={() => onOpenTask(task)}
-        aria-keyshortcuts={move ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+        aria-keyshortcuts={
+          move ? "Alt+ArrowUp Alt+ArrowDown Space ArrowUp ArrowDown Enter Escape" : undefined
+        }
         className={cn(
           "min-w-0 flex-1 cursor-pointer truncate rounded-inner border-0 bg-transparent p-0 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
           status?.category === "completed" || status?.category === "canceled"
@@ -167,7 +181,7 @@ export function SubTaskRow({
       >
         {task.title}
       </button>
-      <SubTaskProgressChip progress={progress} />
+      <SubTaskProgressChip progress={progress} statuses={statuses} />
       {hasDueDate && task.dueDate !== null && (
         <span
           title="Due date"

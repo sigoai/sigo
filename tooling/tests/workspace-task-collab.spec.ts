@@ -532,8 +532,8 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await expect(editor).toContainText("Edited open task offline");
       await page.getByRole("button", { name: "Payments", exact: true }).click();
 
-      // Expand Completed group & open PAY-2 (closed, never opened on this device) -> read-only + quiet notice!
-      await page.getByRole("button", { name: /Completed/ }).click();
+      // Expand Accepted group & open PAY-2 (closed, never opened on this device) -> read-only + quiet notice!
+      await page.getByRole("button", { name: /Accepted/ }).click();
       await page.getByText("Closed unprefetched task").click();
       const closedNotice = page.locator('[data-slot="task-offline-closed-notice"]');
       await expect(closedNotice).toBeVisible({ timeout: 10_000 });

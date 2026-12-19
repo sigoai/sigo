@@ -7,6 +7,7 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
 } from "../contract.ts";
+import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
 import { taskPurgeAlarmOwner } from "./task-store-schema.ts";
@@ -55,6 +56,10 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   );
 
   redactCreationBatches(ctx, rootId);
+  ctx.tx.run(
+    "DELETE FROM task_manual_order_operations WHERE EXISTS (SELECT 1 FROM json_each(positions_json) p JOIN tasks t ON t.id = json_extract(p.value, '$.id') WHERE t.delete_root_id = ? AND t.deleted_at IS NOT NULL)",
+    rootId,
+  );
   for (const row of rows) {
     const { id } = idSchema.parse(row);
     const comments = ctx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id);
@@ -94,6 +99,7 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
 
 export async function purgeExpiredTaskBatches(ctx: WorkspaceHookContext): Promise<void> {
   await ctx.runSystemTransaction((system) => {
+    pruneManualOrderReceipts(system.tx, system.now);
     const expiredRoots = system.tx.all(
       "SELECT id FROM tasks WHERE delete_root_id = id AND deleted_at <= ? ORDER BY number",
       system.now - TASK_RESTORE_WINDOW_MS,

@@ -11,6 +11,8 @@ import {
 } from "@sigo/tasks/client";
 import {
   MOVE_TASK_MUTATION,
+  MOVE_TASK_BOARD_MUTATION,
+  taskBoardMoveInputSchema,
   moveTaskInputSchema,
   type MoveTaskPositionInput,
   type ResolvedTask,
@@ -294,6 +296,7 @@ export function updateCollabPendingCounts(
 
 export interface WorkspaceTasksSyncProviderProps {
   readonly linkedLabelId?: string | undefined;
+  readonly linkedStatusId?: string | undefined;
   readonly onManageLabels?: (() => void) | undefined;
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
@@ -391,8 +394,12 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
 export function formatTaskMoveRejection(
   rejection: WorkspaceMutationRejection,
 ): Pick<TaskToastNotice, "message" | "detail"> | undefined {
-  if (rejection.type !== MOVE_TASK_MUTATION) return undefined;
-  const move = moveTaskInputSchema.safeParse(rejection.payload);
+  if (rejection.type !== MOVE_TASK_MUTATION && rejection.type !== MOVE_TASK_BOARD_MUTATION)
+    return undefined;
+  const move =
+    rejection.type === MOVE_TASK_BOARD_MUTATION
+      ? taskBoardMoveInputSchema.safeParse(rejection.payload)
+      : moveTaskInputSchema.safeParse(rejection.payload);
   if (!move.success) return undefined;
   return {
     message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",

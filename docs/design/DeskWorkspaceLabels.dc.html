@@ -280,7 +280,7 @@ class Component extends DCLogic {
     const is = (...names) => names.includes(state);
 
     // Labels of the Payments Workspace: [name, color, group, when to use it, Tasks, last changed]. Names, colors, groups, and descriptions are those of LabelPicker.
-    // Counts cover the 28 Tasks of DeskTaskList (12 open, 12 accepted, 4 canceled or duplicate). One Task has both Bug and Bugs, so merging them leaves 12
+    // Counts cover the 31 Tasks of DeskTaskList (15 open, 12 accepted, 4 canceled or duplicate); PAY-73 to PAY-75 have no labels. One Task has both Bug and Bugs, so merging them leaves 12
     let data = [
       ['Checkout', 'var(--label-blue)', 'Area', 'The cart, the payment form, and the pay button.', 8, 'Mei, Oct 2'],
       ['Infra', 'var(--label-violet)', 'Area', 'Webhooks, queues, renderers, and deploys.', 6, 'Leen, Oct 3'],

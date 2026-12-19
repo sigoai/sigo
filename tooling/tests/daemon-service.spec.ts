@@ -37,13 +37,14 @@ function xmlEscape(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** Writes the LaunchAgent `sigo daemon install` renders, so install keeps it without a release signature. */
 function writeTestLaunchAgent(options: {
   home: string;
   stateDirectory: string;
   label: string;
   serviceOrigin: string;
-  executable: string;
 }): string {
+  const launcher = join(options.home, ".sigo-host", "runtime", "current", "sigo");
   const agentsDir = join(options.home, "Library", "LaunchAgents");
   const logFile = join(options.stateDirectory, "logs", `${options.label}.log`);
   mkdirSync(agentsDir, { recursive: true, mode: 0o700 });
@@ -55,7 +56,7 @@ function writeTestLaunchAgent(options: {
 <dict>
 <key>Label</key><string>${xmlEscape(options.label)}</string>
 <key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>
-<key>ProgramArguments</key><array><string>${xmlEscape(options.executable)}</string><string>daemon</string><string>run</string></array>
+<key>ProgramArguments</key><array><string>${xmlEscape(launcher)}</string><string>daemon</string><string>run</string></array>
 <key>ProcessType</key><string>Interactive</string>
 <key>RunAtLoad</key><true/>
 <key>ExitTimeOut</key><integer>10</integer>
@@ -367,7 +368,6 @@ test("native user manager runs, stops, unregisters legacy TS services, and clean
         stateDirectory: first,
         label: initial.label,
         serviceOrigin,
-        executable,
       });
     }
     const a = service(first, "install");
@@ -441,7 +441,6 @@ test("native user manager runs, stops, unregisters legacy TS services, and clean
         stateDirectory: second,
         label: service(second, "status").label,
         serviceOrigin,
-        executable,
       });
     }
     const b = service(second, "install");

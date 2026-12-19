@@ -44,7 +44,9 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 description_source: "client".to_owned(),
                 project_id: Some(format!("project-{}", index % 2)),
                 parent_task_id: parent,
-                sort_key: Some(format!("a{:020}", index)),
+                sub_task_order_key: Some(format!("a{:020}", index)),
+                manual_order_key: "aV".to_owned(),
+                label_ids: vec![],
                 created_by: "acct-1".to_owned(),
                 created_at: 100 + index as i64,
                 updated_at: 100 + index as i64,
@@ -97,8 +99,8 @@ fn apply_patches(tree: &TaskTree, patches: &HashMap<String, TaskMovePatch>) -> V
             if let Some(project) = &patch.project_id {
                 task.project_id = project.clone();
             }
-            if let Some(sort_key) = &patch.sort_key {
-                task.sort_key = sort_key.clone();
+            if let Some(sub_task_order_key) = &patch.sub_task_order_key {
+                task.sub_task_order_key = sub_task_order_key.clone();
             }
             if let Some(updated_at) = patch.updated_at {
                 task.updated_at = updated_at;

@@ -3,8 +3,37 @@ import { useEffect, useEffectEvent } from "react";
 import { taskOccurrence, type VirtualListItem } from "./task-list-items.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
 import type { TaskLayout } from "./task-list-toolbar.tsx";
+import type { taskManualOrderActions } from "./task-manual-order.ts";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
+import type { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import type { TaskListRowOrder } from "./use-task-list-rows.ts";
+import type { useTaskListSelection } from "./use-task-list-selection.ts";
+
+export function handleTaskSelectionShortcut(
+  event: KeyboardEvent,
+  id: string | null,
+  activeTaskId: string | null,
+  manualOrder: ReturnType<typeof taskManualOrderActions>,
+  selection: ReturnType<typeof useTaskListSelection>,
+  bulk: ReturnType<typeof useTaskBulkActions>,
+  closePicker: () => void,
+) {
+  if (manualOrder.handleShortcut(event, id, activeTaskId ?? undefined)) return true;
+  if (
+    id &&
+    event.key.toLowerCase() === "x" &&
+    !event.shiftKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey
+  ) {
+    if (!event.repeat) selection.toggleRow(id, false, activeTaskId ?? id);
+    return true;
+  }
+  const handled = bulk.handleShortcut(event);
+  if (handled) closePicker();
+  return handled;
+}
 
 interface UseTaskListKeyboardOptions {
   readonly canMutate: boolean;

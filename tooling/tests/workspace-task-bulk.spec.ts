@@ -100,7 +100,7 @@ async function verifySelection(browser: Browser, platform: ProjectPlatform) {
     expect((await readTask(fixture, child)).priority).toBe("low");
 
     await page.keyboard.press("s");
-    await page.getByRole("menuitem", { name: "In progress", exact: true }).click();
+    await page.getByRole("option", { name: "In progress", exact: true }).click();
     await expect
       .poll(async () => (await readTask(fixture, first)).statusId)
       .toBe("status_in_progress");

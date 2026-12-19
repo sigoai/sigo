@@ -231,7 +231,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
       await page.keyboard.press("s");
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText(
         "PAY-1 moved to Accepted",
       );
@@ -679,7 +679,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await page.getByRole("menuitem", { name: "Leen", exact: true }).click();
     await title.fill("结账测试");
     await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
-    await expect(page.getByRole("button", { name: "结账测试" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "结账测试", exact: true })).toHaveCount(0);
     await expect(title).toHaveValue("结账测试");
     await title.fill("Checkout test matrix");
     await title.press("Enter");
@@ -710,16 +710,20 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       "narrow",
     ]);
     await dialog.getByRole("button", { name: /^Create sub-task/ }).click();
-    await expect(page.getByRole("button", { name: "Explain pop-up blocking" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Explain pop-up blocking", exact: true }),
+    ).toBeVisible();
 
-    await page.getByRole("button", { name: "Checkout test matrix" }).click();
+    await page.getByRole("button", { name: "Checkout test matrix", exact: true }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Checkout test matrix" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Add sub-tasks" }).click();
     await title.fill("Check declined payment");
     await title.press(`${MOD}+Enter`);
-    await expect(page.getByRole("button", { name: "Check declined payment" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Check declined payment", exact: true }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "0/3 sub-tasks completed. Show siblings" }).click();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, [
       "wide",
@@ -756,11 +760,11 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       row("Checkout test matrix").getByRole("button", { name: "Owner: Unassigned" }),
     ).toBeVisible();
     await row("Checkout test matrix").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "Accepted" }).click();
+    await page.getByRole("option", { name: "Accepted" }).click();
     await row("Check the Apple Pay sheet").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "In review" }).click();
+    await page.getByRole("option", { name: "In review" }).click();
     await row("Explain pop-up blocking").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "Canceled", exact: true }).click();
+    await page.getByRole("option", { name: "Canceled", exact: true }).click();
     const progress = section.getByRole("button", { name: "1/2 sub-tasks completed" });
     await progress.hover();
     await expect(page.getByRole("tooltip")).toContainText("In review");
@@ -796,7 +800,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await openParent(guestPage);
     const guestSection = guestPage.getByRole("region", { name: "Sub-tasks" });
     await expect(
-      guestSection.getByRole("button", { name: "Explain pop-up blocking" }),
+      guestSection.getByRole("button", { name: "Explain pop-up blocking", exact: true }),
     ).toBeVisible();
     await expect(guestSection.getByRole("button", { name: "Add sub-tasks" })).toHaveCount(0);
     await guestPage.keyboard.press(`${MOD}+Shift+O`);

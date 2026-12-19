@@ -4,15 +4,15 @@ import type { TaskRow } from "./tasks.ts";
 
 export interface TaskSibling {
   readonly id: string;
-  readonly sortKey: string;
+  readonly subTaskOrderKey: string;
 }
 
 export function compareTaskPositions(
-  a: Pick<TaskRow, "id" | "sortKey">,
-  b: Pick<TaskRow, "id" | "sortKey">,
+  a: Pick<TaskRow, "id" | "subTaskOrderKey">,
+  b: Pick<TaskRow, "id" | "subTaskOrderKey">,
 ): number {
-  const aKey = a.sortKey ?? "";
-  const bKey = b.sortKey ?? "";
+  const aKey = a.subTaskOrderKey ?? "";
+  const bKey = b.subTaskOrderKey ?? "";
   if (aKey !== bKey) return aKey < bKey ? -1 : 1;
   return a.id < b.id ? -1 : Number(a.id !== b.id);
 }
@@ -29,21 +29,25 @@ export function orderTaskInsertion(
       ? ordered.length
       : ordered.findIndex(({ id }) => id === beforeTaskId);
   if (index < 0) return null;
-  const after = ordered[index]?.sortKey;
-  let before = ordered[index - 1]?.sortKey;
+  const after = ordered[index]?.subTaskOrderKey;
+  let before = ordered[index - 1]?.subTaskOrderKey;
   if (before !== undefined && before === after) return null;
   return Array.from({ length: count }, () => (before = generateSortKeyBetween(before, after)));
 }
 
 export function taskSiblings(
-  tasks: Iterable<Pick<TaskRow, "id" | "parentTaskId" | "sortKey">>,
+  tasks: Iterable<Pick<TaskRow, "id" | "parentTaskId" | "subTaskOrderKey">>,
   parentTaskId: string,
   exclude: ReadonlySet<string> = new Set(),
 ): TaskSibling[] {
   const siblings: TaskSibling[] = [];
   for (const task of tasks) {
-    if (task.parentTaskId === parentTaskId && task.sortKey !== null && !exclude.has(task.id)) {
-      siblings.push({ id: task.id, sortKey: task.sortKey });
+    if (
+      task.parentTaskId === parentTaskId &&
+      task.subTaskOrderKey !== null &&
+      !exclude.has(task.id)
+    ) {
+      siblings.push({ id: task.id, subTaskOrderKey: task.subTaskOrderKey });
     }
   }
   return siblings;

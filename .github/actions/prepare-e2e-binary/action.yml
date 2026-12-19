@@ -37,7 +37,7 @@ inputs:
     description: Set to "true" to enforce the <= 16 MiB executable size budget after preparing the binary.
     default: "true"
   require-bloat:
-    description: Set to "true" on Linux to require the isolated [profile.bloat] cargo-bloat breakdown.
+    description: Set to "true" to require the isolated [profile.bloat] cargo-bloat breakdown.
     default: "false"
 outputs:
   cache-hit:
@@ -89,12 +89,12 @@ runs:
         sudo apt-get install -y --no-install-recommends musl-tools
         rustup target add x86_64-unknown-linux-musl
     - name: Install cargo-bloat
-      if: runner.os == 'Linux' && inputs.check-size-budget == 'true' && inputs.require-bloat == 'true'
+      if: inputs.check-size-budget == 'true' && (steps.restore.outputs.hit != 'true' || inputs.require-bloat == 'true')
       uses: taiki-e/install-action@v2
       with:
         tool: cargo-bloat
     - name: Set up sccache and Cargo registry cache
-      if: steps.restore.outputs.hit != 'true' || (runner.os == 'Linux' && inputs.check-size-budget == 'true' && inputs.require-bloat == 'true')
+      if: steps.restore.outputs.hit != 'true' || (inputs.check-size-budget == 'true' && inputs.require-bloat == 'true')
       uses: ./.github/actions/setup-sccache
       with:
         endpoint: ${{ inputs.sccache-endpoint }}
@@ -122,14 +122,14 @@ runs:
       if: runner.os == 'Linux' && inputs.check-size-budget == 'true'
       shell: bash
       env:
-        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--bloat' || '' }}
-      run: node tooling/check/rust-binary-guard.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
+        BLOAT_FLAG: ${{ inputs.require-bloat == 'true' && '--bloat' || (steps.restore.outputs.hit == 'true' && '--no-bloat' || '') }}
+      run: node tooling/check/rust-binary-guard.mjs --target x86_64-unknown-linux-musl ${BLOAT_FLAG:+"$BLOAT_FLAG"}
     - name: Guard release binary linkage and size (macOS)
       if: runner.os == 'macOS' && inputs.check-size-budget == 'true'
       shell: bash
       env:
-        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--bloat' || '' }}
-      run: node tooling/check/rust-binary-guard.mjs ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
+        BLOAT_FLAG: ${{ inputs.require-bloat == 'true' && '--bloat' || (steps.restore.outputs.hit == 'true' && '--no-bloat' || '') }}
+      run: node tooling/check/rust-binary-guard.mjs ${BLOAT_FLAG:+"$BLOAT_FLAG"}
     - name: Save Rust release binary to L3 cache
       if: steps.restore.outputs.hit != 'true' && inputs.save-cache == 'true'
       shell: bash

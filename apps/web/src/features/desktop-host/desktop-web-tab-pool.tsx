@@ -108,6 +108,7 @@ function DesktopWebTabContent({
           tab={target.tab}
           sharedExplainer={target.sharedExplainer}
           taskLabel={target.taskLabel}
+          taskStatus={target.taskStatus}
         />
       </main>
     );

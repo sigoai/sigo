@@ -231,7 +231,7 @@ describe("TaskListView", () => {
     expect(search).toHaveValue("A new label");
   });
 
-  it("groups by Started, Unstarted, Backlog, folds Completed and Canceled, and sorts by priority", async () => {
+  it("groups by status in Started -> Unstarted -> Backlog order, folds each closed status, and sorts by priority", async () => {
     const tasks: TaskRow[] = [
       makeTask({
         id: "t-backlog",
@@ -298,23 +298,27 @@ describe("TaskListView", () => {
 
     renderList({ session });
 
-    // Open category headings in order: Started -> Unstarted -> Backlog.
-    const headers = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((el) => el.getAttribute("data-category"));
-    expect(headers).toEqual(["started", "unstarted", "backlog"]);
+    // Open status headings follow Started -> Unstarted -> Backlog; each heading is one status.
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings.map((el) => el.getAttribute("data-status-id"))).toEqual([
+      "status_in_progress",
+      "status_planned",
+      "status_backlog",
+    ]);
+    expect(headings.map((el) => el.textContent)).toEqual(["In progress1", "Planned3", "Backlog1"]);
 
-    // Completed and Canceled start folded with their counts.
-    const completedBtn = screen.getByRole("button", { name: /Completed\s*1/ });
+    // Each Completed and Canceled status starts folded with its own count.
+    const acceptedBtn = screen.getByRole("button", { name: /Accepted\s*1/ });
     const canceledBtn = screen.getByRole("button", { name: /Canceled\s*1/ });
-    expect(completedBtn).toHaveAttribute("aria-expanded", "false");
+    expect(acceptedBtn).toHaveAttribute("aria-expanded", "false");
     expect(canceledBtn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Accepted task")).toBeNull();
 
-    // Expanding Completed reveals Accepted task in place.
-    await user.click(completedBtn);
-    expect(completedBtn).toHaveAttribute("aria-expanded", "true");
+    // Expanding Accepted reveals Accepted task in place without opening Canceled.
+    await user.click(acceptedBtn);
+    expect(acceptedBtn).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Accepted task")).toBeVisible();
+    expect(canceledBtn).toHaveAttribute("aria-expanded", "false");
 
     // Pending number renders muted placeholder `PAY-...` with accessible label.
     const pendingEl = screen.getByLabelText("Number pending");
@@ -325,7 +329,7 @@ describe("TaskListView", () => {
     expect(screen.getByText("Dec 15")).toBeVisible();
     expect(screen.queryByText("Dec 30")).toBeNull();
 
-    // Within Unstarted, priority sorts Urgent -> High -> Low.
+    // Within Planned, priority sorts Urgent -> High -> Low.
     const rowTitles = screen.getAllByRole("link").map((link) => link.textContent?.trim());
     expect(rowTitles.indexOf("Planned urgent")).toBeLessThan(
       rowTitles.indexOf("Pending local task"),
@@ -364,11 +368,11 @@ describe("TaskListView", () => {
     expect(
       screen.getByText("No open Tasks match these filters. These are completed or canceled."),
     ).toBeVisible();
-    const completed = screen.getByRole("button", { name: /Completed\s*1/ });
-    expect(completed).toHaveAttribute("aria-expanded", "true");
+    const accepted = screen.getByRole("button", { name: /Accepted\s*1/ });
+    expect(accepted).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Canceled\s*1/ })).toBeNull();
-    await user.click(completed);
+    await user.click(accepted);
     expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
   });
 
@@ -426,6 +430,52 @@ describe("TaskListView", () => {
     await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
+  });
+
+  it("filters by a Status category or one status and names the applied chip", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({
+          id: "progress",
+          title: "In progress task",
+          statusId: "status_in_progress",
+        }),
+        makeTask({ id: "planned", title: "Planned task", statusId: "status_planned" }),
+        makeTask({ id: "review", title: "In review task", statusId: "status_in_review" }),
+        makeTask({
+          id: "accepted",
+          title: "Accepted task",
+          statusId: "status_accepted",
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Status" }));
+    let dialog = within(await screen.findByRole("dialog", { name: "Filter by status" }));
+    expect(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" })).toBeVisible();
+    await user.click(dialog.getByRole("option", { name: "In progress, 1 Tasks" }));
+    expect(screen.getByText("In progress task")).toBeVisible();
+    expect(screen.queryByText("Planned task")).toBeNull();
+    expect(screen.getByRole("button", { name: "Status In progress" })).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Filter by status" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Status In progress" }));
+    dialog = within(await screen.findByRole("dialog", { name: "Filter by status" }));
+    await user.click(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" }));
+    expect(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Status Started" })).toBeVisible();
+    expect(screen.getByText("In review task")).toBeVisible();
+    expect(screen.queryByText("Planned task")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear the Status filter" }));
+    expect(screen.getByText("Planned task")).toBeVisible();
   });
 
   it("groups repeated Tasks by label and counts hidden closed Tasks once", async () => {
@@ -512,7 +562,9 @@ describe("TaskListView", () => {
     const move = screen.getByRole("button", { name: "Move Improve error to another label column" });
     move.focus();
     await user.keyboard("{Enter}");
-    const swap = screen.getByRole("menuitem", { name: "Swap Bug for Copy" });
+    screen.getByRole("menuitem", { name: "Move to…" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const swap = await screen.findByRole("menuitem", { name: "Copy" });
     swap.focus();
     await user.keyboard("{Enter}");
     expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["copy"]);
@@ -542,6 +594,71 @@ describe("TaskListView", () => {
     expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
     expect(canceled).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: /Canceled task/ })).toBeNull();
+  });
+
+  it("keeps same-group sub-tasks nested and different-group sub-tasks reachable", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "parent", title: "Parent Task", priority: "high", manualOrderKey: "xV" }),
+        makeTask({
+          id: "child",
+          title: "Same group child",
+          priority: "high",
+          parentTaskId: "parent",
+          subTaskOrderKey: "aV",
+          manualOrderKey: "aV",
+        }),
+        makeTask({
+          id: "other",
+          title: "Different group child",
+          priority: "low",
+          parentTaskId: "parent",
+          subTaskOrderKey: "bV",
+          manualOrderKey: "bV",
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Priority$/ }));
+    expect(screen.getByRole("link", { name: /Same group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Collapse Parent Task" }));
+    expect(screen.queryByRole("link", { name: /Same group child/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Different group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Expand Parent Task" }));
+    expect(screen.getByRole("link", { name: /Same group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("restores focus to a surviving label card after a keyboard removal", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("safari", "Safari")],
+      tasks: [
+        makeTask({ id: "t-1", title: "Multiple labels", labelIds: ["bug", "safari"] }),
+        makeTask({ id: "none", title: "No label" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    const safari = within(screen.getByRole("region", { name: "Safari" })).getByRole("link", {
+      name: /Multiple labels/,
+    });
+    safari.focus();
+    await user.keyboard(" {ArrowRight}{Enter}");
+    const survivor = within(screen.getByRole("region", { name: "Bug" })).getByRole("link", {
+      name: /Multiple labels/,
+    });
+    await waitFor(() => expect(survivor).toHaveFocus());
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["bug"]);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
   });
 
   it("supports keyboard S/P/A/Shift+D edits, Undo toast, and Cmd+Z revert without spinners", async () => {

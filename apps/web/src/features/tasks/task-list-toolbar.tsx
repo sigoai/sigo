@@ -5,12 +5,13 @@ import {
   type SubTaskDisplayMode,
   type TaskListFilters,
   type TaskListScope,
+  type TaskOrdering,
   type TaskPriority,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Check, Columns3, List, ListFilter } from "lucide-react";
-import { useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import {
   cn,
@@ -24,12 +25,13 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
+import type { useTaskGrouping } from "./task-display-preferences.ts";
 import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
-import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
-import { type TaskGrouping } from "./task-label-grouping.ts";
 import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
+import { TaskStatusFilterButton } from "./task-status-filter.tsx";
 
 export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
@@ -42,14 +44,13 @@ export interface TaskListToolbarProps {
   readonly filters: TaskListFilters;
   readonly onFiltersChange: (filters: TaskListFilters) => void;
   readonly statuses: readonly TaskStatusRow[];
+  readonly statusCounts?: ReadonlyMap<string, number> | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
-  readonly grouping: TaskGrouping;
-  readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
-  readonly showCompleted?: boolean | undefined;
-  readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
-  readonly onGroupingChange: (grouping: TaskGrouping) => void;
+  readonly groupingPreferences: ReturnType<typeof useTaskGrouping>;
+  readonly ordering: TaskOrdering;
+  readonly onOrderingChange: (ordering: TaskOrdering) => void;
   readonly isProjectList: boolean;
   readonly layout: TaskLayout;
   readonly subTasks: SubTaskDisplayMode;
@@ -65,14 +66,13 @@ export function TaskListToolbar({
   filters,
   onFiltersChange,
   statuses,
+  statusCounts,
   members,
   openCount,
   projects,
-  grouping,
-  labelGroups,
-  showCompleted,
-  onShowCompletedChange,
-  onGroupingChange,
+  groupingPreferences,
+  ordering,
+  onOrderingChange,
   isProjectList,
   layout,
   subTasks,
@@ -80,15 +80,22 @@ export function TaskListToolbar({
   onLayoutChange,
   labelFilter,
 }: TaskListToolbarProps) {
+  const {
+    grouping,
+    swimlanes,
+    groupByLabel,
+    availableLabelGroups,
+    showCompleted,
+    showEmptyColumns,
+    saveGrouping,
+  } = groupingPreferences;
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [statusOpen, setStatusOpen] = useState(false);
   const ownerNames = (filters.ownerIds ?? []).map((id) =>
     id === null
       ? "Unassigned"
       : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
-  );
-  const statusNames = (filters.statusIds ?? []).map(
-    (id) => statuses.find((status) => status.id === id)?.name ?? id,
   );
   const priorityNames = (filters.priorities ?? []).map(
     (priority) => TASK_PRIORITY_LABELS[priority],
@@ -139,35 +146,6 @@ export function TaskListToolbar({
                   {member.name}
                   {member.you ? " (you)" : ""}
                 </span>
-                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-              </DropdownMenuItem>
-            );
-          })}
-        </>
-      ),
-    },
-    {
-      name: "Status",
-      summary: statusNames.join(", "),
-      clear: () => onFiltersChange({ ...filters, statusIds: undefined }),
-      items: (
-        <>
-          {statuses.map((status) => {
-            const selected = filters.statusIds?.includes(status.id) ?? false;
-            return (
-              <DropdownMenuItem
-                key={status.id}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  onFiltersChange({
-                    ...filters,
-                    statusIds: toggleInArray(filters.statusIds, status.id),
-                  });
-                }}
-                className="flex items-center gap-2"
-              >
-                <TaskStatusGlyph status={status} size="sm" />
-                <span className="flex-1 truncate">{status.name}</span>
                 {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>
             );
@@ -248,6 +226,16 @@ export function TaskListToolbar({
       ),
     });
   }
+  const statusFilter = {
+    statuses,
+    counts: statusCounts ?? new Map<string, number>(),
+    value: filters.statusIds,
+    open: statusOpen,
+    onOpenChange: setStatusOpen,
+    onChange: (statusIds: readonly string[] | undefined) =>
+      onFiltersChange({ ...filters, statusIds }),
+    onClear: () => onFiltersChange({ ...filters, statusIds: undefined }),
+  };
 
   return (
     <div className="@container">
@@ -275,7 +263,10 @@ export function TaskListToolbar({
         )}
         <div className="flex min-w-0 items-center gap-1.5">
           {choices.map((choice) => (
-            <TaskFilterButton key={choice.name} choice={choice} />
+            <Fragment key={choice.name}>
+              <TaskFilterButton choice={choice} />
+              {choice.name === "Owner" && <TaskStatusFilterButton options={statusFilter} />}
+            </Fragment>
           ))}
           {labelFilter && (
             <TaskLabelFilterButton
@@ -311,14 +302,19 @@ export function TaskListToolbar({
             }}
           >
             {choices.map((choice) => (
-              <DropdownMenuSub key={choice.name}>
-                <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
-                    {choice.items}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
+              <Fragment key={choice.name}>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
+                  <DropdownMenuPortal>
+                    <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
+                      {choice.items}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuPortal>
+                </DropdownMenuSub>
+                {choice.name === "Owner" && (
+                  <DropdownMenuItem onSelect={() => setStatusOpen(true)}>Status</DropdownMenuItem>
+                )}
+              </Fragment>
             ))}
             {labelFilter && (
               <DropdownMenuItem
@@ -358,14 +354,23 @@ export function TaskListToolbar({
           ))}
         </div>
         <TaskDisplayMenu
-          grouping={grouping === "project" && layout === "kanban" ? "status" : grouping}
-          groups={labelGroups}
-          showProject={
-            !isProjectList && layout === "list" && (projects.length > 0 || grouping === "project")
+          ordering={ordering}
+          onOrderingChange={onOrderingChange}
+          grouping={grouping}
+          swimlanes={swimlanes}
+          onSwimlanesChange={(next) => saveGrouping({ swimlanes: next })}
+          layout={layout}
+          showEmptyColumns={showEmptyColumns}
+          onShowEmptyColumnsChange={(next) => saveGrouping({ showEmptyColumns: next })}
+          groups={availableLabelGroups}
+          showProject={!isProjectList || layout === "kanban"}
+          showCompleted={
+            groupByLabel || (layout === "kanban" && swimlanes === "label")
+              ? showCompleted
+              : undefined
           }
-          showCompleted={showCompleted}
-          onShowCompletedChange={onShowCompletedChange}
-          onGroupingChange={onGroupingChange}
+          onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
+          onGroupingChange={(next) => saveGrouping({ grouping: next })}
           subTasks={subTasks}
           onSubTasksChange={onSubTasksChange}
         />

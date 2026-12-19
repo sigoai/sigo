@@ -6,7 +6,10 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, test } from "vitest";
+import { afterEach, test, vi } from "vitest";
+
+// Every case spawns Node (and `cargo metadata` for the repository test), which can take >5s under CI load.
+vi.setConfig({ testTimeout: 60_000 });
 
 const GUARD = fileURLToPath(new URL("rust-invariants.mjs", import.meta.url));
 const FORBID = "#![forbid(unsafe_code)]\n";

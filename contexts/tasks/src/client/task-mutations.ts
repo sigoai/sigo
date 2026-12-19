@@ -7,7 +7,7 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
   CREATE_TASK_MUTATION,
-  DEFAULT_NEW_TASK_STATUS_ID,
+  DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
@@ -16,9 +16,12 @@ import {
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
   deleteTaskResultSchema,
+  findTaskStatusByRole,
   moveTaskResultSchema,
   orderTaskInsertion,
+  leadingManualTaskKey,
   previewTaskMove,
+  resolveTaskStatus,
   taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
@@ -70,10 +73,12 @@ export function createTaskOptimistically(
   const mutationId = input.mutationId ?? uuidv7(now);
   const trimmedTitle = input.title.trim();
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
+  const statusRows = statuses.list();
   const statusId =
     input.statusId ??
-    statuses.list().find((status) => status.isDefault)?.id ??
-    DEFAULT_NEW_TASK_STATUS_ID;
+    findTaskStatusByRole(statusRows, "new_task")?.id ??
+    findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ??
+    "";
   const priority = input.priority ?? "none";
   const ownerId = input.ownerId ?? null;
   const dueDate = input.dueDate ?? null;
@@ -82,7 +87,7 @@ export function createTaskOptimistically(
   const parent = parentTaskId === null ? undefined : collection.get(parentTaskId);
   const projectId = parentTaskId === null ? (input.projectId ?? null) : (parent?.projectId ?? null);
 
-  const sortKey =
+  const subTaskOrderKey =
     parentTaskId === null
       ? null
       : (orderTaskInsertion(
@@ -106,7 +111,10 @@ export function createTaskOptimistically(
     descriptionSource: "client",
     projectId,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
+    manualOrderKey: leadingManualTaskKey(
+      collection.list().filter((task) => task.deletedAt === null),
+    ),
     labelIds: [...previewTaskLabelIds(session, [], { addLabelIds: input.labelIds })],
     createdBy: input.actorAccountId ?? "",
     createdAt: now,
@@ -149,7 +157,8 @@ export function createTaskOptimistically(
           op: "upsert",
           item: optimisticTask,
         },
-        ...(statuses.get(statusId)?.category === "started"
+        ...(resolveTaskStatus(statusId, new Map(statusRows.map((status) => [status.id, status])))
+          ?.category === "started"
           ? optimisticProjectAutoStart(session, projectId, now)
           : []),
       ],
@@ -180,11 +189,11 @@ export interface UpdateTaskOptimisticallyHandle {
   readonly confirmed: Promise<TaskRow>;
 }
 
-function optimisticProjectMoves(
+export function optimisticProjectMoves(
   tasks: readonly TaskRow[],
   rootId: string,
   projectId: string | null,
-) {
+): WorkspaceOptimisticOp[] {
   const childrenByParent = new Map<string, TaskRow[]>();
   for (const task of tasks) {
     if (task.parentTaskId === null) continue;
@@ -249,10 +258,12 @@ export function updateTaskOptimistically(
   let projectId = current?.projectId ?? null;
   if (current?.parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
+  const statusById = new Map(statuses.list().map((status) => [status.id, status]));
   const startsTask =
     input.statusId !== undefined &&
-    statuses.get(input.statusId)?.category === "started" &&
-    (current && statuses.get(current.statusId)?.category) !== "started";
+    resolveTaskStatus(input.statusId, statusById)?.category === "started" &&
+    (current === undefined ||
+      resolveTaskStatus(current.statusId, statusById)?.category !== "started");
   const optimistic: WorkspaceOptimisticOp[] | undefined = current
     ? [
         {

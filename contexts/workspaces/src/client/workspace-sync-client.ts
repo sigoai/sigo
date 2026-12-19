@@ -8,6 +8,7 @@ import { workspaceRoleSchema } from "../contract.ts";
 import {
   LEGACY_TASK_MOVE_MESSAGE,
   WORKSPACE_REPLICA_SCHEMA_VERSION,
+  upgradeCachedWorkspacePatch,
   upgradeCachedWorkspaceRow,
   upgradeWorkspaceOutboxMutation,
 } from "../contract/replica-upgrade.ts";
@@ -90,6 +91,7 @@ export function openWorkspaceSyncSession(
     upgradeReplica: {
       version: WORKSPACE_REPLICA_SCHEMA_VERSION,
       upgradeRow: upgradeCachedWorkspaceRow,
+      upgradePatch: upgradeCachedWorkspacePatch,
       upgradeMutation: upgradeWorkspaceOutboxMutation,
       rejectedMutationReason: LEGACY_TASK_MOVE_MESSAGE,
     },

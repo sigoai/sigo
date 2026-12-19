@@ -14,8 +14,8 @@ import { z } from "zod";
 /** `workspaces` value that opens the view without naming a Workspace. */
 export const WORKSPACES_OPEN = "open";
 
-/** Workspace settings pages that can be opened; Statuses arrive with later tickets. */
-export const WORKSPACE_SETTINGS_PAGES = ["general", "members", "labels"] as const;
+/** Workspace settings pages that can be opened, including Statuses. */
+export const WORKSPACE_SETTINGS_PAGES = ["general", "members", "statuses", "labels"] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
 function withoutWorkspaceContent(previous: Record<string, unknown>): Record<string, unknown> {
@@ -23,6 +23,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     workspaceSettings: _workspaceSettings,
     task: _task,
     taskLabel: _taskLabel,
+    taskStatus: _taskStatus,
     document: _document,
     design: _design,
     project: _project,
@@ -47,6 +48,7 @@ export const workspaceBrowserSearchSchema = z.object({
   workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: workspaceSearchId,
   taskLabel: z.string().min(1).max(64).optional().catch(undefined),
+  taskStatus: z.string().min(1).max(64).optional().catch(undefined),
   document: workspaceSearchId,
   project: workspaceSearchId,
   sharedExplainer: z.uuid().optional().catch(undefined),
@@ -96,6 +98,29 @@ export function clearWorkspaceLabelTasksLink() {
   } as const;
 }
 
+/** Opens All tasks with one status applied, clearing the previous Workspace view. */
+export function workspaceStatusTasksLink(workspaceId: string, statusId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      taskStatus: statusId,
+    }),
+  } as const;
+}
+
+export function clearStatusTasksLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => {
+      const { taskStatus: _taskStatus, ...rest } = previous;
+      return rest;
+    },
+    replace: true,
+  } as const;
+}
+
 /** Opens Workspace settings on `page` for the Workspace the view shows. */
 export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
   return {
@@ -137,6 +162,10 @@ export function taskLink(workspaceId: string, taskKey: string) {
       ...(previous.workspaces === workspaceId &&
         typeof previous.taskLabel === "string" && {
           taskLabel: previous.taskLabel,
+        }),
+      ...(previous.workspaces === workspaceId &&
+        typeof previous.taskStatus === "string" && {
+          taskStatus: previous.taskStatus,
         }),
     }),
   } as const;

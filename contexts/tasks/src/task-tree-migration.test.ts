@@ -2,7 +2,14 @@ import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store"
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it } from "vitest";
 
-import { RESTORE_TASK_MUTATION } from "./contract.ts";
+import {
+  CREATE_MANY_TASKS_MUTATION,
+  CREATE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
+  createTaskResultSchema,
+  moveTaskResultSchema,
+} from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
 
@@ -41,15 +48,15 @@ it("upgrades nested Tasks with deleted ancestors, preserving Project and sibling
 
     expect(
       store.get(`
-      SELECT parent_task_id, sort_key, project_id FROM tasks WHERE id = 'promoted'
+      SELECT parent_task_id, sub_task_order_key, project_id FROM tasks WHERE id = 'promoted'
     `),
-    ).toEqual({ parent_task_id: null, sort_key: null, project_id: "project" });
+    ).toEqual({ parent_task_id: null, sub_task_order_key: null, project_id: "project" });
     expect(store.get("SELECT delete_root_id FROM tasks WHERE id = 'removed'")).toEqual({
       delete_root_id: "removed",
     });
     expect(
       store.all(`
-      SELECT id FROM tasks WHERE parent_task_id = 'promoted' ORDER BY sort_key
+      SELECT id FROM tasks WHERE parent_task_id = 'promoted' ORDER BY sub_task_order_key
     `),
     ).toEqual([{ id: "first" }, { id: "second" }]);
     expect(store.get("SELECT body FROM task_comments WHERE id = 'comment'")).toEqual({
@@ -70,6 +77,91 @@ it("upgrades nested Tasks with deleted ancestors, preserving Project and sibling
     expect(store.get("SELECT delete_root_id FROM tasks WHERE id = 'removed'")).toEqual({
       delete_root_id: null,
     });
+  } finally {
+    store.close();
+  }
+});
+
+it("preserves persisted Sub-task order, deltas and undo receipts across the v25 field rename", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const openKernel = () =>
+      new WorkspaceStoreKernel({
+        store,
+        now: () => 10,
+        modules: [createTasksWorkspaceModule()],
+      });
+    let kernel = openKernel();
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "ada", role: "owner", name: "Ada" }],
+    });
+    const mutate = (mutationId: string, type: string, payload: unknown) =>
+      kernel.executeMutation({ accountId: "ada", mutationId, type, payload });
+    await mutate("root", CREATE_TASK_MUTATION, { id: "root", title: "Root" });
+    const first = createTaskResultSchema.parse(
+      (
+        await mutate("first", CREATE_TASK_MUTATION, {
+          id: "first",
+          title: "First",
+          parentTaskId: "root",
+        })
+      ).result,
+    ).task;
+    const second = createTaskResultSchema.parse(
+      (
+        await mutate("second", CREATE_TASK_MUTATION, {
+          id: "second",
+          title: "Second",
+          parentTaskId: "root",
+        })
+      ).result,
+    ).task;
+    const moveInput = { ids: ["second"], parentTaskId: "root", beforeTaskId: "first" };
+    const moved = await mutate("move", MOVE_TASK_MUTATION, moveInput);
+    const batch = await mutate("batch", CREATE_MANY_TASKS_MUTATION, {
+      tasks: [{ id: "batch-child", title: "Batch child", parentTaskId: "root" }],
+    });
+    const before = await kernel.pull({ accountId: "ada", sinceSeq: 0 });
+
+    // Recreate the v25 storage representation of these public operations.
+    store.run("ALTER TABLE tasks RENAME COLUMN sub_task_order_key TO sort_key");
+    store.run("DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version = 26");
+    for (const [table, column] of [
+      ["task_move_operations", "positions_json"],
+      ["task_create_batches", "result_json"],
+      ["ws_changes", "payload"],
+      ["ws_mutations", "result_json"],
+      ["ws_mutations", "changes_json"],
+    ]) {
+      store.run(
+        `UPDATE ${table} SET ${column} = replace(${column}, '"subTaskOrderKey"', '"sortKey"')`,
+      );
+    }
+    kernel = openKernel();
+    expect(await kernel.pull({ accountId: "ada", sinceSeq: 0 })).toEqual(before);
+    expect(await kernel.pull({ accountId: "ada", sinceSeq: moved.seq - 1 })).toMatchObject({
+      mode: "delta",
+      changes: expect.arrayContaining(moved.changes),
+    });
+    expect(await mutate("move", MOVE_TASK_MUTATION, moveInput)).toMatchObject({
+      deduplicated: true,
+      result: moved.result,
+      changes: moved.changes,
+    });
+    const restored = await mutate("undo-move", MOVE_TASK_MUTATION, { undoOperationId: "move" });
+    expect(moveTaskResultSchema.parse(restored.result).tasks).toMatchObject([
+      { id: "second", subTaskOrderKey: second.subTaskOrderKey },
+    ]);
+    expect(first.subTaskOrderKey).not.toBeNull();
+    expect(
+      await mutate("undo-batch", CREATE_MANY_TASKS_MUTATION, {
+        undoOperationId: batch.mutationId,
+      }),
+    ).toMatchObject({ result: { deletedTaskIds: ["batch-child"] } });
   } finally {
     store.close();
   }

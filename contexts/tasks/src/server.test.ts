@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   CREATE_TASK_MUTATION,
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
@@ -162,7 +161,7 @@ describe("Task SQLite v3 upgrade", () => {
         const migrated = store.all("SELECT * FROM tasks");
         expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
         expect(migrated).toMatchObject([
-          { sort_key: null, delete_root_id: null, position_operation_id: null },
+          { sub_task_order_key: null, delete_root_id: null, position_operation_id: null },
         ]);
         const objects = listSchemaObjects(store).map(({ name }) => name);
         expect(objects).toEqual(
@@ -241,12 +240,13 @@ describe("createTasksWorkspaceModule", () => {
         payload: { id: "task-1", title: "Wire WorkspaceStore" },
       });
       const parsed1 = createTaskResultSchema.parse(created1.result);
+      const newTaskStatusId = statuses.find((status) => status.roles.includes("new_task"))?.id;
+      expect(parsed1.task.statusId).toBe(newTaskStatusId);
       expect(parsed1.task).toMatchObject({
         id: "task-1",
         number: 1,
         identifier: formatTaskIdentifier("PAY", 1),
         title: "Wire WorkspaceStore",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
         priority: "none",
         ownerId: null,
         dueDate: null,
@@ -254,7 +254,7 @@ describe("createTasksWorkspaceModule", () => {
         descriptionSource: "client",
         projectId: null,
         parentTaskId: null,
-        sortKey: null,
+        subTaskOrderKey: null,
         createdBy: "owner-1",
         deletedAt: null,
         deletedBy: null,

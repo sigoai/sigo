@@ -87,6 +87,7 @@ export const GALLERY_ENTRIES = [
   { id: "spinner", title: "Spinner" },
   { id: "split-sidebar", title: "SplitSidebar" },
   { id: "status-badge", title: "StatusDot / StatusLabel" },
+  { id: "status-picker", title: "StatusPicker" },
   { id: "switch", title: "Switch" },
   { id: "tabs", title: "Tabs" },
   { id: "task-list-views", title: "Task List Views" },

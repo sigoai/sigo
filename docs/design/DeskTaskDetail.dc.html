@@ -583,7 +583,7 @@ body{margin:0}
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start">
               <!-- A value someone can change is a button that opens its editor; one they cannot change is plain text: every value for a Guest, a Project that follows the parent, and Execution -->
               <sc-if value="{{p.isButton}}" hint-placeholder-val="{{ true }}">
-              <button type="button" aria-haspopup="{{p.popup}}" aria-label="{{p.aria}}" style="max-width: 100%; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: var(--radius-inner); border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 20px; text-align: left">
+              <button type="button" aria-haspopup="{{p.popup}}" aria-expanded="{{p.open}}" aria-label="{{p.aria}}" style="max-width: 100%; box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: var(--radius-inner); border: 0; background: {{p.bg}}; color: inherit; font: inherit; font-size: 13px; line-height: 20px; text-align: left">
                 <span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center">
                   <sc-if value="{{p.isGlyph}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="{{p.g.ring}}"></circle><circle cx="8" cy="8" r="3.1" fill="none" stroke-width="6.2" transform="rotate(-90 8 8)" style="{{p.g.pie}}"></circle><path d="{{p.g.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="{{p.g.check}}"></path></svg></sc-if>
                   <sc-if value="{{p.isPriority}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="2" y="9" width="3" height="5" rx="1" fill="currentColor"></rect><rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"></rect><rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor"></rect></svg></sc-if>
@@ -747,6 +747,11 @@ body{margin:0}
     <div style="{{pickerPlace}}"><dc-import name="LabelPicker" theme="{{theme}}" state="open" labels="Bug,Safari" toggled="Checkout" suggested="Checkout,Accessibility" placed="true" hint-size="320px,466px"></dc-import></div>
   </sc-if>
 
+  <!-- Status menu (decision 0154): statuses by category under quiet headings, type to filter, and what the highlighted status is for under the list -->
+  <sc-if value="{{statusMenu}}" hint-placeholder-val="{{ false }}">
+    <div style="{{statusPlace}}"><dc-import name="StatusPicker" theme="{{theme}}" state="menu" placed="true" hint-size="300px,572px"></dc-import></div>
+  </sc-if>
+
   <!-- More actions menu (decision 0072), with the Mark as submenu open to the left; items show their shortcuts -->
   <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
     <div role="menu" aria-label="More actions" style="position: absolute; top: 46px; right: 20px; width: 248px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
@@ -783,7 +788,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest","history","slash","uploading","project","project-menu","sub-task","sub-tasks","hide-completed","progress-tip","all-canceled","direct-done","all-done","composer","composer-first","paste-preview","paste-limit","paste-created","drag-order","drag-nest","closed","canceled","closed-limit","completed-all","sub-task-deleted","undo-conflict","convert","converted","convert-conflict","guest-sub-tasks","siblings","deep","parent-picker","moved-project","deleted-with-parent","deleted-no-restore","offline-top-level","offline-no-project","labels","guest-labels","label-picker","labels-changed","labels-undo-refused","label-not-added","agent-labels"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["planned","blocked","running","parent","failed","reviewer","teammate","changes","accepted","offline","menu","deleted","co-editing","owner-cleared","guest","history","slash","uploading","project","project-menu","sub-task","sub-tasks","hide-completed","progress-tip","all-canceled","direct-done","all-done","composer","composer-first","paste-preview","paste-limit","paste-created","drag-order","drag-nest","closed","canceled","closed-limit","completed-all","sub-task-deleted","undo-conflict","convert","converted","convert-conflict","guest-sub-tasks","siblings","deep","parent-picker","moved-project","deleted-with-parent","deleted-no-restore","offline-top-level","offline-no-project","labels","guest-labels","label-picker","labels-changed","labels-undo-refused","label-not-added","agent-labels","status-menu"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -797,7 +802,7 @@ class Component extends DCLogic {
     const subTask = state === 'sub-task';
     const hasProject = state === 'project' || projectMenu || subTask;
     const menuOpen = state === 'menu' || projectMenu;
-    const LABEL_STATES = ['labels', 'guest-labels', 'label-picker', 'labels-changed', 'labels-undo-refused', 'label-not-added', 'agent-labels'];
+    const LABEL_STATES = ['labels', 'guest-labels', 'label-picker', 'labels-changed', 'labels-undo-refused', 'label-not-added', 'agent-labels', 'status-menu'];
     // Sub-task states (decision 0145) open one of these pages; every other state stays on PAY-41
     const PAGE_OF = {
       'sub-tasks': 40, 'hide-completed': 40, 'progress-tip': 40, 'direct-done': 40, 'all-done': 40, composer: 40, 'drag-order': 40, 'drag-nest': 40,
@@ -824,6 +829,8 @@ class Component extends DCLogic {
     const ownerCleared = state === 'owner-cleared';
     const guest = state === 'guest' || state === 'guest-sub-tasks' || state === 'guest-labels';
     const labelPicker = state === 'label-picker';
+    // S, or a click on Status: the shared status menu beside the property column (decision 0154)
+    const statusMenu = state === 'status-menu';
 
     // Halftone Bot avatar (decision 0052), same generator as DeskShell; Ada is Leen's Bot and uses seed 5, tone 5 (ADR-0033: Bots belong to people)
     const botDots = (() => {
@@ -841,17 +848,21 @@ class Component extends DCLogic {
       return out.join(' ');
     })();
 
-    // Status glyphs by category (decision 0071): dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed
+    // Status glyphs (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the status sets the color.
+    // The Payments statuses of StatusPicker and DeskWorkspaceStatuses; in Started the pie grows with the position, from a quarter to three quarters
     const PIE = 19.48; // circumference of the r=3.1 pie stroke
     const glyphOf = (status) => {
       const c = {
-        'Backlog': ['var(--fg-subtle)', 0, 'backlog'],
-        'Planned': ['var(--fg-subtle)', 0, ''],
-        'In progress': ['var(--status-active)', 0.5, ''],
-        'In review': ['var(--accent)', 0.75, ''],
-        'Changes requested': ['var(--status-attention)', 0.5, ''],
-        'Accepted': ['var(--status-done)', 1, 'done'],
-        'Canceled': ['var(--fg-subtle)', 1, 'canceled']
+        'Backlog': ['var(--label-gray)', 0, 'backlog'],
+        'Planned': ['var(--label-gray)', 0, ''],
+        'Next up': ['var(--label-teal)', 0, ''],
+        'In progress': ['var(--label-yellow)', 0.25, ''],
+        'In review': ['var(--label-blue)', 0.42, ''],
+        'Changes requested': ['var(--label-red)', 0.58, ''],
+        'Staging': ['var(--label-violet)', 0.75, ''],
+        'Accepted': ['var(--label-green)', 1, 'done'],
+        'Canceled': ['var(--label-gray)', 1, 'canceled'],
+        'Duplicate': ['var(--label-gray)', 1, 'canceled']
       }[status];
       const done = c[2] === 'done' || c[2] === 'canceled';
       return {
@@ -895,7 +906,7 @@ class Component extends DCLogic {
     const n50 = node(50, 'Reproduce in Safari 17 with a WebKit trace', 'Accepted', 'Leen', { isBot: state === 'parent' });
     const n52 = node(52, 'Add a VoiceOver label with the price', unlessDone(directDone ? 'In progress' : 'Planned'), 'You', { high: false });
     const n41 = node(41, 'Fix Safari pay click', unlessDone(directDone ? 'Accepted' : 'In review'), 'Mei', { kids: [n50, n51, n52], due: 'Dec 12' });
-    const n45 = node(45, 'Safari 16 Apple Pay sheet fallback', unlessDone(directDone ? 'Accepted' : 'Planned'), 'Mei', { high: false });
+    const n45 = node(45, 'Safari 16 Apple Pay sheet fallback', unlessDone(directDone ? 'Accepted' : 'Next up'), 'Mei', { high: false });
     const converted = ['converted', 'convert-conflict'].includes(state) ? [
       node(53, 'Show the card form when Apple Pay is missing', 'Planned', 'Mei', { fresh: state === 'convert-conflict' }),
       node(54, 'Keep the cart when the pay window is closed', 'Planned', 'Mei', { fresh: state === 'convert-conflict' }),
@@ -909,7 +920,7 @@ class Component extends DCLogic {
       ...(state === 'composer' ? [node(0, 'Warn when the pay window is blocked', 'Planned', 'Mei', { pending: true })] : []),
       ...converted
     ] });
-    const n43 = node(43, 'Move invoices to the new PDF renderer', 'In progress', 'Mei', { kids: state === 'all-canceled' ? [
+    const n43 = node(43, 'Move invoices to the new PDF renderer', 'Staging', 'Mei', { kids: state === 'all-canceled' ? [
       node(62, 'Try the headless browser renderer', 'Canceled', 'Mei'), node(63, 'Keep both renderers behind a switch', 'Canceled', '')
     ] : state === 'paste-created' ? [
       node(64, 'Port the invoice template', 'Planned', '', { kids: [node(65, 'Line items and taxes', 'Planned', ''), node(66, 'Refund notes', 'Planned', '')] }),
@@ -930,7 +941,7 @@ class Component extends DCLogic {
     const ringOf = (done, started, total) => ({ text: done + '/' + total, label: 'Sub-tasks: ' + done + ' of ' + total + ' completed, ' + started + ' started',
       solid: 'stroke: var(--accent); stroke-dasharray: ' + (RING * done / total).toFixed(2) + ' ' + RING + ';' + (done ? '' : ' display: none;'),
       light: 'stroke: var(--accent); stroke-opacity: .4; stroke-dasharray: ' + (RING * (done + started) / total).toFixed(2) + ' ' + RING + ';' + (started ? '' : ' display: none;') });
-    const STARTED = ['In review', 'Changes requested', 'In progress'];
+    const STARTED = ['In progress', 'In review', 'Changes requested', 'Staging'];
     const progressOf = (n) => {
       if (state === 'closed-limit' && n.num === 45) return ringOf(88, 40, 600);
       const counted = n.kids.filter((k) => k.status !== 'Canceled');
@@ -965,7 +976,7 @@ class Component extends DCLogic {
     const withTree = page || state === 'parent';
     const subtasks = withTree && !isDeleted ? rowsOf(shown.kids, 0) : [];
     const progress = withTree ? progressOf(shown) : null;
-    const tip = ['Accepted', 'In review', 'In progress', 'Planned', 'Canceled'].map((name) => ({ name, n: shown.kids.filter((k) => k.status === name).length })).filter((r) => r.n)
+    const tip = ['Accepted', 'Staging', 'In review', 'In progress', 'Next up', 'Planned', 'Canceled'].map((name) => ({ name, n: shown.kids.filter((k) => k.status === name).length })).filter((r) => r.n)
       .map((r) => ({ name: r.name === 'Canceled' ? 'Canceled, not counted' : r.name, count: String(r.n), g: glyphOf(r.name),
         style: 'display: flex; align-items: center; gap: 8px;' + (r.name === 'Canceled' ? ' color: var(--fg-subtle);' : '') }));
     const ghost = { num: 'PAY-45', title: n45.title, g: glyphOf(n45.status),
@@ -980,7 +991,7 @@ class Component extends DCLogic {
     const folded = fold ? [n41, n51].map((n) => ({ num: key(n), title: n.title, g: glyphOf(n.status) })) : [];
     const siblings = n40.kids.map((n) => ({ num: key(n), title: n.title, g: glyphOf(n.status), isCurrent: n.num === 41, current: n.num === 41 ? 'page' : 'false',
       style: 'width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 13px; text-align: left; color: inherit; background: ' + (n.num === 41 ? 'var(--fill-selected)' : 'transparent') + ';' }));
-    const pickerRows = [[40, 'Safari checkout fixes', 'In progress', ''], [46, 'Apple Pay on web checkout', 'Planned', ''], [45, 'Safari 16 Apple Pay sheet fallback', 'Planned', 'Safari checkout fixes'], [39, 'Refund flow for partial captures', 'In progress', ''], [44, 'Reconcile failed payouts', 'Planned', ''], [48, 'Saved cards for returning customers', 'Backlog', '']]
+    const pickerRows = [[40, 'Safari checkout fixes', 'In progress', ''], [46, 'Apple Pay on web checkout', 'Next up', ''], [45, 'Safari 16 Apple Pay sheet fallback', 'Next up', 'Safari checkout fixes'], [39, 'Refund flow for partial captures', 'In progress', ''], [44, 'Reconcile failed payouts', 'Planned', ''], [48, 'Saved cards for returning customers', 'Backlog', '']]
       .map(([num, title, st, parent], i) => ({ num: 'PAY-' + num, title, parent, hasParent: !!parent, g: glyphOf(st), isCurrent: num === 40, selected: String(i === 1),
         style: 'height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row);' + (i === 1 ? ' background: var(--fill-selected);' : '') }));
 
@@ -1121,7 +1132,8 @@ class Component extends DCLogic {
     };
     const prop = (label, value, o) => { o = o || {};
       const isLabels = label === 'Labels', canEdit = !guest && !o.inheritedProject, editable = canEdit && !o.play;
-      return { label, value, isRow: !isLabels && !o.meta, isMeta: !!o.meta, isButton: !o.subOnly && editable, isText: !o.subOnly && !editable, popup: o.subOnly ? undefined : o.calendar || o.link ? 'dialog' : 'menu',
+      const open = label === 'Status' && statusMenu;
+      return { label, value, open: String(open), bg: open ? 'var(--fill-selected)' : 'transparent', isRow: !isLabels && !o.meta, isMeta: !!o.meta, isButton: !o.subOnly && editable, isText: !o.subOnly && !editable, popup: o.subOnly ? undefined : o.calendar || o.link ? 'dialog' : 'menu',
         isGlyph: !!o.glyph, g: o.glyph || glyphOf('Planned'), isPriority: !!o.priority, isCalendar: !!o.calendar, isPlay: !!o.play,
         isLabels, labels: o.labels || [], hasLabels: !!(o.labels || []).length, noLabels: !(o.labels || []).length, isPerson: !!o.person, isNobody: !!o.nobody, isBot: !!o.bot, letter: o.letter || '',
         botStyle: 'flex: none;' + (o.dim ? ' filter: saturate(0); opacity: .55;' : ''), isProject: !!o.project,
@@ -1249,6 +1261,7 @@ class Component extends DCLogic {
       isDeleted, showTask: !isDeleted, coEditing, editable: !guest,
       // Mei's selection is a 24% wash of her presence color (line-presence-1), the same color as her caret
       selectionStyle: coEditing ? 'border-radius: var(--radius-inner); background: color-mix(in srgb, var(--line-presence-1) 24%, transparent);' : '',
+      statusMenu, statusPlace: 'position: absolute; z-index: 12; width: 300px; ' + (narrow ? 'top: 208px; left: 344px;' : 'top: 104px; right: 308px;'),
       labelPicker, labelTip: state === 'labels' && !narrow,
       labelsBtn: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); color: var(--fg-muted); background: ' + (labelPicker ? 'var(--fill-selected)' : state === 'labels' ? 'var(--fill-hover)' : 'transparent') + ';',
       pickerPlace: 'position: absolute; z-index: 12; width: 320px; ' + (narrow ? 'top: 210px; left: 672px;' : 'top: 252px; right: 308px;'),

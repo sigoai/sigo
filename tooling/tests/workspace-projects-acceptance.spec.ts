@@ -159,7 +159,7 @@ async function verifyOfflineQueue(owner: Page, member: Page, fixture: ProjectAcc
 async function changeTaskStatus(page: Page, from: string, to: string) {
   await page.getByRole("link", { name: new RegExp(taskTitle) }).click();
   await page.getByRole("button", { name: `Status: ${from}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: to, exact: true }).click();
+  await page.getByRole("option", { name: to, exact: true }).click();
   await expect(page.getByRole("button", { name: `Status: ${to}`, exact: true })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
@@ -289,7 +289,7 @@ async function verifyDeletion(
   await scanProject(member.locator(projectDetails), "guest", info);
   await detailShots(member, platform, "guest");
   await projectTab(member, "Tasks 1").click();
-  await member.getByRole("button", { name: "Completed 1", exact: true }).click();
+  await member.getByRole("button", { name: "Accepted 1", exact: true }).click();
   await expect(member.getByRole("link", { name: new RegExp(taskTitle) })).toBeVisible();
   await expect(member.getByRole("button", { name: "New Task", exact: true })).toHaveCount(0);
   await projectTab(member, "Documents 1").click();

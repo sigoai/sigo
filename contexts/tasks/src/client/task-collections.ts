@@ -75,7 +75,8 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionSource,
     projectId,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
+    manualOrderKey,
     createdBy,
     createdAt,
     updatedAt,
@@ -99,7 +100,9 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     !isValidDescriptionSource(descriptionSource) ||
     !isNullableString(projectId) ||
     !isNullableString(parentTaskId) ||
-    !isNullableString(sortKey) ||
+    !isNullableString(subTaskOrderKey) ||
+    typeof manualOrderKey !== "string" ||
+    manualOrderKey.length === 0 ||
     !isTaskLabelIds(labelIds) ||
     typeof createdBy !== "string" ||
     typeof createdAt !== "number" ||
@@ -125,7 +128,8 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionSource,
     projectId,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
+    manualOrderKey,
     labelIds,
     createdBy,
     createdAt,

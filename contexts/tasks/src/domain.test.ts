@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   TASK_CATEGORY_LIST_ORDER,
   TASK_PRIORITIES,
@@ -18,17 +17,24 @@ import {
   compareTaskPriority,
   formatTaskBranchName,
   formatTaskEventSummary,
+  findTaskStatusByRole,
   formatTaskIdentifier,
   isStatusCategoryClosed,
   isValidIsoDate,
   parseTaskIdentifier,
   shouldShowDueDateInRow,
   taskRestoreDeadline,
+  taskStatusPieFraction,
   type TaskEvent,
+  type TaskStatusRow,
 } from "./contract.ts";
 
+function replaceStatus(status: TaskStatusRow, patch: Partial<TaskStatusRow>): TaskStatusRow {
+  return { ...status, ...patch };
+}
+
 describe("Task pure domain rules", () => {
-  it("defines 5 fixed status categories and 8 default statuses with Planned as default and 6 anchors", () => {
+  it("defines 5 fixed status categories and 8 default statuses with roles, colors, and New Task default", () => {
     expect(TASK_STATUS_CATEGORIES).toEqual([
       "backlog",
       "unstarted",
@@ -56,68 +62,144 @@ describe("Task pure domain rules", () => {
         id: s.id,
         name: s.name,
         category: s.category,
-        anchor: s.anchor,
-        isDefault: s.isDefault,
+        color: s.color,
+        roles: s.roles,
       })),
     ).toEqual([
       {
         id: "status_backlog",
         name: "Backlog",
         category: "backlog",
-        anchor: null,
-        isDefault: false,
+        color: "label-gray",
+        roles: [],
       },
       {
         id: "status_planned",
         name: "Planned",
         category: "unstarted",
-        anchor: null,
-        isDefault: true,
+        color: "label-gray",
+        roles: ["new_task"],
       },
       {
         id: "status_in_progress",
         name: "In progress",
         category: "started",
-        anchor: "in_progress",
-        isDefault: false,
+        color: "label-yellow",
+        roles: ["work_started"],
       },
       {
         id: "status_in_review",
         name: "In review",
         category: "started",
-        anchor: "in_review",
-        isDefault: false,
+        color: "label-blue",
+        roles: ["review_requested"],
       },
       {
         id: "status_changes_requested",
         name: "Changes requested",
         category: "started",
-        anchor: "changes_requested",
-        isDefault: false,
+        color: "label-red",
+        roles: ["changes_requested"],
       },
       {
         id: "status_accepted",
         name: "Accepted",
         category: "completed",
-        anchor: "accepted",
-        isDefault: false,
+        color: "label-green",
+        roles: ["accepted"],
       },
       {
         id: "status_canceled",
         name: "Canceled",
         category: "canceled",
-        anchor: "canceled",
-        isDefault: false,
+        color: "label-gray",
+        roles: ["canceled"],
       },
       {
         id: "status_duplicate",
         name: "Duplicate",
         category: "canceled",
-        anchor: "duplicate",
-        isDefault: false,
+        color: "label-gray",
+        roles: ["duplicate"],
       },
     ]);
-    expect(DEFAULT_NEW_TASK_STATUS_ID).toBe("status_planned");
+    expect(findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")).toMatchObject({
+      name: "Planned",
+      roles: ["new_task"],
+    });
+  });
+
+  it("finds automatic move targets by role after holders are replaced or renamed", () => {
+    const replacements: Readonly<
+      Record<"canceled" | "duplicate" | "accepted" | "new_task" | "work_started", string>
+    > = {
+      canceled: "status_stopped",
+      duplicate: "status_same_work",
+      accepted: "status_shipped",
+      new_task: "status_todo",
+      work_started: "status_doing",
+    };
+    const statuses: TaskStatusRow[] = DEFAULT_TASK_STATUSES.map((status) => {
+      if (status.roles.includes("new_task")) {
+        return replaceStatus(status, {
+          id: "status_todo",
+          name: "Todo",
+          nameKey: "todo",
+          color: "label-teal",
+        });
+      }
+      if (status.roles.includes("work_started")) {
+        return replaceStatus(status, { id: "status_doing", name: "Doing", nameKey: "doing" });
+      }
+      if (status.roles.includes("canceled")) {
+        return replaceStatus(status, {
+          id: "status_stopped",
+          name: "Stopped",
+          nameKey: "stopped",
+          color: "label-red",
+        });
+      }
+      if (status.roles.includes("duplicate")) {
+        return replaceStatus(status, {
+          id: "status_same_work",
+          name: "Same work",
+          nameKey: "same work",
+          color: "label-orange",
+        });
+      }
+      if (status.roles.includes("accepted")) {
+        return replaceStatus(status, { id: "status_shipped", name: "Done", nameKey: "done" });
+      }
+      return status;
+    });
+
+    for (const role of ["canceled", "duplicate", "accepted", "new_task", "work_started"] as const) {
+      const target = findTaskStatusByRole(statuses, role);
+      expect(target?.id).toBe(replacements[role]);
+    }
+    expect(findTaskStatusByRole(statuses, "accepted")?.name).toBe("Done");
+  });
+
+  it("steps Started status pie fractions evenly from one quarter to three quarters by position", () => {
+    const baseStarted = DEFAULT_TASK_STATUSES.find((status) => status.category === "started");
+    if (!baseStarted) throw new Error("Expected a default Started status");
+    const started: TaskStatusRow[] = [0, 1, 2, 3].map((position) =>
+      replaceStatus(baseStarted, {
+        id: `status_started_${String(position)}`,
+        name: `Started ${String(position)}`,
+        position,
+        roles: [],
+      }),
+    );
+    expect(started.map((status) => taskStatusPieFraction(status, started))).toEqual([
+      0.25,
+      0.25 + 0.5 / 3,
+      0.25 + 1 / 3,
+      0.75,
+    ]);
+    const first = started[0];
+    if (!first) throw new Error("Expected started statuses");
+    expect(taskStatusPieFraction(first, [first])).toBe(0.5);
   });
 
   it("orders priorities from urgent to none with canonical labels", () => {

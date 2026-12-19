@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { taskBatchIdsSchema } from "./task-disposition.ts";
-import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
+import {
+  taskIdSchema,
+  taskRowSchema,
+  taskStatusMoveNoticeSchema,
+  updateTaskInputSchema,
+} from "./tasks.ts";
 
 export const UNDO_TASK_BULK_MUTATION = "tasks.undoBulk";
 export const DELETE_MANY_TASKS_MUTATION = "tasks.deleteMany";
@@ -24,9 +29,11 @@ export const taskBulkInverseSchema: z.ZodObject<{
 export const taskBulkUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
   inverse: z.ZodArray<typeof taskBulkInverseSchema>;
+  statusMoves: z.ZodOptional<z.ZodArray<typeof taskStatusMoveNoticeSchema>>;
 }> = z.object({
   tasks: z.array(taskRowSchema),
   inverse: z.array(taskBulkInverseSchema),
+  statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
 });
 export const taskBulkDeleteInputSchema: z.ZodObject<
   { ids: typeof taskBatchIdsSchema },

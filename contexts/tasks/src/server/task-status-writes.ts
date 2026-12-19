@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { TaskBulkField } from "../contract/task-bulk.ts";
 
-const fieldWriteSchema: z.ZodObject<{
+export const fieldWriteSchema: z.ZodObject<{
   operationId: z.ZodString;
   actorAccountId: z.ZodString;
   actorName: z.ZodNullable<z.ZodString>;
@@ -15,12 +15,33 @@ const fieldWriteSchema: z.ZodObject<{
   previousValue: z.string().nullable(),
 });
 
+export type TaskField = TaskBulkField | "projectId";
+export type TaskFieldWrite = z.infer<typeof fieldWriteSchema>;
+
 export function recordTaskFieldWrite(
   ctx: WorkspaceMutationContext,
   taskId: string,
-  field: TaskBulkField,
+  field: TaskField,
   previousValue: string | null,
 ): void {
+  restoreTaskFieldWrite(ctx, taskId, field, {
+    operationId: ctx.mutationId,
+    actorAccountId: ctx.actorAccountId,
+    actorName: ctx.actorName,
+    previousValue,
+  });
+}
+
+export function restoreTaskFieldWrite(
+  ctx: WorkspaceMutationContext,
+  taskId: string,
+  field: TaskField,
+  write: TaskFieldWrite | null,
+): void {
+  if (write === null) {
+    ctx.tx.run("DELETE FROM task_field_writes WHERE task_id = ? AND field = ?", taskId, field);
+    return;
+  }
   ctx.tx.run(
     `INSERT INTO task_field_writes
        (task_id, field, operation_id, actor_account_id, actor_name, previous_value)
@@ -30,17 +51,17 @@ export function recordTaskFieldWrite(
        previous_value = excluded.previous_value`,
     taskId,
     field,
-    ctx.mutationId,
-    ctx.actorAccountId,
-    ctx.actorName,
-    previousValue,
+    write.operationId,
+    write.actorAccountId,
+    write.actorName,
+    write.previousValue,
   );
 }
 
 export function readTaskFieldWrite(
   ctx: WorkspaceMutationContext,
   taskId: string,
-  field: TaskBulkField,
+  field: TaskField,
 ): z.infer<typeof fieldWriteSchema> | null {
   const read = ctx.tx.get(
     `SELECT operation_id AS operationId, actor_account_id AS actorAccountId,

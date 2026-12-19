@@ -71,6 +71,7 @@ function SignedInHome({ service }: { service: URL }) {
             tab={search.tab}
             sharedExplainer={search.sharedExplainer}
             taskLabel={search.taskLabel}
+            taskStatus={search.taskStatus}
           />
         </BrowserShell>
       </BrowserAccountServiceContext>

@@ -197,7 +197,7 @@ export function handleRestoreTask(
 
   if (recovery) {
     ctx.tx.run(
-      "UPDATE tasks SET parent_task_id = NULL, sort_key = NULL, project_id = ? WHERE id = ?",
+      "UPDATE tasks SET parent_task_id = NULL, sub_task_order_key = NULL, project_id = ? WHERE id = ?",
       recovery.projectId,
       root.id,
     );
@@ -219,7 +219,7 @@ export function handleRestoreTask(
       deleted_at: null,
       deleted_by: null,
       updated_at: ctx.now,
-      ...(recovery && { parent_task_id: null, sort_key: null }),
+      ...(recovery && { parent_task_id: null, sub_task_order_key: null }),
     },
     ctx.workspaceKey,
     projectId,

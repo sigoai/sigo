@@ -5,12 +5,13 @@ use serde_json::Value;
 
 use crate::mutations::{OutboxEntry, TaskFilters};
 use crate::sort_key::{
-    MoveTaskPositionInput, order_task_insertion, preview_task_move, task_siblings,
+    MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
+    task_siblings,
 };
 use crate::types::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, DEFAULT_NEW_TASK_STATUS_ID, MOVE_TASK_MUTATION,
-    TaskComment, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
-    default_task_statuses,
+    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskComment, TaskPriority,
+    TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
+    default_task_statuses, find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -23,14 +24,95 @@ pub fn optimistic_task_rows(
         return tasks;
     }
     let mut rows: HashMap<String, TaskRow> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
-    let default_status_id = statuses
-        .iter()
-        .find(|s| s.is_default)
-        .map(|s| s.id.as_str())
-        .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID);
+    let default_status_id = task_status_for_role(statuses, TaskStatusRole::NewTask)
+        .map(|s| s.id.clone())
+        .or_else(|| {
+            let defaults = default_task_statuses();
+            task_status_for_role(&defaults, TaskStatusRole::NewTask).map(|s| s.id.clone())
+        })
+        .unwrap_or_default();
 
     for entry in entries {
         let mutation = &entry.mutation;
+        if matches!(
+            mutation.mutation_type.as_str(),
+            "tasks.manualOrder" | "tasks.boardMove"
+        ) {
+            if let Some(tasks) = entry.result.as_ref().and_then(|result| result.get("tasks"))
+                && let Ok(confirmed) = serde_json::from_value::<Vec<TaskRow>>(tasks.clone())
+            {
+                for task in confirmed {
+                    rows.insert(task.id.clone(), task);
+                }
+            } else if let Some(positions) =
+                mutation.payload.get("positions").and_then(Value::as_array)
+            {
+                for position in positions {
+                    if let Some(id) = position.get("id").and_then(Value::as_str)
+                        && let Some(task) = rows.get_mut(id)
+                    {
+                        if let Some(key) = position.get("manualOrderKey").and_then(Value::as_str) {
+                            task.manual_order_key = key.to_owned();
+                        }
+                        if let Some(status_id) = position.get("statusId").and_then(Value::as_str) {
+                            task.status_id = status_id.to_owned();
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(priority) = position
+                            .get("priority")
+                            .and_then(Value::as_str)
+                            .and_then(TaskPriority::parse)
+                        {
+                            task.priority = priority;
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(owner) = position.get("ownerId") {
+                            task.owner_id = owner.as_str().map(ToOwned::to_owned);
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(project) = position.get("projectId") {
+                            task.project_id = project.as_str().map(ToOwned::to_owned);
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(removes) =
+                            position.get("removeLabelIds").and_then(Value::as_array)
+                        {
+                            task.label_ids.retain(|id| {
+                                !removes
+                                    .iter()
+                                    .any(|value| value.as_str() == Some(id.as_str()))
+                            });
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(adds) = position.get("addLabelIds").and_then(Value::as_array) {
+                            for label in adds.iter().filter_map(Value::as_str) {
+                                if !task.label_ids.iter().any(|id| id == label) {
+                                    task.label_ids.push(label.to_owned());
+                                }
+                            }
+                            task.label_ids.sort();
+                            task.updated_at = entry.queued_at;
+                        }
+                    }
+                }
+                let project_moves: Vec<(String, Option<String>)> = rows
+                    .values()
+                    .filter(|task| task.parent_task_id.is_some())
+                    .map(|task| {
+                        (
+                            task.id.clone(),
+                            effective_task_project_id(task, |id| rows.get(id).cloned()),
+                        )
+                    })
+                    .collect();
+                for (id, project_id) in project_moves {
+                    if let Some(task) = rows.get_mut(&id) {
+                        task.project_id = project_id;
+                    }
+                }
+            }
+            continue;
+        }
         if mutation.mutation_type == MOVE_TASK_MUTATION {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -55,8 +137,8 @@ pub fn optimistic_task_rows(
                         if let Some(parent_task_id) = patch.parent_task_id {
                             task.parent_task_id = parent_task_id;
                         }
-                        if let Some(sort_key) = patch.sort_key {
-                            task.sort_key = sort_key;
+                        if let Some(sub_task_order_key) = patch.sub_task_order_key {
+                            task.sub_task_order_key = sub_task_order_key;
                         }
                         if let Some(project_id) = patch.project_id {
                             task.project_id = project_id;
@@ -97,7 +179,7 @@ pub fn optimistic_task_rows(
                 let status_id = obj
                     .get("statusId")
                     .and_then(Value::as_str)
-                    .unwrap_or(default_status_id)
+                    .unwrap_or(default_status_id.as_str())
                     .to_owned();
                 let priority = obj
                     .get("priority")
@@ -127,7 +209,7 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
                 let before_task_id = obj.get("beforeTaskId").and_then(Value::as_str);
-                let sort_key = match parent_task_id.as_deref() {
+                let sub_task_order_key = match parent_task_id.as_deref() {
                     None => None,
                     Some(pid) => {
                         let empty = HashSet::new();
@@ -144,6 +226,12 @@ pub fn optimistic_task_rows(
                         .map(ToOwned::to_owned),
                     Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
                 };
+                let first = rows
+                    .values()
+                    .filter(|task| task.deleted_at.is_none())
+                    .map(|task| task.manual_order_key.as_str())
+                    .min();
+                let manual_order_key = leading_manual_order_key(first);
                 rows.insert(
                     id.to_owned(),
                     TaskRow {
@@ -159,7 +247,18 @@ pub fn optimistic_task_rows(
                         description_source,
                         project_id,
                         parent_task_id,
-                        sort_key,
+                        sub_task_order_key,
+                        manual_order_key,
+                        label_ids: obj
+                            .get("labelIds")
+                            .and_then(Value::as_array)
+                            .map(|ids| {
+                                ids.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToOwned::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                         created_by: account_id.to_owned(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,
@@ -296,17 +395,11 @@ pub fn select_task_rows(
         statuses.to_vec()
     };
 
-    let status_id_filter: Option<HashSet<&str>> = if let Some(ref raw_status) = filters.status {
-        let lower = raw_status.to_lowercase();
-        let matched: HashSet<&str> = effective_statuses
-            .iter()
-            .filter(|s| s.id.to_lowercase() == lower || s.name.to_lowercase() == lower)
-            .map(|s| s.id.as_str())
-            .collect();
-        if matched.is_empty() {
-            return Vec::new();
+    let status_id_filter: Option<&str> = if let Some(ref raw_status) = filters.status {
+        match find_task_status_by_name(raw_status, &effective_statuses) {
+            Some(status) => Some(status.id.as_str()),
+            None => return Vec::new(),
         }
-        Some(matched)
     } else {
         None
     };
@@ -332,18 +425,14 @@ pub fn select_task_rows(
         normalized_search.split_whitespace().collect()
     };
 
-    let category_by_status: HashMap<&str, TaskStatusCategory> = effective_statuses
-        .iter()
-        .map(|s| (s.id.as_str(), s.category))
-        .collect();
-
     let mut buckets: HashMap<TaskStatusCategory, Vec<TaskRow>> = HashMap::new();
     for task in tasks {
         if task.deleted_at.is_some() {
             continue;
         }
-        if let Some(ref allowed) = status_id_filter
-            && !allowed.contains(task.status_id.as_str())
+        let resolved_status = resolve_task_status(&task.status_id, &effective_statuses);
+        if let Some(status_id) = status_id_filter
+            && resolved_status.map(|status| status.id.as_str()) != Some(status_id)
         {
             continue;
         }
@@ -362,9 +451,8 @@ pub fn select_task_rows(
         {
             continue;
         }
-        let category = category_by_status
-            .get(task.status_id.as_str())
-            .copied()
+        let category = resolved_status
+            .map(|status| status.category)
             .unwrap_or(TaskStatusCategory::Unstarted);
         buckets.entry(category).or_default().push(task);
     }

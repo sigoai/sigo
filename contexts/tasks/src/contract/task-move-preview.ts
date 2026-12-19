@@ -1,7 +1,9 @@
 import { orderTaskInsertion, taskSiblings } from "./task-sort.ts";
 import type { MoveTaskPositionInput, TaskRow } from "./tasks.ts";
 
-type MovePatch = Partial<Pick<TaskRow, "parentTaskId" | "sortKey" | "projectId" | "updatedAt">>;
+type MovePatch = Partial<
+  Pick<TaskRow, "parentTaskId" | "subTaskOrderKey" | "projectId" | "updatedAt">
+>;
 
 export function previewTaskMove(
   tasks: readonly TaskRow[],
@@ -47,7 +49,7 @@ export function previewTaskMove(
     const projectId = parent === null ? task.projectId : parent.projectId;
     patches.set(id, {
       parentTaskId: move.parentTaskId,
-      sortKey: keys?.[index] ?? null,
+      subTaskOrderKey: keys?.[index] ?? null,
       projectId,
       updatedAt: now,
     });

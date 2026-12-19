@@ -933,7 +933,7 @@
                   }
                 ]
               },
-              "sortKey": {
+              "subTaskOrderKey": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -943,6 +943,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "manualOrderKey": {
+                "type": "string",
+                "minLength": 1
               },
               "createdBy": {
                 "type": "string"
@@ -994,7 +998,8 @@
               "descriptionSource",
               "projectId",
               "parentTaskId",
-              "sortKey",
+              "subTaskOrderKey",
+              "manualOrderKey",
               "createdBy",
               "createdAt",
               "updatedAt",
@@ -1019,6 +1024,26 @@
                 "minLength": 1,
                 "maxLength": 64
               },
+              "nameKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string",
+                "enum": [
+                  "label-gray",
+                  "label-red",
+                  "label-orange",
+                  "label-yellow",
+                  "label-green",
+                  "label-teal",
+                  "label-blue",
+                  "label-violet"
+                ]
+              },
               "category": {
                 "type": "string",
                 "enum": ["backlog", "unstarted", "started", "completed", "canceled"]
@@ -1028,29 +1053,78 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "anchor": {
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "new_task",
+                    "work_started",
+                    "review_requested",
+                    "changes_requested",
+                    "accepted",
+                    "canceled",
+                    "duplicate"
+                  ]
+                }
+              },
+              "mergedIntoId": {
                 "anyOf": [
                   {
                     "type": "string",
-                    "enum": [
-                      "in_progress",
-                      "in_review",
-                      "changes_requested",
-                      "accepted",
-                      "canceled",
-                      "duplicate"
-                    ]
+                    "minLength": 1,
+                    "maxLength": 64
                   },
                   {
                     "type": "null"
                   }
                 ]
               },
-              "isDefault": {
-                "type": "boolean"
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdBy": {
+                "type": "string"
+              },
+              "updatedBy": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updatedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
-            "required": ["id", "name", "category", "position", "anchor", "isDefault"],
+            "required": [
+              "id",
+              "name",
+              "nameKey",
+              "description",
+              "color",
+              "category",
+              "position",
+              "roles",
+              "mergedIntoId",
+              "deletedAt",
+              "createdBy",
+              "updatedBy",
+              "createdAt",
+              "updatedAt"
+            ],
             "additionalProperties": false
           }
         },
@@ -1246,7 +1320,7 @@
                 }
               ]
             },
-            "sortKey": {
+            "subTaskOrderKey": {
               "anyOf": [
                 {
                   "type": "string",
@@ -1256,6 +1330,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "manualOrderKey": {
+              "type": "string",
+              "minLength": 1
             },
             "createdBy": {
               "type": "string"
@@ -1308,7 +1386,8 @@
             "descriptionSource",
             "projectId",
             "parentTaskId",
-            "sortKey",
+            "subTaskOrderKey",
+            "manualOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1332,6 +1411,26 @@
                   "minLength": 1,
                   "maxLength": 64
                 },
+                "nameKey": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string",
+                  "enum": [
+                    "label-gray",
+                    "label-red",
+                    "label-orange",
+                    "label-yellow",
+                    "label-green",
+                    "label-teal",
+                    "label-blue",
+                    "label-violet"
+                  ]
+                },
                 "category": {
                   "type": "string",
                   "enum": ["backlog", "unstarted", "started", "completed", "canceled"]
@@ -1341,29 +1440,78 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
-                "anchor": {
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "new_task",
+                      "work_started",
+                      "review_requested",
+                      "changes_requested",
+                      "accepted",
+                      "canceled",
+                      "duplicate"
+                    ]
+                  }
+                },
+                "mergedIntoId": {
                   "anyOf": [
                     {
                       "type": "string",
-                      "enum": [
-                        "in_progress",
-                        "in_review",
-                        "changes_requested",
-                        "accepted",
-                        "canceled",
-                        "duplicate"
-                      ]
+                      "minLength": 1,
+                      "maxLength": 64
                     },
                     {
                       "type": "null"
                     }
                   ]
                 },
-                "isDefault": {
-                  "type": "boolean"
+                "deletedAt": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdBy": {
+                  "type": "string"
+                },
+                "updatedBy": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "updatedAt": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
-              "required": ["id", "name", "category", "position", "anchor", "isDefault"],
+              "required": [
+                "id",
+                "name",
+                "nameKey",
+                "description",
+                "color",
+                "category",
+                "position",
+                "roles",
+                "mergedIntoId",
+                "deletedAt",
+                "createdBy",
+                "updatedBy",
+                "createdAt",
+                "updatedAt"
+              ],
               "additionalProperties": false
             },
             {
@@ -1589,7 +1737,7 @@
                 }
               ]
             },
-            "sortKey": {
+            "subTaskOrderKey": {
               "anyOf": [
                 {
                   "type": "string",
@@ -1599,6 +1747,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "manualOrderKey": {
+              "type": "string",
+              "minLength": 1
             },
             "createdBy": {
               "type": "string"
@@ -1651,7 +1803,8 @@
             "descriptionSource",
             "projectId",
             "parentTaskId",
-            "sortKey",
+            "subTaskOrderKey",
+            "manualOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",

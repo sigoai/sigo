@@ -2,8 +2,8 @@ use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::types::{
-    TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
-    WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
@@ -67,21 +67,47 @@ pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
         name: status.name.clone(),
         category: status.category.as_str().to_owned(),
         position: status.position,
-        has_anchor: status.anchor.is_some(),
-        anchor: status.anchor.clone().unwrap_or_default(),
-        is_default: status.is_default,
+        name_key: status.name_key.clone(),
+        description: status.description.clone(),
+        color: status.color.clone(),
+        roles: status
+            .roles
+            .iter()
+            .map(|role| role.as_str().to_owned())
+            .collect(),
+        has_merged_into_id: status.merged_into_id.is_some(),
+        merged_into_id: status.merged_into_id.clone().unwrap_or_default(),
+        has_deleted_at: status.deleted_at.is_some(),
+        deleted_at: status.deleted_at.unwrap_or(0),
+        created_by: status.created_by.clone(),
+        updated_by: status.updated_by.clone(),
+        created_at: status.created_at,
+        updated_at: status.updated_at,
     }
 }
 
 pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
+    let roles: Vec<TaskStatusRole> = entry
+        .roles
+        .iter()
+        .filter_map(|role| TaskStatusRole::parse(role))
+        .collect();
     TaskStatusRow {
         id: entry.id,
         name: entry.name,
+        name_key: entry.name_key,
+        description: entry.description,
+        color: entry.color,
         category: TaskStatusCategory::parse(&entry.category)
             .unwrap_or(TaskStatusCategory::Unstarted),
         position: entry.position,
-        anchor: entry.has_anchor.then_some(entry.anchor),
-        is_default: entry.is_default,
+        roles,
+        merged_into_id: entry.has_merged_into_id.then_some(entry.merged_into_id),
+        deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
+        created_by: entry.created_by,
+        updated_by: entry.updated_by,
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
     }
 }
 
@@ -112,8 +138,10 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         deleted_at: task.deleted_at.unwrap_or(0),
         has_deleted_by: task.deleted_by.is_some(),
         deleted_by: task.deleted_by.clone().unwrap_or_default(),
-        has_sort_key: task.sort_key.is_some(),
-        sort_key: task.sort_key.clone().unwrap_or_default(),
+        has_sub_task_order_key: task.sub_task_order_key.is_some(),
+        sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
+        manual_order_key: task.manual_order_key.clone(),
+        label_ids: task.label_ids.clone(),
     }
 }
 
@@ -131,7 +159,15 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         description_source: entry.description_source,
         project_id: entry.has_project_id.then_some(entry.project_id),
         parent_task_id: entry.has_parent_task_id.then_some(entry.parent_task_id),
-        sort_key: entry.has_sort_key.then_some(entry.sort_key),
+        sub_task_order_key: entry
+            .has_sub_task_order_key
+            .then_some(entry.sub_task_order_key),
+        manual_order_key: if entry.manual_order_key.is_empty() {
+            "aV".to_owned()
+        } else {
+            entry.manual_order_key
+        },
+        label_ids: entry.label_ids,
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,

@@ -19,6 +19,7 @@ sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 zeroize.workspace = true

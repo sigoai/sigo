@@ -5132,7 +5132,15 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "drag-nest" },
+          "what": "Dragging into a different parent is no longer available.",
+          "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
+          "ticket": "SIGO-1088"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -5337,8 +5345,16 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task sibling drag reorder with keyboard focus",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "drag-nest" },
+          "what": "Dragging into a different parent is no longer available.",
+          "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
+          "ticket": "SIGO-1088"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -5462,6 +5478,31 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "status-menu",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "status-menu",
+            "platform": "desktop"
+          },
+          "what": "The Task page opens the shared StatusPicker beside the properties with the Payments status categories, colors, roles, and descriptions. The fixture Task omits the board sample labels, sub-tasks, and other post-v1 detail sections.",
+          "reason": "Task labels and post-v1 Task detail sections belong to their own features; this state verifies the status menu placement and contents.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "agent-labels",
         "width": "wide|narrow",
         "platform": "desktop"
@@ -5509,6 +5550,31 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "status-menu",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-status-delete.spec.ts#deletes a status into another, undoes it, and reports notices",
+      "exceptions": [
+        {
+          "state": {
+            "state": "status-menu",
+            "platform": "web"
+          },
+          "what": "The Task page opens the shared StatusPicker beside the properties with the Payments status categories, colors, roles, and descriptions. The fixture Task omits the board sample labels, sub-tasks, and other post-v1 detail sections.",
+          "reason": "Task labels and post-v1 Task detail sections belong to their own features; this state verifies the status menu placement and contents.",
+          "ticket": "SIGO-1079"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -5620,8 +5686,8 @@
           "state": {
             "state": "mine|all"
           },
-          "what": "Task lists omit selection, Bot controls, and blocker counts. The list uses the existing status category groups",
-          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. The status grouping behavior stays consistent with existing saved Task data.",
+          "what": "Task lists omit selection, Bot controls, and blocker counts; sample rows use the acceptance Workspace Task data.",
+          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. Status groups follow the Workspace status vocabulary.",
           "ticket": "SIGO-944"
         }
       ]
@@ -5644,8 +5710,8 @@
           "state": {
             "state": "mine|all"
           },
-          "what": "Task lists omit selection, Bot controls, and blocker counts. The list uses the existing status category groups",
-          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. The status grouping behavior stays consistent with existing saved Task data.",
+          "what": "Task lists omit selection, Bot controls, and blocker counts; sample rows use the acceptance Workspace Task data.",
+          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. Status groups follow the Workspace status vocabulary.",
           "ticket": "SIGO-944"
         }
       ]
@@ -5669,8 +5735,8 @@
           "state": {
             "state": "board"
           },
-          "what": "Kanban cards omit labels, Bot avatars, and blocker counts. Existing status editing uses a button beside the card link",
-          "reason": "Task labels, Bot assignment, and blocker relations are outside this layout change. Status changes remain available on each card alongside dragging.",
+          "what": "Kanban cards omit labels, Bot avatars, and blocker counts; cards keep their property controls beside the card link.",
+          "reason": "Task labels, Bot assignment, and blocker relations are outside this status-column layout change. Status changes use the status control and drag between columns.",
           "ticket": "SIGO-944"
         }
       ]
@@ -5719,8 +5785,8 @@
           "state": {
             "state": "board"
           },
-          "what": "Kanban cards omit labels, Bot avatars, and blocker counts. Existing status editing uses a button beside the card link",
-          "reason": "Task labels, Bot assignment, and blocker relations are outside this layout change. Status changes remain available on each card alongside dragging.",
+          "what": "Kanban cards omit labels, Bot avatars, and blocker counts; cards keep their property controls beside the card link.",
+          "reason": "Task labels, Bot assignment, and blocker relations are outside this status-column layout change. Status changes use the status control and drag between columns.",
           "ticket": "SIGO-944"
         }
       ]
@@ -6000,6 +6066,31 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
+        "state": "status-filter|scrolled-end|board-scrolled",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "status-filter|scrolled-end|board-scrolled"
+          },
+          "what": "The status filter, open-status group order, Kanban status columns, and horizontal scroll behavior match the board. The acceptance Workspace has a smaller seeded Task set than the Payments sample.",
+          "reason": "The Payments board sample shows 50 Tasks; the fixture seeds one Task per status so the same groupings, filters, and scroll states are verified without unrelated sample content.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
         "state": "filter-any",
         "width": "wide|narrow",
         "platform": "web"
@@ -6075,6 +6166,31 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "status-filter|scrolled-end|board-scrolled",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-list-statuses.spec.ts#status-grouped Task list and Kanban status columns",
+      "exceptions": [
+        {
+          "state": {
+            "state": "status-filter|scrolled-end|board-scrolled"
+          },
+          "what": "The status filter, open-status group order, Kanban status columns, and horizontal scroll behavior match the board. The acceptance Workspace has a smaller seeded Task set than the Payments sample.",
+          "reason": "The Payments board sample shows 50 Tasks; the fixture seeds one Task per status so the same groupings, filters, and scroll states are verified without unrelated sample content.",
+          "ticket": "SIGO-1079"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -6357,26 +6473,6 @@
         }
       ],
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there"
-    },
-    {
-      "board": "DeskWorkspaceStatuses",
-      "state": {
-        "state": "owner|adding|menu|delete|member",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "DeskWorkspaceStatuses",
-      "state": {
-        "state": "owner|adding|menu|delete|member",
-        "platform": "web"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceLabels",
@@ -7131,6 +7227,194 @@
       "status": "partial"
     },
     {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "owner|adding|editing|name-taken|color|menu",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "owner|adding|editing|name-taken|color|menu",
+            "platform": "desktop"
+          },
+          "what": "Workspace settings uses the shared settings dialog with the board status copy and shared controls. The fixture keeps a smaller default status inventory before adding local statuses.",
+          "reason": "The Payments board sample shows ten statuses and Task counts; the acceptance Workspace keeps its default vocabulary for edit and menu checks before adding statuses.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "roles|role-moved|undo-refused",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "roles|role-moved|undo-refused",
+            "platform": "desktop"
+          },
+          "what": "The Sigo moves Tasks rows, role pickers, and notices match the board. The fixture uses the default Task counts rather than the board sample counts.",
+          "reason": "The role state checks focus on role holders, allowed categories, and refusal copy; sample Task counts differ in the acceptance Workspace.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "menu-blocked|delete|delete-role|deleted",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu-blocked|delete|delete-role|deleted",
+            "platform": "desktop"
+          },
+          "what": "Workspace settings uses the shared settings dialog frame and the workspace background behind it; the status rows, counts, picker placement, role why line, outcome, menu-blocked reason, and notices match the board states at the app dialog scale.",
+          "reason": "The shared Workspace settings dialog and workspace shell own sizing and background context. The acceptance fixture seeds the Payments statuses and counts to verify the delete states, role restrictions, menu-blocked reason, and notices.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "owner|adding|editing|name-taken|color|menu",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-status-settings.spec.ts#adds, edits, reorders, and undoes Task statuses in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "owner|adding|editing|name-taken|color|menu",
+            "platform": "web"
+          },
+          "what": "Workspace settings uses the shared settings dialog with the board status copy and shared controls. The fixture keeps a smaller default status inventory before adding local statuses.",
+          "reason": "The Payments board sample shows ten statuses and Task counts; the acceptance Workspace keeps its default vocabulary for edit and menu checks before adding statuses.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "roles|role-moved|undo-refused",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-status-roles.spec.ts#moves, undoes, and refuses stale Task status role moves in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "roles|role-moved|undo-refused",
+            "platform": "web"
+          },
+          "what": "The Sigo moves Tasks rows, role pickers, and notices match the board. The fixture uses the default Task counts rather than the board sample counts.",
+          "reason": "The role state checks focus on role holders, allowed categories, and refusal copy; sample Task counts differ in the acceptance Workspace.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceStatuses",
+      "state": {
+        "state": "menu-blocked|delete|delete-role|deleted",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-statuses-settings.tsx#WorkspaceStatusesSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-status-delete.spec.ts#deletes a status into another, undoes it, and reports notices",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu-blocked|delete|delete-role|deleted",
+            "platform": "web"
+          },
+          "what": "Workspace settings uses the shared settings dialog frame and the workspace background behind it; the status rows, counts, picker placement, role why line, outcome, menu-blocked reason, and notices match the board states at the app dialog scale.",
+          "reason": "The shared Workspace settings dialog and workspace shell own sizing and background context. The acceptance fixture seeds the Payments statuses and counts to verify the delete states, role restrictions, menu-blocked reason, and notices.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "StatusPicker",
+      "state": {
+        "state": "menu|search|filter|role|delete|delete-role"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/status-picker.tsx#StatusPicker"
+      },
+      "status": "partial",
+      "fixture": "gallery:status-picker",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|search|filter|role|delete|delete-role"
+          },
+          "what": "The panel width, category headings, glyphs, marks, highlight, why line, outcome copy, and footer match the board. Text rasterization and vertical rhythm differ by a few pixels from the reference Inter rendering.",
+          "reason": "The board captures use reference Inter rasterization while the implementation renders the locally bundled Inter variable font; Gallery and live Task screens verify the same shared StatusPicker component.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
+      "board": "StatusPicker",
+      "state": {
+        "state": "menu|search|filter|role|delete|delete-role"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/status-picker.tsx#StatusPicker"
+      },
+      "status": "partial",
+      "fixture": "gallery:status-picker",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|search|filter|role|delete|delete-role"
+          },
+          "what": "The panel width, category headings, glyphs, marks, highlight, why line, outcome copy, and footer match the board. Text rasterization and vertical rhythm differ by a few pixels from the reference Inter rendering.",
+          "reason": "The board captures use reference Inter rasterization while the implementation renders the locally bundled Inter variable font; Gallery and live Task screens verify the same shared StatusPicker component.",
+          "ticket": "SIGO-1079"
+        }
+      ]
+    },
+    {
       "board": "DeskProjectList",
       "state": {
         "state": "list|closed|empty|guest",
@@ -7336,6 +7620,34 @@
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "drag-manual",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "drag-manual",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskNewProject",
@@ -9751,6 +10063,254 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "drag-manual|drag-sorted",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "swimlanes",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": { "state": "swimlanes" },
+          "what": "Collapsed closed statuses are shown once per expanded swimlane.",
+          "reason": "Each closed status needs its own drop target for the second grouping property."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "keyboard-lift|keyboard-moved",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "display-board",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
+          "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "move-menu",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
+          "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
+          "ticket": "SIGO-1086"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "drag-manual|drag-sorted",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "swimlanes",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-swimlanes.spec.ts#Kanban swimlanes move across two dimensions and undo atomically",
+      "exceptions": [
+        {
+          "state": { "state": "swimlanes" },
+          "what": "Collapsed closed statuses are shown once per expanded swimlane.",
+          "reason": "Each closed status needs its own drop target for the second grouping property."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "keyboard-lift|keyboard-moved",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "display-board",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "exceptions": [
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
+          "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "move-menu",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu",
+      "exceptions": [
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
+          "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
+          "ticket": "SIGO-1086"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

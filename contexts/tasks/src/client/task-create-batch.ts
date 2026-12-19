@@ -8,12 +8,15 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
   CREATE_MANY_TASKS_MUTATION,
-  DEFAULT_NEW_TASK_STATUS_ID,
+  DEFAULT_TASK_STATUSES,
   TASKS_COLLECTION,
   createManyTasksInputSchema,
   createManyTasksResultSchema,
+  findTaskStatusByRole,
   orderTaskInsertion,
+  leadingManualTaskKey,
   resolveSubTaskDefaults,
+  resolveTaskStatus,
   taskSiblings,
   undoCreatedTasksResultSchema,
   type CreateManyTasksResult,
@@ -50,8 +53,12 @@ export function createTasksOptimistically(
   const existing = new Map(collection.list().map((task) => [task.id, task]));
   const batchIds = new Set(tasks.map(({ id }) => id));
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
+  const statusRows = statuses.list();
+  const statusById = new Map(statusRows.map((status) => [status.id, status]));
   const defaultStatusId =
-    statuses.list().find((status) => status.isDefault)?.id ?? DEFAULT_NEW_TASK_STATUS_ID;
+    findTaskStatusByRole(statusRows, "new_task")?.id ??
+    findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ??
+    "";
   const autoStartedProjects = new Set<string>();
   const optimistic: WorkspaceOptimisticOp[] = [];
 
@@ -72,7 +79,7 @@ export function createTasksOptimistically(
     const priority = task.priority ?? inherited?.priority ?? "none";
     const statusId = task.statusId ?? defaultStatusId;
     const positioned = parentTaskId === null ? [] : taskSiblings(siblings, parentTaskId);
-    const sortKey =
+    const subTaskOrderKey =
       parentTaskId === null
         ? null
         : (orderTaskInsertion(positioned, 1, task.beforeTaskId)?.[0] ??
@@ -91,7 +98,10 @@ export function createTasksOptimistically(
       dueDate: task.dueDate ?? null,
       parentTaskId,
       projectId,
-      sortKey,
+      subTaskOrderKey,
+      manualOrderKey: leadingManualTaskKey(
+        [...existing.values()].filter((task) => task.deletedAt === null),
+      ),
       labelIds: [],
       createdAt: now,
       updatedAt: now,
@@ -101,7 +111,7 @@ export function createTasksOptimistically(
     };
     existing.set(task.id, row);
     optimistic.push({ collection: TASKS_COLLECTION, op: "upsert", item: row });
-    if (projectId !== null && statuses.get(statusId)?.category === "started") {
+    if (projectId !== null && resolveTaskStatus(statusId, statusById)?.category === "started") {
       autoStartedProjects.add(projectId);
     }
     return {

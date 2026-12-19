@@ -75,6 +75,7 @@ describe("desktop-web-tab-pool-state", () => {
       tab: "projects",
       sharedExplainer: undefined,
       taskLabel: "lbl-bug",
+      taskStatus: undefined,
     });
     expect(parseDesktopWebRoute("/?explainers=exp-42&followUp=fu-1")).toEqual({
       kind: "explainers",

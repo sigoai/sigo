@@ -1,11 +1,15 @@
-import type {
-  TaskCategoryGroup,
-  TaskListPresentationRow,
-  TaskRow,
-  TaskStatusCategory,
+import {
+  compareTasksByOrdering,
+  buildTaskListRows,
+  type TaskListPresentationOptions,
+  type TaskOrdering,
+  type TaskCategoryGroup,
+  type TaskListPresentationRow,
+  type TaskRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
+import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { TaskLabelSection } from "./task-label-grouping.ts";
 
 export type VirtualListItem =
@@ -22,6 +26,11 @@ export type VirtualListItem =
       readonly kind: "project-header";
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
+      readonly taskIds: readonly string[];
+    }
+  | {
+      readonly kind: "property-header";
+      readonly column: TaskBoardColumn;
       readonly taskIds: readonly string[];
     }
   | {
@@ -52,19 +61,39 @@ export function taskOccurrence(item: Extract<VirtualListItem, { kind: "task" }>)
   return item.occurrence ?? item.task.id;
 }
 
+export function flattenPropertyColumns(
+  columns: readonly TaskBoardColumn[],
+  ordering: TaskOrdering,
+  presentation: TaskListPresentationOptions,
+): VirtualListItem[] {
+  return columns.flatMap((column): VirtualListItem[] => {
+    const rows = buildTaskListRows(
+      column.tasks.toSorted((a, b) => compareTasksByOrdering(a, b, ordering)),
+      presentation,
+    );
+    return [
+      { kind: "property-header", column, taskIds: column.tasks.map(({ id }) => id) },
+      ...rows.map((row) => Object.assign(row, { kind: "task" as const })),
+    ];
+  });
+}
+
 export function virtualItemKey(item: VirtualListItem, index: number): string {
   if (item.kind === "task") return "task-" + taskOccurrence(item);
   if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
+  if (item.kind === "property-header") return "property-" + item.column.id;
+  if (item.kind === "open-header" || item.kind === "closed-header")
+    return item.kind + "-" + item.group.statusId;
   return item.kind + "-" + String(index);
 }
 
 export function flattenGroups(
   groups: readonly TaskCategoryGroup[],
-  expandedClosed: ReadonlySet<TaskStatusCategory>,
+  expandedClosed: ReadonlySet<string>,
 ): VirtualListItem[] {
   const items: VirtualListItem[] = [];
   for (const group of groups) {
-    const expanded = !group.isClosed || expandedClosed.has(group.category);
+    const expanded = !group.isClosed || expandedClosed.has(group.statusId);
     if (group.isClosed) items.push({ kind: "closed-header", group, expanded });
     else items.push({ kind: "open-header", group });
     if (!expanded) continue;
@@ -76,7 +105,8 @@ export function flattenGroups(
 export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
-  expandedClosed?: ReadonlySet<TaskStatusCategory>,
+  expandedClosed?: ReadonlySet<string>,
+  ordering: TaskOrdering = "priority",
 ): VirtualListItem[] {
   const grouped = new Map<string | null, { ids: string[]; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {
@@ -97,7 +127,13 @@ export function flattenProjects(
     const bucket = grouped.get(id);
     if (!bucket) continue;
     items.push({ kind: "project-header", project, count: bucket.ids.length, taskIds: bucket.ids });
-    for (const row of bucket.rows) items.push({ kind: "task", ...row });
+    const roots: TaskListPresentationRow[][] = [];
+    for (const row of bucket.rows) {
+      if (row.depth === 0 || roots.length === 0) roots.push([row]);
+      else roots.at(-1)?.push(row);
+    }
+    roots.sort((a, b) => compareTasksByOrdering(a[0]!.task, b[0]!.task, ordering));
+    for (const row of roots.flat()) items.push({ kind: "task", ...row });
   }
   if (expandedClosed) {
     items.push(
@@ -112,7 +148,12 @@ export function flattenProjects(
 
 export function itemRowHeight(item: VirtualListItem | undefined): number {
   if (!item) return 36;
-  if (item.kind === "open-header" || item.kind === "project-header" || item.kind === "label-header")
+  if (
+    item.kind === "open-header" ||
+    item.kind === "project-header" ||
+    item.kind === "label-header" ||
+    item.kind === "property-header"
+  )
     return 42;
   if (item.kind === "closed-header") return 38;
   return 36;

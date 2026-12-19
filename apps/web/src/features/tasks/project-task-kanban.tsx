@@ -1,17 +1,48 @@
 import {
   DEFAULT_TASK_STATUSES,
-  TASK_STATUS_CATEGORIES,
-  isStatusCategoryClosed,
-  type SubTaskProgress,
-  type TaskCategoryGroup,
+  resolveTaskStatus,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { type DragEvent, useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 
-import { TaskStatusGlyph } from "./task-glyphs.tsx";
+import { DragSurface, useDragLayoutTransition } from "../../ui/drag-and-drop.tsx";
+import { cn } from "../../ui/index.ts";
+import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
+import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
+import { TaskBoardColumnCards } from "./task-board-column-cards.tsx";
+import {
+  BoardColumnHeader,
+  BoardColumnMoveFeedback,
+  BoardGap,
+  DraggableTaskKanbanCard,
+  StatusDropColumn,
+  isClosed,
+} from "./task-board-column.tsx";
+import { TaskBoardDragOverlay } from "./task-board-drag-overlay.tsx";
+import { logicalTaskCells } from "./task-board-keyboard.ts";
+import {
+  projectTaskBoardColumns,
+  taskBoardOccurrenceId,
+  type TaskBoardColumn,
+} from "./task-board-projection.ts";
+import {
+  boardCardSelection,
+  boardEdgeSelectionGroups,
+  boardTaskOccurrences,
+  liftBoardSelection,
+  planBoardOccurrenceMove,
+  selectedBoardOccurrences,
+  type BoardDragSelection,
+  type BoardPlacement,
+} from "./task-board-selection.ts";
+import { TaskBoardGrid, toggleCollapsedLane } from "./task-board-swimlanes.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
-import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
+import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
+import { useTaskBoardPan } from "./use-task-board-pan.ts";
+import { useTaskBoardPointer } from "./use-task-board-pointer.ts";
+export type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 
 export function ProjectTaskKanban({
   groups,
@@ -25,152 +56,349 @@ export function ProjectTaskKanban({
   now,
   onOpenTask,
   onChangeStatus,
+  onMoveToEdge,
+  ordering = "priority",
+  onSwitchToManual,
+  onBoardMove,
   labels,
+  columns,
+  menuColumns,
+  lanes,
+  grouping = "status",
+  members,
+  projects,
+  selection,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const draggedTask = useRef<TaskRow | null>(null);
-  const tasksByStatus = new Map<string, TaskRow[]>();
-  for (const group of groups) {
-    for (const task of group.tasks) {
-      const tasks = tasksByStatus.get(task.statusId);
-      if (tasks) tasks.push(task);
-      else tasksByStatus.set(task.statusId, [task]);
-    }
-  }
+  const [collapsedLanes, setCollapsedLanes] = useState<ReadonlySet<string>>(() => new Set());
+  const [dragged, setDragged] = useState<BoardDragSelection | null>(null);
+  const [placement, setPlacement] = useState<BoardPlacement | null>(null);
+  const board = useRef<HTMLElement>(null);
+  const { panning, ...panHandlers } = useTaskBoardPan();
+  useDragLayoutTransition(board, dragged !== null, "data-task-board-card");
   const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
-  const ordered = TASK_STATUS_CATEGORIES.flatMap((category) =>
-    allStatuses
-      .filter((status) => status.category === category)
-      .sort((a, b) => a.position - b.position),
-  );
+  const statusById = new Map(allStatuses.map((status) => [status.id, status]));
+  const ordered =
+    columns ?? projectTaskBoardColumns({ groups, grouping, statuses: allStatuses, ordering });
+  const cells = lanes?.flatMap(({ cells }) => cells) ?? ordered;
+  const moveTargets = lanes?.flatMap(({ menuCells }) => menuCells) ?? menuColumns ?? ordered;
+  const projected = boardTaskOccurrences(cells);
+  const occurrences = new Map(projected.map((occurrence) => [occurrence.id, occurrence]));
+  const columnsById = new Map(cells.map((column) => [column.id, column]));
   const closed = ordered.filter(
-    (status) =>
-      isStatusCategoryClosed(status.category) && (!hasFilters || tasksByStatus.has(status.id)),
+    (column) => isClosed(column) && (!hasFilters || column.tasks.length > 0),
   );
   const isExpanded = (id: string) => overrides.get(id) ?? onlyClosed;
-  const expanded = [
-    ...ordered.filter((status) => !isStatusCategoryClosed(status.category)),
-    ...closed.filter((status) => isExpanded(status.id)),
-  ];
+  const openColumns = ordered.filter((column) => !isClosed(column));
+  const expandedClosed = closed.filter((status) => isExpanded(status.id));
+  const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
+  const displayColumns = [...openColumns, ...expandedClosed, ...collapsedClosed];
+  const visible = boardTaskOccurrences(
+    (lanes
+      ? lanes.filter(({ header }) => !collapsedLanes.has(header.id)).flatMap(({ cells }) => cells)
+      : ordered
+    ).filter(
+      (column) =>
+        !isClosed(column) ||
+        ((overrides.get(column.baseColumnId ?? column.id) ?? onlyClosed) &&
+          (!hasFilters || column.tasks.length > 0)),
+    ),
+  );
+  const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
+  const restoreFocus = useTaskMoveFocus(board);
+  const keyboard = useTaskBoardKeyboard({
+    cells: logicalTaskCells(displayColumns, lanes),
+    ordering,
+    plan,
+    onLift(id, element) {
+      if (!canMutate || dragged) return undefined;
+      const next = liftBoardSelection(
+        id,
+        projected,
+        selection,
+        ordering,
+        board.current,
+        element.closest("article")?.getBoundingClientRect(),
+      );
+      setDragged(next);
+      return next?.taskIds;
+    },
+    onPlacement: setPlacement,
+    onFinish(positions, taskId, columnId) {
+      if (positions.length) {
+        const column = columnsById.get(columnId);
+        if (column) {
+          setOverrides((current) => new Map(current).set(column.baseColumnId ?? columnId, true));
+          const lane = lanes?.find(({ cells }) => cells.some(({ id }) => id === columnId));
+          if (lane)
+            setCollapsedLanes((current) => {
+              const next = new Set(current);
+              next.delete(lane.header.id);
+              return next;
+            });
+          setFocusTarget({ columnId, taskId });
+          restoreFocus({ occurrence: taskBoardOccurrenceId(taskId, column), taskId });
+        }
+        onBoardMove?.(positions);
+      }
+      setDragged(null);
+      setPlacement(null);
+    },
+  });
+  const draggedSource = dragged && occurrences.get(dragged.id);
+  const pinnedTaskIds = draggedSource ? new Set([draggedSource.task.id]) : undefined;
 
-  function allowDrop(event: DragEvent) {
-    if (!canMutate || draggedTask.current === null) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
+  const pointer = useTaskBoardPointer({ ordering, dragged, placement, columnsById, setPlacement });
+
+  function plan(occurrenceId: string, target: NonNullable<typeof placement>) {
+    return planBoardOccurrenceMove({
+      source: occurrences.get(occurrenceId),
+      moving: dragged?.id === occurrenceId ? dragged.occurrences : undefined,
+      destination:
+        columnsById.get(target.columnId) ?? moveTargets.find(({ id }) => id === target.columnId),
+      tasksById,
+      columnsById,
+      target,
+      statuses: allStatuses,
+      ordering,
+      canMutate,
+      ...(members && { members }),
+      ...(projects && { projects }),
+      ...(labels && { labels: labels.byId, labelGroups: labels.groups }),
+    });
   }
 
-  function drop(event: DragEvent, statusId: string) {
-    if (!canMutate || draggedTask.current === null) return;
-    event.preventDefault();
-    const task = draggedTask.current;
-    draggedTask.current = null;
-    onChangeStatus(tasksById.get(task.id) ?? task, statusId);
+  function cardProps(
+    task: TaskRow,
+    status: TaskStatusRow,
+    column: TaskBoardColumn,
+  ): ComponentProps<typeof TaskKanbanCard> {
+    return {
+      task,
+      status,
+      statuses: allStatuses,
+      parent: task.parentTaskId === null ? undefined : tasksById.get(task.parentTaskId),
+      progress: progressByParent.get(task.id),
+      canMutate,
+      labels,
+      occurrenceId: taskBoardOccurrenceId(task.id, column),
+      hideOwner: column.group.dimension === "owner" || column.lane?.dimension === "owner",
+      excludedLabelId:
+        column.label?.id ??
+        (column.lane?.dimension.startsWith("label") ? (column.lane.value ?? undefined) : undefined),
+      now,
+      ownerName: task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null,
+      onOpen: () => onOpenTask(task),
+      onChangeStatus: (id) => onChangeStatus(task, id),
+    };
+  }
+
+  function renderColumn(column: TaskBoardColumn, collapsible: boolean, inLane = false) {
+    const { id, name, tasks, status } = column;
+    const result = dragged
+      ? plan(dragged.id, placement?.columnId === id ? placement : { columnId: id })
+      : undefined;
+    const active = placement?.columnId === id;
+    const sortedSource =
+      dragged &&
+      ordering !== "manual" &&
+      dragged.occurrences.some(({ columnId }) => columnId === id);
+    const showGap = active && result?.allowed && ordering === "manual" && !!result.positions.length;
+    function renderLanding() {
+      const task = dragged && occurrences.get(dragged.id)?.task;
+      const status = task && resolveTaskStatus(task.statusId, statusById);
+      if (keyboard.lifted && task && status)
+        return (
+          <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
+            <TaskKanbanCard {...cardProps(task, status, column)} preview />
+          </TaskBoardDragOverlay>
+        );
+      return <BoardGap height={dragged?.height ?? 0} />;
+    }
+    return (
+      <StatusDropColumn
+        key={id}
+        id={id}
+        name={column.laneName ? `${column.laneName}, ${name}` : name}
+        // 13.333333rem at the 15px app root equals the designed 200px card column without a raw px literal.
+        className={cn(
+          "flex min-h-0 w-[13.333333rem] flex-none flex-col rounded-card bg-fill-faint",
+          inLane && "max-h-96 min-h-14 pt-1.5",
+          column.group.dimension.startsWith("label") && (inLane ? "w-59" : "w-59 max-w-[45%]"),
+          column.group.dimension.startsWith("label") &&
+            column.group.value === null &&
+            "border-s border-line-hair",
+          active && result?.allowed && "ring-1 ring-accent ring-inset",
+          result && !result.allowed && (!sortedSource || active) && "opacity-50",
+        )}
+      >
+        {!inLane && (
+          <BoardColumnHeader
+            column={column}
+            statuses={allStatuses}
+            memberNameById={memberNameById}
+            onCollapse={
+              collapsible
+                ? () => setOverrides((current) => new Map(current).set(id, false))
+                : undefined
+            }
+          />
+        )}
+        <BoardColumnMoveFeedback
+          result={result}
+          sortedSource={!!sortedSource}
+          active={active}
+          ordering={ordering}
+          onSwitchToManual={onSwitchToManual}
+          byLabel={column.group.dimension.startsWith("label")}
+        />
+        <TaskBoardColumnCards
+          tasks={tasks}
+          gapBeforeTaskId={placement?.beforeTaskId}
+          renderGap={showGap ? renderLanding : undefined}
+          gapHeight={dragged?.height}
+          pinnedTaskIds={pinnedTaskIds}
+          revealTaskId={
+            keyboard.lifted && active
+              ? (placement.beforeTaskId ?? tasks.at(-1)?.id)
+              : focusTarget?.columnId === id
+                ? focusTarget.taskId
+                : undefined
+          }
+          renderCard={(task) => {
+            const occurrenceId = taskBoardOccurrenceId(task.id, column);
+            const taskStatus = status ?? resolveTaskStatus(task.statusId, statusById);
+            if (!taskStatus) return null;
+            return (
+              <DraggableTaskKanbanCard
+                {...cardProps(task, taskStatus, column)}
+                selection={boardCardSelection(
+                  selection,
+                  { id: occurrenceId, task, columnId: id },
+                  visible,
+                )}
+                ghost={dragged?.taskIds.has(task.id) ?? false}
+                onMoveKeyDown={
+                  canMutate
+                    ? (event) =>
+                        keyboard.onKeyDown(event, {
+                          occurrenceId,
+                          taskId: task.id,
+                          cellId: id,
+                          name: task.identifier ?? task.title,
+                        })
+                    : undefined
+                }
+                onMoveBlur={
+                  keyboard.lifted?.occurrenceId === occurrenceId ? keyboard.cancel : undefined
+                }
+                onMoveToEdge={
+                  onMoveToEdge
+                    ? (edge) => {
+                        const source = occurrences.get(occurrenceId);
+                        const moving =
+                          source &&
+                          selectedBoardOccurrences(source, projected, selection, ordering);
+                        if (!moving) return;
+                        onMoveToEdge(
+                          tasks,
+                          task.id,
+                          edge,
+                          boardEdgeSelectionGroups(moving, columnsById),
+                        );
+                      }
+                    : undefined
+                }
+                moveMenu={
+                  canMutate && (
+                    <BoardCardMoveMenu
+                      task={task}
+                      column={column}
+                      columns={moveTargets}
+                      statuses={allStatuses}
+                      memberNameById={memberNameById}
+                      plan={(target) => plan(occurrenceId, { columnId: target.id })}
+                      onMove={onBoardMove}
+                      onMoveToEdge={onMoveToEdge}
+                    />
+                  )
+                }
+              />
+            );
+          }}
+        />
+      </StatusDropColumn>
+    );
   }
 
   return (
-    <section
-      aria-label="Task Kanban"
-      className="flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
+    <DragSurface
+      onStart={(id, bounds) =>
+        setDragged(liftBoardSelection(id, projected, selection, ordering, board.current, bounds))
+      }
+      onMove={pointer.onMove}
+      onEnd={(location) => {
+        const target = pointer.end(location);
+        if (location && target && dragged?.id === location.sourceId) {
+          const result = plan(location.sourceId, target);
+          if (result.allowed && result.positions.length) onBoardMove?.(result.positions);
+        }
+        setDragged(null);
+        setPlacement(null);
+      }}
+      overlay={(id) => {
+        const occurrence = occurrences.get(id);
+        const task = occurrence?.task;
+        const status = task && resolveTaskStatus(task.statusId, statusById);
+        const column = occurrence && columnsById.get(occurrence.columnId);
+        return (
+          task &&
+          status &&
+          column && (
+            <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
+              <TaskKanbanCard {...cardProps(task, status, column)} />
+            </TaskBoardDragOverlay>
+          )
+        );
+      }}
     >
-      <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
-        {expanded.map((status) => {
-          const tasks = tasksByStatus.get(status.id) ?? [];
-          return (
-            <section
-              key={status.id}
-              aria-label={status.name}
-              onDragOver={allowDrop}
-              onDrop={(event) => drop(event, status.id)}
-              className="flex min-h-0 min-w-30 flex-1 basis-0 flex-col rounded-card bg-fill-faint"
-            >
-              <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
-                <TaskStatusGlyph status={status} />
-                <span className="truncate" title={status.name}>
-                  {status.name}
-                </span>
-                <span className="font-normal text-fg-subtle tabular-nums">
-                  {String(tasks.length)}
-                </span>
-              </h2>
-              <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-2">
-                {tasks.map((task) => (
-                  <TaskKanbanCard
-                    key={task.id}
-                    task={task}
-                    status={status}
-                    statuses={allStatuses}
-                    parent={
-                      task.parentTaskId === null ? undefined : tasksById.get(task.parentTaskId)
-                    }
-                    progress={progressByParent.get(task.id)}
-                    canMutate={canMutate}
-                    labels={labels}
-                    now={now}
-                    ownerName={
-                      task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null
-                    }
-                    onOpen={() => onOpenTask(task)}
-                    onChangeStatus={(id) => onChangeStatus(task, id)}
-                    onDragStart={(event) => {
-                      if (!canMutate) return;
-                      draggedTask.current = task;
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/plain", task.identifier ?? task.title);
-                    }}
-                    onDragEnd={() => {
-                      draggedTask.current = null;
-                    }}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {closed.length > 0 && (
-        <div
-          role="group"
-          aria-label="Closed columns"
-          className="flex w-9 flex-none flex-col gap-2 overflow-y-auto"
-        >
-          {closed.map((status) => {
-            const open = isExpanded(status.id);
-            const count = tasksByStatus.get(status.id)?.length ?? 0;
-            return (
-              <button
-                key={status.id}
-                type="button"
-                aria-expanded={open}
-
-                onClick={() => setOverrides((current) => new Map(current).set(status.id, !open))}
-                onDragOver={allowDrop}
-                onDrop={(event) => drop(event, status.id)}
-                className="flex shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
-              >
-                <TaskStatusGlyph status={status} />
-                <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
-                <span className="tabular-nums">{String(count)}</span>
-                <span className="sr-only">{count === 1 ? "Task" : "Tasks"}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </section>
+      <section
+        ref={board}
+        onFocusCapture={(event) => {
+          if (
+            focusTarget &&
+            event.target.closest<HTMLElement>("[data-task-board-card]")?.dataset.taskId ===
+              focusTarget.taskId
+          )
+            setFocusTarget(undefined);
+        }}
+        onScrollCapture={pointer.onScroll}
+        data-task-board-dragging={dragged ? "true" : undefined}
+        aria-label="Task Kanban"
+        className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
+      >
+        <TaskBoardGrid
+          lanes={lanes}
+          columns={displayColumns}
+          openColumns={openColumns}
+          expandedClosed={expandedClosed}
+          collapsedClosed={collapsedClosed}
+          collapsedLanes={collapsedLanes}
+          keyboardTarget={keyboard.lifted ? placement?.columnId : undefined}
+          activeId={placement?.columnId}
+          statuses={allStatuses}
+          memberNameById={memberNameById}
+          onToggleLane={(id) => setCollapsedLanes((current) => toggleCollapsedLane(current, id))}
+          onToggleColumn={(id, expanded) =>
+            setOverrides((current) => new Map(current).set(id, expanded))
+          }
+          renderColumn={renderColumn}
+          preview={(column) => (dragged ? plan(dragged.id, { columnId: column.id }) : undefined)}
+          panning={panning}
+          panHandlers={panHandlers}
+        />
+        <TaskKeyboardFeedback name={keyboard.lifted?.name} announcement={keyboard.announcement} />
+      </section>
+    </DragSurface>
   );
-}
-
-export interface ProjectTaskKanbanProps {
-  readonly groups: readonly TaskCategoryGroup[];
-  readonly tasksById: ReadonlyMap<string, TaskRow>;
-  readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
-  readonly statuses: readonly TaskStatusRow[];
-  readonly memberNameById: ReadonlyMap<string, string>;
-  readonly canMutate: boolean;
-  readonly hasFilters?: boolean;
-  readonly onlyClosed?: boolean;
-  readonly now: number;
-  readonly onOpenTask: (task: TaskRow) => void;
-  readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
-  readonly labels?: WorkspaceTaskLabels | undefined;
 }

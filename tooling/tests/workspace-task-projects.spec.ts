@@ -8,6 +8,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { dragTaskPointer } from "./task-pointer-drag.ts";
 
 async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -62,7 +63,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(page.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
     const parentProperties = page.getByRole("complementary", { name: "Properties" });
     await parentProperties.getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "In progress" }).click();
+    await page.getByRole("option", { name: "In progress" }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project" }, [
       "wide",
@@ -103,13 +104,26 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
       "narrow",
     ]);
     await page.getByRole("radio", { name: "Kanban" }).click();
+    await page.getByRole("button", { name: "Display", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Ordering/ }).hover();
+    await page.getByRole("menuitemradio", { name: "Manual", exact: true }).click();
     await expect(page.getByRole("region", { name: "In progress", exact: true })).toContainText(
       "Fix Safari pay click",
     );
     const planColumn = page.getByRole("region", { name: "Planned", exact: true });
     const feeCard = planColumn.getByRole("article").filter({ hasText: "Check fees" });
     const inProgressColumn = page.getByRole("region", { name: "In progress", exact: true });
-    await feeCard.dragTo(inProgressColumn);
+    await dragTaskPointer(page, feeCard.getByRole("link"), inProgressColumn);
+    await expect(inProgressColumn.getByText("Status → In progress", { exact: true })).toBeVisible();
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskProjectDetail",
+      { state: "drag-manual" },
+      ["wide"],
+      { includeTaskToast: true },
+    );
+    await page.mouse.up();
     await expect(inProgressColumn).toContainText("Check fees");
     await page.getByRole("radio", { name: "List" }).click();
 

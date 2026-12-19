@@ -18,6 +18,7 @@ use crate::projects::WorkspaceProject;
 use crate::store::WorkspaceReplicaStore;
 use crate::types::{
     CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, WorkspaceReplicaScope,
+    resolve_task_status,
 };
 
 impl WorkspaceReplicaStore {
@@ -163,13 +164,9 @@ impl WorkspaceReplicaStore {
 
             let needs_tree = overlay.iter().any(|entry| {
                 entry.mutation.mutation_type == MOVE_TASK_MUTATION
-                    || (entry.mutation.mutation_type == CREATE_TASK_MUTATION
-                        && entry
-                            .mutation
-                            .payload
-                            .get("parentTaskId")
-                            .and_then(Value::as_str)
-                            .is_some())
+                    || entry.mutation.mutation_type == CREATE_TASK_MUTATION
+                    || entry.mutation.mutation_type == "tasks.manualOrder"
+                    || entry.mutation.mutation_type == "tasks.boardMove"
             });
             let tree: Option<HashMap<String, TaskRow>> = if needs_tree {
                 let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
@@ -236,7 +233,7 @@ impl WorkspaceReplicaStore {
 
             let base_comments = read_task_comments(conn, &scope_id, &workspace.id, &task.id)?;
             let comments = optimistic_task_comments(base_comments, &overlay, &task.id, &account_id);
-            let status = statuses.into_iter().find(|s| s.id == task.status_id);
+            let status = resolve_task_status(&task.status_id, &statuses).cloned();
 
             Ok(Ok(TaskViewSnapshot {
                 workspace,

@@ -1,8 +1,8 @@
-import type { TaskStatusCategory } from "@sigo/tasks/contract";
+import { taskPrioritySchema, type TaskStatusRow } from "@sigo/tasks/contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
-import { TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
@@ -11,22 +11,50 @@ import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export function TaskListGroupHeader({
   item,
+  statuses,
   onToggleClosed,
   selection,
 }: {
   readonly item: Exclude<VirtualListItem, { kind: "task" }>;
+  readonly statuses?: readonly TaskStatusRow[] | undefined;
   readonly selection?: TaskSelectionToggle | undefined;
-  readonly onToggleClosed: (category: TaskStatusCategory) => void;
+  readonly onToggleClosed: (statusId: string) => void;
 }) {
   const label =
     item.kind === "label-header"
       ? item.section.name
       : item.kind === "project-header"
         ? (item.project?.name ?? "No Project")
-        : item.group.label;
+        : item.kind === "property-header"
+          ? item.column.name
+          : item.group.label;
   const checkbox = selection && (
     <TaskSelectionCheckbox label={`Select all in ${label}`} selection={selection} visible />
   );
+  if (item.kind === "property-header") {
+    const { column } = item;
+    const priority = taskPrioritySchema.safeParse(column.group.value ?? "none");
+    return (
+      <h2
+        className={cn(
+          "relative m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg",
+          selection && "pl-10",
+        )}
+      >
+        {checkbox}
+        {column.group.dimension === "priority" && priority.success && (
+          <TaskPriorityIcon priority={priority.data} size="sm" />
+        )}
+        {column.group.dimension === "owner" && (
+          <TaskOwnerAvatar name={column.group.value === null ? null : label} size="sm" />
+        )}
+        <span className="truncate">{label}</span>
+        <span className="font-normal text-fg-subtle tabular-nums">
+          {String(column.tasks.length)}
+        </span>
+      </h2>
+    );
+  }
   if (item.kind === "label-header") {
     const { section } = item;
     return (
@@ -72,6 +100,7 @@ export function TaskListGroupHeader({
       <div className="pt-2 pb-0.5 first:pt-0">
         <h2
           data-slot="task-group-header"
+          data-status-id={item.group.statusId}
           data-category={item.group.category}
           className={cn(
             "relative m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg",
@@ -79,8 +108,8 @@ export function TaskListGroupHeader({
           )}
         >
           {checkbox}
-          <TaskStatusGlyph category={item.group.category} />
-          <span>{item.group.label}</span>
+          <TaskStatusGlyph status={item.group.status} statuses={statuses} />
+          <span>{item.group.name}</span>
           <span className="font-normal text-fg-subtle tabular-nums">
             {String(item.group.count)}
           </span>
@@ -93,16 +122,17 @@ export function TaskListGroupHeader({
       <button
         type="button"
         data-slot="task-folded-group"
+        data-status-id={item.group.statusId}
         data-category={item.group.category}
         aria-expanded={item.expanded}
-        onClick={() => onToggleClosed(item.group.category)}
+        onClick={() => onToggleClosed(item.group.statusId)}
         className={cn(
           "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-3 text-left text-body text-fg-muted outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus",
           selection && "pl-10",
         )}
       >
-        <TaskStatusGlyph category={item.group.category} />
-        <span className="font-semibold">{item.group.label}</span>
+        <TaskStatusGlyph status={item.group.status} statuses={statuses} />
+        <span className="font-semibold">{item.group.name}</span>
         <span className="text-fg-subtle tabular-nums">{String(item.group.count)}</span>
         {item.expanded ? (
           <ChevronDown aria-hidden="true" className="size-3 text-fg-subtle" />

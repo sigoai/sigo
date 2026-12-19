@@ -1,0 +1,65 @@
+/* dnd-kit 0.5.4 feedback styles, bundled for the packaged workbench's CSP.
+   The vendor plugin supplies the geometry through its dynamic CSS properties. */
+:root [data-dnd-dragging] {
+  position: fixed !important;
+  pointer-events: none !important;
+  touch-action: none;
+  z-index: calc(infinity);
+  will-change: translate;
+  top: var(--dnd-top, 0px) !important;
+  left: var(--dnd-left, 0px) !important;
+  right: unset !important;
+  bottom: unset !important;
+  margin: 0 !important;
+  width: var(--dnd-width, auto);
+  max-width: var(--dnd-width, auto);
+  height: var(--dnd-height, auto);
+  max-height: var(--dnd-height, auto);
+  transform: var(--dnd-transform, none) !important;
+  transition: var(--dnd-transition) !important;
+}
+
+:root [data-dnd-placeholder] {
+  transition: none;
+}
+
+:root [data-dnd-placeholder="hidden"] {
+  visibility: hidden;
+}
+
+[data-dnd-dragging] * {
+  pointer-events: none !important;
+}
+
+[data-dnd-dragging]:not([data-dnd-dropping]) {
+  translate: var(--dnd-translate) !important;
+}
+
+[data-dnd-dragging][style*="--dnd-scale"] {
+  scale: var(--dnd-scale) !important;
+  transform-origin: var(--dnd-transform-origin) !important;
+}
+
+:where([data-dnd-dragging][popover]) {
+  overflow: visible;
+  background: unset;
+  border: unset;
+  padding: unset;
+  color: inherit;
+
+  &:is(input, button) {
+    border: revert;
+    background: revert;
+  }
+}
+
+[data-dnd-dragging]::backdrop,
+[data-dnd-overlay]:not([data-dnd-dragging]) {
+  display: none;
+  visibility: hidden;
+}
+
+:root:has([data-dnd-dragging]) * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}

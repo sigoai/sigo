@@ -1,6 +1,6 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
-import { TASKS_COLLECTION } from "../contract.ts";
+import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import {
@@ -9,6 +9,9 @@ import {
   taskLabelGroupsSql,
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
+import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
+import { migrateTaskStatuses } from "./task-status-migration.ts";
+import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -270,5 +273,116 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 20, name: "task_label_restore_undo", sql: taskLabelRestoreUndoSql },
+    {
+      version: 21,
+      name: "task_statuses_roles_and_fields",
+      sql: migrateTaskStatuses,
+    },
+    {
+      version: 22,
+      name: "drop_legacy_task_status_columns",
+      sql: `
+        ALTER TABLE task_statuses DROP COLUMN anchor;
+        ALTER TABLE task_statuses DROP COLUMN is_default;
+      `,
+    },
+    {
+      version: 23,
+      name: "task_status_settings_and_undo",
+      sql: `
+        CREATE TABLE task_status_versions (
+          status_id TEXT PRIMARY KEY,
+          version INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_category_versions (
+          category TEXT PRIMARY KEY,
+          version INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
+    {
+      version: 24,
+      name: "task_status_role_moves_and_undo",
+      sql: `
+        CREATE TABLE task_status_role_moves (
+          role TEXT PRIMARY KEY CHECK (role IN (${TASK_STATUS_ROLES.map((role) => `'${role}'`).join(", ")})),
+          version INTEGER NOT NULL,
+          actor_id TEXT NOT NULL,
+          actor_name TEXT
+        );
+        CREATE TABLE task_status_role_move_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
+    {
+      version: 25,
+      name: "task_status_delete_merge_and_audit",
+      sql: `
+        CREATE TABLE task_status_delete_operations (
+          status_id TEXT PRIMARY KEY REFERENCES task_statuses(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL,
+          actor_account_id TEXT NOT NULL,
+          actor_name TEXT,
+          target_status_id TEXT,
+          deleted_at INTEGER NOT NULL
+        );
+        CREATE TABLE task_status_delete_undo_operations (
+          actor_id TEXT NOT NULL,
+          operation_id TEXT NOT NULL,
+          undone INTEGER NOT NULL DEFAULT 0,
+          receipt_json TEXT NOT NULL,
+          PRIMARY KEY (actor_id, operation_id)
+        );
+      `,
+    },
+    { version: 26, name: "rename_sub_task_order_key", sql: migrateSubTaskOrder },
+    { version: 27, name: "add_manual_order_key", sql: migrateTaskManualOrder },
+    {
+      version: 28,
+      name: "protect_board_move_undo",
+      sql: `
+        ALTER TABLE task_manual_order_operations ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX task_manual_order_operation_time ON task_manual_order_operations(created_at);
+        CREATE TRIGGER task_manual_order_clear_on_lifecycle AFTER UPDATE OF deleted_at ON tasks
+        WHEN OLD.deleted_at IS NOT NEW.deleted_at
+        BEGIN
+          UPDATE tasks SET manual_order_operation_id = NULL WHERE id = NEW.id;
+        END;
+        CREATE TRIGGER task_batch_item_manual_move AFTER UPDATE OF manual_order_operation_id ON tasks
+        WHEN OLD.manual_order_operation_id IS NOT NEW.manual_order_operation_id
+        BEGIN
+          UPDATE task_create_batch_items SET conflict = 'moved'
+          WHERE task_id = NEW.id AND conflict IS NULL;
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_project_change AFTER UPDATE OF project_id, parent_task_id ON tasks
+        WHEN OLD.project_id IS NOT NEW.project_id OR OLD.parent_task_id IS NOT NEW.parent_task_id
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'projectId';
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_status_change AFTER UPDATE OF status_id ON tasks
+        WHEN OLD.status_id IS NOT NEW.status_id
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'statusId';
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_priority_change AFTER UPDATE OF priority ON tasks
+        WHEN OLD.priority IS NOT NEW.priority
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'priority';
+        END;
+      `,
+    },
+    { version: 29, name: "normalize_manual_order_keys", sql: normalizeManualOrderKeys },
   ],
 };

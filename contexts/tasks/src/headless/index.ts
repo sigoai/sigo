@@ -9,6 +9,7 @@ import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "../
 import {
   DEFAULT_TASK_STATUSES,
   queryTasks,
+  type QueryTasksOptions,
   type QueryTasksResult,
   type TaskListPresentationOptions,
   type TaskListFilters,
@@ -41,13 +42,19 @@ export {
 
 export {
   queryTasks,
+  findTaskStatusByRole,
+  resolveTaskStatus,
+  taskStatusNameKey,
+  taskStatusPieFraction,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
+  type TaskStatusGroup,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,
   type TaskSearchMatch,
+  type TaskStatusReference,
 } from "../contract.ts";
 
 /** Live-updating list of Tasks in `session`, backed by `@sigo/workspaces`'s sync client. */
@@ -69,6 +76,7 @@ export function useWorkspaceTaskStatuses(
 }
 
 export interface UseFilteredWorkspaceTasksOptions {
+  readonly ordering?: QueryTasksOptions["ordering"];
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
@@ -98,6 +106,7 @@ export function useFilteredWorkspaceTasks(
   const { items: statuses, isReady: statusesReady } = useWorkspaceTaskStatuses(session);
   const {
     scope,
+    ordering,
     currentAccountId,
     filters,
     labelIndex,
@@ -114,6 +123,7 @@ export function useFilteredWorkspaceTasks(
         tasks,
         statuses,
         scope,
+        ordering,
         currentAccountId,
         filters,
         labelIndex,
@@ -127,6 +137,7 @@ export function useFilteredWorkspaceTasks(
       tasks,
       statuses,
       scope,
+      ordering,
       currentAccountId,
       filters,
       labelIndex,

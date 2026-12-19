@@ -1,7 +1,10 @@
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
 import type { WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
-import type { WorkspaceSettingsPage } from "../workspaces/workspaces-links.ts";
+import {
+  WORKSPACE_SETTINGS_PAGES,
+  type WorkspaceSettingsPage,
+} from "../workspaces/workspaces-links.ts";
 
 /** Maximum mounted Web surface tabs retained simultaneously in the DOM (ADR-0087 §5). */
 export const MAX_MOUNTED_WEB_TABS = 8;
@@ -141,11 +144,12 @@ export type ParsedDesktopWebRoute =
       readonly tab: "projects" | "documents" | "explainers" | undefined;
       readonly sharedExplainer: string | undefined;
       readonly taskLabel: string | undefined;
+      readonly taskStatus: string | undefined;
     }
   | { readonly kind: "home" };
 
 const WORKSPACE_TABS = new Set(["projects", "documents", "explainers"]);
-const WORKSPACE_SETTINGS = new Set(["general", "members", "labels", "danger"]);
+const WORKSPACE_SETTINGS = new Set<string>(WORKSPACE_SETTINGS_PAGES);
 
 /** Parses a relative Web surface route string into a strongly typed view target. */
 export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
@@ -210,6 +214,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
       tab,
       sharedExplainer: params.get("sharedExplainer") ?? undefined,
       taskLabel: params.get("taskLabel") ?? undefined,
+      taskStatus: params.get("taskStatus") ?? undefined,
     };
   }
 

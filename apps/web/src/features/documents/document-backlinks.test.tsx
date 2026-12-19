@@ -7,7 +7,13 @@ import {
 import { queryKeys } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
-import { DEFAULT_TASK_STATUSES, TASK_STATUSES_COLLECTION } from "@sigo/tasks/contract";
+import {
+  DEFAULT_TASK_STATUSES,
+  TASKS_COLLECTION,
+  TASK_STATUSES_COLLECTION,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
 import {
   PROJECTS_COLLECTION,
   type Workspace,
@@ -169,6 +175,137 @@ describe("DocumentBacklinks query key scoping and sessionSeq refetch", () => {
       // Service sign-out cache eviction clears the backlinks entry completely.
       queryClient.removeQueries({ queryKey: queryKeys.service(SERVICE_ORIGIN) });
       expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    } finally {
+      session.close();
+    }
+  });
+  it("renders a Task backlink with its resolved status color", async () => {
+    const targetDoc = createWorkspaceDocumentListItem(
+      { id: "01941234-5678-7abc-8def-000000000011", title: "Runbook" },
+      NOW,
+    );
+    const doing: TaskStatusRow = {
+      ...DEFAULT_TASK_STATUSES[2]!,
+      id: "status_doing",
+      name: "Doing",
+      nameKey: "doing",
+      color: "label-teal",
+      roles: ["work_started"],
+    };
+    const statuses: readonly TaskStatusRow[] = [
+      ...DEFAULT_TASK_STATUSES.filter((status) => !status.roles.includes("work_started")),
+      doing,
+      {
+        ...doing,
+        id: "status_old_doing",
+        name: "Old doing",
+        nameKey: "old doing",
+        color: "label-red",
+        roles: [],
+        mergedIntoId: "status_doing",
+        deletedAt: NOW,
+      },
+    ];
+    const task: TaskRow = {
+      id: "task-1",
+      number: 1,
+      identifier: "PAY-1",
+      title: "Fix Safari pay click",
+      statusId: "status_old_doing",
+      priority: "high",
+      ownerId: null,
+      dueDate: null,
+      descriptionMarkdown: "",
+      descriptionSource: "client",
+      projectId: null,
+      parentTaskId: null,
+      subTaskOrderKey: null,
+      manualOrderKey: "aV",
+      labelIds: [],
+      createdBy: "acc-leen",
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      deletedBy: null,
+    };
+    const backlinksResponse: DocumentBacklinkItem[] = [
+      {
+        sourceType: "task",
+        sourceId: task.id,
+        title: task.title,
+        taskKey: task.identifier!,
+        taskNumber: task.number!,
+        statusName: "Doing",
+        statusCategory: "started",
+        statusColor: "label-teal",
+        excerpt: "See Runbook",
+        updatedAt: NOW,
+      },
+    ];
+    const session: WorkspaceSyncSession = openWorkspaceSyncSession({
+      workspaceId: WORKSPACE.id,
+      serviceOrigin: SERVICE_ORIGIN,
+      getToken: () => "token",
+      collections: [
+        ...TASK_SYNC_COLLECTIONS,
+        projectsCollectionDescriptor,
+        documentsCollectionDescriptor,
+      ],
+      indexedDB: null,
+      broadcastChannel: null,
+      autoReconnect: false,
+      connectWebSocket: () => new Promise(() => undefined),
+      storage: {
+        loadInitialState: async () => ({
+          seq: 1,
+          workspaceKey: WORKSPACE.key,
+          role: "owner",
+          collections: {
+            [TASK_STATUSES_COLLECTION]: statuses,
+            [TASKS_COLLECTION]: [task],
+            [PROJECTS_COLLECTION]: [],
+            [DOCUMENTS_COLLECTION]: [targetDoc],
+          },
+        }),
+        saveSnapshot: async () => undefined,
+        saveDelta: async () => undefined,
+        clear: async () => undefined,
+      },
+      outbox: {
+        enqueue: async (input) => ({
+          mutationId: input.mutationId,
+          seq: 2,
+          deduplicated: false,
+          changes: [],
+          result: {},
+        }),
+        pendingCount: () => 0,
+      },
+    });
+    vi.spyOn(session, "query").mockImplementation(async () => backlinksResponse);
+    await session.localReady;
+    const queryClient = createTestQueryClient();
+    try {
+      const { container } = render(
+        <QueryClientProvider client={queryClient}>
+          <WorkspaceTasksSyncProvider
+            workspace={WORKSPACE}
+            members={MEMBERS}
+            sessionOverride={session}
+            initialOffline={false}
+          >
+            <DocumentBacklinks documentId={targetDoc.id} />
+          </WorkspaceTasksSyncProvider>
+        </QueryClientProvider>,
+      );
+      await waitFor(() => {
+        expect(screen.getByText("PAY-1 Fix Safari pay click")).toBeVisible();
+      });
+      const glyph = container.querySelector(
+        '[data-slot="document-backlink-item"][data-source-type="task"] [data-slot="task-status-glyph"]',
+      );
+      expect(glyph).toHaveAttribute("data-category", "started");
+      expect(glyph).toHaveStyle({ color: "var(--label-teal)" });
     } finally {
       session.close();
     }
