@@ -31,10 +31,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, requireApproval=false | desktop | implemented | 1 |
 | platform=web, requireApproval=true | web | implemented | 1 |
 | platform=web, requireApproval=false | web | implemented | 1 |
-| platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | partial | 0 |
+| platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
-| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | partial | 0 |
-| platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | partial | 0 |
+| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |
+| platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | implemented | 0 |
 | platform=desktop, removal=revokeDevice | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):

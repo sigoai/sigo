@@ -40,6 +40,10 @@ export interface SigoAccountModule {
   switchServiceOrigin(address: string): Promise<AccountSnapshot>;
   restoreOfficialServer(): Promise<AccountSnapshot>;
   clearServiceSwitchError(): Promise<AccountSnapshot>;
+  issueAddDeviceLogin(): Promise<string>;
+  cancelAddDeviceLogin(token: string): Promise<string>;
+  approveDeviceCode(userCode: string, approve: boolean): Promise<string>;
+  deleteAccount(): Promise<string>;
 }
 
 export interface UpdaterSnapshot {
@@ -113,6 +117,10 @@ export interface SigoComputerModule {
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
+  traySnapshotJson(): Promise<string>;
+  clickTrayItem(itemId: string): Promise<string>;
+  requestQuit(force: boolean): Promise<string>;
+  resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
 }
 
 export interface ComputerSpaceSnapshot {

@@ -712,6 +712,79 @@ impl SigoAccount {
         let updated = active.account.clear_service_switch_error();
         Ok(updated)
     }
+
+    /// Issues a single-use Add phone QR login token through the native confirmation broker (`DP-039`, SIGO-1119).
+    pub async fn issue_add_device_login() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
+                        cancel: false,
+                        token: None,
+                    })
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize add-device response: {err}")))
+    }
+
+    /// Cancels an active Add phone QR login token (`DP-039`, SIGO-1119).
+    pub async fn cancel_add_device_login(token: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
+                        cancel: true,
+                        token: Some(token),
+                    })
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize cancel-add-device response: {err}")))
+    }
+
+    /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).
+    pub async fn approve_device_code(user_code: String, approve: bool) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(crate::account::SensitiveActionRequest::ApproveDeviceCode {
+                        user_code,
+                        approve,
+                    })
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize device-code response: {err}")))
+    }
+
+    /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
+    pub async fn delete_account() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(crate::account::SensitiveActionRequest::DeleteAccount)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize delete-account response: {err}")))
+    }
 }
 
 /// Native multi-computer bridge exposed to TSX via `import { SigoComputers } from "sigo-native"`.
@@ -967,6 +1040,83 @@ impl SigoComputer {
             let _ = computer.select_core(&socket).await;
         });
         Ok(active.computer.snapshot())
+    }
+
+    /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
+    pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
+        let active = root()?;
+        let tray = active.computer.tray_snapshot()?;
+        serde_json::to_string(&tray)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))
+    }
+
+    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`) and returns updated JSON.
+    pub async fn click_tray_item(item_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let tray = active
+            .runtime
+            .run_tracked(async move { computer.click_tray_item(&item_id).await })
+            .await??;
+        serde_json::to_string(&tray)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray click response: {err}")))
+    }
+
+    /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).
+    pub async fn request_quit(force: bool) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let auto_answered = computer.has_default_quit_answer();
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.request_quit(force).await })
+            .await??;
+        let payload = match outcome {
+            QuitOutcome::Proceed {
+                stop_managed_daemon,
+            } => serde_json::json!({
+                "proceed": true,
+                "stopManagedDaemon": stop_managed_daemon,
+                "needsConfirmation": false,
+                "dialogId": 0,
+                "message": "",
+            }),
+            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
+                "proceed": false,
+                "stopManagedDaemon": false,
+                "needsConfirmation": !auto_answered,
+                "dialogId": dialog_id,
+                "message": message,
+            }),
+        };
+        serde_json::to_string(&payload)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize quit response: {err}")))
+    }
+
+    /// Resolves an interactive native `AlertDialog` quit prompt (`DF-05`, SIGO-1119).
+    pub async fn resolve_quit_dialog(dialog_id: u64, confirmed: bool) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.resolve_quit_dialog(dialog_id, confirmed).await })
+            .await??;
+        let payload = match outcome {
+            QuitOutcome::Proceed {
+                stop_managed_daemon,
+            } => serde_json::json!({
+                "proceed": true,
+                "stopManagedDaemon": stop_managed_daemon,
+            }),
+            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
+                "proceed": false,
+                "stopManagedDaemon": false,
+                "dialogId": dialog_id,
+                "message": message,
+            }),
+        };
+        serde_json::to_string(&payload)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize resolve-quit response: {err}")))
     }
 }
 

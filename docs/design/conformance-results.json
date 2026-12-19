@@ -3,6 +3,30 @@
   "version": 1,
   "results": [
     {
+      "board": "DeskAddPhone",
+      "file": "state-connected.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddPhone",
+      "file": "state-connected.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddPhone",
+      "file": "state-waiting.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddPhone",
+      "file": "state-waiting.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskNewProject",
       "file": "platform-web__state-appearance-picker.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
@@ -276,6 +300,78 @@
       "board": "DeskProjectList",
       "file": "platform-web__state-list.light.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "file": "platform-desktop__view-default.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "file": "platform-desktop__view-default.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "file": "platform-desktop__view-degraded.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "file": "platform-desktop__view-degraded.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-account__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-account__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-appearance__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-appearance__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-computer__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-computer__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-general__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-general__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"
     },
     {

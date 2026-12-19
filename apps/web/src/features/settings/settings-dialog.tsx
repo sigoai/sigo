@@ -9,6 +9,7 @@ import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { formatPendingDeviceNotices, useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
 import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
@@ -197,6 +198,13 @@ function SectionBody({ section }: { section: SettingsSection }) {
  * on hosted Web) fall back to the default section. Works both inside EnvironmentContext and on `/` account home.
  */
 export function SettingsDialog() {
+  const desktopHost = useDesktopHost();
+  // Decision 0158: under host: "desktop", Settings is 100% native in NSH; hide Web Settings.
+  if (desktopHost) return null;
+  return <BrowserSettingsDialog />;
+}
+
+function BrowserSettingsDialog() {
   // Root route already validated `settings`; under non-strict mode its type is a union across route searches, so narrow it again.
   const requested = settingsParamSchema.parse(
     useSearch({ strict: false, select: (search) => search.settings }),

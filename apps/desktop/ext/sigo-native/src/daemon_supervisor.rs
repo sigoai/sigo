@@ -712,6 +712,40 @@ impl ComputerController {
         Ok(outcome)
     }
 
+    /// Returns the latest canonical `DeskComputerTray` projection (`DF-06`, SIGO-1119).
+    pub fn tray_snapshot(&self) -> Result<TraySnapshot, ShellError> {
+        self.shell_store.with_hooks(|h| h.tray.clone())
+    }
+
+    /// Returns true when a `DF-05` test auto-answer is configured for quit confirmations.
+    #[must_use]
+    pub fn has_default_quit_answer(&self) -> bool {
+        self.menu_bar.has_default_quit_answer()
+    }
+
+    /// Resolves an interactive native `AlertDialog` quit confirmation (`DF-05`, SIGO-1119).
+    pub async fn resolve_quit_dialog(
+        &self,
+        dialog_id: u64,
+        confirmed: bool,
+    ) -> Result<QuitOutcome, ShellError> {
+        let coord = self.coordinator.snapshot();
+        let outcome = self.menu_bar.resolve_quit_dialog(dialog_id, confirmed)?;
+        if let QuitOutcome::Proceed {
+            stop_managed_daemon,
+        } = outcome
+        {
+            if stop_managed_daemon {
+                let _ = self.host_port.stop_managed_daemon(coord.holder.pid());
+                self.workbench.stop_managed_daemon_only().await;
+            } else {
+                self.workbench.detach_without_stopping_daemon().await;
+            }
+            self.shell_store.request_app_quit();
+        }
+        Ok(outcome)
+    }
+
     /// Updates login-item preference from an explicit Settings toggle (`DP-020`).
     pub fn set_login_item_manual(&self, enabled: bool) -> ComputerSnapshot {
         let _ = self.login_item.set_manual(enabled);

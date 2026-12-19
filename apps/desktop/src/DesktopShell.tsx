@@ -22,6 +22,13 @@ import { SensitiveActionDialog } from "./account/index.ts";
 import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
+  AddPhoneDialog,
+  type DesktopSettingsPageSlots,
+  type DesktopSettingsSection,
+  normalizeDesktopSettingsSection,
+  SettingsDialog,
+} from "./settings/index.ts";
+import {
   type CoreLostPhase,
   DEFAULT_RIGHT_RAIL_WIDTH,
   DefaultSidebarSpaces,
@@ -36,9 +43,8 @@ import {
   type EmptyWorkKind,
   type MainStageMode,
   resolveNarrowWindowLayout,
-  SettingsPlaceholderDialog,
 } from "./shell/index.ts";
-import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
+import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
 import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
@@ -66,6 +72,8 @@ export interface DesktopShellProps {
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
+  /** Optional Stage 5 (`SIGO-1120`) page overrides for `plan`, `models`, and `tokens`. */
+  readonly settingsPageSlots?: DesktopSettingsPageSlots;
 }
 
 function dispatchNewTerminal() {
@@ -87,7 +95,38 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
-  const settingsOpen = signal(false);
+  const settingsOpen = signal(Boolean(props.shortcuts?.().settingsOpen));
+  const settingsSection = signal<DesktopSettingsSection>(
+    normalizeDesktopSettingsSection(
+      props.shortcuts?.().settingsSection,
+      props.account?.().phase === "signedIn",
+    ),
+  );
+  const settingsRestorePaneId = signal("");
+  const addPhoneOpen = signal(false);
+
+  // Sync Settings dialog visibility and target section with Rust `SigoShortcuts` state
+  // (driven by Cmd+, shortcut, Command palette `open-settings-page`, and tray menu).
+  let lastShortcutSettingsOpen = Boolean(props.shortcuts?.().settingsOpen);
+  effect(() => {
+    const snap = props.shortcuts?.();
+    if (!snap) return;
+    if (snap.settingsSection) {
+      settingsSection.set(
+        normalizeDesktopSettingsSection(
+          snap.settingsSection,
+          props.account?.().phase === "signedIn",
+        ),
+      );
+    }
+    if (snap.settingsOpen !== lastShortcutSettingsOpen) {
+      lastShortcutSettingsOpen = snap.settingsOpen;
+      if (snap.settingsOpen) {
+        settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
+      }
+      settingsOpen.set(snap.settingsOpen);
+    }
+  });
 
   // Keep user-collapsed state synced with layout intents dispatched from Rust/shortcuts.
   let lastLayoutCollapsed = Boolean(props.layout?.().sidebarCollapsed);
@@ -186,7 +225,13 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleOpenSettings = () => {
+    settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
     settingsOpen.set(true);
+    if (props.shortcuts) {
+      void SigoShortcuts.setSettingsState(true, settingsSection()).catch(() => {
+        // Non-fatal in standalone fixtures.
+      });
+    }
   };
 
   const handleOpenSearch = () => {
@@ -352,17 +397,29 @@ export function DesktopShell(props: DesktopShellProps) {
             onOpenChange: (next) => settingsOpen.set(next),
           })
         ) : (
-          <SettingsPlaceholderDialog
+          <SettingsDialog
             open={settingsOpen}
             onOpenChange={(next) => settingsOpen.set(next)}
+            initialSection={settingsSection}
+            restorePaneId={settingsRestorePaneId}
             theme={resolvedTheme}
             snapshot={props.snapshot}
+            {...(props.layout ? { layout: props.layout } : {})}
             {...(props.account ? { account: props.account } : {})}
             {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
             {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+            {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
+            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+            {...(props.settingsPageSlots ? { pageSlots: props.settingsPageSlots } : {})}
           />
         )}
+
+        <AddPhoneDialog
+          open={addPhoneOpen}
+          onOpenChange={(next) => addPhoneOpen.set(next)}
+          {...(props.account ? { account: props.account } : {})}
+        />
 
         {props.account ? (
           <SensitiveActionDialog account={props.account} theme={resolvedTheme} />
@@ -382,15 +439,6 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(props.layout ? { layout: props.layout } : {})}
           />
         ) : null}
-
-        {() =>
-          props.shortcuts && props.shortcuts().settingsOpen ? (
-            <KeyboardSettingsView
-              shortcuts={props.shortcuts}
-              {...(props.layout ? { theme: props.layout().theme } : {})}
-            />
-          ) : null
-        }
 
         {props.slots?.overlays?.toasts ? (
           props.slots.overlays.toasts()

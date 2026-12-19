@@ -1,6 +1,7 @@
-import { type Accessor, computed, Text, View } from "nsh";
-import { type AccountSnapshot, SigoAccount } from "sigo-native";
+import { type Accessor, computed, effect, Text, View } from "nsh";
+import { type AccountSnapshot, SigoAccount, SigoShell } from "sigo-native";
 
+import { confirmAlert } from "../ui/index.ts";
 import { accountVisualTokens } from "./account-tokens.ts";
 
 export interface SensitiveActionDialogProps {
@@ -9,10 +10,12 @@ export interface SensitiveActionDialogProps {
 }
 
 /**
- * Native confirmation sheet for `SESSION_ONLY` sensitive account operations (ADR-0087 section 5).
+ * Native confirmation sheet for `SESSION_ONLY` sensitive account operations (ADR-0087 section 5,
+ * `DF-05`, `SIGO-1119`).
  *
- * Displays the exact operation title, target object, and message constructed by Rust before
- * allowing `sigo-account-client` to call the Service with the Keychain session credential.
+ * In interactive builds, presents a real macOS `NSAlert` sheet via `AlertDialog.show`
+ * (`confirmAlert`). In automation builds (`SigoShell.automationEnabled()`), retains the inline
+ * fallback view so `DF-05` probes can inspect and answer confirmation prompts deterministically.
  */
 export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
   const tokens = computed(() => {
@@ -20,11 +23,35 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
     return accountVisualTokens(scheme ?? "dark");
   });
 
+  let presentedConfirmId = 0;
+  effect(() => {
+    const snap = props.account();
+    if (!snap.hasPendingConfirmation) {
+      presentedConfirmId = 0;
+      return;
+    }
+    if (SigoShell.automationEnabled()) return;
+    if (snap.confirmId === presentedConfirmId) return;
+    presentedConfirmId = snap.confirmId;
+    const id = snap.confirmId;
+    void confirmAlert({
+      title: snap.confirmTitle || "Confirm action",
+      description: snap.confirmMessage,
+      confirmLabel: snap.confirmLabel || "Confirm",
+      cancelLabel: snap.confirmCancelLabel || "Cancel",
+      destructive: snap.confirmDestructive,
+    })
+      .then((confirmed) => SigoAccount.resolveConfirmation(id, confirmed))
+      .catch(() => {
+        void SigoAccount.resolveConfirmation(id, false);
+      });
+  });
+
   return (
     <View testID="desktop-sensitive-action-container">
       {() => {
         const snap = props.account();
-        if (!snap.hasPendingConfirmation) {
+        if (!snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
           return null;
         }
         const t = tokens();

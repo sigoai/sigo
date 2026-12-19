@@ -26,13 +26,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=general / appearance / account, platform=desktop, signedIn=true | desktop | implemented | 0 |
+| page=general / appearance / account, platform=desktop, signedIn=true | desktop | partial | 0 |
 | page=appearance / account, platform=web, signedIn=true | web | implemented | 0 |
 | page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 0 |
 | page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
-| page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | not-started | 0 |
+| page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | implemented | 0 |
 | page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |
-| page=terminal / computer / updates, platform=desktop, signedIn=true | desktop | not-started | 0 |
+| page=terminal / computer / updates, platform=desktop, signedIn=true | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 

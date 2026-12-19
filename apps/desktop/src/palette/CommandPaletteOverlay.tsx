@@ -147,6 +147,11 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       void SigoShortcuts.closePalette();
       return;
     }
+    if (ref.kind === "settings-page") {
+      void SigoShortcuts.closePalette();
+      void SigoShortcuts.setSettingsState(true, ref.pageId);
+      return;
+    }
     if (ref.kind === "command") {
       void SigoShortcuts.closePalette();
       runDesktopCommand(ref.commandId as DesktopCommandId, props.layout?.());

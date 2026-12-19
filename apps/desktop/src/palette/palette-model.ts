@@ -44,6 +44,7 @@ import {
 } from "@sigo/keymap";
 import type { LayoutShellSnapshot } from "sigo-native";
 
+import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
   actionsForPaletteItem,
   allowAllOwners,
@@ -201,6 +202,10 @@ export function buildPaletteItems(
         shortcut: bindingLabels && bindingLabels.length > 0 ? bindingLabels : ["Unbound"],
       },
     });
+  }
+
+  for (const settingsItem of buildDesktopSettingsPaletteItems(true)) {
+    items.push(settingsItem);
   }
 
   return items;
