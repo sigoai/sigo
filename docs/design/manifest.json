@@ -49,11 +49,11 @@
       "board": "DeskUpdateComplete",
       "state": {},
       "platform": "desktop",
-      "status": "partial",
       "target": {
         "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
       },
       "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
+      "status": "partial",
       "exceptions": [
         {
           "state": {},
@@ -65,39 +65,39 @@
     },
     {
       "board": "DeskComputerOffline",
-      "platform": "desktop",
       "state": {
         "state": "offline|attention|startFailed|updateDesktop|updateComputer"
       },
-      "status": "partial",
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskComputerService",
-      "platform": "desktop",
       "state": {
         "state": "running|degraded|offline|starting|updating|attention|startFailed|updateDesktop|updateComputer|removed"
       },
-      "status": "implemented",
+      "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/settings/computer-service-view.tsx#ComputerServiceView"
       },
-      "fixture": "gallery:computer-service"
+      "fixture": "gallery:computer-service",
+      "status": "implemented"
     },
     {
       "board": "DeskComputerTray",
-      "platform": "desktop",
       "state": {
         "state": "online|local-only|signed-out|offline|starting|attention|removed"
       },
-      "status": "partial",
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
       },
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -244,6 +244,7 @@
       "target": {
         "component": "apps/web/src/ui/chat-working-line.tsx#ChatWorkingLine"
       },
+      "fixture": "manual:verify-desktop",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -251,8 +252,7 @@
           "reason": "Core reports when the agent entered working, which resets after each answer; the turn start is not reported",
           "ticket": "SIGO-490"
         }
-      ],
-      "fixture": "manual:verify-desktop"
+      ]
     },
     {
       "board": "ChatThread",
@@ -263,8 +263,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-working-line.tsx#ChatWorkingLine"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "ChatThread",
@@ -509,37 +509,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/pane-card.tsx#PaneCard"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The terminal pane menu's 'Font size' submenu supports increase, decrease and follow-appearance, and shows current effective keys and aliases; when font size is 10 or 20 the corresponding boundary action is disabled; the single-select area marks the current override or appearance default.",
-          "reason": "SIGO-240 reuses the pane card menu and the 10–20 font size range. The board only shows the menu entry; the submenu and font-size boundary states are not drawn.",
-          "ticket": "SIGO-240"
-        },
-        {
-          "what": "PaneCard's status, focused, title and meta match the board by name; ptySize and note go in the actions slot, notice is a node (TakeoverBanner), footer is a node (one of: waiting-for-reply bar / exit bar / disconnected bar; exit is not listed separately), offline is a boolean; status has one extra value, done. See apps/web/src/ui/pane-card.spec.md for the mapping",
-          "reason": "These parts carry timing, retry, rerun and other behaviors and belong to the workbench feature layer; the component library only handles card appearance",
-          "ticket": "SIGO-140"
-        },
-        {
-          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented. The terminal body's default background follows the pane surface (surface-pane when focused, surface-pane-dim when unfocused, decision 0138).",
-          "reason": "Body padding and canvas layout change PTY size calculation, so terminal padding stays aligned with the terminal canvas.",
-          "ticket": "SIGO-140"
-        },
-        {
-          "what": "Workbench pane title bars are drawn by the terminal renderer (ADR-0049 decision 2) with its bundled Inter (Regular 400 / SemiBold 600) through the glyph atlas on every platform, so on macOS title text is Inter instead of the -apple-system / SF Pro of the DOM layer; characters Inter lacks use the terminal fonts, and CJK / emoji use the platform UI font list.",
-          "reason": "Title text shares the renderer's shaping and glyph atlas (no per-run canvas raster or bitmap upload); the system UI font is only reachable through the browser canvas. Maintainer decision for SIGO-529.",
-          "ticket": "SIGO-529"
-        },
-        {
-          "what": "The PTY grid label (cols x rows) is not painted in the native title bar; it stays in the accessible DOM layer for screen readers only.",
-          "reason": "Maintainer decision for SIGO-529: the title bar keeps only the board's visible content; the grid size remains available to assistive technology.",
-          "ticket": "SIGO-529"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "PaneCard",
@@ -630,6 +603,7 @@
       "target": {
         "component": "apps/web/src/ui/request-card.tsx#RequestCard"
       },
+      "fixture": "gallery:request-card",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -642,8 +616,7 @@
           "reason": "Core reports no option text yet (SIGO-320); the card stays in keys mode (SIGO-319)",
           "ticket": "SIGO-490"
         }
-      ],
-      "fixture": "gallery:request-card"
+      ]
     },
     {
       "board": "RequestCard",
@@ -976,8 +949,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-subagent-group.tsx#ChatSubagentGroup"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "ChatBlocks",
@@ -1009,8 +982,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "ChatComposer",
@@ -1045,6 +1018,7 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
+      "fixture": "manual:verify-desktop",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1052,8 +1026,7 @@
           "reason": "The draft stays a plain textarea so CJK input and editing keep working, and the text is exactly what the agent reads",
           "ticket": "SIGO-491"
         }
-      ],
-      "fixture": "manual:verify-desktop"
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1064,6 +1037,7 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
+      "fixture": "manual:verify-desktop",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1071,8 +1045,7 @@
           "reason": "The composer types into Claude Code, so it takes Claude Code's input habits; drawn in code first, from the `@` picker's parts",
           "ticket": "SIGO-491"
         }
-      ],
-      "fixture": "manual:verify-desktop"
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1083,6 +1056,7 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
+      "fixture": "manual:verify-desktop",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1095,8 +1069,7 @@
           "reason": "The agent declares image input in ACP initialize; without it there is nowhere to send an image",
           "ticket": "SIGO-501"
         }
-      ],
-      "fixture": "manual:verify-desktop"
+      ]
     },
     {
       "board": "ChatComposer",
@@ -1118,8 +1091,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "ChatComposer",
@@ -1130,8 +1103,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "implemented",
-      "fixture": "gallery:chat-composer-plus"
+      "fixture": "gallery:chat-composer-plus",
+      "status": "implemented"
     },
     {
       "board": "ChatAgentSettings",
@@ -1142,8 +1115,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer-settings.tsx#ChatSettingMenus"
       },
-      "status": "implemented",
       "fixture": "manual:verify-desktop",
+      "status": "implemented",
       "legacyDeviations": [
         {
           "what": "Codex's configured permission profiles beyond Read Only, Default and Full Access are not listed; a profile the agent runs with that the menu does not list shows by its id",
@@ -1479,6 +1452,16 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "true"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The device box has an extra 'Revoked or declined' list and 'Restore' button (not on the board); the local browser's 'Account and devices' also uses this section",
@@ -1489,16 +1472,6 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "true"
-          },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
         }
       ]
     },
@@ -1514,6 +1487,16 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "false"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The device box has an extra 'Revoked or declined' list and 'Restore' button (not on the board); the local browser's 'Account and devices' also uses this section",
@@ -1524,16 +1507,6 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop",
-            "requireApproval": "false"
-          },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
         }
       ]
     },
@@ -1549,13 +1522,6 @@
       },
       "fixture": "manual:verify-web",
       "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
-        }
-      ],
       "exceptions": [
         {
           "state": {
@@ -1564,6 +1530,13 @@
           },
           "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
           "reason": "The notice is shared with workbench notices and e2e specs"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
+          "ticket": "SIGO-309"
         }
       ]
     },
@@ -1579,13 +1552,6 @@
       },
       "fixture": "manual:verify-web",
       "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
-        }
-      ],
       "exceptions": [
         {
           "state": {
@@ -1594,6 +1560,13 @@
           },
           "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
           "reason": "The notice is shared with workbench notices and e2e specs"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
+          "ticket": "SIGO-309"
         }
       ]
     },
@@ -1703,8 +1676,8 @@
       "target": {
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -1746,6 +1719,15 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
@@ -1781,15 +1763,6 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop"
-          },
-          "what": "The font size slider uses the house Slider colors, not accent",
-          "reason": "The house Slider is shared by every slider in the app"
         }
       ]
     },
@@ -1804,6 +1777,15 @@
       },
       "fixture": "gallery:settings",
       "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
@@ -1839,15 +1821,6 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The font size slider uses the house Slider colors, not accent",
-          "reason": "The house Slider is shared by every slider in the app"
         }
       ]
     },
@@ -2278,8 +2251,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "implemented",
-      "fixture": "mobile-gallery:ChatThread"
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "implemented"
     },
     {
       "board": "IOSChat",
@@ -2290,8 +2263,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "implemented",
-      "fixture": "mobile-gallery:ChatThread"
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "implemented"
     },
     {
       "board": "IOSChat",
@@ -2335,8 +2308,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "partial",
-      "fixture": "mobile-gallery:ChatThread"
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "partial"
     },
     {
       "board": "IOSChat",
@@ -2348,8 +2321,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
-      "status": "implemented",
-      "fixture": "mobile-gallery:ChatThread"
+      "fixture": "mobile-gallery:ChatThread",
+      "status": "implemented"
     },
     {
       "board": "IOSChat",
@@ -2360,8 +2333,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
       },
-      "status": "implemented",
       "fixture": "manual:verify-mobile",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -2403,8 +2376,8 @@
       "target": {
         "component": "apps/mobile/src/inbox/mobile-queue-screen.tsx#MobileQueueScreen"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "status": "implemented"
     },
     {
       "board": "IOSChanges",
@@ -2416,8 +2389,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
-      "status": "partial",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSPaneMap",
@@ -2428,8 +2401,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-panes.tsx#useTerminalPanes"
       },
-      "status": "partial",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSCompose",
@@ -2774,6 +2747,14 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "SIGO-664 iPad Pro 13-inch (iOS 26.5) split: the sidebar column shows the pinned large Inbox bar with the Settings gear and the system search field (Jump to terminal or Space) that reveals on pull, and the empty detail column shows Select a terminal; a terminal in the detail column, scrolled states, rotation and size changes were not captured because the new simulator could not reach the isolated core (Could not reach this computer)",
+          "reason": "The simulator has no Simulator.app GUI for rotation, and a freshly created iPad device was not trusted by the isolated core in this run",
+          "ticket": "SIGO-657"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "Switches by window width, breakpoint 960pt (sidebar minimum 320 + 80 columns × 8pt cells); narrower than the breakpoint falls back to Inbox / Spaces bottom tabs",
@@ -2834,14 +2815,6 @@
           "what": "The Bots section scrolls inside the sidebar Inbox list, and the docked Spaces section header carries the 'My computers' back while a computer or device confirmation is open, instead of an in-content back row",
           "reason": "The column bar tracks the column's first scroll view to collapse its large title, so Bots moved into the Inbox scroll; the docked Spaces section shares the column bar and keeps its in-section back in its own header (SIGO-663)",
           "ticket": "SIGO-663"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {},
-          "what": "SIGO-664 iPad Pro 13-inch (iOS 26.5) split: the sidebar column shows the pinned large Inbox bar with the Settings gear and the system search field (Jump to terminal or Space) that reveals on pull, and the empty detail column shows Select a terminal; a terminal in the detail column, scrolled states, rotation and size changes were not captured because the new simulator could not reach the isolated core (Could not reach this computer)",
-          "reason": "The simulator has no Simulator.app GUI for rotation, and a freshly created iPad device was not trusted by the isolated core in this run",
-          "ticket": "SIGO-657"
         }
       ]
     },
@@ -2967,6 +2940,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/TerminalPaneView.tsx#TerminalPaneView"
       },
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -2979,8 +2953,7 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
-      ],
-      "fixture": "manual:verify-desktop"
+      ]
     },
     {
       "board": "TerminalSearch",
@@ -3068,8 +3041,18 @@
       "target": {
         "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The alias example uses the font-size action; the actual list shows the action catalog connected by the current client.",
@@ -3086,16 +3069,6 @@
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
         }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "desktop",
-            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
-          "what": "Rows show 'Physical key' as their only recording-mode label",
-          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
-        }
       ]
     },
     {
@@ -3108,8 +3081,18 @@
       "target": {
         "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
       },
-      "status": "partial",
       "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback",
@@ -3120,16 +3103,6 @@
           "what": "The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
-        }
-      ],
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web",
-            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
-          },
-          "what": "Rows show 'Physical key' as their only recording-mode label",
-          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
         }
       ]
     },
@@ -3142,8 +3115,8 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "TerminalOptionSettings",
@@ -3154,8 +3127,8 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-web"
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "BrandHalftone",
@@ -3331,9 +3304,9 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "ticket": "SIGO-600",
           "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops."
+          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
+          "ticket": "SIGO-600"
         }
       ]
     },
@@ -3350,9 +3323,9 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "ticket": "SIGO-600",
           "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops."
+          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
+          "ticket": "SIGO-600"
         }
       ]
     },
@@ -3369,9 +3342,9 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "ticket": "SIGO-602",
           "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the Files rail overlay for OS file drops."
+          "reason": "Decision 0111 uses the Files rail overlay for OS file drops.",
+          "ticket": "SIGO-602"
         }
       ]
     },
@@ -3388,9 +3361,9 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "ticket": "SIGO-602",
           "what": "The action buttons use shared Button capsules. Progress is indeterminate and cancelable while the target finishes saving; the full bar appears during path insertion.",
-          "reason": "The shared controls preserve keyboard interaction. The target must confirm that the file is saved before paths can be inserted."
+          "reason": "The shared controls preserve keyboard interaction. The target must confirm that the file is saved before paths can be inserted.",
+          "ticket": "SIGO-602"
         }
       ]
     },
@@ -3481,15 +3454,8 @@
       "target": {
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
-      "legacyDeviations": [
-        {
-          "what": "The board's top app bar Search action is not implemented; the bar carries the Settings action only",
-          "reason": "Inbox has no search feature on phones today; adding one is outside the native bar migration (SIGO-657 Out of Scope)",
-          "ticket": "SIGO-658"
-        }
-      ],
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -3498,6 +3464,13 @@
           "what": "AndroidInbox top / scrolled with the pinned M3 top app bar and chips in content are covered by tests only; no emulator screenshots",
           "reason": "The Android emulator only has a stale dev APK without the ExpoSQLite module (the app stops at a red box), and a new APK cannot be built on this macOS 27 host without a macOS 15 SDK for the Ghostty host tools",
           "ticket": "SIGO-657"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "The board's top app bar Search action is not implemented; the bar carries the Settings action only",
+          "reason": "Inbox has no search feature on phones today; adding one is outside the native bar migration (SIGO-657 Out of Scope)",
+          "ticket": "SIGO-658"
         }
       ]
     },
@@ -3556,8 +3529,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
@@ -3576,8 +3549,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The native bar carries the system back button (back title from the previous page), the title button with the place subtitle and the Terminal | Chat view menu, and More; the pane dots and panes button are not in the bar",
@@ -3618,8 +3591,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -3661,8 +3634,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
       },
-      "status": "implemented",
       "fixture": "manual:verify-mobile",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -3783,8 +3756,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
-      "status": "partial",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSChanges",
@@ -3796,8 +3769,8 @@
       "target": {
         "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -3982,8 +3955,8 @@
       "target": {
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/bot-turn-errors.spec.ts#a failed coding plan turn shows an Error card and Retry resends the message",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4007,8 +3980,8 @@
       "target": {
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4236,8 +4209,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-model-fix-card.tsx#BotModelFix"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -4391,8 +4364,8 @@
       "target": {
         "component": "apps/web/src/features/skills/skill-detail-surface.tsx#SkillDetailSurface"
       },
-      "status": "implemented",
       "fixture": "gallery:bot-materials",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -4430,8 +4403,8 @@
       "target": {
         "component": "apps/web/src/features/skills/skill-import-form.tsx#SkillImportForm"
       },
-      "status": "implemented",
       "fixture": "gallery:bot-materials",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -4505,8 +4478,8 @@
       "target": {
         "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
       },
-      "status": "implemented",
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -4530,8 +4503,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan"
+      "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
+      "status": "implemented"
     },
     {
       "board": "DeskSettingsNav",
@@ -4585,8 +4558,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4609,8 +4582,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bots-list-screen.tsx#BotsListScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4720,8 +4693,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-model-fix-card.tsx#BotModelFixCard"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-mobile"
+      "fixture": "manual:verify-mobile",
+      "status": "implemented"
     },
     {
       "board": "IOSBotChat",
@@ -4762,8 +4735,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4787,8 +4760,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -4811,8 +4784,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5017,8 +4990,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5233,8 +5206,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them alongside co-editing",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5460,8 +5433,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5499,8 +5472,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5536,8 +5509,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-status-delete.spec.ts#deletes a status into another, undoes it, and reports notices",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5576,8 +5549,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5600,8 +5573,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -5615,8 +5588,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5639,8 +5612,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -5702,8 +5675,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5752,8 +5725,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5823,8 +5796,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspaces-view.tsx#WorkspacesView"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again",
+      "status": "implemented"
     },
     {
       "board": "DeskTaskList",
@@ -5837,8 +5810,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspaces-view.tsx#WorkspacesView"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#explains a Service without Workspaces and a failed load, and recovers on Try again",
+      "status": "implemented"
     },
     {
       "board": "DeskTaskList",
@@ -6048,8 +6021,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6088,8 +6061,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6153,8 +6126,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-list-statuses.spec.ts#status-grouped Task list and Kanban status columns",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6176,8 +6149,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
@@ -6189,8 +6162,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
@@ -6418,6 +6391,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/new-workspace-dialog.tsx#NewWorkspaceDialog"
       },
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -6425,8 +6399,7 @@
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
         }
-      ],
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there"
+      ]
     },
     {
       "board": "DeskNewWorkspace",
@@ -6438,6 +6411,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/new-workspace-dialog.tsx#NewWorkspaceDialog"
       },
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -6445,8 +6419,7 @@
           "reason": "Visual values go through the UI component library instead of board-local inline styles.",
           "ticket": "SIGO-476"
         }
-      ],
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#creates a Workspace from the switcher and shows it there"
+      ]
     },
     {
       "board": "DeskWorkspaceLabels",
@@ -6539,8 +6512,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6668,8 +6641,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6716,6 +6689,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-settings-dialog.tsx#WorkspaceSettingsDialog"
       },
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -6738,8 +6712,7 @@
           "reason": "Workspaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
         }
-      ],
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
+      ]
     },
     {
       "board": "DeskWorkspaceGeneral",
@@ -6751,6 +6724,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-settings-dialog.tsx#WorkspaceSettingsDialog"
       },
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -6773,8 +6747,7 @@
           "reason": "Workspaces have no Tasks or Bots yet (SIGO-474 scope); the copy names only what is actually hidden.",
           "ticket": "SIGO-478"
         }
-      ],
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#the Owner changes name, key, and color and sees a conflicting change"
+      ]
     },
     {
       "board": "DeskWorkspaceMembers",
@@ -6786,28 +6759,28 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-members-settings.tsx#WorkspaceMembersSettings"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
-          "ticket": "SIGO-580",
-          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots."
+          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots.",
+          "ticket": "SIGO-580"
         },
         {
           "what": "The Remove dialog and Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
-          "ticket": "SIGO-584",
-          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
+          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
+          "ticket": "SIGO-584"
         },
         {
           "what": "The page omits `Your Bots on this Workspace`.",
-          "ticket": "SIGO-580",
-          "reason": "Workspace Bots have no Cloud model yet."
+          "reason": "Workspace Bots have no Cloud model yet.",
+          "ticket": "SIGO-580"
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
-          "ticket": "SIGO-581",
-          "reason": "The board draws a static search pill and no empty state; `SegmentedToggleGroup` keeps radio semantics (its spec)."
+          "reason": "The board draws a static search pill and no empty state; `SegmentedToggleGroup` keeps radio semantics (its spec).",
+          "ticket": "SIGO-581"
         }
       ]
     },
@@ -6831,28 +6804,28 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-members-settings.tsx#WorkspaceMembersSettings"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Member rows show no `N Bots here`: Owners see the email, Guests read `Guest`, and other rows have no second line.",
-          "ticket": "SIGO-580",
-          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots."
+          "reason": "No Cloud store records which Bots are on a Workspace yet, so there is no count to show; it lands with Workspace Bots.",
+          "ticket": "SIGO-580"
         },
         {
           "what": "The Remove dialog and Member-to-Guest popover omit Bot, review request, and open Task rows when those counts are zero.",
-          "ticket": "SIGO-584",
-          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown."
+          "reason": "Cloud Workspace Tasks, Bots, and review requests have no store yet, so only applicable consequences are shown.",
+          "ticket": "SIGO-584"
         },
         {
           "what": "The page omits `Your Bots on this Workspace`.",
-          "ticket": "SIGO-580",
-          "reason": "Workspace Bots have no Cloud model yet."
+          "reason": "Workspace Bots have no Cloud model yet.",
+          "ticket": "SIGO-580"
         },
         {
           "what": "The search is a real text field (192 wide instead of 172 so `Filter by name or email` fits) and a filter with no matches reads `No one matches this filter.`; the filter segments use radio semantics with `<Name>, <count>` labels.",
-          "ticket": "SIGO-581",
-          "reason": "The board draws a static search pill and no empty state; `SegmentedToggleGroup` keeps radio semantics (its spec)."
+          "reason": "The board draws a static search pill and no empty state; `SegmentedToggleGroup` keeps radio semantics (its spec).",
+          "ticket": "SIGO-581"
         }
       ]
     },
@@ -7014,8 +6987,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -7043,8 +7016,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -7149,8 +7122,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
@@ -7185,8 +7158,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels"
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
@@ -7353,8 +7326,8 @@
       "target": {
         "component": "apps/web/src/ui/status-picker.tsx#StatusPicker"
       },
-      "status": "partial",
       "fixture": "gallery:status-picker",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -7375,8 +7348,8 @@
       "target": {
         "component": "apps/web/src/ui/status-picker.tsx#StatusPicker"
       },
-      "status": "partial",
       "fixture": "gallery:status-picker",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -7398,8 +7371,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7440,8 +7413,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7454,8 +7427,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7468,8 +7441,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7482,8 +7455,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskNewProject",
@@ -7495,8 +7468,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectList",
@@ -7508,8 +7481,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7550,8 +7523,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7564,8 +7537,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents can be created, moved with descendants, and opened"
+      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents can be created, moved with descendants, and opened",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7578,8 +7551,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7592,8 +7565,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions"
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7606,8 +7579,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskProjectDetail",
@@ -7620,8 +7593,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "partial"
     },
     {
       "board": "DeskNewProject",
@@ -7633,8 +7606,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states"
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "status": "partial"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -7991,17 +7964,17 @@
       "status": "not-started"
     },
     {
-      "platform": "desktop",
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
         "account": "signedOut|signingIn|failed|cliLinked"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -8030,13 +8003,13 @@
       "status": "partial"
     },
     {
-      "platform": "desktop",
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
         "account": "signedOut|signedIn",
         "selfHost": "true|false"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
@@ -8044,55 +8017,55 @@
       "status": "partial"
     },
     {
-      "platform": "desktop",
       "board": "DeskSettingsNav",
       "state": {
         "page": "account",
         "signedIn": "false",
         "platform": "desktop"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "status": "implemented"
     },
     {
-      "platform": "desktop",
       "board": "DeskShell",
       "state": {
         "bots": "signedOut",
         "platform": "desktop"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "status": "implemented"
     },
     {
-      "platform": "desktop",
       "board": "DeskStateEmptyWork",
       "state": {
         "kind": "noTerminals"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
-      "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "partial"
     },
     {
-      "platform": "desktop",
       "board": "DeskStateEmptyWork",
       "state": {
         "kind": "noCore"
       },
+      "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
-      "status": "partial",
-      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -8172,8 +8145,8 @@
       "target": {
         "component": "apps/web/src/ui/code/file-diff-view.tsx#FileDiffView"
       },
-      "status": "implemented",
       "fixture": "manual:verify-desktop",
+      "status": "implemented",
       "legacyDeviations": [
         {
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
@@ -8218,8 +8191,8 @@
       "target": {
         "component": "apps/web/src/ui/code/file-diff-view.tsx#FileDiffView"
       },
-      "status": "implemented",
       "fixture": "manual:verify-desktop",
+      "status": "implemented",
       "legacyDeviations": [
         {
           "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
@@ -8246,8 +8219,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8258,8 +8231,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The size notice shows the measured PTY dimensions.",
@@ -8277,8 +8250,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The former Observing strip retains its height and takes the terminal background.",
@@ -8296,8 +8269,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.",
@@ -8315,8 +8288,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "The loading presentation reserves the same status-strip height as the live view.",
@@ -8334,8 +8307,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8695,8 +8668,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRemoved"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access",
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -8708,8 +8681,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRequest"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace",
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -8721,8 +8694,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRemoved"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner changes roles, inspects history, removes a member, and the removed member sees no-access",
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceNoAccess",
@@ -8734,8 +8707,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-no-access.tsx#WorkspaceNoAccessRequest"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace"
+      "fixture": "e2e:tooling/tests/workspaces.spec.ts#non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace",
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceTransfer",
@@ -8987,13 +8960,6 @@
       },
       "fixture": "gallery:access-tokens",
       "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
-          "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
-          "ticket": "SIGO-536"
-        }
-      ],
       "exceptions": [
         {
           "state": {
@@ -9002,6 +8968,13 @@
           },
           "what": "A focused field shows a brighter border, not the board's 2px ring",
           "reason": "This comes from the house Input, shared by every form"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
         }
       ]
     },
@@ -9017,13 +8990,6 @@
       },
       "fixture": "e2e:tooling/tests/personal-access-tokens.spec.ts#create a Personal access token, see it once, then revoke it",
       "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
-          "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
-          "ticket": "SIGO-536"
-        }
-      ],
       "exceptions": [
         {
           "state": {
@@ -9032,6 +8998,13 @@
           },
           "what": "A focused field shows a brighter border, not the board's 2px ring",
           "reason": "This comes from the house Input, shared by every form"
+        }
+      ],
+      "legacyDeviations": [
+        {
+          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
+          "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
+          "ticket": "SIGO-536"
         }
       ]
     },
@@ -9188,8 +9161,8 @@
       "target": {
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9210,8 +9183,8 @@
       "target": {
         "component": "apps/mobile/src/inbox/inbox-screen.tsx#InboxScreen"
       },
-      "status": "partial",
       "fixture": "manual:verify-mobile",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9232,8 +9205,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/scratch/ScratchSheet.tsx#ScratchSheet"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Zoom button tooltip shows the canonical keymap chord label (⇧⌘Enter on macOS, Ctrl+Shift+Enter elsewhere, reflecting user rebinding) instead of static ⌘⇧↵.",
@@ -9257,8 +9230,8 @@
       "target": {
         "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskAccessTokens",
@@ -9270,8 +9243,8 @@
       "target": {
         "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
       },
-      "status": "implemented",
-      "fixture": "gallery:access-tokens"
+      "fixture": "gallery:access-tokens",
+      "status": "implemented"
     },
     {
       "board": "DeskModels",
@@ -9283,8 +9256,8 @@
       "target": {
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
-      "status": "implemented",
       "fixture": "gallery:models-page",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -9306,8 +9279,8 @@
       "target": {
         "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
       },
-      "status": "implemented",
-      "fixture": "gallery:access-tokens"
+      "fixture": "gallery:access-tokens",
+      "status": "implemented"
     },
     {
       "board": "DeskModels",
@@ -9319,8 +9292,8 @@
       "target": {
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
-      "status": "implemented",
       "fixture": "gallery:models-page",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -9342,8 +9315,8 @@
       "target": {
         "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "DeskKeyboardSettings",
@@ -9355,8 +9328,8 @@
       "target": {
         "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-web"
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "DeskDevices",
@@ -9368,8 +9341,8 @@
       "target": {
         "component": "apps/web/src/features/devices/revoke-device-dialog.tsx#RevokeDeviceDialog"
       },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
     },
     {
       "board": "ExplainerPage",
@@ -9389,8 +9362,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerDiscussion",
@@ -9401,8 +9374,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail"
+      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -9413,8 +9386,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9435,8 +9408,8 @@
       "target": {
         "component": "apps/web/src/features/documents/document-mention-menu.tsx#WorkspaceMentionPickerBridge"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9457,8 +9430,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9479,8 +9452,8 @@
       "target": {
         "component": "apps/web/src/features/documents/document-mention-menu.tsx#WorkspaceMentionPickerBridge"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-mentions.spec.ts#keeps Explainer mentions private until their author shares, then revokes live previews",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9501,8 +9474,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -9513,8 +9486,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-workspace-copy.spec.ts#keeps an open Workspace Explainer reader on the same link after its author leaves"
+      "fixture": "e2e:tooling/tests/explainer-workspace-copy.spec.ts#keeps an open Workspace Explainer reader on the same link after its author leaves",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerList",
@@ -9525,8 +9498,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9571,8 +9544,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place when the reader shows a new version",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9617,8 +9590,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9647,8 +9620,8 @@
       "target": {
         "component": "apps/desktop/src/web-surface/ExplainerPeek.tsx#ExplainerPeek"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerEntry",
@@ -9705,8 +9678,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerShare",
@@ -9717,8 +9690,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader"
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerPublicReview",
@@ -9729,8 +9702,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicReview"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9751,8 +9724,8 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicReview"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9773,8 +9746,8 @@
       "target": {
         "component": "apps/explainer-public/src/index.ts#shell"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer"
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "status": "partial"
     },
     {
       "board": "WebExplainerPublicPhone",
@@ -9785,8 +9758,8 @@
       "target": {
         "component": "apps/explainer-public/src/index.ts#shell"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer"
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "status": "partial"
     },
     {
       "board": "IOSExplainers",
@@ -9797,6 +9770,7 @@
       "target": {
         "component": "apps/mobile/src/explainers/explainer-screen.tsx#MobileExplainerScreen"
       },
+      "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
         {
@@ -9831,8 +9805,7 @@
           "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
           "ticket": "SIGO-920"
         }
-      ],
-      "fixture": "manual:verify-mobile"
+      ]
     },
     {
       "board": "AndroidExplainers",
@@ -9843,6 +9816,7 @@
       "target": {
         "component": "apps/mobile/src/explainers/explainer-screen.tsx#MobileExplainerScreen"
       },
+      "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
         {
@@ -9877,8 +9851,7 @@
           "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
           "ticket": "SIGO-920"
         }
-      ],
-      "fixture": "manual:verify-mobile"
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9892,8 +9865,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9931,8 +9904,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -9945,8 +9918,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
@@ -9957,8 +9930,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
@@ -9984,8 +9957,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10024,8 +9997,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10039,8 +10012,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10054,8 +10027,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10078,8 +10051,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10093,8 +10066,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10108,8 +10081,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10123,8 +10096,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10148,8 +10121,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "manual:verify-desktop",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10173,8 +10146,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration"
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10188,8 +10161,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo"
+      "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10203,8 +10176,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-swimlanes.spec.ts#Kanban swimlanes move across two dimensions and undo atomically",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10227,8 +10200,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order"
+      "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10242,8 +10215,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu"
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10257,8 +10230,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together"
+      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -10272,8 +10245,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10297,8 +10270,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -10321,8 +10294,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -10335,8 +10308,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
@@ -10347,8 +10320,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
