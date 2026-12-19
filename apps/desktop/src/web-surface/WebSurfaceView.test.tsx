@@ -5,7 +5,7 @@ test("renders pre-warm skeleton before ready, Web tabs, and Explainer Peek pin/c
 
   // Pre-warm skeleton displays while WebSurfaceReady has not yet arrived.
   expect(app.shows("Preparing workspace surface")).toBe(true);
-  expect(app.shows("Projects")).toBe(true);
+  expect(app.shows("Workspaces")).toBe(true);
   expect(app.shows("Documents")).toBe(true);
   expect(app.shows("Workbench")).toBe(true);
 

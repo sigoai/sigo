@@ -10,15 +10,15 @@ function initialWebSurface(): WebSurfaceSnapshot {
     mounted: true,
     ready: false,
     visible: true,
-    activeTabId: "tab-projects",
-    activeRoute: "/?workspaces=ws-1&tab=projects",
-    activeTitle: "Projects",
+    activeTabId: "tab-workspaces",
+    activeRoute: "/?workspaces=ws-1",
+    activeTitle: "Workspaces",
     mountedTabs: 2,
     openTabs: [
       {
-        tabId: "tab-projects",
-        route: "/?workspaces=ws-1&tab=projects",
-        title: "Projects",
+        tabId: "tab-workspaces",
+        route: "/?workspaces=ws-1",
+        title: "Workspaces",
         active: true,
       },
       {

@@ -107,10 +107,23 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   };
 }
 
+export interface DesktopBridgeWebSurfaceSenders {
+  openExternalUrl(url: string): void;
+  openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
+  reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updatePreferences(input: {
+    readonly theme?: DesktopBridgeTheme | undefined;
+    readonly density?: DesktopBridgeDensity | undefined;
+    readonly reducedMotion?: boolean | undefined;
+  }): void;
+  updateShortcuts(preferencesJson: string): void;
+  notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+}
+
 export function createWebSurfaceSenders(
   sendRaw: (init: WebToNativeInit) => void,
   isDisposed: () => boolean,
-) {
+): DesktopBridgeWebSurfaceSenders {
   return {
     openExternalUrl(url: string) {
       if (isDisposed()) return;
