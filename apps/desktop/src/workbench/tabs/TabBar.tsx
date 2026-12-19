@@ -334,16 +334,20 @@ export function TabBar(props: TabBarProps) {
           props.actions.onNewWorktree();
           return;
         }
-        void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker" })).catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
+        void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "new" })).catch(
+          () => {
+            // Non-fatal when local core is disconnected.
+          },
+        );
       },
       onOpenWorktree: () => {
         if (props.actions?.onOpenWorktree) {
           props.actions.onOpenWorktree();
           return;
         }
-        void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker" })).catch(() => {
+        void SigoLayout.dispatch(
+          JSON.stringify({ type: "openWorktreePicker", mode: "open" }),
+        ).catch(() => {
           // Non-fatal when local core is disconnected.
         });
       },

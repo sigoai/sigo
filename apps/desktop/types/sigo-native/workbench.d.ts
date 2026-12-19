@@ -131,6 +131,7 @@ export interface WorktreeEntryVm {
 
 export interface WorktreePickerVm {
   readonly open: boolean;
+  readonly mode?: string;
   readonly loading: boolean;
   readonly query: string;
   readonly error: string;
