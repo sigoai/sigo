@@ -25,10 +25,10 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 
 ## Props mapping
 
-| Board | Code | Notes |
-| --- | --- | --- |
+| Board  | Code                                                                              | Notes                                                                                                                     |
+| ------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `peek` | `FilePeekSliceVm` (`viewMode`, `kind`, `source`, `truncated`) + `FilePaneContent` | Covers `file`, `diff`, `markdown`, `selection`, `loading`, `gone`, `image`, `binary`, `oversized`, `fromTerminal`, `pane` |
-| `wide` | `FilePeekOverlayProps.wide` / `windowWidth >= 1600` | Switches sheet width to 1160px and `DiffView` to `split` |
+| `wide` | `FilePeekOverlayProps.wide` / `windowWidth >= 1600`                               | Switches sheet width to 1160px and `DiffView` to `split`                                                                  |
 
 ## Tokens
 

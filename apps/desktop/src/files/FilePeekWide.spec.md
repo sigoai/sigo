@@ -22,8 +22,8 @@ Native macOS wide-window `FilePeek` layout ([FilePeekWide.dc.html](../../../../d
 
 ## Props mapping
 
-| Board | Code | Notes |
-| --- | --- | --- |
+| Board  | Code                                                                               | Notes                                                               |
+| ------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `peek` | `FilePeekSliceVm` (`viewMode === "diff"`, `initialSelectedRange`) with `wide=true` | Covers `diff` (split `DiffView`) and `selection` (floating toolbar) |
 
 ## Tokens
