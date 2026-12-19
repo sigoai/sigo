@@ -85,6 +85,7 @@ export function boardDragDestination(
   ordering: TaskOrdering,
   dragged: BoardDragSelection | null,
   placement: BoardPlacement | null,
+  tasks?: readonly Pick<TaskRow, "id">[],
 ): BoardPlacement | null {
   if (!location.targetId || !location.targetElement) return null;
   if (ordering !== "manual") return { columnId: location.targetId };
@@ -100,12 +101,17 @@ export function boardDragDestination(
     location.y <= bounds.bottom
   )
     return placement;
-  const before = cards.find((card) => {
+  const eligible = cards.filter((card) => !dragged?.taskIds.has(card.dataset.taskId ?? ""));
+  let before = eligible.find((card) => {
     const rect = card.getBoundingClientRect();
-    return (
-      !dragged?.taskIds.has(card.dataset.taskId ?? "") && location.y < rect.top + rect.height / 2
-    );
+    return location.y < rect.top + rect.height / 2;
   })?.dataset.taskId;
+  if (!before && tasks && eligible.length > 0) {
+    const last = eligible.at(-1)?.dataset.taskId;
+    const index = tasks.findIndex((task) => task.id === last);
+    if (index >= 0)
+      before = tasks.slice(index + 1).find((task) => !dragged?.taskIds.has(task.id))?.id;
+  }
   return { columnId: location.targetId, ...(before && { beforeTaskId: before }) };
 }
 

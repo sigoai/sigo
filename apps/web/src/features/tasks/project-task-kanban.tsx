@@ -1,19 +1,19 @@
 import {
   DEFAULT_TASK_STATUSES,
   resolveTaskStatus,
-  TASK_ORDERING_LABELS,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { ChevronLeft } from "lucide-react";
-import { Fragment, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { DragSurface, useDragLayoutTransition } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
 import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
+import { TaskBoardColumnCards } from "./task-board-column-cards.tsx";
 import {
-  BoardColumnHeading,
+  BoardColumnHeader,
+  BoardColumnMoveFeedback,
   BoardGap,
   BoardClosedColumns,
   DraggableTaskKanbanCard,
@@ -28,8 +28,6 @@ import {
 } from "./task-board-projection.ts";
 import {
   boardCardSelection,
-  boardDragDestination,
-  boardMovePreview,
   boardTaskOccurrences,
   liftBoardSelection,
   planBoardOccurrenceMove,
@@ -39,6 +37,8 @@ import {
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
+import { useTaskBoardPan } from "./use-task-board-pan.ts";
+import { useTaskBoardPointer } from "./use-task-board-pointer.ts";
 export type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 
 export function ProjectTaskKanban({
@@ -69,9 +69,13 @@ export function ProjectTaskKanban({
   const [dragged, setDragged] = useState<BoardDragSelection | null>(null);
   const [placement, setPlacement] = useState<BoardPlacement | null>(null);
   const board = useRef<HTMLElement>(null);
+  const { panning, ...panHandlers } = useTaskBoardPan();
   useDragLayoutTransition(board, dragged !== null, "data-task-board-card");
   const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
-  const statusById = new Map(allStatuses.map((status) => [status.id, status]));
+  const statusById = useMemo(
+    () => new Map(allStatuses.map((status) => [status.id, status])),
+    [allStatuses],
+  );
   const ordered = useMemo(
     () => columns ?? projectTaskBoardColumns({ groups, grouping, statuses: allStatuses, ordering }),
     [columns, groups, grouping, allStatuses, ordering],
@@ -92,7 +96,18 @@ export function ProjectTaskKanban({
   const openColumns = ordered.filter((column) => !isClosed(column));
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
-  const visible = boardTaskOccurrences([...openColumns, ...expandedClosed]);
+  const visible = useMemo(
+    () =>
+      boardTaskOccurrences(
+        ordered.filter(
+          (column) =>
+            !isClosed(column) ||
+            ((overrides.get(column.id) ?? onlyClosed) && (!hasFilters || column.tasks.length > 0)),
+        ),
+      ),
+    [ordered, overrides, onlyClosed, hasFilters],
+  );
+  const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
   const restoreFocus = useTaskMoveFocus(board);
   const keyboard = useTaskBoardKeyboard({
     cells: [...openColumns, ...expandedClosed, ...collapsedClosed].map(
@@ -125,6 +140,7 @@ export function ProjectTaskKanban({
         const column = columnsById.get(columnId);
         if (column) {
           setOverrides((current) => new Map(current).set(columnId, true));
+          setFocusTarget({ columnId, taskId });
           restoreFocus(taskBoardOccurrenceId(taskId, column));
         }
         onBoardMove?.(positions);
@@ -133,6 +149,12 @@ export function ProjectTaskKanban({
       setPlacement(null);
     },
   });
+  const pinnedTaskIds = useMemo(() => {
+    const source = dragged && occurrences.get(dragged.id);
+    return source ? new Set([source.task.id]) : undefined;
+  }, [dragged, occurrences]);
+
+  const pointer = useTaskBoardPointer({ ordering, dragged, placement, columnsById, setPlacement });
 
   function plan(occurrenceId: string, target: NonNullable<typeof placement>) {
     return planBoardOccurrenceMove({
@@ -177,8 +199,6 @@ export function ProjectTaskKanban({
 
   function renderColumn(column: TaskBoardColumn, collapsible: boolean) {
     const { id, name, tasks, status } = column;
-    const count = tasks.length;
-    const taskWord = count === 1 ? "Task" : "Tasks";
     const result = dragged
       ? plan(dragged.id, placement?.columnId === id ? placement : { columnId: id })
       : undefined;
@@ -215,107 +235,86 @@ export function ProjectTaskKanban({
           result && !result.allowed && (!sortedSource || active) && "opacity-50",
         )}
       >
-        <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
-          <BoardColumnHeading
-            column={column}
-            statuses={allStatuses}
-            memberNameById={memberNameById}
-          />
-          <span className="font-normal text-fg-subtle tabular-nums">{String(count)}</span>
-          {collapsible && (
-            <button
-              type="button"
-              aria-expanded="true"
-              aria-label={`${name} ${String(count)} ${taskWord}, hide column`}
-              onClick={() => setOverrides((current) => new Map(current).set(id, false))}
-              className="ml-auto grid size-6 shrink-0 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-            >
-              <ChevronLeft aria-hidden="true" className="size-3.5" />
-            </button>
-          )}
-        </h2>
-        {sortedSource && (
-          <div className="mx-1.5 mb-1.5 flex flex-col items-center gap-1 text-label text-fg-muted">
-            <span>{`Sorted by ${TASK_ORDERING_LABELS[ordering]}`}</span>
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent p-0 text-accent"
-              onClick={onSwitchToManual}
-            >
-              Switch to Manual
-            </button>
-          </div>
-        )}
-        {result && !result.allowed && !sortedSource && (
-          <div className="px-2 py-1 text-center text-label text-fg-muted">{result.reason}</div>
-        )}
-        {active && result?.allowed && result.lines.length > 0 && (
-          <div
-            className={cn(
-              "mx-1.5 rounded-inner bg-accent/10 px-2 py-2 text-center text-label text-fg",
-              column.group.dimension.startsWith("label") &&
-                "mb-1.5 grid min-h-16 place-items-center border border-dashed border-accent bg-fill-selected font-medium",
-            )}
-            role="status"
-          >
-            {boardMovePreview(result.lines, dragged?.taskIds.size ?? 1).map((line) => (
-              <div key={line}>{line}</div>
-            ))}
-          </div>
-        )}
-        <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-2">
-          {tasks.map((task) => {
+        <BoardColumnHeader
+          column={column}
+          statuses={allStatuses}
+          memberNameById={memberNameById}
+          onCollapse={
+            collapsible
+              ? () => setOverrides((current) => new Map(current).set(id, false))
+              : undefined
+          }
+        />
+        <BoardColumnMoveFeedback
+          result={result}
+          sortedSource={!!sortedSource}
+          active={active}
+          ordering={ordering}
+          onSwitchToManual={onSwitchToManual}
+          byLabel={column.group.dimension.startsWith("label")}
+          taskCount={dragged?.taskIds.size ?? 1}
+        />
+        <TaskBoardColumnCards
+          tasks={tasks}
+          gapBeforeTaskId={placement?.beforeTaskId}
+          renderGap={showGap ? renderLanding : undefined}
+          gapHeight={dragged?.height}
+          pinnedTaskIds={pinnedTaskIds}
+          revealTaskId={
+            keyboard.lifted && active
+              ? (placement.beforeTaskId ?? tasks.at(-1)?.id)
+              : focusTarget?.columnId === id
+                ? focusTarget.taskId
+                : undefined
+          }
+          renderCard={(task) => {
             const occurrenceId = taskBoardOccurrenceId(task.id, column);
             const taskStatus = status ?? resolveTaskStatus(task.statusId, statusById);
             if (!taskStatus) return null;
             return (
-              <Fragment key={task.id}>
-                {showGap && placement.beforeTaskId === task.id && renderLanding()}
-                <DraggableTaskKanbanCard
-                  {...cardProps(task, taskStatus, column)}
-                  selection={boardCardSelection(
-                    selection,
-                    { id: occurrenceId, task, columnId: id },
-                    visible,
-                  )}
-                  ghost={dragged?.taskIds.has(task.id) ?? false}
-                  onMoveKeyDown={
-                    canMutate
-                      ? (event) =>
-                          keyboard.onKeyDown(event, {
-                            occurrenceId,
-                            taskId: task.id,
-                            cellId: id,
-                            name: task.identifier ?? task.title,
-                          })
-                      : undefined
-                  }
-                  onMoveBlur={
-                    keyboard.lifted?.occurrenceId === occurrenceId ? keyboard.cancel : undefined
-                  }
-                  onMoveToEdge={
-                    onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
-                  }
-                  moveMenu={
-                    canMutate && (
-                      <BoardCardMoveMenu
-                        task={task}
-                        column={column}
-                        columns={menuColumns ?? ordered}
-                        statuses={allStatuses}
-                        memberNameById={memberNameById}
-                        plan={(target) => plan(occurrenceId, { columnId: target.id })}
-                        onMove={onBoardMove}
-                        onMoveToEdge={onMoveToEdge}
-                      />
-                    )
-                  }
-                />
-              </Fragment>
+              <DraggableTaskKanbanCard
+                {...cardProps(task, taskStatus, column)}
+                selection={boardCardSelection(
+                  selection,
+                  { id: occurrenceId, task, columnId: id },
+                  visible,
+                )}
+                ghost={dragged?.taskIds.has(task.id) ?? false}
+                onMoveKeyDown={
+                  canMutate
+                    ? (event) =>
+                        keyboard.onKeyDown(event, {
+                          occurrenceId,
+                          taskId: task.id,
+                          cellId: id,
+                          name: task.identifier ?? task.title,
+                        })
+                    : undefined
+                }
+                onMoveBlur={
+                  keyboard.lifted?.occurrenceId === occurrenceId ? keyboard.cancel : undefined
+                }
+                onMoveToEdge={
+                  onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
+                }
+                moveMenu={
+                  canMutate && (
+                    <BoardCardMoveMenu
+                      task={task}
+                      column={column}
+                      columns={menuColumns ?? ordered}
+                      statuses={allStatuses}
+                      memberNameById={memberNameById}
+                      plan={(target) => plan(occurrenceId, { columnId: target.id })}
+                      onMove={onBoardMove}
+                      onMoveToEdge={onMoveToEdge}
+                    />
+                  )
+                }
+              />
             );
-          })}
-          {showGap && !placement.beforeTaskId && renderLanding()}
-        </div>
+          }}
+        />
       </StatusDropColumn>
     );
   }
@@ -325,16 +324,9 @@ export function ProjectTaskKanban({
       onStart={(id, bounds) =>
         setDragged(liftBoardSelection(id, projected, selection, ordering, board.current, bounds))
       }
-      onMove={(location) => {
-        const next = boardDragDestination(location, ordering, dragged, placement);
-        setPlacement((current) =>
-          current?.columnId === next?.columnId && current?.beforeTaskId === next?.beforeTaskId
-            ? current
-            : next,
-        );
-      }}
+      onMove={pointer.onMove}
       onEnd={(location) => {
-        const target = location && boardDragDestination(location, ordering, dragged, placement);
+        const target = pointer.end(location);
         if (location && target) {
           const result = plan(location.sourceId, target);
           if (result.allowed && result.positions.length) onBoardMove?.(result.positions);
@@ -360,11 +352,27 @@ export function ProjectTaskKanban({
     >
       <section
         ref={board}
+        onFocusCapture={(event) => {
+          if (
+            focusTarget &&
+            event.target.closest<HTMLElement>("[data-task-board-card]")?.dataset.taskId ===
+              focusTarget.taskId
+          )
+            setFocusTarget(undefined);
+        }}
+        onScrollCapture={pointer.onScroll}
         data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
         className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
       >
-        <div data-slot="task-kanban-scroll" className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
+        <div
+          data-slot="task-kanban-scroll"
+          className={cn(
+            "flex min-w-0 flex-1 gap-2 overflow-x-auto",
+            panning && "cursor-grabbing select-none",
+          )}
+          {...panHandlers}
+        >
           {openColumns
             .filter(
               (column) =>

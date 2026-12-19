@@ -1,13 +1,18 @@
 import {
   isStatusCategoryClosed,
+  TASK_ORDERING_LABELS,
+  type TaskOrdering,
+  type TaskBoardMovePlan,
   type TaskStatusRow,
   type TaskPriority,
 } from "@sigo/tasks/contract";
+import { ChevronLeft } from "lucide-react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
 import type { TaskBoardColumn } from "./task-board-projection.ts";
+import { boardMovePreview } from "./task-board-selection.ts";
 import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
@@ -50,6 +55,90 @@ export function BoardColumnHeading({
       <span className="truncate" title={name}>
         {name}
       </span>
+    </>
+  );
+}
+
+export function BoardColumnHeader({
+  column,
+  statuses,
+  memberNameById,
+  onCollapse,
+}: {
+  column: TaskBoardColumn;
+  statuses: readonly TaskStatusRow[];
+  memberNameById: ReadonlyMap<string, string>;
+  onCollapse?: (() => void) | undefined;
+}) {
+  const count = column.tasks.length;
+  const taskWord = count === 1 ? "Task" : "Tasks";
+  return (
+    <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
+      <BoardColumnHeading column={column} statuses={statuses} memberNameById={memberNameById} />
+      <span className="font-normal text-fg-subtle tabular-nums">{String(count)}</span>
+      {onCollapse && (
+        <button
+          type="button"
+          aria-expanded="true"
+          aria-label={`${column.name} ${String(count)} ${taskWord}, hide column`}
+          onClick={onCollapse}
+          className="ml-auto grid size-6 shrink-0 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          <ChevronLeft aria-hidden="true" className="size-3.5" />
+        </button>
+      )}
+    </h2>
+  );
+}
+
+export function BoardColumnMoveFeedback({
+  result,
+  sortedSource,
+  active,
+  ordering,
+  onSwitchToManual,
+  byLabel,
+  taskCount,
+}: {
+  result: TaskBoardMovePlan | undefined;
+  sortedSource: boolean;
+  active: boolean;
+  ordering: TaskOrdering;
+  onSwitchToManual: (() => void) | undefined;
+  byLabel: boolean;
+  taskCount: number;
+}) {
+  return (
+    <>
+      {sortedSource && (
+        <div className="mx-1.5 mb-1.5 flex flex-col items-center gap-1 text-label text-fg-muted">
+          <span>{`Sorted by ${TASK_ORDERING_LABELS[ordering]}`}</span>
+          <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent p-0 text-accent"
+            onClick={onSwitchToManual}
+          >
+            Switch to Manual
+          </button>
+        </div>
+      )}
+      {result && !result.allowed && !sortedSource && (
+        <div className="px-2 py-1 text-center text-label text-fg-muted">{result.reason}</div>
+      )}
+      {active && result?.allowed && result.lines.length > 0 && (
+        <div
+          className={cn(
+            "mx-1.5 rounded-inner bg-accent/10 px-2 py-2 text-center text-label text-fg",
+            byLabel &&
+              "mb-1.5 grid min-h-16 place-items-center border border-dashed border-accent bg-fill-selected font-medium",
+          )}
+          role="status"
+        >
+          {boardMovePreview(result.lines, taskCount).map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      )}
     </>
   );
 }

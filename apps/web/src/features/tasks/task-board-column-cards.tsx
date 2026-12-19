@@ -1,0 +1,139 @@
+import type { TaskRow } from "@sigo/tasks/contract";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+const VIRTUAL_COLUMN_THRESHOLD = 50;
+const GAP_KEY = "board-landing-gap";
+
+interface ColumnCardsProps {
+  readonly tasks: readonly TaskRow[];
+  readonly renderCard: (task: TaskRow) => ReactNode;
+  readonly gapBeforeTaskId?: string | undefined;
+  readonly renderGap?: (() => ReactNode) | undefined;
+  readonly gapHeight?: number | undefined;
+  readonly pinnedTaskIds?: ReadonlySet<string> | undefined;
+  readonly revealTaskId?: string | undefined;
+}
+
+const scrollClass = "flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-2";
+
+export function TaskBoardColumnCards(props: ColumnCardsProps) {
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (props.revealTaskId) {
+      const card = Array.from(
+        scroll.current?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? [],
+      ).find((element) => element.dataset.taskId === props.revealTaskId);
+      card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [props.revealTaskId, props.tasks]);
+  if (props.tasks.length >= VIRTUAL_COLUMN_THRESHOLD) return <VirtualColumnCards {...props} />;
+  const { tasks, renderGap, gapBeforeTaskId, renderCard } = props;
+  return (
+    <div ref={scroll} className={scrollClass}>
+      {tasks.map((task) => (
+        <Fragment key={task.id}>
+          {renderGap && gapBeforeTaskId === task.id && renderGap()}
+          {renderCard(task)}
+        </Fragment>
+      ))}
+      {renderGap && !gapBeforeTaskId && renderGap()}
+    </div>
+  );
+}
+
+function VirtualColumnCards({
+  tasks,
+  renderCard,
+  gapBeforeTaskId,
+  renderGap,
+  gapHeight,
+  pinnedTaskIds,
+  revealTaskId,
+}: ColumnCardsProps) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const [focusedTaskId, setFocusedTaskId] = useState<string>();
+  const hasGap = renderGap !== undefined;
+  const items = useMemo(() => {
+    if (!hasGap) return tasks;
+    const before = gapBeforeTaskId
+      ? tasks.findIndex((task) => task.id === gapBeforeTaskId)
+      : tasks.length;
+    const index = before >= 0 ? before : tasks.length;
+    return [...tasks.slice(0, index), null, ...tasks.slice(index)];
+  }, [tasks, hasGap, gapBeforeTaskId]);
+  const getItemKey = useCallback((index: number) => items[index]?.id ?? GAP_KEY, [items]);
+  const estimateSize = useCallback(
+    (index: number) => (items[index] === null ? (gapHeight ?? 108) : 108),
+    [items, gapHeight],
+  );
+  const pinned = useMemo(
+    () =>
+      items.flatMap((task, index) =>
+        task && (task.id === focusedTaskId || pinnedTaskIds?.has(task.id)) ? [index] : [],
+      ),
+    [items, focusedTaskId, pinnedTaskIds],
+  );
+  const rangeExtractor = useCallback(
+    (range: Parameters<typeof defaultRangeExtractor>[0]) =>
+      [...new Set([...defaultRangeExtractor(range), ...pinned])].sort((a, b) => a - b),
+    [pinned],
+  );
+  // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual owns measured sizes; no virtualizer methods are passed to memoized children.
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scroll.current,
+    getItemKey,
+    estimateSize,
+    rangeExtractor,
+    overscan: 5,
+    initialRect: { width: 200, height: 640 },
+  });
+  useLayoutEffect(() => {
+    if (!revealTaskId) return;
+    const index = items.findIndex((task) => task?.id === revealTaskId);
+    if (index >= 0) {
+      scroll.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      virtualizer.scrollToIndex(index, { align: "auto" });
+    }
+  }, [items, revealTaskId, virtualizer]);
+  return (
+    <div
+      ref={scroll}
+      className={scrollClass}
+      onFocusCapture={(event) =>
+        setFocusedTaskId(
+          event.target.closest<HTMLElement>("[data-task-board-card]")?.dataset.taskId,
+        )
+      }
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTaskId(undefined);
+      }}
+    >
+      <div className="relative w-full flex-none" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((row) => {
+          const task = items[row.index];
+          return (
+            <div
+              key={row.key}
+              data-index={row.index}
+              ref={virtualizer.measureElement}
+              className="absolute left-0 w-full pb-1.5"
+              style={{ top: row.start }}
+            >
+              {task ? renderCard(task) : renderGap?.()}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
