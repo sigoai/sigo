@@ -1,21 +1,131 @@
 import type { Accessor } from "nsh";
 import {
   type ComputerSnapshot,
+  type ComputersSnapshot,
   type LayoutShellSnapshot,
+  type ScratchSnapshot,
   type ShellSnapshot,
+  type SidebarBotsSliceVm,
+  type SidebarInboxSliceVm,
+  type SidebarSpacesSliceVm,
   SigoComputer,
+  type TabBarSliceVm,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { InboxPanel } from "./inbox/index.ts";
 import {
   type CoreLostPhase,
   type DeskShellMainStageSlots,
+  type DeskShellSidebarSlots,
+  type DeskShellTitleBarSlots,
   DeskStateCoreLostView,
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
+import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
+import { SpacesSection } from "./sidebar/index.ts";
 import { WebSurfaceView } from "./web-surface/index.ts";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
+import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
+
+export interface ResolveTitleBarSlotsInput {
+  readonly customSlots?: DeskShellTitleBarSlots | undefined;
+  readonly activeSpaceId: Accessor<string>;
+  readonly activeSpaceName: Accessor<string>;
+  readonly viewerPresence: Accessor<string>;
+  readonly directoryFreshness: Accessor<string>;
+  readonly tabBar?: Accessor<TabBarSliceVm> | undefined;
+  readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
+  readonly scratch?: Accessor<ScratchSnapshot> | undefined;
+}
+
+export function resolveTitleBarSlots(input: ResolveTitleBarSlotsInput): DeskShellTitleBarSlots {
+  return {
+    leading:
+      input.customSlots?.leading ??
+      (() => (
+        <CollapsedSpaceChip spaceId={input.activeSpaceId} spaceName={input.activeSpaceName} />
+      )),
+    tabs:
+      input.customSlots?.tabs ??
+      (() =>
+        input.tabBar || input.layout ? (
+          <TabBar
+            {...(input.tabBar ? { tabBar: input.tabBar } : {})}
+            {...(input.layout ? { layout: input.layout } : {})}
+            {...(input.scratch ? { scratch: input.scratch } : {})}
+          />
+        ) : null),
+    trailing:
+      input.customSlots?.trailing ??
+      (() => (
+        <TitleBarHints
+          viewerPresence={input.viewerPresence}
+          directoryFreshness={input.directoryFreshness}
+        />
+      )),
+  };
+}
+
+export interface ResolveSidebarSlotsInput {
+  readonly customSlots?: DeskShellSidebarSlots | undefined;
+  readonly sidebarBots?: Accessor<SidebarBotsSliceVm> | undefined;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
+  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
+  readonly computers?: Accessor<ComputersSnapshot> | undefined;
+  readonly activeWebRoute: Accessor<string>;
+  readonly resolvedTheme: Accessor<"dark" | "light">;
+  readonly onOpenSettings: () => void;
+  readonly onOpenAddPhone: () => void;
+  readonly onOpenAccountAndDevices: () => void;
+}
+
+export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellSidebarSlots {
+  const defaultBotsSlots = input.sidebarBots
+    ? createDefaultSidebarBotsSlots({
+        slice: input.sidebarBots,
+        activeWebRoute: input.activeWebRoute,
+        onOpenSettings: input.onOpenSettings,
+        onOpenAddPhone: input.onOpenAddPhone,
+        onOpenAccountAndDevices: input.onOpenAccountAndDevices,
+      })
+    : {};
+
+  return {
+    ...(input.customSlots?.search ? { search: input.customSlots.search } : {}),
+    ...(input.customSlots?.bots
+      ? { bots: input.customSlots.bots }
+      : defaultBotsSlots.bots
+        ? { bots: defaultBotsSlots.bots }
+        : {}),
+    spaces:
+      input.customSlots?.spaces ??
+      (() =>
+        input.sidebarSpaces ? (
+          <SpacesSection
+            spaces={input.sidebarSpaces}
+            {...(input.computers ? { computers: input.computers } : {})}
+          />
+        ) : null),
+    inbox:
+      input.customSlots?.inbox ??
+      (() =>
+        input.sidebarInbox ? (
+          <InboxPanel inbox={input.sidebarInbox} theme={input.resolvedTheme()} />
+        ) : null),
+    ...(input.customSlots?.explainers
+      ? { explainers: input.customSlots.explainers }
+      : defaultBotsSlots.explainers
+        ? { explainers: defaultBotsSlots.explainers }
+        : {}),
+    ...(input.customSlots?.footer
+      ? { footer: input.customSlots.footer }
+      : defaultBotsSlots.footer
+        ? { footer: defaultBotsSlots.footer }
+        : {}),
+  };
+}
 
 export interface ResolveMainStageSlotsInput {
   readonly customSlots?: DeskShellMainStageSlots | undefined;

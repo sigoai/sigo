@@ -196,6 +196,45 @@ impl MenuBarController {
             hooks.tray.clicked_ids.push(id.to_owned());
         })
     }
+
+    /// Returns whether a pre-configured `DF-05` test auto-answer is active.
+    #[must_use]
+    pub fn has_default_quit_answer(&self) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .default_quit_answer
+            .is_some()
+    }
+
+    /// Records the user's decision from a native `AlertDialog` quit sheet (`DF-05`, SIGO-1119).
+    pub fn resolve_quit_dialog(
+        &self,
+        dialog_id: u64,
+        confirmed: bool,
+    ) -> Result<QuitOutcome, ShellError> {
+        let answer_label = if confirmed { "quit" } else { "cancel" };
+        let message = self.shell_store.with_hooks_mut(|hooks| {
+            if let Some(record) = hooks
+                .quit_dialogs
+                .iter_mut()
+                .rev()
+                .find(|entry| entry.id == dialog_id)
+            {
+                record.answer = Some(answer_label.to_owned());
+                record.reason.clone()
+            } else {
+                String::from("Quit Sigo")
+            }
+        })?;
+        if confirmed {
+            Ok(QuitOutcome::Proceed {
+                stop_managed_daemon: true,
+            })
+        } else {
+            Ok(QuitOutcome::Cancelled { dialog_id, message })
+        }
+    }
 }
 
 #[cfg(test)]
@@ -293,5 +332,40 @@ mod tests {
                 stop_managed_daemon: false
             }
         );
+    }
+
+    #[test]
+    fn resolve_quit_dialog_records_interactive_alert_answer() {
+        let store = ShellStore::new();
+        let menu = MenuBarController::new(store.clone());
+
+        assert!(!menu.has_default_quit_answer());
+        let pending = menu
+            .evaluate_quit(
+                DaemonHolder::DesktopManaged { pid: 10 },
+                ComputerServicePhase::Running,
+                true,
+                false,
+            )
+            .unwrap();
+        let dialog_id = match pending {
+            QuitOutcome::Cancelled { dialog_id, .. } => dialog_id,
+            QuitOutcome::Proceed { .. } => panic!("expected interactive quit confirmation"),
+        };
+
+        let cancelled = menu.resolve_quit_dialog(dialog_id, false).unwrap();
+        assert!(matches!(cancelled, QuitOutcome::Cancelled { .. }));
+        let dialogs = store.with_hooks(|h| h.quit_dialogs.clone()).unwrap();
+        assert_eq!(dialogs[0].answer.as_deref(), Some("cancel"));
+
+        let confirmed = menu.resolve_quit_dialog(dialog_id, true).unwrap();
+        assert_eq!(
+            confirmed,
+            QuitOutcome::Proceed {
+                stop_managed_daemon: true
+            }
+        );
+        let dialogs_after = store.with_hooks(|h| h.quit_dialogs.clone()).unwrap();
+        assert_eq!(dialogs_after[0].answer.as_deref(), Some("quit"));
     }
 }

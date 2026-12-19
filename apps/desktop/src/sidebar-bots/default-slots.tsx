@@ -16,7 +16,11 @@ export function createDefaultSidebarBotsSlots(options: {
   readonly slice: Accessor<SidebarBotsSliceVm>;
   readonly activeWebRoute: Accessor<string>;
   readonly onOpenSettings: () => void;
+  readonly onOpenAddPhone?: () => void;
+  readonly onOpenAccountAndDevices?: () => void;
 }): Pick<DeskShellSidebarSlots, "bots" | "explainers" | "footer"> {
+  const openAccount = options.onOpenAccountAndDevices ?? options.onOpenSettings;
+  const openAddPhone = options.onOpenAddPhone ?? options.onOpenSettings;
   return {
     bots: () => (
       <SidebarBotsSection
@@ -31,7 +35,7 @@ export function createDefaultSidebarBotsSlots(options: {
             // Non-fatal in standalone shell fixtures.
           }
         }}
-        onSignIn={options.onOpenSettings}
+        onSignIn={openAccount}
       />
     ),
     explainers: () => (
@@ -49,8 +53,8 @@ export function createDefaultSidebarBotsSlots(options: {
           const first = options.slice().workspaces[0];
           openWebRoute("workspaces", first?.route ?? "/?workspaces", "Workspaces");
         }}
-        onOpenAddPhone={options.onOpenSettings}
-        onOpenAccountAndDevices={options.onOpenSettings}
+        onOpenAddPhone={openAddPhone}
+        onOpenAccountAndDevices={openAccount}
         onOpenSettings={options.onOpenSettings}
       />
     ),

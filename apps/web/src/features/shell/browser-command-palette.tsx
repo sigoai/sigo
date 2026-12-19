@@ -31,6 +31,7 @@ import {
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { botLink } from "../bots/bot-links.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerSearch } from "../explainers/explainer-discovery.tsx";
@@ -144,6 +145,7 @@ function BrowserCommandPaletteBody({
   const accountId = paletteAccount?.accountId;
   const memory = usePaletteMemory(paletteAccount);
   const now = useNow(true);
+  const desktopHost = useDesktopHost();
   const tokens = useAccessTokensAvailable();
   const memberships = useCachedWorkspaceMembershipList();
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
@@ -188,7 +190,7 @@ function BrowserCommandPaletteBody({
           ...baseWorkspaceItems,
           ...documentSearch.items,
           ...explainers,
-          ...settingsPaletteItems(settingsSections({ local: false, tokens })),
+          ...(desktopHost ? [] : settingsPaletteItems(settingsSections({ local: false, tokens }))),
         ],
         taskSearch.items,
       )

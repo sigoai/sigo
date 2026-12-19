@@ -19,9 +19,19 @@ import {
 } from "sigo-native";
 
 import { SensitiveActionDialog } from "./account/index.ts";
-import { resolveMainStageSlots } from "./desktop-shell-slots.tsx";
-import { InboxPanel } from "./inbox/index.ts";
+import {
+  resolveMainStageSlots,
+  resolveSidebarSlots,
+  resolveTitleBarSlots,
+} from "./desktop-shell-slots.tsx";
 import { CommandPaletteOverlay } from "./palette/index.ts";
+import {
+  AddPhoneDialog,
+  type DesktopSettingsPageSlots,
+  type DesktopSettingsSection,
+  normalizeDesktopSettingsSection,
+  SettingsDialog,
+} from "./settings/index.ts";
 import {
   type CoreLostPhase,
   DEFAULT_RIGHT_RAIL_WIDTH,
@@ -34,18 +44,14 @@ import {
   type EmptyWorkKind,
   type MainStageMode,
   resolveNarrowWindowLayout,
-  SettingsPlaceholderDialog,
 } from "./shell/index.ts";
-import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
-import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
-import { SpacesSection } from "./sidebar/index.ts";
+import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
 import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { ExplainerPeek } from "./web-surface/index.ts";
 import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
 import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
 import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
-import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
 import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
 
 export interface DesktopShellProps {
@@ -66,6 +72,8 @@ export interface DesktopShellProps {
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
+  /** Optional Stage 5 (`SIGO-1120`) page overrides for `plan`, `models`, and `tokens`. */
+  readonly settingsPageSlots?: DesktopSettingsPageSlots;
 }
 
 function dispatchNewTerminal() {
@@ -87,7 +95,38 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
-  const settingsOpen = signal(false);
+  const settingsOpen = signal(Boolean(props.shortcuts?.().settingsOpen));
+  const settingsSection = signal<DesktopSettingsSection>(
+    normalizeDesktopSettingsSection(
+      props.shortcuts?.().settingsSection,
+      props.account?.().phase === "signedIn",
+    ),
+  );
+  const settingsRestorePaneId = signal("");
+  const addPhoneOpen = signal(false);
+
+  // Sync Settings dialog visibility and target section with Rust `SigoShortcuts` state
+  // (driven by Cmd+, shortcut, Command palette `open-settings-page`, and tray menu).
+  let lastShortcutSettingsOpen = Boolean(props.shortcuts?.().settingsOpen);
+  effect(() => {
+    const snap = props.shortcuts?.();
+    if (!snap) return;
+    if (snap.settingsSection) {
+      settingsSection.set(
+        normalizeDesktopSettingsSection(
+          snap.settingsSection,
+          props.account?.().phase === "signedIn",
+        ),
+      );
+    }
+    if (snap.settingsOpen !== lastShortcutSettingsOpen) {
+      lastShortcutSettingsOpen = snap.settingsOpen;
+      if (snap.settingsOpen) {
+        settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
+      }
+      settingsOpen.set(snap.settingsOpen);
+    }
+  });
 
   // Keep user-collapsed state synced with layout intents dispatched from Rust/shortcuts.
   let lastLayoutCollapsed = Boolean(props.layout?.().sidebarCollapsed);
@@ -185,8 +224,29 @@ export function DesktopShell(props: DesktopShellProps) {
     rightRailOpen.set(!rightRailOpen());
   };
 
-  const handleOpenSettings = () => {
+  const handleOpenSettingsSection = (section?: DesktopSettingsSection) => {
+    if (section) {
+      settingsSection.set(section);
+    }
+    settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
     settingsOpen.set(true);
+    if (props.shortcuts) {
+      void SigoShortcuts.setSettingsState(true, section ?? settingsSection()).catch(() => {
+        // Non-fatal in standalone fixtures.
+      });
+    }
+  };
+
+  const handleOpenSettings = () => {
+    handleOpenSettingsSection();
+  };
+
+  const handleOpenAddPhone = () => {
+    addPhoneOpen.set(true);
+  };
+
+  const handleOpenAccountAndDevices = () => {
+    handleOpenSettingsSection("account");
   };
 
   const handleOpenSearch = () => {
@@ -225,71 +285,33 @@ export function DesktopShell(props: DesktopShellProps) {
       props.tabBar?.().directoryFreshness || props.windowChrome?.().directoryFreshness || "fresh",
   );
 
-  const resolvedTitleBarSlots = {
-    leading:
-      props.slots?.titleBar?.leading ??
-      (() => <CollapsedSpaceChip spaceId={activeSpaceId} spaceName={activeSpaceName} />),
-    tabs:
-      props.slots?.titleBar?.tabs ??
-      (() =>
-        props.tabBar || props.layout ? (
-          <TabBar
-            {...(props.tabBar ? { tabBar: props.tabBar } : {})}
-            {...(props.layout ? { layout: props.layout } : {})}
-            {...(props.scratch ? { scratch: props.scratch } : {})}
-          />
-        ) : null),
-    trailing:
-      props.slots?.titleBar?.trailing ??
-      (() => (
-        <TitleBarHints viewerPresence={viewerPresence} directoryFreshness={directoryFreshness} />
-      )),
-  };
-
   const activeWebRoute = computed(() =>
     webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "",
   );
-  const defaultBotsSlots = props.sidebarBots
-    ? createDefaultSidebarBotsSlots({
-        slice: props.sidebarBots,
-        activeWebRoute,
-        onOpenSettings: handleOpenSettings,
-      })
-    : {};
 
-  const resolvedSidebarSlots = {
-    ...(props.slots?.sidebar?.search ? { search: props.slots.sidebar.search } : {}),
-    ...(props.slots?.sidebar?.bots
-      ? { bots: props.slots.sidebar.bots }
-      : defaultBotsSlots.bots
-        ? { bots: defaultBotsSlots.bots }
-        : {}),
-    spaces:
-      props.slots?.sidebar?.spaces ??
-      (() =>
-        props.sidebarSpaces ? (
-          <SpacesSection
-            spaces={props.sidebarSpaces}
-            {...(props.computers ? { computers: props.computers } : {})}
-          />
-        ) : null),
-    inbox:
-      props.slots?.sidebar?.inbox ??
-      (() =>
-        props.sidebarInbox ? (
-          <InboxPanel inbox={props.sidebarInbox} theme={resolvedTheme()} />
-        ) : null),
-    ...(props.slots?.sidebar?.explainers
-      ? { explainers: props.slots.sidebar.explainers }
-      : defaultBotsSlots.explainers
-        ? { explainers: defaultBotsSlots.explainers }
-        : {}),
-    ...(props.slots?.sidebar?.footer
-      ? { footer: props.slots.sidebar.footer }
-      : defaultBotsSlots.footer
-        ? { footer: defaultBotsSlots.footer }
-        : {}),
-  };
+  const resolvedTitleBarSlots = resolveTitleBarSlots({
+    customSlots: props.slots?.titleBar,
+    activeSpaceId,
+    activeSpaceName,
+    viewerPresence,
+    directoryFreshness,
+    tabBar: props.tabBar,
+    layout: props.layout,
+    scratch: props.scratch,
+  });
+
+  const resolvedSidebarSlots = resolveSidebarSlots({
+    customSlots: props.slots?.sidebar,
+    sidebarBots: props.sidebarBots,
+    sidebarSpaces: props.sidebarSpaces,
+    sidebarInbox: props.sidebarInbox,
+    computers: props.computers,
+    activeWebRoute,
+    resolvedTheme,
+    onOpenSettings: handleOpenSettings,
+    onOpenAddPhone: handleOpenAddPhone,
+    onOpenAccountAndDevices: handleOpenAccountAndDevices,
+  });
 
   const resolvedMainStageSlots = resolveMainStageSlots({
     customSlots: props.slots?.mainStage,
@@ -380,17 +402,29 @@ export function DesktopShell(props: DesktopShellProps) {
             onOpenChange: (next) => settingsOpen.set(next),
           })
         ) : (
-          <SettingsPlaceholderDialog
+          <SettingsDialog
             open={settingsOpen}
             onOpenChange={(next) => settingsOpen.set(next)}
+            initialSection={settingsSection}
+            restorePaneId={settingsRestorePaneId}
             theme={resolvedTheme}
             snapshot={props.snapshot}
+            {...(props.layout ? { layout: props.layout } : {})}
             {...(props.account ? { account: props.account } : {})}
             {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
             {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+            {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
+            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+            {...(props.settingsPageSlots ? { pageSlots: props.settingsPageSlots } : {})}
           />
         )}
+
+        <AddPhoneDialog
+          open={addPhoneOpen}
+          onOpenChange={(next) => addPhoneOpen.set(next)}
+          {...(props.account ? { account: props.account } : {})}
+        />
 
         {props.account ? (
           <SensitiveActionDialog account={props.account} theme={resolvedTheme} />
@@ -410,15 +444,6 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(props.layout ? { layout: props.layout } : {})}
           />
         ) : null}
-
-        {() =>
-          props.shortcuts && props.shortcuts().settingsOpen ? (
-            <KeyboardSettingsView
-              shortcuts={props.shortcuts}
-              {...(props.layout ? { theme: props.layout().theme } : {})}
-            />
-          ) : null
-        }
 
         {props.slots?.overlays?.toasts ? (
           props.slots.overlays.toasts()

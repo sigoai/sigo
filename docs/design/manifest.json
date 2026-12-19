@@ -94,10 +94,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
+        "component": "apps/desktop/src/platform/NativeTrayBridge.tsx#NativeTrayBridge"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -1046,22 +1046,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
-          "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
-          "ticket": "SIGO-231"
-        },
-        {
-          "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
-          "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
-          "ticket": "SIGO-233"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskSettingsNav",
@@ -1323,17 +1311,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-add-phone.tsx#AddPhoneDialog"
+        "component": "apps/desktop/src/settings/AddPhoneDialog.tsx#AddPhoneDialog"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-039: native-confirmed Add phone handoff redeems once on phone, blocks reuse, and invalidates on cancel",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -1343,7 +1324,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
@@ -1378,7 +1359,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
@@ -1610,9 +1591,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/desktop-appearance.tsx#DesktopAppearance"
+        "component": "apps/desktop/src/settings/LocalSettingsPages.tsx#AppearanceSettingsPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
       "status": "implemented",
       "exceptions": [
         {
@@ -4412,9 +4393,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
-      "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#local-only users never see unsolicited cloud upgrade prompts",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "implemented"
     },
     {
@@ -7868,10 +7849,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskDevices",
@@ -7881,7 +7862,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/computers/remove-computer.tsx#RemoveComputerDialog"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented"
@@ -7894,10 +7875,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskDevices",
@@ -7908,10 +7889,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-agent-self-host.spec.ts#DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official",
-      "status": "partial"
+      "status": "implemented"
     },
     {
       "board": "DeskSettingsNav",
@@ -7922,9 +7903,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "implemented"
     },
     {
@@ -8814,9 +8795,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
-      "status": "not-started"
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "implemented"
     },
     {
       "board": "DeskSettingsNav",
@@ -8841,9 +8823,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
-      "status": "not-started"
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskAccessTokens",
@@ -9125,9 +9108,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
+        "component": "apps/desktop/src/settings/SettingsDialog.tsx#SettingsDialog"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
       "status": "partial"
     },
     {
@@ -9236,7 +9219,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/devices/revoke-device-dialog.tsx#RevokeDeviceDialog"
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "manual:verify-desktop",
       "status": "implemented"

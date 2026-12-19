@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=online / local-only / signed-out / offline / starting / attention / removed | desktop | partial | 1 |
+| state=online / local-only / signed-out / offline / starting / attention / removed | desktop | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/export/DeskComputerTray/`, 2×, not committed):
 

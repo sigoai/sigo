@@ -17,6 +17,7 @@ import {
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { explainerLink } from "../explainers/explainer-links.ts";
@@ -73,6 +74,7 @@ export function BrowserShell({
   botEnvironmentIds,
   botEnvMeta,
 }: BrowserShellProps) {
+  const desktopHost = useDesktopHost();
   const environment = useOptionalEnvironmentContext();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteScope, setPaletteScope] = useState<Scope | undefined>(undefined);
@@ -282,18 +284,20 @@ export function BrowserShell({
                     />
                   </>
                 )}
-                <footer
-                  aria-label="Footer"
-                  className="flex flex-none items-center justify-between gap-2 border-t border-line-hair px-2.5 py-2"
-                >
-                  <Link
-                    {...settings}
-                    className="flex h-7.5 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg-muted! no-underline! transition-colors hover:bg-fill-hover hover:text-fg!"
+                {desktopHost ? null : (
+                  <footer
+                    aria-label="Footer"
+                    className="flex flex-none items-center justify-between gap-2 border-t border-line-hair px-2.5 py-2"
                   >
-                    <Settings aria-hidden="true" className="size-3.5 flex-none" />
-                    <span>Settings</span>
-                  </Link>
-                </footer>
+                    <Link
+                      {...settings}
+                      className="flex h-7.5 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg-muted! no-underline! transition-colors hover:bg-fill-hover hover:text-fg!"
+                    >
+                      <Settings aria-hidden="true" className="size-3.5 flex-none" />
+                      <span>Settings</span>
+                    </Link>
+                  </footer>
+                )}
               </div>
             </aside>
             <div className="window-scene-slot">{children}</div>

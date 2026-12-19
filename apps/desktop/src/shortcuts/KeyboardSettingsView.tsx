@@ -23,6 +23,8 @@ import { shortcutSurfaceTokens } from "./tokens.ts";
 export interface KeyboardSettingsViewProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly theme?: string;
+  /** When true, renders inline inside the native Settings dialog without an outer modal frame. */
+  readonly embedded?: boolean;
 }
 
 /**
@@ -65,39 +67,45 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   return (
     <View
       testID="keyboard-settings-dialog"
-      role="dialog"
-      accessibilityLabel="Settings"
-      class="absolute inset-4 z-30 gap-3 p-5"
-      style={{
-        backgroundColor: tokens().surfaceCard,
-        borderColor: tokens().lineHair,
-        borderWidth: 1,
-        borderRadius: tokens().radiusPanel,
-      }}
+      role={props.embedded ? "region" : "dialog"}
+      accessibilityLabel={props.embedded ? "Shortcuts settings" : "Settings"}
+      class={props.embedded ? "flex-col gap-3" : "absolute inset-4 z-30 gap-3 p-5"}
+      style={
+        props.embedded
+          ? undefined
+          : {
+              backgroundColor: tokens().surfaceCard,
+              borderColor: tokens().lineHair,
+              borderWidth: 1,
+              borderRadius: tokens().radiusPanel,
+            }
+      }
     >
-      <View class="flex-row items-center justify-between gap-2">
-        <Text
-          testID="keyboard-settings-heading"
-          class="font-semibold"
-          style={{ color: tokens().fg }}
-        >
-          Shortcuts
-        </Text>
-        <View
-          testID="keyboard-settings-close"
-          role="button"
-          class="px-3 py-1"
-          style={{
-            backgroundColor: tokens().fillRegular,
-            borderRadius: tokens().radiusCapsule,
-          }}
-          onPress={() => {
-            void SigoShortcuts.setSettingsState(false, "");
-          }}
-        >
-          <Text style={{ color: tokens().fg }}>Close settings</Text>
+      {props.embedded ? null : (
+        <View class="flex-row items-center justify-between gap-2">
+          <Text
+            testID="keyboard-settings-heading"
+            class="font-semibold"
+            style={{ color: tokens().fg }}
+          >
+            Shortcuts
+          </Text>
+          <View
+            testID="keyboard-settings-close"
+            role="button"
+            class="px-3 py-1"
+            style={{
+              backgroundColor: tokens().fillRegular,
+              borderRadius: tokens().radiusCapsule,
+            }}
+            onPress={() => {
+              void SigoShortcuts.setSettingsState(false, "");
+            }}
+          >
+            <Text style={{ color: tokens().fg }}>Close settings</Text>
+          </View>
         </View>
-      </View>
+      )}
 
       {() =>
         statusBanner() ? (

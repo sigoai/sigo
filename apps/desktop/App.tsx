@@ -14,6 +14,7 @@ import {
 } from "sigo-native";
 
 import { DesktopShell } from "./src/DesktopShell.tsx";
+import { NativeTrayBridge } from "./src/platform/index.ts";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
@@ -70,24 +71,35 @@ mount(() => (
     }}
   >
     {() => (
-      <DesktopShell
-        snapshot={snapshot}
-        windowChrome={windowChrome}
-        sidebarSpaces={sidebarSpaces}
-        sidebarBots={sidebarBots}
-        sidebarInbox={sidebarInbox}
-        tabBar={tabBar}
-        layout={layout}
-        account={account}
-        computers={computers}
-        updaterSnapshot={updaterSnapshot}
-        computerSnapshot={computerSnapshot}
-        shortcuts={shortcuts}
-        scratch={scratch}
-        webSurface={webSurface}
-        windowWidth={windowWidth}
-        fullScreen={isFullScreen}
-      />
+      <>
+        <NativeTrayBridge
+          computerSnapshot={computerSnapshot}
+          updaterSnapshot={updaterSnapshot}
+          account={account}
+          onOpenWindow={() => mainWindowOpen.set(true)}
+          onOpenSettings={() => {
+            void SigoShortcuts.setSettingsState(true, "general");
+          }}
+        />
+        <DesktopShell
+          snapshot={snapshot}
+          windowChrome={windowChrome}
+          sidebarSpaces={sidebarSpaces}
+          sidebarBots={sidebarBots}
+          sidebarInbox={sidebarInbox}
+          tabBar={tabBar}
+          layout={layout}
+          account={account}
+          computers={computers}
+          updaterSnapshot={updaterSnapshot}
+          computerSnapshot={computerSnapshot}
+          shortcuts={shortcuts}
+          scratch={scratch}
+          webSurface={webSurface}
+          windowWidth={windowWidth}
+          fullScreen={isFullScreen}
+        />
+      </>
     )}
   </Window>
 ));
