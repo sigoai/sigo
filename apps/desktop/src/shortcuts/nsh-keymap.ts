@@ -66,6 +66,7 @@ const ALWAYS_WHEN_ACTIONS = new Set<ShortcutId>([
   "command-palette",
   "search-spaces",
   "search-commands",
+  "toggle-scratch",
   "close-pane",
   "close-tab",
   "close-window",

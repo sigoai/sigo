@@ -1,17 +1,25 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import type { LayoutShellSnapshot, ShellSnapshot, WebSurfaceSnapshot } from "sigo-native";
+import type {
+  LayoutShellSnapshot,
+  ScratchSnapshot,
+  ShellSnapshot,
+  WebSurfaceSnapshot,
+} from "sigo-native";
 
 import { UndoCloseToast } from "./chrome/UndoCloseToast.tsx";
 import { TerminalPeekOverlay } from "./peek/TerminalPeekOverlay.tsx";
+import { ScratchSheet } from "./scratch/ScratchSheet.tsx";
 import { SplitTree } from "./split/SplitTree.tsx";
 import { Sidebar } from "./tabs/Sidebar.tsx";
 import { TabBar } from "./tabs/TabBar.tsx";
 import { TerminalPaneView } from "./TerminalPaneView.tsx";
 import { workbenchTokens } from "./tokens.ts";
+import { WorktreePickerOverlay } from "./worktree/WorktreePickerOverlay.tsx";
 
 export interface WorkbenchViewProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
 }
 
@@ -40,7 +48,8 @@ export function WorkbenchView(props: WorkbenchViewProps) {
   const paneIdsKey = computed(() =>
     props
       .snapshot()
-      .panes.map((pane) => pane.paneId)
+      .panes.filter((pane) => pane.paneId !== "__sigo_scratch__")
+      .map((pane) => pane.paneId)
       .join("\0"),
   );
 
@@ -56,9 +65,19 @@ export function WorkbenchView(props: WorkbenchViewProps) {
               style={{ backgroundColor: surfaceGround() }}
             >
               <Sidebar layout={layoutAccessor} />
-              <View class={compactDensity() ? "flex-1 gap-1 p-1" : "flex-1 gap-2 p-2"}>
+              <View
+                class={compactDensity() ? "relative flex-1 gap-1 p-1" : "relative flex-1 gap-2 p-2"}
+              >
                 <TabBar layout={layoutAccessor} />
+                <WorktreePickerOverlay layout={layoutAccessor} />
                 <SplitTree layout={layoutAccessor} snapshot={props.snapshot} />
+                {props.scratch ? (
+                  <ScratchSheet
+                    scratch={props.scratch}
+                    snapshot={props.snapshot}
+                    theme={props.webSurface?.().resolvedTheme ?? layoutAccessor().theme}
+                  />
+                ) : null}
                 <TerminalPeekOverlay layout={layoutAccessor} />
                 <UndoCloseToast layout={layoutAccessor} />
               </View>

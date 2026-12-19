@@ -147,7 +147,10 @@ export function evaluateGate5(
   }
   if (params.electronBaseline) {
     for (const nshScene of params.nsh) {
-      const electronScene = params.electronBaseline.find((e) => e.scene === nshScene.scene);
+      const electronScene = params.electronBaseline.find(
+        (e) =>
+          e.scene === nshScene.scene || (nshScene.scene === "idle12-web" && e.scene === "idle12"),
+      );
       if (!electronScene) continue;
       if (nshScene.medianFootprintMiB >= electronScene.medianFootprintMiB) {
         reasons.push(

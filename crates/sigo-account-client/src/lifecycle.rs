@@ -147,6 +147,8 @@ pub struct AccountViewModel {
     pub provider: Option<AccountProvider>,
     pub failure: Option<SignInFailure>,
     pub linked_notice: Option<LinkedAccountNotice>,
+    pub credential_source: Option<CredentialSource>,
+    pub can_manage_personal_access_tokens: bool,
     pub has_cached_account_jwt: bool,
     pub account_jwt_expires_at_ms: Option<i64>,
 }

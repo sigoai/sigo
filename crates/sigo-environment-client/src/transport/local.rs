@@ -26,6 +26,7 @@ use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
 use sigo_protocol::terminals::v1::{
     GetInboxRequest, InboxServiceClient, StreamInboxRequest, StreamInboxResponse,
+    WorktreeServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio::sync::Mutex as AsyncMutex;
@@ -57,6 +58,12 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
+};
+use crate::worktree::{
+    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
+    WorktreeSourceInfo, build_enter_worktree_open_request, build_get_worktree_catalog_request,
+    build_remove_scratch_request, build_summon_scratch_request, map_enter_worktree_response,
+    map_get_worktree_catalog_response, map_summon_scratch_response,
 };
 
 /// Resolves the canonical local Host daemon state directory (`SIGO_STATE_DIR` or `~/.sigo-host`).
@@ -772,6 +779,82 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             Ok(resp.reported)
+        })
+    }
+
+    fn get_worktree_catalog<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        source: Option<&'a WorktreeSourceInfo>,
+        branch: Option<&'a str>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeCatalogInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_get_worktree_catalog_request(core_id, space_id, source, branch);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .get_worktree_catalog(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_get_worktree_catalog_response(resp))
+        })
+    }
+
+    fn enter_worktree_open<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        source: &'a WorktreeSourceInfo,
+        path: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_enter_worktree_open_request(core_id, space_id, source, path);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .enter_worktree(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_enter_worktree_response(resp))
+        })
+    }
+
+    fn summon_scratch(
+        &self,
+        target: ScratchSummonTarget,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<ScratchTerminalInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_summon_scratch_request(target);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .summon_scratch(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_summon_scratch_response(resp))
+        })
+    }
+
+    fn remove_scratch<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_remove_scratch_request(environment_id, core_id, terminal_id);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .remove_scratch(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.removed)
         })
     }
 

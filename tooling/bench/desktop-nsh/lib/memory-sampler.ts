@@ -19,7 +19,7 @@ export function runShTrim(cmd: string, args: readonly string[]): string {
   }).trim();
 }
 
-function discoverWebKitHelperPids(
+export function discoverWebKitHelperPids(
   appName: string,
 ): { readonly pid: number; readonly name: string }[] {
   try {

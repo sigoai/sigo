@@ -20,8 +20,8 @@
   "window": {
     "title": "Sigo",
     "defaultSize": {
-      "width": 1400,
-      "height": 860
+      "width": 1280,
+      "height": 900
     },
     "minSize": {
       "width": 640,

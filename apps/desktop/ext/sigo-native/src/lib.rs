@@ -8,6 +8,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod account;
+pub mod agent_mode;
 #[cfg(target_os = "macos")]
 mod appkit;
 #[cfg(feature = "automation")]
@@ -27,6 +28,8 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod power;
 pub mod runtime;
+pub mod scratch;
+pub mod self_host;
 pub mod shortcuts;
 pub mod state;
 pub mod terminal_interactions;
@@ -56,12 +59,16 @@ pub use crate::inbox::{
 pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
-    PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
+    PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm, WorktreeEntryVm,
+    WorktreePickerVm,
 };
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::power::PowerMonitor;
 pub use crate::runtime::ShellRuntime;
+pub use crate::scratch::{
+    GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
+};
 pub use crate::shortcuts::{
     DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
     PaletteStateUpdate, RegisteredKeyBindingVm, RuntimeSyncPayload, ShortcutError,
@@ -89,6 +96,7 @@ struct CompositionRoot {
     updater: UpdaterStore,
     computer: ComputerController,
     shortcuts: ShortcutsController,
+    scratch: ScratchController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -102,19 +110,72 @@ static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static SHORTCUTS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static SCRATCH_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static INBOX_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static WEB_SURFACE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         let runtime = ShellRuntime::new()?;
+
+        // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
+        let verified_agent = match agent_mode::read_agent_launch_from_process() {
+            None => None,
+            Some(Err(reason)) => {
+                use std::io::Write as _;
+                eprintln!("{}", agent_mode::agent_failure_message(&reason, None));
+                let _ = std::io::stderr().flush();
+                std::process::exit(1);
+            }
+            Some(Ok(config)) => {
+                let origin_for_err = config.service_origin.clone();
+                match runtime
+                    .handle()
+                    .block_on(agent_mode::verify_agent_token(config))
+                {
+                    Ok(verified) => {
+                        if let Some(warning) = agent_mode::agent_expiry_warning(
+                            verified.expires_at_ms,
+                            agent_mode::now_unix_ms(),
+                        ) {
+                            use std::io::Write as _;
+                            eprintln!("{warning}");
+                            let _ = std::io::stderr().flush();
+                        }
+                        Some(verified)
+                    }
+                    Err(reason) => {
+                        use std::io::Write as _;
+                        eprintln!(
+                            "{}",
+                            agent_mode::agent_failure_message(&reason, Some(&origin_for_err))
+                        );
+                        let _ = std::io::stderr().flush();
+                        std::process::exit(1);
+                    }
+                }
+            }
+        };
+
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         let layout = LayoutController::new(workbench.clone());
         let chat = ChatController::new(workbench.clone());
         layout.start_auto_attach(&runtime);
         workbench.start_auto_connect(&runtime);
-        let account = AccountController::from_env(&runtime, store.clone())?;
+        let agent_origin = verified_agent.as_ref().map(|v| v.service_origin.clone());
+        let account =
+            AccountController::from_env_with_override(&runtime, store.clone(), agent_origin)?;
+        if let Some(ref verified) = verified_agent {
+            let acct_clone = account.clone();
+            let token_clone = verified.token.clone();
+            let profile_clone = verified.account.clone();
+            runtime.handle().block_on(async move {
+                let _ = acct_clone
+                    .sign_in_agent_token(token_clone, profile_clone)
+                    .await;
+            });
+        }
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
@@ -122,6 +183,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         computer.start(&runtime);
         let shortcuts = ShortcutsController::from_env();
+        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
         let inbox = InboxController::new(workbench.clone(), layout.clone());
         inbox.start_auto_attach(&runtime);
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
@@ -134,24 +196,90 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts.clone(),
         );
         web_surface.start_watchers(&runtime);
+
+        #[cfg(target_os = "macos")]
+        appkit::window_placement::schedule_initial_placement(!computer.snapshot().started_hidden);
+
         #[cfg(feature = "automation")]
-        if let Err(err) = automation::start_from_env(
-            &runtime,
-            store.clone(),
-            workbench.clone(),
-            layout.clone(),
-            chat.clone(),
-            account.clone(),
-            computers.clone(),
-            updater.clone(),
-            computer.clone(),
-            shortcuts.clone(),
-            inbox.clone(),
-            handoff.clone(),
-            web_surface.clone(),
-        ) {
-            tracing::error!(error = %err, "failed to start automation endpoint");
+        {
+            let automation_socket = if verified_agent.is_some() {
+                let path = agent_mode::resolve_agent_automation_socket();
+                let token = std::env::var(automation::AUTOMATION_TOKEN_ENV)
+                    .ok()
+                    .filter(|v| !v.is_empty());
+                match automation::start_on_socket(
+                    &runtime,
+                    store.clone(),
+                    workbench.clone(),
+                    layout.clone(),
+                    chat.clone(),
+                    account.clone(),
+                    computers.clone(),
+                    updater.clone(),
+                    computer.clone(),
+                    shortcuts.clone(),
+                    scratch.clone(),
+                    inbox.clone(),
+                    handoff.clone(),
+                    web_surface.clone(),
+                    path.clone(),
+                    token,
+                ) {
+                    Ok(()) => Some(path),
+                    Err(err) => {
+                        tracing::error!(error = %err, "failed to start agent automation endpoint");
+                        None
+                    }
+                }
+            } else {
+                match automation::start_from_env(
+                    &runtime,
+                    store.clone(),
+                    workbench.clone(),
+                    layout.clone(),
+                    chat.clone(),
+                    account.clone(),
+                    computers.clone(),
+                    updater.clone(),
+                    computer.clone(),
+                    shortcuts.clone(),
+                    scratch.clone(),
+                    inbox.clone(),
+                    handoff.clone(),
+                    web_surface.clone(),
+                ) {
+                    Ok(path) => path,
+                    Err(err) => {
+                        tracing::error!(error = %err, "failed to start automation endpoint");
+                        None
+                    }
+                }
+            };
+
+            if let Some(verified) = verified_agent {
+                let sock =
+                    automation_socket.unwrap_or_else(agent_mode::resolve_agent_automation_socket);
+                agent_mode::spawn_agent_link_and_announce(
+                    &runtime,
+                    workbench.clone(),
+                    account.clone(),
+                    verified,
+                    sock,
+                );
+            }
         }
+        #[cfg(not(feature = "automation"))]
+        if let Some(verified) = verified_agent {
+            let sock = agent_mode::resolve_agent_automation_socket();
+            agent_mode::spawn_agent_link_and_announce(
+                &runtime,
+                workbench.clone(),
+                account.clone(),
+                verified,
+                sock,
+            );
+        }
+
         Ok(CompositionRoot {
             runtime,
             store,
@@ -163,6 +291,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             updater,
             computer,
             shortcuts,
+            scratch,
             inbox,
             handoff,
             web_surface,
@@ -302,6 +431,21 @@ fn ensure_updater_signal_bridge(updater: &UpdaterStore) {
     }));
 }
 
+/// Ensures the NSH engine-thread bridge forwards Scratch sheet snapshots into NSH signals.
+fn ensure_scratch_signal_bridge(scratch: &ScratchController) {
+    if SCRATCH_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<ScratchSnapshot>().set(scratch.snapshot());
+    let mut snapshots = scratch.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ScratchSnapshot>().set(next);
+        }
+    }));
+}
+
 /// Ensures the NSH engine-thread bridge forwards shortcuts snapshot changes into NSH.
 fn ensure_shortcuts_signal_bridge(shortcuts: &ShortcutsController) {
     if SHORTCUTS_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
@@ -381,6 +525,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoUpdater>();
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
+    registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoWebSurface>();
 }
@@ -549,6 +694,44 @@ impl SigoAccount {
         ensure_signal_bridge(&active.store, &active.account);
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
         let updated = active.account.snapshot();
+        global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
+    pub fn switch_service_origin(
+        address: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        let updated = active
+            .runtime
+            .handle()
+            .block_on(async move { account.switch_service_origin(&address).await })?;
+        global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
+    pub fn restore_official_server(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        let updated = active
+            .runtime
+            .handle()
+            .block_on(async move { account.use_official_service().await })?;
+        global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Clears any inline self-host server validation alert (`DP-047`).
+    pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let updated = active.account.clear_service_switch_error();
         global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -974,11 +1157,23 @@ impl SigoShortcuts {
         Ok(updated)
     }
 
-    /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`).
+    /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
     pub fn toggle_scratch(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         ensure_shortcuts_signal_bridge(&active.shortcuts);
-        let updated = active.shortcuts.toggle_scratch();
+        ensure_scratch_signal_bridge(&active.scratch);
+        let scratch = active.scratch.clone();
+        let toggled = active
+            .runtime
+            .handle()
+            .block_on(async move { scratch.toggle().await });
+        let updated = match toggled {
+            Ok(snap) => {
+                global::<ScratchSnapshot>().set(snap);
+                active.shortcuts.snapshot()
+            }
+            Err(_) => active.shortcuts.toggle_scratch(),
+        };
         global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -1407,6 +1602,61 @@ impl SigoWebSurface {
             .handle()
             .block_on(async move { ws.set_appearance(parsed_theme, parsed_density, None).await });
         global::<WebSurfaceSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+}
+
+/// Native desktop Scratch terminal sheet bridge exposed to TSX via `import { SigoScratch } from "sigo-native"`.
+#[module]
+pub struct SigoScratch;
+
+#[module]
+impl SigoScratch {
+    /// Returns a read-only reactive signal of the Scratch terminal sheet snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ScratchSnapshot> {
+        if let Ok(active) = root() {
+            ensure_scratch_signal_bridge(&active.scratch);
+        }
+        global::<ScratchSnapshot>()
+    }
+
+    /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
+    pub fn toggle(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        ensure_scratch_signal_bridge(&active.scratch);
+        let scratch = active.scratch.clone();
+        let updated = active
+            .runtime
+            .handle()
+            .block_on(async move { scratch.toggle().await })?;
+        global::<ScratchSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Toggles Scratch sheet zoom.
+    pub fn toggle_zoom(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        ensure_scratch_signal_bridge(&active.scratch);
+        let updated = active.scratch.toggle_zoom();
+        global::<ScratchSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
+    pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        ensure_scratch_signal_bridge(&active.scratch);
+        let updated = active.scratch.set_focus(&target)?;
+        global::<ScratchSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens or closes Scratch's in-pane search bar (`DP-091`).
+    pub fn set_search_open(open: bool, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        ensure_scratch_signal_bridge(&active.scratch);
+        let updated = active.scratch.set_search_open(open)?;
+        global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }

@@ -589,6 +589,96 @@ impl EnvironmentClient {
         self.inner.wakeup.notify_one();
     }
 
+    /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
+    pub async fn get_worktree_catalog(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: Option<crate::worktree::WorktreeSourceInfo>,
+        branch: Option<String>,
+    ) -> Result<crate::worktree::WorktreeCatalogInfo, EnvironmentClientError> {
+        let core_id = core_id.to_owned();
+        let space_id = space_id.to_owned();
+        self.call_idempotent(move |conn, opts| {
+            let core_id = core_id.clone();
+            let space_id = space_id.clone();
+            let source = source.clone();
+            let branch = branch.clone();
+            Box::pin(async move {
+                conn.get_worktree_catalog(
+                    &core_id,
+                    &space_id,
+                    source.as_ref(),
+                    branch.as_deref(),
+                    opts.rpc_timeout,
+                )
+                .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
+    pub async fn enter_worktree_open(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: &crate::worktree::WorktreeSourceInfo,
+        path: &str,
+    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .enter_worktree_open(
+                core_id,
+                space_id,
+                source,
+                path,
+                self.inner.options.rpc_timeout,
+            )
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
+    pub async fn summon_scratch(
+        &self,
+        target: crate::worktree::ScratchSummonTarget,
+    ) -> Result<crate::worktree::ScratchTerminalInfo, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .summon_scratch(target, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Executes `WorktreeService/RemoveScratch`.
+    pub async fn remove_scratch(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .remove_scratch(
+                environment_id,
+                core_id,
+                terminal_id,
+                self.inner.options.rpc_timeout,
+            )
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
     /// Returns the latest local core health and slow-directory freshness snapshot.
     pub async fn core_health_snapshot(&self) -> CoreHealthSnapshot {
         self.inner.reconnect.lock().await.snapshot()

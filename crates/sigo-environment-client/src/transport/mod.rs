@@ -22,6 +22,10 @@ use crate::types::{
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
+use crate::worktree::{
+    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
+    WorktreeSourceInfo,
+};
 
 /// Heap-allocated `Send` future alias used by object-safe async ports.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -484,6 +488,65 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         _at_ms: u64,
         _timeout: Duration,
     ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
+    fn get_worktree_catalog<'a>(
+        &'a self,
+        _core_id: &'a str,
+        _space_id: &'a str,
+        _source: Option<&'a WorktreeSourceInfo>,
+        _branch: Option<&'a str>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeCatalogInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("GetWorktreeCatalog is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
+    fn enter_worktree_open<'a>(
+        &'a self,
+        _core_id: &'a str,
+        _space_id: &'a str,
+        _source: &'a WorktreeSourceInfo,
+        _path: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("EnterWorktree is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
+    fn summon_scratch(
+        &self,
+        _target: ScratchSummonTarget,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<ScratchTerminalInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("SummonScratch is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `WorktreeService/RemoveScratch`.
+    fn remove_scratch<'a>(
+        &'a self,
+        _environment_id: &'a str,
+        _core_id: &'a str,
+        _terminal_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Ok(false) })
     }
 

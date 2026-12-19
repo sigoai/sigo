@@ -1336,6 +1336,40 @@ impl WorkbenchManager {
         Ok(())
     }
 
+    /// Returns the latest shell store snapshot without mutating state.
+    pub fn store_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
+        self.inner.store.snapshot()
+    }
+
+    /// Mounts an isolated overlay terminal pane (such as the Scratch sheet) with `auto_take = true`
+    /// without touching, unmounting, or resizing any existing layout panes (`DP-091`, `DP-112`).
+    pub async fn mount_overlay_pane(
+        &self,
+        pane_id: String,
+        terminal_id: String,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), ShellError> {
+        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, true, true, true)
+            .await?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// Toggles visibility of a single overlay pane without touching other panes (`DP-112`).
+    pub fn set_pane_visibility_quiet(
+        &self,
+        pane_id: &str,
+        visible: bool,
+    ) -> Result<(), ShellError> {
+        let Some(pane) = self.terminal_pane(pane_id) else {
+            return Ok(());
+        };
+        pane.set_visible(visible);
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
     /// Unmounts a pane if currently mounted (no-op if already unmounted).
     pub fn unmount_pane_if_present(&self, pane_id: &str) {
         let _ = self.unmount_pane(pane_id);

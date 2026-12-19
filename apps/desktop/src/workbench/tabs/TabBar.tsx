@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "nsh";
-import { type LayoutShellSnapshot, SigoLayout } from "sigo-native";
+import { type LayoutShellSnapshot, SigoLayout, SigoScratch } from "sigo-native";
 
 import { WORKBENCH_SPRING, workbenchTokens } from "../tokens.ts";
 
@@ -182,6 +182,28 @@ export function TabBar(props: TabBarProps) {
               }}
             >
               <Text style={{ color: tokens().fg }}>New space</Text>
+            </View>
+            <View
+              testID="workbench-create-worktree"
+              role="button"
+              class="px-2 py-1"
+              onPress={() => {
+                createMenuOpen.set(false);
+                void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker" }));
+              }}
+            >
+              <Text style={{ color: tokens().fg }}>Open worktree</Text>
+            </View>
+            <View
+              testID="workbench-create-scratch"
+              role="button"
+              class="px-2 py-1"
+              onPress={() => {
+                createMenuOpen.set(false);
+                void SigoScratch.toggle();
+              }}
+            >
+              <Text style={{ color: tokens().fg }}>New Scratch Terminal</Text>
             </View>
           </View>
         ) : null

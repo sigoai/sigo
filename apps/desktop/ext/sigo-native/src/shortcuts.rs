@@ -600,6 +600,29 @@ impl ShortcutsController {
     pub fn toggle_scratch(&self) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.scratch_open = !inner.snapshot.scratch_open;
+            inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
+            let generation = inner.snapshot.menu_generation;
+            for item in &mut inner.snapshot.menu_items {
+                if item.id == "toggle-scratch" {
+                    item.enabled = true;
+                    item.generation = generation;
+                }
+            }
+        })
+    }
+
+    /// Synchronizes Scratch open state and native `"toggle-scratch"` menu generation (`DP-112`).
+    pub fn set_scratch_open(&self, open: bool) -> ShortcutsSnapshot {
+        self.commit(|inner| {
+            inner.snapshot.scratch_open = open;
+            inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
+            let generation = inner.snapshot.menu_generation;
+            for item in &mut inner.snapshot.menu_items {
+                if item.id == "toggle-scratch" {
+                    item.enabled = true;
+                    item.generation = generation;
+                }
+            }
         })
     }
 

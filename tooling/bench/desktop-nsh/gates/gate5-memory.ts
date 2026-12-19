@@ -5,7 +5,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { execHc } from "../../workbench-94/isolated-workbench/core.ts";
-import { runShTrim, sampleMemorySceneThreeTimes } from "../lib/memory-sampler.ts";
+import {
+  discoverWebKitHelperPids,
+  runShTrim,
+  sampleMemorySceneThreeTimes,
+} from "../lib/memory-sampler.ts";
 import { collectDescendantPids, parsePsTimeTable } from "../lib/metrics-parse.ts";
 import { runDriver } from "../lib/native-driver.ts";
 import {
@@ -74,7 +78,33 @@ async function measureNshMemory(
       for (const addr of addrs) {
         execHc(stack.core, ["send", addr, "echo pane ready; uname -m\r"]);
       }
+      if (options.includeWebSurface) {
+        // Actively open and warm the real `sigo.webview` Web surface (`sigo-app://web/`) so real
+        // WebKit XPC helper processes (WebContent, GPU, Networking) are live and measured.
+        if (app.client) {
+          await app.client.webviewOpenTab({ route: "/", title: "Sigo" });
+          const webDeadline = Date.now() + 20_000;
+          while (Date.now() < webDeadline) {
+            const ws = await app.client.webviewState().catch(() => undefined);
+            if (ws?.mounted && ws.ready) {
+              await app.client.webviewEval("document.readyState").catch(() => undefined);
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 200));
+          }
+        }
+        // Wait for macOS WebKit XPC helpers belonging to Sigo to register with LaunchServices.
+        const helperDeadline = Date.now() + 15_000;
+        while (Date.now() < helperDeadline) {
+          if (discoverWebKitHelperPids("Sigo").length > 0) break;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
       await new Promise((r) => setTimeout(r, settleMs));
+      const idleLoadBefore = await waitForQuietMachine({
+        ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
+        ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
+      });
 
       const scenes: MemorySceneSample[] = [];
       scenes.push(
@@ -88,6 +118,7 @@ async function measureNshMemory(
           sceneDir: nshDir,
           captureVmmap: options.captureVmmap ?? true,
           ruleMode: "strict",
+          initialLoadBefore: idleLoadBefore,
         }),
       );
 
@@ -179,6 +210,10 @@ async function measureElectronMemory(
         execHc(stack.core, ["send", addr, "echo pane ready; uname -m\r"]);
       }
       await new Promise((r) => setTimeout(r, settleMs));
+      const electronLoadBefore = await waitForQuietMachine({
+        ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
+        ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
+      });
 
       const resolveElectronPids = () => {
         const rows = parsePsTimeTable(
@@ -200,6 +235,7 @@ async function measureElectronMemory(
           sceneDir: electronDir,
           captureVmmap: false,
           ruleMode: "strict",
+          initialLoadBefore: electronLoadBefore,
         }),
       );
       return scenes;

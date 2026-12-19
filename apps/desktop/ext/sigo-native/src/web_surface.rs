@@ -325,7 +325,8 @@ impl WebSurfaceController {
                             &next.account_id,
                         )
                         .await;
-                } else if service_origin_changed {
+                }
+                if service_origin_changed {
                     controller_acct.update_snapshot(|snap| {
                         snap.service_origin = next.service_origin.clone();
                     });

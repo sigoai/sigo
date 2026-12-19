@@ -6,6 +6,7 @@ import {
   type NativeMenuItemVm,
   type ShortcutsSnapshot,
   SigoLayout,
+  SigoScratch,
   SigoShortcuts,
   SigoShell,
 } from "sigo-native";
@@ -53,7 +54,7 @@ export function runDesktopCommand(
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" }));
       return;
     case "toggle-scratch":
-      void SigoShortcuts.toggleScratch();
+      void SigoScratch.toggle();
       return;
     case "new-space":
       void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" }));

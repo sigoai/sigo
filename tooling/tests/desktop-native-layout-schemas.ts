@@ -61,6 +61,25 @@ export const peekSnapshotSchema = z.object({
   helpers: z.array(peekHelperSchema),
 });
 
+export const worktreeEntrySchema = z.object({
+  path: z.string(),
+  branch: z.string(),
+  head: z.string(),
+  spaceId: z.string(),
+  spaceName: z.string(),
+  isMain: z.boolean(),
+});
+
+export const worktreePickerSchema = z.object({
+  open: z.boolean(),
+  loading: z.boolean(),
+  query: z.string(),
+  error: z.string(),
+  sourceCommonDir: z.string(),
+  sourceCheckout: z.string(),
+  entries: z.array(worktreeEntrySchema),
+});
+
 export const undoToastSchema = z.object({
   visible: z.boolean(),
   variant: z.string(),
@@ -91,6 +110,7 @@ export const layoutSnapshotSchema = z.object({
   activeTreeJson: z.string(),
   peek: peekSnapshotSchema,
   undoToast: undoToastSchema,
+  worktreePicker: worktreePickerSchema.optional(),
   closedHistoryLen: z.number(),
   editWriteCount: z.number(),
   liveResizePresentCount: z.number(),

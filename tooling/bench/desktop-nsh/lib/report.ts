@@ -48,12 +48,13 @@ function gateSummaryLine(gate: AnyGateResult): string {
       return `${gate.scenarios.length} scenarios, max frame p95 ${maxP95.toFixed(2)} ms, max main-thread ${maxMain.toFixed(1)}%`;
     }
     case "gate5": {
-      const idle = gate.nsh.find((s) => s.scene === "idle12");
+      const idle = gate.nsh.find((s) => s.scene === "idle12-web" || s.scene === "idle12");
       const eIdle = gate.electronBaseline?.find((s) => s.scene === "idle12");
       if (!idle) return "No NSH scenes";
+      const label = idle.scene === "idle12-web" ? "12-pane idle + Web" : "12-pane idle";
       return eIdle
-        ? `12-pane idle ${idle.medianFootprintMiB.toFixed(1)} MiB vs Electron ${eIdle.medianFootprintMiB.toFixed(1)} MiB`
-        : `12-pane idle ${idle.medianFootprintMiB.toFixed(1)} MiB footprint`;
+        ? `${label} ${idle.medianFootprintMiB.toFixed(1)} MiB vs Electron ${eIdle.medianFootprintMiB.toFixed(1)} MiB`
+        : `${label} ${idle.medianFootprintMiB.toFixed(1)} MiB footprint`;
     }
     case "gate7": {
       const htop = gate.scenarios.find((s) => s.workload === "htop");

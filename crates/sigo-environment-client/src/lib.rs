@@ -18,6 +18,7 @@ mod proto_edge;
 pub mod reconnect;
 pub mod transport;
 mod types;
+pub mod worktree;
 
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,
@@ -67,4 +68,8 @@ pub use types::{
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
     LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, RevokedDeviceInfo,
     TerminalStreamPriority, TransportTarget,
+};
+pub use worktree::{
+    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
+    WorktreeCatalogKindInfo, WorktreeCheckoutInfo, WorktreeSourceInfo, WorktreeSpaceRefInfo,
 };

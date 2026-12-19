@@ -594,8 +594,9 @@ pub(crate) fn deliver_bridge_frame_b64(frame_b64: String) {
     });
 }
 
-/// Dynamically updates the active Service origin's CSP header and compiled `WKContentRuleList`
-/// on the live bundled `sigo.webview` (supports self-host Service switches without stale rules).
+/// Dynamically updates the active Service origin's CSP header, compiled `WKContentRuleList`,
+/// and `window.sigoDesktopBridge.serviceOrigin` on the live bundled `sigo.webview` (supports
+/// self-host Service switches without stale rules or app restart, `DP-047`).
 pub(crate) fn update_service_origin(service_origin: String) {
     let trimmed = service_origin.trim().to_owned();
     let next_origin = (!trimmed.is_empty()).then_some(trimmed);
@@ -612,19 +613,41 @@ pub(crate) fn update_service_origin(service_origin: String) {
             }
             st.props.service_origin.clone_from(&next_origin);
             let live = st.live.as_ref()?;
-            let handler = live.scheme_handler.as_ref()?;
-            handler.set_csp(build_csp(next_origin.as_deref()));
-            Some((live.content_controller.clone(), Rc::clone(alive)))
+            if let Some(handler) = live.scheme_handler.as_ref() {
+                handler.set_csp(build_csp(next_origin.as_deref()));
+            }
+            Some((
+                live.web.clone(),
+                live.content_controller.clone(),
+                live.scheme_handler.is_some(),
+                Rc::clone(alive),
+            ))
         });
-        if let Some((content_controller, alive)) = update_target {
-            // SAFETY: Main-thread WKUserContentController rule-list recompilation & swap.
+        if let Some((web, content_controller, is_bundled, alive)) = update_target {
+            let arg = match next_origin.as_deref() {
+                Some(origin) => js_string_literal(origin),
+                None => String::from("undefined"),
+            };
+            let js =
+                format!("window.__sigoSetServiceOrigin && window.__sigoSetServiceOrigin({arg});");
+            // SAFETY: Main-thread WKWebView.evaluateJavaScript:completionHandler:.
             unsafe {
-                compile_and_attach_content_rules(
-                    content_controller,
-                    next_origin.as_deref(),
-                    alive,
-                    || {},
-                );
+                let _: () = msg_send![
+                    &web,
+                    evaluateJavaScript: &*NSString::from_str(&js),
+                    completionHandler: std::ptr::null::<AnyObject>()
+                ];
+            }
+            if is_bundled {
+                // SAFETY: Main-thread WKUserContentController rule-list recompilation & swap.
+                unsafe {
+                    compile_and_attach_content_rules(
+                        content_controller,
+                        next_origin.as_deref(),
+                        alive,
+                        || {},
+                    );
+                }
             }
         }
     });
