@@ -13,12 +13,12 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use reqwest::redirect::Policy;
 use serde::Serialize;
 use sigo_host_core::{
-    CutoverOptions, LocalClientError, LocalDaemonClient, RuntimeInstallResult, ServiceState,
-    UpdateError, daemon_registration, default_platform_verifier, has_service_definition,
-    install_bundled_runtime, install_verified_archive_release, installed_runtime_version,
-    noop_platform_verifier, query_service_status, resolve_current_runtime, resolve_web_assets_dir,
-    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
-    stage_and_rehearse_verified_archive, unregister_legacy_ts_services, write_service_definition,
+    CutoverOptions, LocalClientError, LocalDaemonClient, RuntimeInstallResult, UpdateError,
+    daemon_registration, default_platform_verifier, install_bundled_runtime,
+    install_verified_archive_release, installed_runtime_version, noop_platform_verifier,
+    resolve_web_assets_dir, run_internal_runtime_cutover as execute_internal_cutover,
+    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive,
+    unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
@@ -637,22 +637,6 @@ pub async fn trigger_remote_signed_update(
     )?)
 }
 
-fn refresh_inactive_service_definition_best_effort(state_dir: &Path, home: &Path) {
-    let Ok(reg) = daemon_registration(state_dir) else {
-        return;
-    };
-    if !matches!(has_service_definition(&reg), Ok(true)) {
-        return;
-    }
-    if matches!(
-        query_service_status(&reg),
-        Ok(status) if status.state == ServiceState::Stopped
-    ) && let Ok((exe, _)) = resolve_current_runtime(home)
-    {
-        let _ = write_service_definition(&reg, &exe);
-    }
-}
-
 /// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
 pub fn run_update(
     bootstrap: bool,
@@ -766,10 +750,6 @@ pub fn run_update(
     } else {
         Vec::new()
     };
-
-    if !bootstrap && !result.active {
-        refresh_inactive_service_definition_best_effort(&state_dir, &home);
-    }
 
     let command_path = if install_command {
         let target_dir = bin_dir

@@ -15,6 +15,8 @@ import { UnixSocketSecurityError } from "../src/unix-socket-path.ts";
 export interface MemoryHello {
   readonly host?: "cli" | "desktop";
   readonly pid: number;
+  /** Release the daemon reports in `Hello`. */
+  readonly version?: string;
 }
 
 /** In-memory Host daemon: `openCarrier` connects while it listens and fails as a missing socket otherwise. */
@@ -28,10 +30,10 @@ export class MemoryDaemon {
   #sessions = new Set<Session>();
   #setup: ((rpc: DaemonRpcServer, session: Session) => void) | undefined;
 
-  serve({ host = "cli", pid }: MemoryHello): void {
+  serve({ host = "cli", pid, version = "1.0.0" }: MemoryHello): void {
     const daemon = {
       environmentId: "env-memory",
-      appVersion: "1.0.0",
+      appVersion: version,
       protocolVersions: [1],
       features: [],
       pid,
@@ -41,7 +43,7 @@ export class MemoryDaemon {
     this.listen((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => ({
         protocolVersion: 1,
-        appVersion: "1.0.0",
+        appVersion: version,
         features: [],
         daemon,
         degraded: [],

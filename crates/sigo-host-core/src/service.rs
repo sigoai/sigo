@@ -246,12 +246,20 @@ fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> Path
     config.join("systemd").join("user")
 }
 
+/// The executable a service definition launches: `<runtime store>/current/sigo`.
+///
+/// The service manager resolves `current` at every start, so selecting a runtime in the store is
+/// enough for the next start to run it. A definition never names a version directory.
+pub fn runtime_launcher(home: &Path) -> PathBuf {
+    runtime_store_dir(home).join("current").join("sigo")
+}
+
 /// Renders the macOS per-user LaunchAgent plist preserving Desktop attribution and exit classification.
 ///
 /// `ProcessType` is `Interactive` because terminal input and echo cross the daemon. Without it,
 /// launchd schedules the daemon below ordinary user processes and a busy Computer delays typing.
-pub fn render_launchd_plist(reg: &ServiceRegistration, executable: &Path) -> String {
-    let exe = xml_escape(&executable.to_string_lossy());
+pub fn render_launchd_plist(reg: &ServiceRegistration) -> String {
+    let exe = xml_escape(&runtime_launcher(&reg.home).to_string_lossy());
     let home = xml_escape(&reg.home.to_string_lossy());
     let state = xml_escape(&reg.state_directory.to_string_lossy());
     let origin = xml_escape(&reg.service_origin);
@@ -285,8 +293,8 @@ pub fn render_launchd_plist(reg: &ServiceRegistration, executable: &Path) -> Str
 }
 
 /// Renders the Linux `systemd --user` unit file with exit classification and start throttling.
-pub fn render_systemd_unit(reg: &ServiceRegistration, executable: &Path) -> String {
-    let exe = systemd_quote(&executable.to_string_lossy());
+pub fn render_systemd_unit(reg: &ServiceRegistration) -> String {
+    let exe = systemd_quote(&runtime_launcher(&reg.home).to_string_lossy());
     let env_home = systemd_quote(&format!("HOME={}", reg.home.to_string_lossy()));
     let env_state = systemd_quote(&format!(
         "SIGO_STATE_DIR={}",
@@ -481,38 +489,6 @@ fn unregister_legacy_units(
     removed
 }
 
-/// Ensures an existing macOS LaunchAgent plist sets `ProcessType=Interactive` so launchd does not
-/// schedule the Host daemon below ordinary user processes (matching `main` commit `82596c27`).
-pub fn ensure_interactive_definition(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
-    if reg.manager != ServiceManagerKind::Launchd {
-        return Ok(false);
-    }
-    let contents = match fs::read_to_string(&reg.definition) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => {
-            return Err(ServiceError::Failed {
-                message: format!("Could not read service definition: {err}"),
-                next: "sigo daemon status".to_owned(),
-            });
-        }
-    };
-    if contents.contains("<key>ProcessType</key>") {
-        return Ok(false);
-    }
-    let marker = "<key>RunAtLoad</key>";
-    if !contents.contains(marker) {
-        return Ok(false);
-    }
-    let updated = contents.replacen(
-        marker,
-        &format!("<key>ProcessType</key><string>Interactive</string>\n{marker}"),
-        1,
-    );
-    replace_service_definition(&reg.definition, &updated)?;
-    Ok(true)
-}
-
 fn replace_service_definition(definition: &Path, contents: &str) -> Result<(), ServiceError> {
     let tmp_path = definition.with_file_name(format!(
         "{}.{}.tmp",
@@ -548,11 +524,29 @@ fn replace_service_definition(definition: &Path, contents: &str) -> Result<(), S
     Ok(())
 }
 
-/// Atomically writes the OS service definition file (`0600`) and creates the log file (`0600`).
-pub fn write_service_definition(
-    reg: &ServiceRegistration,
-    executable: &Path,
-) -> Result<(), ServiceError> {
+fn render_service_definition(reg: &ServiceRegistration) -> String {
+    match reg.manager {
+        ServiceManagerKind::Launchd => render_launchd_plist(reg),
+        ServiceManagerKind::Systemd => render_systemd_unit(reg),
+    }
+}
+
+/// Whether the definition on disk differs from the one this release renders, including a missing
+/// definition.
+pub fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
+    match fs::read_to_string(&reg.definition) {
+        Ok(current) => Ok(current != render_service_definition(reg)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(err) => Err(ServiceError::Failed {
+            message: format!("Could not read service definition: {err}"),
+            next: "sigo daemon status".to_owned(),
+        }),
+    }
+}
+
+/// Atomically writes the definition this release renders (`0600`) and creates the log file
+/// (`0600`). The service manager reads it at the next registration or restart.
+pub fn write_service_definition(reg: &ServiceRegistration) -> Result<(), ServiceError> {
     create_private_dir(&reg.state_directory)?;
     if let Some(parent) = reg.definition.parent() {
         create_private_dir(parent)?;
@@ -572,11 +566,7 @@ pub fn write_service_definition(
             next: "sigo daemon status".to_owned(),
         })?;
 
-    let contents = match reg.manager {
-        ServiceManagerKind::Launchd => render_launchd_plist(reg, executable),
-        ServiceManagerKind::Systemd => render_systemd_unit(reg, executable),
-    };
-    replace_service_definition(&reg.definition, &contents)
+    replace_service_definition(&reg.definition, &render_service_definition(reg))
 }
 
 pub fn has_service_definition(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
@@ -661,22 +651,29 @@ impl<'a> ServiceController<'a> {
         })
     }
 
+    /// Registers the service with the definition this release renders. An outdated definition is
+    /// rewritten only for a signed runtime, and a loaded unit is restarted so the service manager
+    /// reads it.
     pub fn install(&self) -> Result<InstallServiceOutcome, ServiceError> {
         let reg = self.reg;
         let _lock = acquire_registration_lock(&reg.home)?;
-        let remove_legacy = || unregister_legacy_units(&reg.home, reg.manager, self.control);
-        let removed_legacy_services = if has_service_definition(reg)? {
-            let removed = remove_legacy();
-            let _ = ensure_interactive_definition(reg);
-            removed
-        } else {
+        let outdated = service_definition_outdated(reg)?;
+        if outdated {
             let (executable, _version) = resolve_current_runtime(&reg.home)?;
             verify_signature(self.control, &executable)?;
-            let removed = remove_legacy();
-            write_service_definition(reg, &executable)?;
-            removed
-        };
-        self.check(self.control.register(&reg.unit(), is_backing_off(reg)))?;
+        }
+        let removed_legacy_services = unregister_legacy_units(&reg.home, reg.manager, self.control);
+        let unit = reg.unit();
+        let loaded =
+            outdated && self.check(self.control.status(&unit))?.state != UnitState::NotLoaded;
+        if outdated {
+            write_service_definition(reg)?;
+        }
+        if loaded {
+            self.check(self.control.restart(&unit))?;
+        } else {
+            self.check(self.control.register(&unit, is_backing_off(reg)))?;
+        }
         Ok(InstallServiceOutcome {
             status: self.status()?,
             removed_legacy_services,
@@ -695,7 +692,6 @@ impl<'a> ServiceController<'a> {
 
     pub fn start(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
-        let _ = ensure_interactive_definition(self.reg);
         let retry_now = is_backing_off(self.reg);
         self.check(self.control.start(&self.reg.unit(), retry_now))?;
         self.status()
@@ -709,7 +705,6 @@ impl<'a> ServiceController<'a> {
 
     pub fn restart(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
-        let _ = ensure_interactive_definition(self.reg);
         self.check(self.control.restart(&self.reg.unit()))?;
         self.status()
     }
@@ -832,7 +827,7 @@ mod tests {
             service_origin: "https://api.sigo.sh".to_owned(),
         };
 
-        let plist = render_launchd_plist(&reg, Path::new("/tmp/sigo"));
+        let plist = render_launchd_plist(&reg);
         assert!(plist.contains(
             "<key>AssociatedBundleIdentifiers</key><array><string>sh.sigo.desktop</string></array>"
         ));
@@ -843,8 +838,10 @@ mod tests {
         assert!(plist.contains("SIGO_DAEMON_MANAGED</key><string>1</string>"));
         assert!(plist.contains("/tmp/state &amp; %$"));
 
-        let unit = render_systemd_unit(&reg, Path::new("/tmp/sigo"));
-        assert!(unit.contains("ExecStart=:\"/tmp/sigo\" daemon run"));
+        let unit = render_systemd_unit(&reg);
+        assert!(
+            unit.contains("ExecStart=:\"/tmp/home/.sigo-host/runtime/current/sigo\" daemon run")
+        );
         assert!(unit.contains("Restart=on-failure"));
         assert!(unit.contains("StartLimitBurst=5"));
         assert!(unit.contains("UMask=0077"));
@@ -911,39 +908,6 @@ mod tests {
         assert!(removed_again.is_empty());
         let calls = ["unregister sh.sigo.daemon.abc123.def456", "reload"];
         assert_eq!(control.calls(), calls);
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn ensure_interactive_definition_upgrades_existing_launchd_plist_idempotently() {
-        let root = std::env::temp_dir().join(format!(
-            "sigo-interactive-plist-{}-{}",
-            std::process::id(),
-            Uuid::new_v4()
-        ));
-        let agents = root.join("Library/LaunchAgents");
-        fs::create_dir_all(&agents).unwrap();
-        let def = agents.join("sh.sigo.host.aaaa.bbbb.plist");
-        fs::write(
-            &def,
-            "<plist><dict>\n<key>Label</key><string>sh.sigo.host.aaaa.bbbb</string>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n",
-        )
-        .unwrap();
-        let reg = ServiceRegistration {
-            home: root.clone(),
-            state_directory: root.join("state"),
-            label: "sh.sigo.host.aaaa.bbbb".to_owned(),
-            definition: def.clone(),
-            log_file: root.join("state/logs/sigo.log"),
-            manager: ServiceManagerKind::Launchd,
-            service_origin: "https://api.sigo.sh".to_owned(),
-        };
-
-        assert!(ensure_interactive_definition(&reg).unwrap());
-        let updated = fs::read_to_string(&def).unwrap();
-        assert!(updated.contains("<key>ProcessType</key><string>Interactive</string>"));
-        assert!(!ensure_interactive_definition(&reg).unwrap());
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1016,6 +980,56 @@ mod tests {
             control.calls(),
             [&calls[..], &["reload".to_owned()]].concat()
         );
+    }
+
+    #[test]
+    fn definitions_launch_the_selected_runtime_instead_of_a_version() {
+        let home = TestHome::new();
+        let launcher = runtime_launcher(&home.0.home);
+        assert!(launcher.ends_with(".sigo-host/runtime/current/sigo"));
+        let plist = render_launchd_plist(&home.0);
+        let program = format!(
+            "<key>ProgramArguments</key><array><string>{}</string>",
+            launcher.display()
+        );
+        assert!(plist.contains(&program));
+        assert!(!plist.contains("versions/"));
+    }
+
+    #[test]
+    fn install_rewrites_an_outdated_definition_and_restarts_the_loaded_unit() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::default();
+        let service = home.controller(&control);
+        service.install().unwrap();
+        let pinned = render_launchd_plist(&home.0).replace("current/sigo", "versions/0.9.0/sigo");
+        fs::write(&home.0.definition, &pinned).unwrap();
+
+        service.install().unwrap();
+        assert_eq!(
+            fs::read_to_string(&home.0.definition).unwrap(),
+            render_launchd_plist(&home.0)
+        );
+        // An unchanged definition only registers again; the manager keeps the running unit.
+        service.install().unwrap();
+        let calls =
+            ["register", "restart", "register"].map(|call| format!("{call} sh.sigo.host.test"));
+        assert_eq!(control.calls(), calls);
+    }
+
+    #[test]
+    fn install_keeps_an_outdated_definition_when_the_runtime_is_unsigned() {
+        let home = TestHome::new();
+        fs::create_dir_all(home.0.definition.parent().unwrap()).unwrap();
+        fs::write(&home.0.definition, "<plist/>").unwrap();
+        let control = FakeServiceManager::rejecting_signatures();
+        let error = home.controller(&control).install().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The Sigo runtime must be signed and notarized."
+        );
+        assert_eq!(fs::read_to_string(&home.0.definition).unwrap(), "<plist/>");
+        assert!(control.calls().is_empty());
     }
 
     #[test]

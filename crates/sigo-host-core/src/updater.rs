@@ -33,7 +33,11 @@ use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::health::record_startup_failure;
 use crate::local_owner::read_local_owner_info;
 use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
-use crate::service::{resolve_current_runtime, verify_runtime_signature};
+use crate::service::{
+    ServiceRegistration, daemon_registration, has_service_definition, query_service_status,
+    resolve_current_runtime, restart_service, service_definition_outdated,
+    verify_runtime_signature, write_service_definition,
+};
 
 /// Internal CLI flag invoked on the staged candidate executable to rehearse store migrations on a copy.
 pub const INTERNAL_MIGRATE_ARGUMENT: &str = "--internal-rehearse-migrations";
@@ -69,6 +73,8 @@ const STORE_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PROGRESS_THRESHOLD_MS: u64 = 2_000;
 const DEFAULT_MIGRATION_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_CUTOVER_HEALTH_TIMEOUT: Duration = Duration::from_secs(15);
+/// Matches the service definitions' 10 second exit timeout, so a daemon drains as it would on stop.
+const DAEMON_STOP_GRACE: Duration = Duration::from_secs(10);
 
 /// Errors produced during runtime store staging, migration rehearsal, or live upgrade cutover.
 #[derive(Debug, Error)]
@@ -780,6 +786,7 @@ struct RealRollbackPorts<'a> {
     tx: &'a RuntimeStoreTransaction,
     state_dir: &'a Path,
     options: &'a CutoverOptions,
+    supervision: &'a Supervision,
 }
 
 impl ActivationRollbackPorts for RealRollbackPorts<'_> {
@@ -835,7 +842,13 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
         state_dir: &Path,
         port: Option<u16>,
     ) -> Result<u32, std::io::Error> {
-        spawn_daemon_process(executable, state_dir, port)
+        match self.supervision {
+            // `current` selects the previous release again, so the service launches it.
+            Supervision::Service(reg) => restart_service(reg)
+                .map(|status| status.pid.unwrap_or(0))
+                .map_err(std::io::Error::other),
+            Supervision::Detached => spawn_daemon_process(executable, state_dir, port),
+        }
     }
 
     fn wait_for_healthy(
@@ -926,13 +939,19 @@ pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
 
 /// Activates a staged candidate release (`versions/<candidate_version>`).
 ///
-/// - When no CLI-hosted daemon is serving, atomically switches `current` and returns `active: false`.
-/// - When a CLI-hosted daemon is serving, switches `current` and triggers SIGO-828 seamless
-///   `TerminalService/PrepareRestart` handoff (`listener_fd` + `herdr-core` fds + 256 KiB resume rings).
+/// - Switches `current` to the candidate and points an installed service definition at the
+///   runtime launcher, so the next start runs the candidate.
+/// - When no CLI-hosted daemon is serving, returns `active: false`.
+/// - When the OS service manager supervises the serving daemon, restarts the service. Only the
+///   service manager may replace its process: launchd and systemd kill processes the job leaves
+///   behind and would not restart a daemon that handed off and exited successfully.
+/// - When a detached daemon serves, triggers the SIGO-828 seamless `TerminalService/PrepareRestart`
+///   handoff (`listener_fd` + `herdr-core` fds + 256 KiB resume rings). A daemon that cannot hand
+///   off is stopped and the candidate started in its place; terminals live on in `herdr-core`.
 /// - Verifies the replacement daemon passes `EnvironmentService/Hello` with the expected version.
 /// - If the candidate crashes or fails health verification, terminates the unhealthy process,
 ///   cleans up any unconsumed `handoff.pb`, records the failure in `daemon-health.json`, rolls
-///   `current` back to `previous_rel`, and restarts the previous version automatically!
+///   `current` back to `previous_rel`, and restarts the previous version automatically.
 pub async fn activate_staged_candidate(
     tx: &RuntimeStoreTransaction,
     state_dir: &Path,
@@ -950,6 +969,7 @@ pub async fn activate_staged_candidate(
 
     let Some(holder) = live_holder else {
         tx.swap_current_link(&target_rel)?;
+        refresh_service_definition(state_dir);
         return Ok(ActivationOutcome {
             active: false,
             new_pid: None,
@@ -962,19 +982,28 @@ pub async fn activate_staged_candidate(
         .and_then(|u| u.port())
         .filter(|&p| p > 0);
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
+    let supervision = supervision_of(state_dir, old_pid).await;
 
-    // 1. Atomically point `current` at the candidate before invoking seamless handoff.
+    // 1. Atomically point `current` at the candidate before replacing the serving daemon.
     tx.swap_current_link(&target_rel)?;
+    refresh_service_definition(state_dir);
 
-    // 2. Ask the serving Host daemon to hand off listener + herdr-core fds + rings to candidate.
-    let restart_res = request_daemon_prepare_restart(state_dir, &candidate_exe).await;
+    // 2. Replace the serving daemon the way its supervisor allows.
+    let replaced = match &supervision {
+        Supervision::Service(reg) => restart_supervised_daemon(reg.clone()).await,
+        Supervision::Detached => {
+            hand_off_or_relaunch(state_dir, old_pid, &candidate_exe, previous_port)
+                .await
+                .map(Some)
+        }
+    };
 
-    let (failure_reason, failed_candidate_pid) = match restart_res {
+    let (failure_reason, failed_candidate_pid) = match replaced {
         Ok(new_pid) => {
             match wait_for_healthy_daemon(
                 state_dir,
                 old_pid,
-                Some(new_pid),
+                new_pid,
                 Some(candidate_version),
                 options.health_timeout,
             )
@@ -986,7 +1015,7 @@ pub async fn activate_staged_candidate(
                         new_pid: Some(serving_pid),
                     });
                 }
-                Err(reason) => (reason.to_string(), Some(new_pid)),
+                Err(reason) => (reason.to_string(), new_pid),
             }
         }
         Err(reason) => (reason.to_string(), None),
@@ -997,6 +1026,7 @@ pub async fn activate_staged_candidate(
         tx,
         state_dir,
         options,
+        supervision: &supervision,
     };
     Err(rollback_failed_activation(
         &ports,
@@ -1011,6 +1041,72 @@ pub async fn activate_staged_candidate(
         failure_reason,
     )
     .await)
+}
+
+/// Who may replace the serving Host daemon process.
+enum Supervision {
+    /// The OS service manager runs the daemon; only a service restart keeps it supervised.
+    Service(ServiceRegistration),
+    /// A foreground or detached daemon that the updater replaces itself.
+    Detached,
+}
+
+/// Finds whether the installed service for `state_dir` runs the daemon process `pid`.
+async fn supervision_of(state_dir: &Path, pid: u32) -> Supervision {
+    let state_dir = state_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let reg = daemon_registration(&state_dir).ok()?;
+        let status = query_service_status(&reg).ok()?;
+        (status.pid == Some(pid)).then_some(reg)
+    })
+    .await
+    .ok()
+    .flatten()
+    .map_or(Supervision::Detached, Supervision::Service)
+}
+
+/// Rewrites an installed service definition that predates this release's definition.
+///
+/// The rewritten definition launches the runtime that `current` selects, which the updater has
+/// already verified, so no further signature check is needed. A missing definition stays missing:
+/// installing the service is `sigo daemon install`'s decision.
+fn refresh_service_definition(state_dir: &Path) {
+    let Ok(reg) = daemon_registration(state_dir) else {
+        return;
+    };
+    if matches!(has_service_definition(&reg), Ok(true))
+        && matches!(service_definition_outdated(&reg), Ok(true))
+        && let Err(err) = write_service_definition(&reg)
+    {
+        tracing::warn!(error = %err, "could not refresh the Host daemon service definition");
+    }
+}
+
+/// Restarts the service so the service manager launches the selected runtime. Returns the new
+/// process when the manager already reports it.
+async fn restart_supervised_daemon(reg: ServiceRegistration) -> Result<Option<u32>, CutoverError> {
+    tokio::task::spawn_blocking(move || restart_service(&reg))
+        .await
+        .map_err(|err| CutoverError::ServiceRestart(err.to_string()))?
+        .map(|status| status.pid)
+        .map_err(|err| CutoverError::ServiceRestart(err.to_string()))
+}
+
+/// Hands the detached daemon's listener and terminal streams to the candidate. A daemon that does
+/// not implement the handoff is stopped and the candidate started in its place.
+async fn hand_off_or_relaunch(
+    state_dir: &Path,
+    old_pid: u32,
+    candidate_exe: &Path,
+    port: Option<u16>,
+) -> Result<u32, CutoverError> {
+    match request_daemon_prepare_restart(state_dir, candidate_exe).await {
+        Err(CutoverError::PrepareRestart(LocalClientError::UpdateDaemon { .. })) => {
+            stop_process(old_pid, DAEMON_STOP_GRACE).await;
+            spawn_daemon_process(candidate_exe, state_dir, port).map_err(CutoverError::Spawn)
+        }
+        handed_off => handed_off,
+    }
 }
 
 /// Stages and rehearses a verified release archive under the exclusive runtime store lock without
@@ -1102,6 +1198,13 @@ pub fn spawn_detached_runtime_cutover(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // The helper may restart the service of the daemon that spawned it. launchd kills the
+    // process group of a job that it stops, so the helper leads its own group to outlive it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     if let Some(port) = listening_port.filter(|&p| p > 0) {
         cmd.env("SIGO_PORT", port.to_string());
     }
@@ -1204,25 +1307,13 @@ pub async fn install_verified_archive_release(
             new_pid: outcome.new_pid,
         })
     } else {
-        // Already selected at this version; if a live daemon is serving an older version, converge it.
-        let active = match probe_daemon_hello(state_dir, Duration::from_millis(800)).await {
-            Ok((pid, daemon_ver)) if daemon_ver == candidate_semver.to_string() => {
-                let _ = pid;
-                true
-            }
-            Ok(_) => {
-                let outcome = activate_staged_candidate(
-                    &tx,
-                    state_dir,
-                    &candidate_semver.to_string(),
-                    previous.as_deref(),
-                    cutover_options,
-                )
-                .await?;
-                outcome.active
-            }
-            Err(_) => false,
-        };
+        let active = converge_serving_daemon(
+            &tx,
+            state_dir,
+            &candidate_semver.to_string(),
+            cutover_options,
+        )
+        .await?;
         Ok(RuntimeInstallResult {
             version: candidate_semver.to_string(),
             changed: false,
@@ -1230,6 +1321,42 @@ pub async fn install_verified_archive_release(
             migration_duration_ms: None,
             new_pid: None,
         })
+    }
+}
+
+/// Replaces a serving daemon that runs an older release than the selected `selected_version`, so
+/// selecting a runtime always reaches the process. Returns whether the selected release serves.
+async fn converge_serving_daemon(
+    tx: &RuntimeStoreTransaction,
+    state_dir: &Path,
+    selected_version: &str,
+    cutover_options: &CutoverOptions,
+) -> Result<bool, UpdateError> {
+    let serving = match probe_daemon_hello(state_dir, Duration::from_millis(800)).await {
+        Ok((_pid, version)) => Some(version),
+        // A daemon too old to answer this client's hello still serves and must be replaced.
+        Err(LocalClientError::UpdateDaemon { daemon_version }) => {
+            Some(daemon_version.unwrap_or_default())
+        }
+        Err(_) => None,
+    };
+    let selected_semver = SemVer::parse(selected_version)?;
+    match serving.map(|version| SemVer::parse(&version).ok()) {
+        None => Ok(false),
+        Some(Some(version)) if version >= selected_semver => Ok(version == selected_semver),
+        // Older, or too old to report a version.
+        Some(_) => {
+            let selected = tx.read_current_link()?;
+            let outcome = activate_staged_candidate(
+                tx,
+                state_dir,
+                selected_version,
+                selected.as_deref(),
+                cutover_options,
+            )
+            .await?;
+            Ok(outcome.active)
+        }
     }
 }
 
@@ -1259,10 +1386,12 @@ pub async fn install_bundled_runtime(
     if let Some(inst) = installed
         && inst >= bundled_semver
     {
+        let active =
+            converge_serving_daemon(&tx, state_dir, &inst.to_string(), cutover_options).await?;
         return Ok(RuntimeInstallResult {
             version: inst.to_string(),
             changed: false,
-            active: false,
+            active,
             migration_duration_ms: None,
             new_pid: None,
         });
@@ -1336,6 +1465,12 @@ enum CutoverError {
 
     #[error("Invalid replacement daemon PID.")]
     InvalidPid,
+
+    #[error("Could not restart the Host daemon service: {0}")]
+    ServiceRestart(String),
+
+    #[error("Could not start the replacement daemon: {0}")]
+    Spawn(#[source] std::io::Error),
 
     #[error("Replacement daemon process (PID {0}) exited before serving.")]
     Exited(u32),
@@ -1458,6 +1593,11 @@ fn spawn_daemon_process(
 }
 
 async fn terminate_process_if_alive(pid: u32) {
+    stop_process(pid, Duration::from_secs(1)).await;
+}
+
+/// Asks `pid` to exit, and kills it once `grace` has passed.
+async fn stop_process(pid: u32, grace: Duration) {
     if pid == 0 || !is_process_alive(pid) {
         return;
     }
@@ -1466,7 +1606,7 @@ async fn terminate_process_if_alive(pid: u32) {
         use sigo_platform::process::{Signal, signal_process};
 
         let _ = signal_process(pid, Signal::Terminate);
-        if wait_for_process_exit(pid, Duration::from_secs(1)).await {
+        if wait_for_process_exit(pid, grace).await {
             return;
         }
         let _ = signal_process(pid, Signal::Kill);
@@ -1639,6 +1779,111 @@ mod tests {
     fn write_script(path: &Path, body: &str) {
         fs::write(path, body).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// Answers one `PrepareRestart` call the way a daemon without planned handoff does.
+    #[cfg(unix)]
+    fn serve_unimplemented_prepare_restart(state_dir: &Path) -> tokio::task::JoinHandle<()> {
+        use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+        use sigo_protocol::environment::v1::environment_service;
+        use sigo_rpc::{StatusCode, Trailer, decode_open_header, encode_trailer_frame};
+
+        // Long temporary paths resolve to the shared fallback socket directory.
+        let socket = crate::paths::resolve_socket_endpoint(state_dir)
+            .unwrap()
+            .path;
+        crate::paths::ensure_private_socket_dir(socket.parent().unwrap()).unwrap();
+        let _ = fs::remove_file(&socket);
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let session = MuxSession::open_local_unix(
+                stream,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let call = session.accept_stream().await.unwrap();
+            let header = decode_open_header(&call.options().metadata).unwrap();
+            assert_eq!(header.method, environment_service::methods::PREPARE_RESTART);
+            let _request = call.recv().await.unwrap();
+            let trailer = Trailer::error(StatusCode::Unimplemented, "", "No planned handoff.");
+            call.send(encode_trailer_frame(&trailer)).await.unwrap();
+            call.close();
+            let _ = fs::remove_file(&socket);
+        })
+    }
+
+    /// Starts a process that is not this test's child, so it is reaped as soon as it exits.
+    #[cfg(unix)]
+    fn spawn_orphan_sleeper() -> u32 {
+        let output = Command::new("/bin/sh")
+            .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_daemon_without_planned_handoff_is_stopped_and_replaced_by_the_candidate() {
+        let root = temp_root("sigo-cold-cutover");
+        let state_dir = root.join("state");
+        create_private_dir_exact(&state_dir).unwrap();
+        let server = serve_unimplemented_prepare_restart(&state_dir);
+        let old_pid = spawn_orphan_sleeper();
+        let arguments = root.join("candidate-arguments");
+        let candidate = root.join("sigo");
+        write_script(
+            &candidate,
+            &format!(
+                "#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\nexec sleep 60\n",
+                arguments.display()
+            ),
+        );
+
+        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123))
+            .await
+            .unwrap();
+        server.await.unwrap();
+
+        assert!(!is_process_alive(old_pid));
+        assert_ne!(new_pid, old_pid);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fs::read_to_string(&arguments)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            assert!(Instant::now() < deadline, "the candidate never started");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(fs::read_to_string(&arguments).unwrap(), "daemon run ");
+        terminate_process_if_alive(new_pid).await;
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_handoff_failure_other_than_a_missing_handoff_keeps_the_daemon() {
+        let root = temp_root("sigo-cutover-unreachable");
+        let state_dir = root.join("state");
+        create_private_dir_exact(&state_dir).unwrap();
+        let old_pid = spawn_orphan_sleeper();
+        let candidate = root.join("sigo");
+        write_script(&candidate, "#!/bin/sh\nexit 0\n");
+
+        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CutoverError::Connect(_)), "{error}");
+        assert!(is_process_alive(old_pid));
+        terminate_process_if_alive(old_pid).await;
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]

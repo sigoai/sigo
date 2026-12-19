@@ -22,6 +22,14 @@ This ADR amends [ADR-0062](./0062-os-managed-host-daemon.md) for runtime store s
 - **Activation follows the daemon's actual state.** When a CLI-hosted daemon serves, the candidate is activated through the existing pending-candidate confirmation. When no daemon serves, or the daemon exits or restarts while confirming, the updater selects the candidate directly; the next start, or the supervisor's runtime store watch, runs it. A daemon that serves and rejects the candidate keeps the previous release.
 - Every distribution channel (Desktop, the standalone installer, the cloud image) uses this same path, so a channel's release is a floor for the Computer's runtime.
 
+Amended 2026-12-19, after Desktop 0.1.24 kept talking to a 0.1.20 Host daemon whose terminal streams it could not use:
+
+- **Selecting a runtime reaches the process.** Service definitions launch `<runtime store>/current/sigo`, never a version directory, so every start runs the selected release. `sigo daemon install` and every activation rewrite a definition that differs from the one the release renders.
+- **Only the service manager replaces a supervised daemon.** launchd and systemd kill the processes a stopped job leaves behind and do not restart a job that exited successfully, so a planned handoff cannot replace a daemon they supervise. When the service runs the serving daemon, activation restarts the service. Terminals continue in `herdr-core` and clients reconnect. The detached cutover helper leads its own process group so it outlives the daemon that spawned it.
+- **A daemon that cannot hand off is replaced cold.** A detached daemon that does not implement `PrepareRestart` is stopped and the candidate started in its place, with the usual health check and rollback.
+- **An install converges a stale daemon.** When the store already selects the release, `sigo update --bootstrap` and archive installs still replace a serving daemon on an older release, including one too old to answer the hello.
+- **Desktop upgrades an older serving daemon.** When the managed daemon reports an older release than Desktop bundles, Desktop runs its install once per launch. A failed upgrade keeps the previous release serving and is not retried until the next launch.
+
 ### Startup never blocks a client
 
 - **Desktop never shows a blank window.** A window waits a short grace period for the managed Host daemon, then shows This computer Settings, which reports the service state and offers Go online, until the service serves. The workbench then loads in place.
