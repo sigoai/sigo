@@ -404,6 +404,9 @@ export function createDesktopBridgeClient(
     onFocusSurface(listener) {
       return events.onFocusSurface(listener);
     },
+    onPaletteSearchRequest(listener) {
+      return events.onPaletteSearchRequest(listener);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

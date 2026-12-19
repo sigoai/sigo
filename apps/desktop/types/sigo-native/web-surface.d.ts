@@ -48,4 +48,5 @@ export interface SigoWebSurfaceModule {
   focusWeb(restoreCaret: boolean): Promise<WebSurfaceSnapshot>;
   focusPane(paneId: string): Promise<WebSurfaceSnapshot>;
   setAppearance(theme: string, density: string): Promise<WebSurfaceSnapshot>;
+  requestPaletteSearch(query: string, limit: number): Promise<boolean>;
 }

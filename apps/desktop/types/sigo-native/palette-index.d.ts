@@ -54,9 +54,39 @@ export interface PaletteInboxItemVm {
   readonly spaceName: string;
 }
 
+export interface PaletteBotItemVm {
+  readonly botId: string;
+  readonly environmentId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly unread: boolean;
+  readonly route: string;
+}
+
+export interface PaletteWorkspaceItemVm {
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly shared: boolean;
+  readonly route: string;
+}
+
+export interface PaletteWebResultItemVm {
+  readonly kind: string;
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly route: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly unread: boolean;
+}
+
 export interface PaletteIndexSliceVm {
   readonly computers: readonly PaletteComputerItemVm[];
   readonly spaces: readonly PaletteSpaceItemVm[];
   readonly terminals: readonly PaletteTerminalItemVm[];
   readonly inbox: readonly PaletteInboxItemVm[];
+  readonly bots: readonly PaletteBotItemVm[];
+  readonly workspaces: readonly PaletteWorkspaceItemVm[];
+  readonly webResults: readonly PaletteWebResultItemVm[];
 }

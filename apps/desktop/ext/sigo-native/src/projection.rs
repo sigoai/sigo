@@ -651,11 +651,132 @@ pub struct PaletteInboxItemVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+pub struct SidebarBotItemSliceVm {
+    pub bot_id: String,
+    pub environment_id: String,
+    pub name: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
+    pub unread: bool,
+    pub needs_you_count: u32,
+    pub paused: bool,
+    pub offline_queue_count: u32,
+    pub offline_computer_name: Option<String>,
+    pub quota_exhausted: bool,
+    pub last_message_preview: String,
+    pub last_activity_label: String,
+    pub route: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarWorkspaceItemSliceVm {
+    pub workspace_id: String,
+    pub name: String,
+    pub shared: bool,
+    pub route: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarBotsSliceVm {
+    pub signed_in: bool,
+    pub active_bots: Vec<SidebarBotItemSliceVm>,
+    pub paused_bots: Vec<SidebarBotItemSliceVm>,
+    pub hidden_bot_ids: Vec<String>,
+    pub has_workspaces_entry: bool,
+    pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
+    pub explainer_entry_visible: bool,
+    pub explainer_count: u32,
+    pub has_explainer_unread: bool,
+    pub footer_attention_dot: bool,
+}
+
+impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
+    fn from(s: sigo_shell_client::SidebarBotsSlice) -> Self {
+        let map_bot = |b: sigo_shell_client::SidebarBotItemSlice| SidebarBotItemSliceVm {
+            bot_id: b.bot_id,
+            environment_id: b.environment_id,
+            name: b.name,
+            avatar_seed: b.avatar_seed,
+            avatar_tone: b.avatar_tone,
+            unread: b.unread,
+            needs_you_count: b.needs_you_count,
+            paused: b.paused,
+            offline_queue_count: b.offline_queue_count,
+            offline_computer_name: b.offline_computer_name,
+            quota_exhausted: b.quota_exhausted,
+            last_message_preview: b.last_message_preview,
+            last_activity_label: b.last_activity_label,
+            route: b.route,
+        };
+        Self {
+            signed_in: s.signed_in,
+            active_bots: s.active_bots.into_iter().map(map_bot).collect(),
+            paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
+            hidden_bot_ids: s.hidden_bot_ids,
+            has_workspaces_entry: s.has_workspaces_entry,
+            workspaces: s
+                .workspaces
+                .into_iter()
+                .map(|w| SidebarWorkspaceItemSliceVm {
+                    workspace_id: w.workspace_id,
+                    name: w.name,
+                    shared: w.shared,
+                    route: w.route,
+                })
+                .collect(),
+            explainer_entry_visible: s.explainer_entry_visible,
+            explainer_count: s.explainer_count,
+            has_explainer_unread: s.has_explainer_unread,
+            footer_attention_dot: s.footer_attention_dot,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteBotItemVm {
+    pub bot_id: String,
+    pub environment_id: String,
+    pub name: String,
+    pub status: String,
+    pub unread: bool,
+    pub route: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteWorkspaceItemVm {
+    pub workspace_id: String,
+    pub name: String,
+    pub shared: bool,
+    pub route: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteWebResultItemVm {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub route: String,
+    pub workspace_id: String,
+    pub workspace_name: String,
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
 pub struct PaletteIndexSliceVm {
     pub computers: Vec<PaletteComputerItemVm>,
     pub spaces: Vec<PaletteSpaceItemVm>,
     pub terminals: Vec<PaletteTerminalItemVm>,
     pub inbox: Vec<PaletteInboxItemVm>,
+    pub bots: Vec<PaletteBotItemVm>,
+    pub workspaces: Vec<PaletteWorkspaceItemVm>,
+    pub web_results: Vec<PaletteWebResultItemVm>,
 }
 
 impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
@@ -722,6 +843,42 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     title: i.title,
                     agent: i.agent,
                     space_name: i.space_name,
+                })
+                .collect(),
+            bots: s
+                .bots
+                .into_iter()
+                .map(|b| PaletteBotItemVm {
+                    bot_id: b.bot_id,
+                    environment_id: b.environment_id,
+                    name: b.name,
+                    status: b.status,
+                    unread: b.unread,
+                    route: b.route,
+                })
+                .collect(),
+            workspaces: s
+                .workspaces
+                .into_iter()
+                .map(|w| PaletteWorkspaceItemVm {
+                    workspace_id: w.workspace_id,
+                    name: w.name,
+                    shared: w.shared,
+                    route: w.route,
+                })
+                .collect(),
+            web_results: s
+                .web_results
+                .into_iter()
+                .map(|r| PaletteWebResultItemVm {
+                    kind: r.kind,
+                    id: r.id,
+                    title: r.title,
+                    subtitle: r.subtitle,
+                    route: r.route,
+                    workspace_id: r.workspace_id,
+                    workspace_name: r.workspace_name,
+                    unread: r.unread,
                 })
                 .collect(),
         }
@@ -825,6 +982,33 @@ impl ShellProjectionController {
     }
 
     #[must_use]
+    pub fn sidebar_bots(&self) -> SidebarBotsSliceVm {
+        self.projection.sidebar_bots().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_sidebar_bots(&self) -> SliceReceiver<sigo_shell_client::SidebarBotsSlice> {
+        self.projection.subscribe_sidebar_bots()
+    }
+
+    pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
+        self.projection.hide_bot_from_sidebar(bot_id);
+    }
+
+    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
+        self.projection
+            .set_explainer_summary(available, count, has_unread);
+    }
+
+    pub fn set_web_palette_results(&self, items: Vec<sigo_shell_client::PaletteWebResultItem>) {
+        self.projection.set_web_palette_results(items);
+    }
+
+    pub fn reset_web_bridge_summaries(&self) {
+        self.projection.reset_web_bridge_summaries();
+    }
+
+    #[must_use]
     pub fn sidebar_inbox(&self) -> SidebarInboxSliceVm {
         self.projection.sidebar_inbox().into()
     }
@@ -869,19 +1053,42 @@ impl ShellProjectionController {
 
     fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
+        let account = self.account.clone();
         let mut shell_rx = self.store.subscribe_snapshots();
         let mut account_rx = self.account.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
+            let mut last_signed_in = false;
             loop {
                 let shell = shell_rx.borrow_and_update().clone();
                 let acct = account_rx.borrow_and_update().clone();
-                projection.set_shell_flags(
-                    shell.connection_state,
-                    acct.phase == "signedIn",
-                    shell.reduced_motion,
-                );
+                let signed_in = acct.phase == "signedIn";
+                projection.set_shell_flags(shell.connection_state, signed_in, shell.reduced_motion);
+                if signed_in && !last_signed_in {
+                    // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
+                    // waiting for `sigo.webview`.
+                    let origin = account.service_origin();
+                    if let Ok(bearer) = account.session_bearer().await
+                        && let Ok(client) = sigo_service_client::ServiceClient::new(origin)
+                        && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
+                    {
+                        let mapped = workspaces
+                            .into_iter()
+                            .map(|w| sigo_shell_client::SidebarWorkspaceItemSlice {
+                                route: format!("/?workspaces={}", w.id),
+                                workspace_id: w.id,
+                                name: w.name,
+                                shared: w.member_count > 1,
+                            })
+                            .collect();
+                        projection.set_workspaces(mapped);
+                    }
+                } else if !signed_in && last_signed_in {
+                    projection.set_workspaces(Vec::new());
+                    projection.reset_web_bridge_summaries();
+                }
+                last_signed_in = signed_in;
                 let now_ms = now_unix_ms();
                 for pane in shell.panes {
                     projection.push_pane_title(&pane.pane_id, pane.title, now_ms);
@@ -931,7 +1138,11 @@ impl ShellProjectionController {
             loop {
                 let snap = rx.borrow_and_update().clone();
                 projection.set_computer_filter(snap.filter);
+                let mut footer_attention = false;
                 for comp in snap.computers {
+                    if comp.status == "pending_approval" || comp.status == "refused" {
+                        footer_attention = true;
+                    }
                     let online = comp.status == "online";
                     projection.upsert_computer(ComputerMetadataInput {
                         environment_id: comp.environment_id,
@@ -947,6 +1158,7 @@ impl ShellProjectionController {
                         can_remove: comp.can_remove,
                     });
                 }
+                projection.set_footer_attention_dot(footer_attention);
 
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -1014,6 +1226,9 @@ impl ShellProjectionController {
                     let inbox_proj = projection.clone();
                     let inbox_env_id = env_id.clone();
                     let inbox_env = env.clone();
+                    let bots_proj = projection.clone();
+                    let bots_env_id = env_id.clone();
+                    let bots_env = env.clone();
                     let stream_cancel = shutdown.child_token();
 
                     let dir_cancel = stream_cancel.clone();
@@ -1036,6 +1251,43 @@ impl ShellProjectionController {
                         }
                     };
 
+                    let bots_cancel = stream_cancel.clone();
+                    let bots_fut = async move {
+                        // Initial read-only Bots & Bot Inbox fetch runs immediately on startup
+                        // without depending on `sigo.webview`.
+                        if let Ok(list) = bots_env.list_bots().await {
+                            bots_proj.set_computer_bots(&bots_env_id, list.bots);
+                        }
+                        if let Ok(inbox) = bots_env.get_bot_inbox().await {
+                            bots_proj.set_computer_bot_inbox(&bots_env_id, inbox.entries);
+                        }
+                        if let Ok(mut stream) = bots_env.stream_bots(None).await {
+                            loop {
+                                tokio::select! {
+                                    () = bots_cancel.cancelled() => {
+                                        stream.cancel();
+                                        break;
+                                    }
+                                    ev = stream.recv() => {
+                                        match ev {
+                                            Ok(Some(event)) => {
+                                                if event.kind != "heartbeat" {
+                                                    if let Ok(list) = bots_env.list_bots().await {
+                                                        bots_proj.set_computer_bots(&bots_env_id, list.bots);
+                                                    }
+                                                    if let Ok(inbox) = bots_env.get_bot_inbox().await {
+                                                        bots_proj.set_computer_bot_inbox(&bots_env_id, inbox.entries);
+                                                    }
+                                                }
+                                            }
+                                            Ok(None) | Err(_) => break,
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+
                     tokio::select! {
                         () = shutdown.cancelled() => {
                             stream_cancel.cancel();
@@ -1049,7 +1301,7 @@ impl ShellProjectionController {
                             continue;
                         }
                         _ = async {
-                            tokio::join!(dir_fut, inbox_fut);
+                            tokio::join!(dir_fut, inbox_fut, bots_fut);
                         } => {}
                     }
 

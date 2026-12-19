@@ -15,6 +15,11 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::bots::{
+    BOTS_GET_INBOX_PATH, BOTS_LIST_PATH, BOTS_STREAM_PATH, BotInboxInfo, BotsListInfo,
+    BotsStreamPort, RpcBotsStream, decode_get_bot_inbox_response, decode_list_bots_response,
+    encode_get_bot_inbox_request, encode_list_bots_request, encode_stream_bots_request,
+};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::inbox_handoff::{
     HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamPort, InboxMarkActionKind,
@@ -630,6 +635,30 @@ impl EnvironmentClient {
     /// Requests an immediate reconnect attempt when disconnected or backing off.
     pub fn request_reconnect(&self) {
         self.inner.wakeup.notify_one();
+    }
+
+    /// Executes `BotsService/ListBots` (read-only; retries once after silent reconnect on drop).
+    pub async fn list_bots(&self) -> Result<BotsListInfo, EnvironmentClientError> {
+        let req = encode_list_bots_request();
+        let bytes = self.unary_rpc_bytes(BOTS_LIST_PATH, req, true).await?;
+        decode_list_bots_response(&bytes)
+    }
+
+    /// Opens a `BotsService/StreamBots` read-only server stream.
+    pub async fn stream_bots(
+        &self,
+        bot_id: Option<&str>,
+    ) -> Result<Box<dyn BotsStreamPort>, EnvironmentClientError> {
+        let req = encode_stream_bots_request(bot_id);
+        let stream = self.open_server_stream_bytes(BOTS_STREAM_PATH, req).await?;
+        Ok(Box::new(RpcBotsStream::new(stream)))
+    }
+
+    /// Executes `BotsService/GetBotInbox` (read-only; retries once after silent reconnect on drop).
+    pub async fn get_bot_inbox(&self) -> Result<BotInboxInfo, EnvironmentClientError> {
+        let req = encode_get_bot_inbox_request();
+        let bytes = self.unary_rpc_bytes(BOTS_GET_INBOX_PATH, req, true).await?;
+        decode_get_bot_inbox_response(&bytes)
     }
 
     /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).

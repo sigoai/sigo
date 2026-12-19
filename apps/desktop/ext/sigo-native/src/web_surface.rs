@@ -25,6 +25,7 @@ use crate::account::AccountController;
 use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
@@ -122,7 +123,9 @@ struct WebSurfaceInner {
     pending_outgoing: VecDeque<String>,
     data_dir: PathBuf,
     next_tab_seq: u64,
+    next_search_seq: u64,
     launch_system_browser: bool,
+    projection: Option<ShellProjectionController>,
 }
 
 fn default_data_dir() -> PathBuf {
@@ -263,7 +266,9 @@ impl WebSurfaceController {
                 pending_outgoing: VecDeque::new(),
                 data_dir,
                 next_tab_seq: 1,
+                next_search_seq: 1,
                 launch_system_browser,
+                projection: None,
             })),
             store,
             layout,
@@ -392,6 +397,37 @@ impl WebSurfaceController {
                 snap.ready = false;
             }
         });
+    }
+
+    /// Attaches the unified `ShellProjectionController` so validated bridge messages
+    /// (`ReportExplainerSummary`, `PaletteSearchResponse`) update native projection slices.
+    pub fn attach_projection(&self, projection: ShellProjectionController) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.projection = Some(projection);
+        }
+    }
+
+    /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; no-ops safely when
+    /// the SPA has not yet reported `WebSurfaceReady`.
+    pub fn request_palette_search(&self, query: &str, limit: u32) -> bool {
+        let request_id = {
+            let Ok(mut guard) = self.inner.lock() else {
+                return false;
+            };
+            if !guard.snapshot.ready {
+                return false;
+            }
+            let seq = guard.next_search_seq;
+            guard.next_search_seq += 1;
+            format!("palette-search-{seq}")
+        };
+        let frame = encode_bridge_outgoing(&BridgeOutgoing::PaletteSearchRequest {
+            request_id,
+            query: query.to_owned(),
+            limit: limit.clamp(1, 50),
+        });
+        self.push_raw_b64(BASE64_STD.encode(frame));
+        true
     }
 
     pub fn record_blocked_bridge(&self, _origin: &str) {
@@ -1105,6 +1141,40 @@ impl WebSurfaceController {
                     .await;
                 Ok(Some(b64))
             }
+            BridgeIncoming::ReportExplainerSummary {
+                available,
+                count,
+                has_unread,
+                ..
+            } => {
+                if let Ok(guard) = self.inner.lock()
+                    && let Some(proj) = &guard.projection
+                {
+                    proj.set_explainer_summary(available, count, has_unread);
+                }
+                Ok(None)
+            }
+            BridgeIncoming::PaletteSearchResponse { items, .. } => {
+                if let Ok(guard) = self.inner.lock()
+                    && let Some(proj) = &guard.projection
+                {
+                    let mapped = items
+                        .into_iter()
+                        .map(|item| sigo_shell_client::PaletteWebResultItem {
+                            kind: item.kind.as_str().to_owned(),
+                            id: item.id,
+                            title: item.title,
+                            subtitle: item.subtitle,
+                            route: item.route,
+                            workspace_id: item.workspace_id,
+                            workspace_name: item.workspace_name,
+                            unread: item.unread,
+                        })
+                        .collect();
+                    proj.set_web_palette_results(mapped);
+                }
+                Ok(None)
+            }
             BridgeIncoming::Empty { request_id } => {
                 let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
                     request_id,
@@ -1174,6 +1244,11 @@ impl WebSurfaceController {
             snap.account_id.clear();
             snap.ready = false;
         });
+        if let Ok(guard) = self.inner.lock()
+            && let Some(proj) = &guard.projection
+        {
+            proj.reset_web_bridge_summaries();
+        }
 
         let wipe_target =
             (!previous_account_id.trim().is_empty()).then(|| previous_account_id.to_owned());

@@ -4,13 +4,13 @@
 //! Service computer metadata, and publishes 6 fine-grained `PartialEq` view-model slices with
 //! zero-notification deduplication on unchanged slices.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
-    DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxEntryDetail,
-    InboxSnapshotInfo, InboxStreamEvent, ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo,
-    ProjectedTerminalInfo,
+    BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
+    EnvironmentStreamEvent, InboxEntryDetail, InboxSnapshotInfo, InboxStreamEvent,
+    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
 };
 use sigo_layout_client::{
     LayoutSceneView, PaneContent, PaneNode, SpaceModel, TabLabelTerminalInfo, TabModel,
@@ -27,9 +27,11 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
-    PaletteTerminalItem, PaneChromeSlice, RemoteMachineGroupSlice, SidebarInboxSlice,
-    SidebarSpaceSlice, SidebarSpacesSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
+    ComputerGroupSlice, InboxEntrySlice, InboxGroupSlice, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -192,6 +194,8 @@ struct ComputerRecord {
     layout: Option<LayoutSceneView>,
     inbox: InboxSnapshotInfo,
     inbox_entries: BTreeMap<(String, String), InboxEntryDetail>,
+    bots: Vec<BotSummaryInfo>,
+    bot_inbox: Vec<BotInboxEntryInfo>,
 }
 
 impl ComputerRecord {
@@ -204,6 +208,8 @@ impl ComputerRecord {
             layout: None,
             inbox: InboxSnapshotInfo::default(),
             inbox_entries: BTreeMap::new(),
+            bots: Vec::new(),
+            bot_inbox: Vec::new(),
         }
     }
 
@@ -392,6 +398,13 @@ struct ProjectionState {
     computers: BTreeMap<String, ComputerRecord>,
     pane_runtime: BTreeMap<String, PaneRuntimeInput>,
     coalescer: MetadataCoalescer,
+    hidden_bot_ids: BTreeSet<String>,
+    workspaces: Vec<SidebarWorkspaceItemSlice>,
+    explainer_available: bool,
+    explainer_count: u32,
+    explainer_has_unread: bool,
+    web_palette_results: Vec<PaletteWebResultItem>,
+    footer_attention_dot: bool,
 }
 
 impl Default for ProjectionState {
@@ -411,6 +424,13 @@ impl Default for ProjectionState {
             computers: BTreeMap::new(),
             pane_runtime: BTreeMap::new(),
             coalescer: MetadataCoalescer::new(),
+            hidden_bot_ids: BTreeSet::new(),
+            workspaces: Vec::new(),
+            explainer_available: false,
+            explainer_count: 0,
+            explainer_has_unread: false,
+            web_palette_results: Vec::new(),
+            footer_attention_dot: false,
         }
     }
 }
@@ -419,6 +439,7 @@ struct ProjectionInner {
     state: Mutex<ProjectionState>,
     window_chrome: SliceSlot<WindowChromeSlice>,
     sidebar_spaces: SliceSlot<SidebarSpacesSlice>,
+    sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
     tab_bar: SliceSlot<TabBarSlice>,
     pane_chromes: Mutex<BTreeMap<String, SliceSlot<PaneChromeSlice>>>,
@@ -446,6 +467,7 @@ impl WorkbenchProjection {
                 state: Mutex::new(ProjectionState::default()),
                 window_chrome: SliceSlot::new(WindowChromeSlice::default()),
                 sidebar_spaces: SliceSlot::new(SidebarSpacesSlice::default()),
+                sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
                 sidebar_inbox: SliceSlot::new(SidebarInboxSlice::default()),
                 tab_bar: SliceSlot::new(TabBarSlice::default()),
                 pane_chromes: Mutex::new(BTreeMap::new()),
@@ -484,6 +506,113 @@ impl WorkbenchProjection {
     #[must_use]
     pub fn sidebar_spaces_notifications(&self) -> u64 {
         self.inner.sidebar_spaces.notification_count()
+    }
+
+    #[must_use]
+    pub fn sidebar_bots(&self) -> SidebarBotsSlice {
+        self.inner.sidebar_bots.current()
+    }
+
+    #[must_use]
+    pub fn subscribe_sidebar_bots(&self) -> SliceReceiver<SidebarBotsSlice> {
+        self.inner.sidebar_bots.subscribe()
+    }
+
+    #[must_use]
+    pub fn sidebar_bots_notifications(&self) -> u64 {
+        self.inner.sidebar_bots.notification_count()
+    }
+
+    /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
+    pub fn set_computer_bots(&self, environment_id: &str, bots: Vec<BotSummaryInfo>) {
+        {
+            let mut state = self.lock_state();
+            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            record.bots = bots;
+        }
+        self.recompute_all();
+    }
+
+    /// Replaces the read-only Bot Inbox entries for a Computer (sourced from `GetBotInbox`).
+    pub fn set_computer_bot_inbox(&self, environment_id: &str, entries: Vec<BotInboxEntryInfo>) {
+        {
+            let mut state = self.lock_state();
+            let record = ensure_computer_record(&mut state, environment_id, environment_id);
+            record.bot_inbox = entries;
+        }
+        self.recompute_all();
+    }
+
+    /// Hides a Bot from the sidebar list (local UI preference; never mutates daemon state).
+    pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
+        if bot_id.trim().is_empty() {
+            return;
+        }
+        {
+            let mut state = self.lock_state();
+            state.hidden_bot_ids.insert(bot_id.to_owned());
+        }
+        self.recompute_all();
+    }
+
+    /// Replaces the set of hidden Bot IDs in the sidebar.
+    pub fn set_hidden_bot_ids(&self, bot_ids: Vec<String>) {
+        {
+            let mut state = self.lock_state();
+            state.hidden_bot_ids = bot_ids.into_iter().collect();
+        }
+        self.recompute_all();
+    }
+
+    /// Replaces the Workspaces summary list sourced from `sigo-service-client`.
+    pub fn set_workspaces(&self, workspaces: Vec<SidebarWorkspaceItemSlice>) {
+        {
+            let mut state = self.lock_state();
+            state.workspaces = workspaces;
+        }
+        self.recompute_all();
+    }
+
+    /// Updates the Explainers sidebar entry summary pushed from the Web SPA over
+    /// `sigo.desktop_bridge.v1`.
+    pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {
+        {
+            let mut state = self.lock_state();
+            state.explainer_available = available;
+            state.explainer_count = if available { count } else { 0 };
+            state.explainer_has_unread = available && has_unread;
+        }
+        self.recompute_all();
+    }
+
+    /// Clears Web-bridge-sourced summaries (e.g. before SPA is ready or on sign-out).
+    pub fn reset_web_bridge_summaries(&self) {
+        {
+            let mut state = self.lock_state();
+            state.explainer_available = false;
+            state.explainer_count = 0;
+            state.explainer_has_unread = false;
+            state.web_palette_results.clear();
+        }
+        self.recompute_all();
+    }
+
+    /// Replaces Web-owned Command palette search results returned over `sigo.desktop_bridge.v1`.
+    pub fn set_web_palette_results(&self, items: Vec<PaletteWebResultItem>) {
+        {
+            let mut state = self.lock_state();
+            state.web_palette_results = items;
+        }
+        self.recompute_all();
+    }
+
+    /// Updates the footer Settings attention red dot (degraded module or pending device approval).
+    pub fn set_footer_attention_dot(&self, attention: bool) {
+        {
+            let mut state = self.lock_state();
+            state.footer_attention_dot = attention;
+        }
+        self.recompute_all();
     }
 
     #[must_use]
@@ -1025,7 +1154,7 @@ impl WorkbenchProjection {
 
         let any_connected =
             inbox_sources.iter().any(|s| !s.offline) || state.connection_state == "connected";
-        let inbox_slice = project_unified_inbox(
+        let mut inbox_slice = project_unified_inbox(
             &inbox_sources,
             &InboxProjectionOptions {
                 connected: any_connected,
@@ -1033,6 +1162,15 @@ impl WorkbenchProjection {
                 group_collapsed_overrides: state.group_collapsed_overrides.clone(),
             },
         );
+
+        // Merge read-only Bot Inbox entries into the unified Inbox slice when signed in.
+        if state.signed_in {
+            merge_bot_inbox_entries(&state, &in_scope_ids, &mut inbox_slice);
+        }
+
+        // Build SidebarBotsSlice and palette Bots/Workspaces entries (independent of sigo.webview).
+        let (sidebar_bots_slice, palette_bots, palette_workspaces) =
+            project_sidebar_bots(&state, &ordered_all_ids);
 
         let palette_inbox: Vec<PaletteInboxItem> = inbox_slice
             .entries
@@ -1093,6 +1231,9 @@ impl WorkbenchProjection {
             spaces: palette_spaces,
             terminals: palette_terminals,
             inbox: palette_inbox,
+            bots: palette_bots,
+            workspaces: palette_workspaces,
+            web_results: state.web_palette_results.clone(),
         };
 
         // Release `state` lock before publishing to `SliceSlot`s.
@@ -1100,6 +1241,7 @@ impl WorkbenchProjection {
 
         self.inner.window_chrome.publish(window_chrome_slice);
         self.inner.sidebar_spaces.publish(sidebar_spaces_slice);
+        self.inner.sidebar_bots.publish(sidebar_bots_slice);
         self.inner.sidebar_inbox.publish(inbox_slice);
         self.inner.tab_bar.publish(tab_bar_slice);
         self.inner.palette_index.publish(palette_slice);
@@ -1727,5 +1869,380 @@ fn build_pane_chrome(
                 fit_locked: runtime.is_some_and(|r| r.fit_locked),
             }
         }
+    }
+}
+
+fn project_sidebar_bots(
+    state: &ProjectionState,
+    all_env_ids: &[String],
+) -> (
+    SidebarBotsSlice,
+    Vec<PaletteBotItem>,
+    Vec<PaletteWorkspaceItem>,
+) {
+    let mut active_bots = Vec::new();
+    let mut paused_bots = Vec::new();
+    let mut palette_bots = Vec::new();
+
+    if state.signed_in {
+        for env_id in all_env_ids {
+            let Some(record) = state.computers.get(env_id) else {
+                continue;
+            };
+            let computer_offline = !record.meta.online;
+            for bot in &record.bots {
+                let route = format!("/?bots={}", bot.id);
+                palette_bots.push(PaletteBotItem {
+                    bot_id: bot.id.clone(),
+                    environment_id: env_id.clone(),
+                    name: bot.name.clone(),
+                    status: bot.status.clone(),
+                    unread: bot.unread || bot.needs_you_count > 0,
+                    route: route.clone(),
+                });
+
+                if state.hidden_bot_ids.contains(&bot.id) {
+                    continue;
+                }
+
+                let status_lower = bot.status.to_ascii_lowercase();
+                let is_quota_exhausted =
+                    status_lower == "quota_exhausted" || status_lower == "quota";
+                let is_manually_paused = bot.paused_at.is_some() || status_lower == "paused";
+                let is_local_offline =
+                    computer_offline && !bot.runtime.eq_ignore_ascii_case("cloud");
+                let offline_queue_count = if is_local_offline {
+                    bot.in_progress_count.max(bot.needs_you_count)
+                } else {
+                    0
+                };
+                let offline_computer_name = if is_local_offline {
+                    Some(record.meta.name.clone())
+                } else {
+                    None
+                };
+
+                let item = SidebarBotItemSlice {
+                    bot_id: bot.id.clone(),
+                    environment_id: env_id.clone(),
+                    name: bot.name.clone(),
+                    avatar_seed: bot.avatar.seed,
+                    avatar_tone: bot.avatar.tone.clamp(1, 5),
+                    unread: bot.unread || bot.needs_you_count > 0,
+                    needs_you_count: bot.needs_you_count,
+                    paused: is_manually_paused || is_quota_exhausted,
+                    offline_queue_count,
+                    offline_computer_name,
+                    quota_exhausted: is_quota_exhausted,
+                    last_message_preview: bot.last_message_preview.clone(),
+                    last_activity_label: String::new(),
+                    route,
+                };
+
+                // Manually paused Bots with no pending work fold into `Paused N`.
+                if is_manually_paused && !is_quota_exhausted && bot.needs_you_count == 0 {
+                    paused_bots.push(item);
+                } else {
+                    active_bots.push(item);
+                }
+            }
+        }
+    }
+
+    let workspaces = if state.signed_in {
+        state.workspaces.clone()
+    } else {
+        Vec::new()
+    };
+    let palette_workspaces: Vec<PaletteWorkspaceItem> = workspaces
+        .iter()
+        .map(|w| PaletteWorkspaceItem {
+            workspace_id: w.workspace_id.clone(),
+            name: w.name.clone(),
+            shared: w.shared,
+            route: w.route.clone(),
+        })
+        .collect();
+
+    let slice = SidebarBotsSlice {
+        signed_in: state.signed_in,
+        active_bots,
+        paused_bots,
+        hidden_bot_ids: state.hidden_bot_ids.iter().cloned().collect(),
+        has_workspaces_entry: state.signed_in && !workspaces.is_empty(),
+        workspaces,
+        explainer_entry_visible: state.explainer_available,
+        explainer_count: state.explainer_count,
+        has_explainer_unread: state.explainer_available && state.explainer_has_unread,
+        footer_attention_dot: state.footer_attention_dot,
+    };
+
+    (slice, palette_bots, palette_workspaces)
+}
+
+fn map_bot_inbox_group(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "pinned" => "Pinned",
+        "needs_you" | "needs you" | "attention" | "error" => "Needs you",
+        "done" | "completed" => "Done",
+        "in_progress" | "in progress" | "running" | "active" => "In progress",
+        "snoozed" => "Snoozed",
+        _ => "Idle",
+    }
+}
+
+fn map_bot_inbox_state(status: &str, group: &str) -> &'static str {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "error" | "failed" => "Error",
+        "waiting_for_you" | "needs_you" | "attention" => "Needs you",
+        "running" | "in_progress" | "active" => "In progress",
+        "done" | "completed" => "Done",
+        _ => match group {
+            "Needs you" => "Needs you",
+            "In progress" => "In progress",
+            "Done" => "Done",
+            _ => "Idle",
+        },
+    }
+}
+
+fn merge_bot_inbox_entries(
+    state: &ProjectionState,
+    in_scope_ids: &[String],
+    inbox_slice: &mut SidebarInboxSlice,
+) {
+    let mut added_any = false;
+    for env_id in in_scope_ids {
+        let Some(record) = state.computers.get(env_id) else {
+            continue;
+        };
+        let computer_offline = !record.meta.online;
+        for entry in &record.bot_inbox {
+            let group = map_bot_inbox_group(&entry.inbox_group);
+            let canonical_state = map_bot_inbox_state(&entry.status, group);
+            if group == "Needs you" {
+                inbox_slice.needs_you_count = inbox_slice.needs_you_count.saturating_add(1);
+            }
+            inbox_slice.entries.push(InboxEntrySlice {
+                environment_id: env_id.clone(),
+                computer_name: record.meta.name.clone(),
+                computer_offline,
+                space_name: entry.bot_name.clone(),
+                core_id: format!("bot:{}", entry.bot_id),
+                terminal_id: format!("bot:{}:{}", entry.bot_id, entry.task_id),
+                group: group.to_owned(),
+                state: canonical_state.to_owned(),
+                title: entry.title.clone(),
+                agent: String::from("bot"),
+                kind: if entry.kind.is_empty() {
+                    String::from("bot_task")
+                } else {
+                    entry.kind.clone()
+                },
+                message: entry.waiting_reason.clone(),
+                progress: None,
+                cwd: String::new(),
+                parent_core_id: None,
+                parent_terminal_id: None,
+                depth: 0,
+                unread: entry.unread,
+                muted: false,
+                snoozed: group == "Snoozed",
+                pinned: group == "Pinned",
+                since: u64::try_from(entry.since.max(0)).unwrap_or(0),
+                turn: u64::from(entry.task_number),
+                request: None,
+                permission: None,
+            });
+            added_any = true;
+        }
+    }
+
+    if !added_any {
+        return;
+    }
+
+    // Recompute group counts preserving canonical group order.
+    let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
+    for entry in &inbox_slice.entries {
+        if entry.depth == 0 {
+            *counts.entry(entry.group.as_str()).or_insert(0) += 1;
+        }
+    }
+    let existing_collapsed: BTreeMap<String, bool> = inbox_slice
+        .groups
+        .iter()
+        .map(|g| (g.label.clone(), g.collapsed))
+        .collect();
+    inbox_slice.groups = crate::inbox::INBOX_GROUP_ORDER
+        .iter()
+        .filter_map(|&label| {
+            let count = counts.get(label).copied().unwrap_or(0);
+            if count == 0 {
+                return None;
+            }
+            let collapsed = existing_collapsed
+                .get(label)
+                .copied()
+                .unwrap_or(label == "Snoozed");
+            Some(InboxGroupSlice {
+                label: label.to_owned(),
+                count,
+                collapsed,
+            })
+        })
+        .collect();
+}
+
+#[cfg(test)]
+mod bots_projection_tests {
+    use super::*;
+    use sigo_environment_client::BotAvatarInfo;
+
+    fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
+        BotSummaryInfo {
+            id: id.into(),
+            environment_id: "env-local".into(),
+            name: name.into(),
+            avatar: BotAvatarInfo { seed: 2, tone: 3 },
+            runtime: runtime.into(),
+            status: status.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn projects_bots_workspaces_explainers_and_inbox_merge() {
+        let proj = WorkbenchProjection::new();
+        proj.upsert_computer(ComputerMetadataInput {
+            environment_id: "env-local".into(),
+            name: "MacBook Pro".into(),
+            is_self: true,
+            status: "online".into(),
+            online: true,
+            service_online: true,
+            ..Default::default()
+        });
+
+        let mut iris = sample_bot("bot-1", "Iris", "active", "cloud");
+        iris.unread = true;
+        iris.needs_you_count = 2;
+        let mut paused = sample_bot("bot-2", "Dependency check", "paused", "local");
+        paused.paused_at = Some(1_700_000_000_000);
+        let mut quota = sample_bot("bot-3", "Sentry on-call", "quota_exhausted", "cloud");
+        quota.needs_you_count = 1;
+
+        proj.set_computer_bots("env-local", vec![iris, paused, quota]);
+        proj.set_computer_bot_inbox(
+            "env-local",
+            vec![BotInboxEntryInfo {
+                kind: "bot_task".into(),
+                environment_id: "env-local".into(),
+                bot_id: "bot-1".into(),
+                bot_name: "Iris".into(),
+                task_id: "task-43".into(),
+                task_number: 43,
+                title: "Guardrail awaiting approval".into(),
+                status: "waiting_for_you".into(),
+                inbox_group: "needs_you".into(),
+                unread: true,
+                ..Default::default()
+            }],
+        );
+        proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
+            workspace_id: "ws-1".into(),
+            name: "Payments".into(),
+            shared: true,
+            route: "/?workspaces=ws-1".into(),
+        }]);
+
+        // Signed out: Bots, Workspaces, and Bot Inbox entries stay hidden.
+        let out = proj.sidebar_bots();
+        assert!(!out.signed_in);
+        assert!(out.active_bots.is_empty());
+        assert!(out.paused_bots.is_empty());
+        assert!(!out.has_workspaces_entry);
+        assert!(!out.explainer_entry_visible);
+        assert!(proj.sidebar_inbox().entries.is_empty());
+
+        // Sign in (before SPA is ready): Bots and Workspaces appear immediately; Explainers stays hidden.
+        proj.set_shell_flags("connected", true, false);
+        let signed = proj.sidebar_bots();
+        assert!(signed.signed_in);
+        assert_eq!(signed.active_bots.len(), 2);
+        assert_eq!(signed.paused_bots.len(), 1);
+        assert_eq!(signed.paused_bots[0].bot_id, "bot-2");
+        assert!(signed.active_bots[1].quota_exhausted);
+        assert!(signed.has_workspaces_entry);
+        assert!(!signed.explainer_entry_visible);
+
+        // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
+        let inbox = proj.sidebar_inbox();
+        assert_eq!(inbox.needs_you_count, 1);
+        assert_eq!(inbox.entries.len(), 1);
+        assert_eq!(inbox.entries[0].kind, "bot_task");
+        assert_eq!(inbox.entries[0].space_name, "Iris");
+
+        let palette = proj.palette_index();
+        assert_eq!(palette.bots.len(), 3);
+        assert_eq!(palette.workspaces.len(), 1);
+
+        // Hide from sidebar removes from sidebar_bots without affecting palette_bots.
+        proj.hide_bot_from_sidebar("bot-1");
+        assert_eq!(proj.sidebar_bots().active_bots.len(), 1);
+        assert_eq!(proj.palette_index().bots.len(), 3);
+
+        // Bridge pushes Explainers summary and Web palette results.
+        proj.set_explainer_summary(true, 3, true);
+        assert!(proj.sidebar_bots().explainer_entry_visible);
+        assert!(proj.sidebar_bots().has_explainer_unread);
+
+        proj.set_web_palette_results(vec![PaletteWebResultItem {
+            kind: "explainer".into(),
+            id: "exp-1".into(),
+            title: "How auth works".into(),
+            subtitle: "Explainer".into(),
+            route: "/?explainers=exp-1".into(),
+            workspace_id: String::new(),
+            workspace_name: String::new(),
+            unread: true,
+        }]);
+        assert_eq!(proj.palette_index().web_results.len(), 1);
+
+        // Zero-notification deduplication on identical update.
+        let before = proj.sidebar_bots_notifications();
+        proj.set_explainer_summary(true, 3, true);
+        assert_eq!(proj.sidebar_bots_notifications(), before);
+    }
+
+    #[test]
+    fn local_offline_bot_shows_offline_computer_and_queue_count() {
+        let proj = WorkbenchProjection::new();
+        proj.set_shell_flags("connected", true, false);
+        proj.upsert_computer(ComputerMetadataInput {
+            environment_id: "env-local".into(),
+            name: "MacBook Pro".into(),
+            is_self: true,
+            status: "offline".into(),
+            online: false,
+            service_online: false,
+            ..Default::default()
+        });
+
+        let mut local_bot = sample_bot("bot-local", "PR acceptance", "active", "local");
+        local_bot.in_progress_count = 2;
+        let cloud_bot = sample_bot("bot-cloud", "Sentry on-call", "active", "cloud");
+        proj.set_computer_bots("env-local", vec![local_bot, cloud_bot]);
+
+        let bots = proj.sidebar_bots();
+        assert_eq!(bots.active_bots.len(), 2);
+        assert_eq!(
+            bots.active_bots[0].offline_computer_name.as_deref(),
+            Some("MacBook Pro")
+        );
+        assert_eq!(bots.active_bots[0].offline_queue_count, 2);
+        // Cloud bot is unaffected by local computer offline.
+        assert_eq!(bots.active_bots[1].offline_computer_name, None);
+        assert_eq!(bots.active_bots[1].offline_queue_count, 0);
     }
 }

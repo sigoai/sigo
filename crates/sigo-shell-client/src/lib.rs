@@ -32,8 +32,9 @@ pub use projection::{
 pub use slices::{
     ComputerGroupSlice, ExplainerOperationApprovalSlice, InboxAgentRequestSlice, InboxEntrySlice,
     InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxPermissionOptionSlice,
-    InboxPermissionPromptSlice, OperationApprovalSlice, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice,
-    RemoteMachineGroupSlice, SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, TabBarSlice,
-    TabItemSlice, WindowChromeSlice,
+    InboxPermissionPromptSlice, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
 };

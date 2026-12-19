@@ -1,5 +1,6 @@
 import type { WebToNativeInit } from "./codec.ts";
 import {
+  PaletteSearchItemKind,
   SensitiveActionErrorCode,
   type NativeToWeb,
 } from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
@@ -9,9 +10,13 @@ import {
   DesktopBridgeProtocolError,
   type DesktopBridgeCarrierEvent,
   type DesktopBridgeDensity,
+  type DesktopBridgeExplainerSummaryInput,
   type DesktopBridgeFocusEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgeOpenTerminalPaneInput,
+  type DesktopBridgePaletteSearchItemKind,
+  type DesktopBridgePaletteSearchRequestEvent,
+  type DesktopBridgePaletteSearchResponseInput,
   type DesktopBridgePreferences,
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeShortcutsSyncEvent,
@@ -27,6 +32,9 @@ export interface DesktopBridgeEventBus {
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
   onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
+  onPaletteSearchRequest(
+    listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
+  ): () => void;
   clear(): void;
 }
 
@@ -37,6 +45,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
   const focusListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
   const carrierListeners = new Set<(event: DesktopBridgeCarrierEvent) => void>();
+  const paletteSearchListeners = new Set<(event: DesktopBridgePaletteSearchRequestEvent) => void>();
 
   return {
     dispatch(envelope) {
@@ -103,6 +112,14 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
           message: reset.message,
         };
         for (const listener of carrierListeners) listener(event);
+      } else if (envelope.payload.case === "paletteSearchRequest") {
+        const req = envelope.payload.value;
+        const event: DesktopBridgePaletteSearchRequestEvent = {
+          requestId: envelope.requestId,
+          query: req.query,
+          limit: req.limit,
+        };
+        for (const listener of paletteSearchListeners) listener(event);
       }
     },
     onNavigate(listener) {
@@ -141,6 +158,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         carrierListeners.delete(listener);
       };
     },
+    onPaletteSearchRequest(listener) {
+      paletteSearchListeners.add(listener);
+      return () => {
+        paletteSearchListeners.delete(listener);
+      };
+    },
     clear() {
       navigateListeners.clear();
       closeTabListeners.clear();
@@ -148,6 +171,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       shortcutsListeners.clear();
       focusListeners.clear();
       carrierListeners.clear();
+      paletteSearchListeners.clear();
     },
   };
 }
@@ -163,6 +187,16 @@ export interface DesktopBridgeWebSurfaceSenders {
   }): void;
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
+}
+
+function toProtoPaletteSearchItemKind(
+  kind: DesktopBridgePaletteSearchItemKind,
+): PaletteSearchItemKind {
+  if (kind === "task") return PaletteSearchItemKind.TASK;
+  if (kind === "document") return PaletteSearchItemKind.DOCUMENT;
+  return PaletteSearchItemKind.EXPLAINER;
 }
 
 export function createWebSurfaceSenders(
@@ -234,6 +268,42 @@ export function createWebSurfaceSenders(
       sendRaw({
         requestId: "",
         payload: { case: "webSurfaceReady", value: { route, mountedTabs } },
+      });
+    },
+    reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput) {
+      if (isDisposed()) return;
+      sendRaw({
+        requestId: "",
+        payload: {
+          case: "reportExplainerSummary",
+          value: {
+            available: input.available,
+            count: Math.max(0, Math.trunc(input.count)),
+            hasUnread: input.available && input.hasUnread,
+          },
+        },
+      });
+    },
+    respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput) {
+      if (isDisposed()) return;
+      sendRaw({
+        requestId: input.requestId,
+        payload: {
+          case: "paletteSearchResponse",
+          value: {
+            query: input.query,
+            items: input.items.map((item) => ({
+              kind: toProtoPaletteSearchItemKind(item.kind),
+              id: item.id,
+              title: item.title,
+              subtitle: item.subtitle ?? "",
+              route: item.route,
+              workspaceId: item.workspaceId ?? "",
+              workspaceName: item.workspaceName ?? "",
+              unread: item.unread === true,
+            })),
+          },
+        },
       });
     },
   };

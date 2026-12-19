@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bots;
 pub mod carrier;
 mod client;
 pub mod conversations_port;
@@ -20,6 +21,10 @@ pub mod transport;
 mod types;
 pub mod worktree;
 
+pub use bots::{
+    BotAvatarInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo, BotsListInfo, BotsStreamEvent,
+    BotsStreamPort,
+};
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,
     CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy, CarrierServicePolicy,

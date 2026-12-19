@@ -25,6 +25,8 @@ message WebToNative {
     CarrierCloseStream carrier_close_stream = 14;
     CarrierResetStream carrier_reset_stream = 15;
     OwnerAccessActionRequest owner_access_action = 16;
+    ReportExplainerSummary report_explainer_summary = 17;
+    PaletteSearchResponse palette_search_response = 18;
   }
 }
 
@@ -48,6 +50,7 @@ message NativeToWeb {
     CarrierStreamClosed carrier_stream_closed = 13;
     CarrierStreamReset carrier_stream_reset = 14;
     OwnerAccessActionResponse owner_access_action = 15;
+    PaletteSearchRequest palette_search_request = 16;
   }
 }
 
@@ -366,4 +369,44 @@ message OwnerAccessActionResponse {
     bytes payload_json = 1;
     SensitiveAccountActionError error = 2;
   }
+}
+
+// Sidebar Explainers summary & Web-owned Command palette search messages (ADR-0087 §5, SIGO-1106).
+
+// Pushed by the embedded Web SPA when Explainer availability, count, or unread state changes.
+// Native hides the Explainers sidebar entry until the SPA reports ready and available.
+message ReportExplainerSummary {
+  bool available = 1;
+  uint32 count = 2;
+  bool has_unread = 3;
+}
+
+// Sent by native to query Web-owned entities (Tasks, Documents, Explainers) for Command palette.
+message PaletteSearchRequest {
+  string query = 1;
+  uint32 limit = 2;
+}
+
+enum PaletteSearchItemKind {
+  PALETTE_SEARCH_ITEM_KIND_UNSPECIFIED = 0;
+  PALETTE_SEARCH_ITEM_KIND_TASK = 1;
+  PALETTE_SEARCH_ITEM_KIND_DOCUMENT = 2;
+  PALETTE_SEARCH_ITEM_KIND_EXPLAINER = 3;
+}
+
+message PaletteSearchResultItem {
+  PaletteSearchItemKind kind = 1;
+  string id = 2;
+  string title = 3;
+  string subtitle = 4;
+  string route = 5;
+  string workspace_id = 6;
+  string workspace_name = 7;
+  bool unread = 8;
+}
+
+// Returned by the embedded Web SPA in response to `PaletteSearchRequest` (correlated by `request_id`).
+message PaletteSearchResponse {
+  string query = 1;
+  repeated PaletteSearchResultItem items = 2;
 }

@@ -7,6 +7,7 @@ import {
   type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
+  type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoComputer,
@@ -39,6 +40,7 @@ import {
   SettingsPlaceholderDialog,
 } from "./shell/index.ts";
 import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
+import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
 import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
@@ -53,6 +55,7 @@ export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly windowChrome?: Accessor<WindowChromeSliceVm>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
+  readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly tabBar?: Accessor<TabBarSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
@@ -216,9 +219,24 @@ export function DesktopShell(props: DesktopShellProps) {
     ...(props.slots?.titleBar?.trailing ? { trailing: props.slots.titleBar.trailing } : {}),
   };
 
+  const activeWebRoute = computed(() =>
+    webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "",
+  );
+  const defaultBotsSlots = props.sidebarBots
+    ? createDefaultSidebarBotsSlots({
+        slice: props.sidebarBots,
+        activeWebRoute,
+        onOpenSettings: handleOpenSettings,
+      })
+    : {};
+
   const resolvedSidebarSlots = {
     ...(props.slots?.sidebar?.search ? { search: props.slots.sidebar.search } : {}),
-    ...(props.slots?.sidebar?.bots ? { bots: props.slots.sidebar.bots } : {}),
+    ...(props.slots?.sidebar?.bots
+      ? { bots: props.slots.sidebar.bots }
+      : defaultBotsSlots.bots
+        ? { bots: defaultBotsSlots.bots }
+        : {}),
     spaces:
       props.slots?.sidebar?.spaces ??
       (() => (props.sidebarSpaces ? <DefaultSidebarSpaces spaces={props.sidebarSpaces} /> : null)),
@@ -228,8 +246,16 @@ export function DesktopShell(props: DesktopShellProps) {
         props.sidebarInbox ? (
           <InboxPanel inbox={props.sidebarInbox} theme={resolvedTheme()} />
         ) : null),
-    ...(props.slots?.sidebar?.explainers ? { explainers: props.slots.sidebar.explainers } : {}),
-    ...(props.slots?.sidebar?.footer ? { footer: props.slots.sidebar.footer } : {}),
+    ...(props.slots?.sidebar?.explainers
+      ? { explainers: props.slots.sidebar.explainers }
+      : defaultBotsSlots.explainers
+        ? { explainers: defaultBotsSlots.explainers }
+        : {}),
+    ...(props.slots?.sidebar?.footer
+      ? { footer: props.slots.sidebar.footer }
+      : defaultBotsSlots.footer
+        ? { footer: defaultBotsSlots.footer }
+        : {}),
   };
 
   const resolvedMainStageSlots = {
