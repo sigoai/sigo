@@ -2,6 +2,7 @@ import { committedVectors, fromHex, readVectors, toHex } from "@sigo/golden-vect
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
+import { CARRIER_VECTOR_FIXTURES } from "./golden-vectors-carrier-fixtures.ts";
 import {
   AccountTokenStatus,
   base64ToBytes,
@@ -350,6 +351,7 @@ const FIXTURES: VectorFixture = {
         mountedTabs: 2,
       },
     },
+    ...CARRIER_VECTOR_FIXTURES.webToNative,
   ],
   nativeToWeb: [
     {
@@ -599,6 +601,7 @@ const FIXTURES: VectorFixture = {
         restoreCaret: true,
       },
     },
+    ...CARRIER_VECTOR_FIXTURES.nativeToWeb,
   ],
 };
 

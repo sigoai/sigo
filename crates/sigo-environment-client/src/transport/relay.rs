@@ -36,11 +36,11 @@ use crate::proto_edge::{
     map_status,
 };
 use crate::transport::{
-    BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    RpcResponseStreamPort,
+    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, TerminalStreamPriority, TransportTarget,
 };
@@ -604,6 +604,35 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         open_conversations_channel_on_rpc(&rpc)
     }
 
+    fn open_raw_mux_stream(
+        &self,
+        priority: CarrierStreamPriority,
+        compressible: bool,
+        open_header: Vec<u8>,
+    ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
+        let session = self.session()?;
+        let mux_priority = match priority {
+            CarrierStreamPriority::Control => StreamPriority::Control,
+            CarrierStreamPriority::InteractiveTerminal => StreamPriority::InteractiveTerminal,
+            CarrierStreamPriority::Metadata => StreamPriority::Metadata,
+            CarrierStreamPriority::BackgroundTerminal => StreamPriority::BackgroundTerminal,
+            CarrierStreamPriority::Bulk => StreamPriority::Bulk,
+        };
+        let allow_compress = compressible
+            && !matches!(
+                mux_priority,
+                StreamPriority::InteractiveTerminal | StreamPriority::BackgroundTerminal
+            );
+        let stream = session
+            .open_stream(
+                StreamOptions::new(mux_priority)
+                    .with_compressible(allow_compress)
+                    .with_metadata(open_header),
+            )
+            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+        Ok(Box::new(RelayCarrierStream { stream }))
+    }
+
     fn close(&self) {
         let old = self
             .session
@@ -666,6 +695,38 @@ impl RpcResponseStreamPort for RelayRpcResponseStream {
 
     fn cancel(&self) {
         self.call.cancel();
+    }
+}
+
+struct RelayCarrierStream {
+    stream: MuxStream,
+}
+
+impl CarrierStreamPort for RelayCarrierStream {
+    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        Box::pin(async move {
+            self.stream
+                .send(bytes)
+                .await
+                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+        })
+    }
+
+    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async move {
+            self.stream
+                .recv()
+                .await
+                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+        })
+    }
+
+    fn close(&self) {
+        self.stream.close();
+    }
+
+    fn reset(&self) {
+        self.stream.reset();
     }
 }
 

@@ -24,10 +24,11 @@ use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTr
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
 use crate::transport::{
-    EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
+    CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    RpcResponseStreamPort,
 };
 use crate::types::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
     LinkAccountResult, RelayTarget, TerminalStreamPriority, TransportTarget,
@@ -427,6 +428,78 @@ impl EnvironmentClient {
         let res = conn
             .deny_device(device_id, self.inner.options.rpc_timeout)
             .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).
+    pub async fn confirm_owner_device(
+        &self,
+        device_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .confirm_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Revokes a trusted device on the local Environment (`OwnerAccessService`).
+    pub async fn revoke_owner_device(
+        &self,
+        device_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .revoke_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Restores a revoked device on the local Environment (`OwnerAccessService`).
+    pub async fn restore_owner_device(
+        &self,
+        device_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .restore_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Updates the new-device approval policy on the local Environment (`OwnerAccessService`).
+    pub async fn set_owner_policy(&self, policy: &str) -> Result<String, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .set_owner_policy(policy, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Opens a policy-approved raw mux stream on this Environment channel for the Web surface carrier.
+    pub async fn open_raw_mux_stream(
+        &self,
+        priority: CarrierStreamPriority,
+        compressible: bool,
+        open_header: Vec<u8>,
+    ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn.open_raw_mux_stream(priority, compressible, open_header);
         if let Err(ref err) = res {
             self.record_error_if_disconnect(err).await;
         }

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod carrier;
 mod client;
 pub mod conversations_port;
 pub mod core_mgmt;
@@ -18,6 +19,11 @@ pub mod reconnect;
 pub mod transport;
 mod types;
 
+pub use carrier::{
+    CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,
+    CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy, CarrierServicePolicy,
+    MAX_CARRIER_STREAMS, classify_open_header, classify_service, parse_rpc_service_name,
+};
 pub use client::EnvironmentClient;
 pub use conversations_port::{
     ConversationsChannelReceiverPort, ConversationsChannelSenderPort, ConversationsChannelStream,
@@ -50,15 +56,15 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    RpcResponseStreamPort,
+    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{
-    CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
-    CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
-    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, TerminalStreamPriority,
-    TransportTarget,
+    CarrierStreamPriority, CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
+    CatalogTerminalInfo, CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics,
+    DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, RevokedDeviceInfo,
+    TerminalStreamPriority, TransportTarget,
 };

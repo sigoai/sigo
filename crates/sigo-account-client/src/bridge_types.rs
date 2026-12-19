@@ -72,6 +72,45 @@ pub struct BridgePreferences {
     pub reduced_motion: Option<bool>,
 }
 
+/// Domain-neutral error code mirroring `SensitiveActionErrorCode` for OwnerAccess replies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeSensitiveErrorCode {
+    Unspecified,
+    Cancelled,
+    Unauthenticated,
+    LimitReached,
+    Forbidden,
+    InvalidRequest,
+    ServiceError,
+    Unsupported,
+}
+
+/// Decoded `OwnerAccessActionRequest` intent routed to native confirmation + `EnvironmentClient`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BridgeOwnerAccessAction {
+    ListOwnerDevices,
+    ApproveOwnerDevice {
+        device_id: String,
+        expected_code: Option<String>,
+        expected_expires_at_ms: Option<i64>,
+    },
+    DenyOwnerDevice {
+        device_id: String,
+    },
+    ConfirmOwnerDevice {
+        device_id: String,
+    },
+    RevokeOwnerDevice {
+        device_id: String,
+    },
+    RestoreOwnerDevice {
+        device_id: String,
+    },
+    SetOwnerPolicy {
+        policy: String,
+    },
+}
+
 /// Decoded incoming `WebToNative` frame routed at the composition root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeIncoming {
@@ -113,6 +152,34 @@ pub enum BridgeIncoming {
         request_id: String,
         route: String,
         mounted_tabs: u32,
+    },
+    CarrierOpenStream {
+        request_id: String,
+        stream_id: u32,
+        environment_id: String,
+        priority: u32,
+        compressible: bool,
+        open_header: Vec<u8>,
+    },
+    CarrierStreamFrame {
+        request_id: String,
+        stream_id: u32,
+        data: Vec<u8>,
+        end_stream: bool,
+    },
+    CarrierCloseStream {
+        request_id: String,
+        stream_id: u32,
+    },
+    CarrierResetStream {
+        request_id: String,
+        stream_id: u32,
+        reason: String,
+    },
+    OwnerAccessAction {
+        request_id: String,
+        environment_id: String,
+        action: Option<BridgeOwnerAccessAction>,
     },
     Empty {
         request_id: String,
@@ -161,5 +228,31 @@ pub enum BridgeOutgoing {
     AccountSignedOut {
         request_id: String,
         service_origin: String,
+    },
+    CarrierStreamOpened {
+        stream_id: u32,
+    },
+    CarrierStreamData {
+        stream_id: u32,
+        data: Vec<u8>,
+    },
+    CarrierStreamClosed {
+        stream_id: u32,
+    },
+    CarrierStreamReset {
+        stream_id: u32,
+        status_code: i32,
+        domain_code: String,
+        message: String,
+    },
+    OwnerAccessActionPayload {
+        request_id: String,
+        payload_json: Vec<u8>,
+    },
+    OwnerAccessActionError {
+        request_id: String,
+        code: BridgeSensitiveErrorCode,
+        message: String,
+        http_status: u32,
     },
 }

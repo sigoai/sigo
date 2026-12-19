@@ -18,7 +18,7 @@ use crate::inbox_handoff::{
     InboxStreamPort,
 };
 use crate::types::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
@@ -45,6 +45,21 @@ pub trait RpcResponseStreamPort: Send {
 
     /// Cancels the server-streaming RPC cleanly.
     fn cancel(&self);
+}
+
+/// Bidirectional raw mux stream port used by the Web surface Environment carrier (`ADR-0087 §5`).
+pub trait CarrierStreamPort: Send + Sync {
+    /// Sends one raw RPC request frame onto the Host daemon mux stream.
+    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>>;
+
+    /// Receives the next raw RPC response frame (`0x00 || msg` or `0x01 || trailer`), or `None` on EOF.
+    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>>;
+
+    /// Half-closes the sending direction (`CLOSE`) so the Host daemon sees end-of-requests.
+    fn close(&self);
+
+    /// Resets both directions immediately (`RESET`).
+    fn reset(&self);
 }
 
 /// Active Environment connection port backed by either local Unix mux or a Relay v2 + Noise NK channel.
@@ -167,6 +182,74 @@ pub trait EnvironmentConnectionPort: Send + Sync {
                 message: "deny_device is not supported by this connection".to_owned(),
             })
         })
+    }
+
+    /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService/ConfirmOwnerDevice`).
+    fn confirm_owner_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "owner_only".to_owned(),
+                message: "confirm_owner_device requires a local Host daemon connection".to_owned(),
+            })
+        })
+    }
+
+    /// Revokes a trusted device on the local Environment (`OwnerAccessService/RevokeOwnerDevice`).
+    fn revoke_owner_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "owner_only".to_owned(),
+                message: "revoke_owner_device requires a local Host daemon connection".to_owned(),
+            })
+        })
+    }
+
+    /// Restores a revoked device on the local Environment (`OwnerAccessService/RestoreOwnerDevice`).
+    fn restore_owner_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "owner_only".to_owned(),
+                message: "restore_owner_device requires a local Host daemon connection".to_owned(),
+            })
+        })
+    }
+
+    /// Updates the new-device approval policy on the local Environment (`OwnerAccessService/SetOwnerPolicy`).
+    fn set_owner_policy<'a>(
+        &'a self,
+        _policy: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "owner_only".to_owned(),
+                message: "set_owner_policy requires a local Host daemon connection".to_owned(),
+            })
+        })
+    }
+
+    /// Opens a policy-approved raw mux stream on this Environment channel for the Web surface carrier.
+    fn open_raw_mux_stream(
+        &self,
+        _priority: CarrierStreamPriority,
+        _compressible: bool,
+        _open_header: Vec<u8>,
+    ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
+        Err(EnvironmentClientError::Transport(String::from(
+            "raw mux carrier stream unsupported on this transport",
+        )))
     }
 
     /// Opens a rev-7 binary `TerminalService/Records` stream on this Environment channel.

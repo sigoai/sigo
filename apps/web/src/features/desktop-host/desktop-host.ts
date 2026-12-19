@@ -1,3 +1,4 @@
+import type { OwnerAccessAction, OwnerDevices } from "@sigo/access/contract";
 import {
   createdPersonalAccessTokenSchema,
   type CreatedPersonalAccessToken,
@@ -22,6 +23,12 @@ import {
 } from "@sigo/desktop-bridge";
 import { readRelayOrigin } from "@sigo/relay/contract";
 
+import {
+  applyDesktopOwnerAccessAction,
+  listDesktopOwnerDevices,
+  registerActiveDesktopHost,
+  unregisterActiveDesktopHost,
+} from "./carrier-opener.ts";
 import {
   closeWebTabPool,
   createInitialWebTabPool,
@@ -55,6 +62,8 @@ export interface DesktopHost {
     serviceOrigin?: string,
   ): Promise<CreatedPersonalAccessToken>;
   deleteAccount(serviceOrigin?: string): Promise<void>;
+  listOwnerDevices(environmentId?: string): Promise<OwnerDevices>;
+  applyOwnerAccessAction(action: OwnerAccessAction, environmentId?: string): Promise<void>;
   openExternalUrl(url: string): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
@@ -186,7 +195,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     };
   }
 
-  return {
+  const host: DesktopHost = {
     host: "desktop",
     serviceOrigin: configuredService,
     client,
@@ -215,6 +224,12 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
         { case: "deleteAccount", value: {} },
         serviceOrigin ?? configuredService?.origin,
       );
+    },
+    listOwnerDevices(environmentId = "") {
+      return listDesktopOwnerDevices(host, environmentId);
+    },
+    applyOwnerAccessAction(action, environmentId = "") {
+      return applyDesktopOwnerAccessAction(host, action, environmentId);
     },
     openExternalUrl(url) {
       client.openExternalUrl(url);
@@ -259,6 +274,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       };
     },
     dispose() {
+      unregisterActiveDesktopHost(host);
       offTabNav();
       offTabClose();
       tabPoolListeners.clear();
@@ -266,6 +282,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       client.dispose();
     },
   };
+  registerActiveDesktopHost(host);
+  return host;
 }
 
 /** Detects and constructs the active `DesktopHost` when running inside an NSH Web surface. */

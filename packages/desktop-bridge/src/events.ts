@@ -1,15 +1,22 @@
 import type { WebToNativeInit } from "./codec.ts";
-import type { NativeToWeb } from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
+import {
+  SensitiveActionErrorCode,
+  type NativeToWeb,
+} from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
 import { fromProtoDensity, fromProtoTheme, toProtoDensity, toProtoTheme } from "./preferences.ts";
-import type {
-  DesktopBridgeDensity,
-  DesktopBridgeFocusEvent,
-  DesktopBridgeNavigateEvent,
-  DesktopBridgeOpenTerminalPaneInput,
-  DesktopBridgePreferences,
-  DesktopBridgeReportWebRouteInput,
-  DesktopBridgeShortcutsSyncEvent,
-  DesktopBridgeTheme,
+import {
+  DesktopBridgeActionError,
+  DesktopBridgeProtocolError,
+  type DesktopBridgeCarrierEvent,
+  type DesktopBridgeDensity,
+  type DesktopBridgeFocusEvent,
+  type DesktopBridgeNavigateEvent,
+  type DesktopBridgeOpenTerminalPaneInput,
+  type DesktopBridgePreferences,
+  type DesktopBridgeReportWebRouteInput,
+  type DesktopBridgeShortcutsSyncEvent,
+  type DesktopBridgeTheme,
+  type OwnerAccessActionInit,
 } from "./types.ts";
 
 export interface DesktopBridgeEventBus {
@@ -19,6 +26,7 @@ export interface DesktopBridgeEventBus {
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
   clear(): void;
 }
 
@@ -28,6 +36,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const preferencesListeners = new Set<(prefs: DesktopBridgePreferences) => void>();
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
   const focusListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
+  const carrierListeners = new Set<(event: DesktopBridgeCarrierEvent) => void>();
 
   return {
     dispatch(envelope) {
@@ -65,6 +74,35 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
           restoreCaret: focus.restoreCaret,
         };
         for (const listener of focusListeners) listener(event);
+      } else if (envelope.payload.case === "carrierStreamOpened") {
+        const event: DesktopBridgeCarrierEvent = {
+          kind: "opened",
+          streamId: envelope.payload.value.streamId,
+        };
+        for (const listener of carrierListeners) listener(event);
+      } else if (envelope.payload.case === "carrierStreamData") {
+        const event: DesktopBridgeCarrierEvent = {
+          kind: "data",
+          streamId: envelope.payload.value.streamId,
+          data: envelope.payload.value.data,
+        };
+        for (const listener of carrierListeners) listener(event);
+      } else if (envelope.payload.case === "carrierStreamClosed") {
+        const event: DesktopBridgeCarrierEvent = {
+          kind: "closed",
+          streamId: envelope.payload.value.streamId,
+        };
+        for (const listener of carrierListeners) listener(event);
+      } else if (envelope.payload.case === "carrierStreamReset") {
+        const reset = envelope.payload.value;
+        const event: DesktopBridgeCarrierEvent = {
+          kind: "reset",
+          streamId: reset.streamId,
+          statusCode: reset.statusCode,
+          domainCode: reset.domainCode,
+          message: reset.message,
+        };
+        for (const listener of carrierListeners) listener(event);
       }
     },
     onNavigate(listener) {
@@ -97,20 +135,40 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         focusListeners.delete(listener);
       };
     },
+    onCarrierEvent(listener) {
+      carrierListeners.add(listener);
+      return () => {
+        carrierListeners.delete(listener);
+      };
+    },
     clear() {
       navigateListeners.clear();
       closeTabListeners.clear();
       preferencesListeners.clear();
       shortcutsListeners.clear();
       focusListeners.clear();
+      carrierListeners.clear();
     },
   };
+}
+
+export interface DesktopBridgeWebSurfaceSenders {
+  openExternalUrl(url: string): void;
+  openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
+  reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updatePreferences(input: {
+    readonly theme?: DesktopBridgeTheme | undefined;
+    readonly density?: DesktopBridgeDensity | undefined;
+    readonly reducedMotion?: boolean | undefined;
+  }): void;
+  updateShortcuts(preferencesJson: string): void;
+  notifyWebSurfaceReady(route: string, mountedTabs: number): void;
 }
 
 export function createWebSurfaceSenders(
   sendRaw: (init: WebToNativeInit) => void,
   isDisposed: () => boolean,
-) {
+): DesktopBridgeWebSurfaceSenders {
   return {
     openExternalUrl(url: string) {
       if (isDisposed()) return;
@@ -179,4 +237,44 @@ export function createWebSurfaceSenders(
       });
     },
   };
+}
+
+export async function dispatchOwnerAccessAction(
+  request: (build: (requestId: string) => WebToNativeInit) => Promise<NativeToWeb>,
+  environmentId: string,
+  action: OwnerAccessActionInit,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const reply = await request((requestId) => ({
+    requestId,
+    payload: {
+      case: "ownerAccessAction",
+      value: { environmentId, action },
+    },
+  }));
+  if (reply.payload.case === "error") {
+    throw new DesktopBridgeProtocolError(reply.payload.value.code, reply.payload.value.message);
+  }
+  if (reply.payload.case !== "ownerAccessAction") {
+    throw new DesktopBridgeProtocolError(
+      "unexpected_reply",
+      "Unexpected reply for OwnerAccess action.",
+    );
+  }
+  const response = reply.payload.value;
+  if (response.outcome.case === "error") {
+    throw new DesktopBridgeActionError(
+      response.outcome.value.code,
+      response.outcome.value.message,
+      response.outcome.value.httpStatus,
+    );
+  }
+  if (response.outcome.case !== "payloadJson") {
+    throw new DesktopBridgeActionError(
+      SensitiveActionErrorCode.SERVICE_ERROR,
+      "Native host returned an empty OwnerAccess response.",
+    );
+  }
+  const payload = new Uint8Array(response.outcome.value.byteLength);
+  payload.set(response.outcome.value);
+  return payload;
 }

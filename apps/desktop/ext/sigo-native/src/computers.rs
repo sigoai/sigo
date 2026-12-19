@@ -1826,6 +1826,61 @@ impl ComputersManager {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Resolves the active `EnvironmentClient` for `environment_id` (local or remote Relay).
+    /// Returns `(client, is_local)` so callers can enforce local-only policies (`OwnerAccessService`).
+    pub async fn resolve_environment_client(
+        &self,
+        environment_id: &str,
+    ) -> Result<(EnvironmentClient, bool), ShellError> {
+        let requested = environment_id.trim();
+        if requested.is_empty() || requested == "local" {
+            let local = self.inner.workbench.ensure_local_environment().await?;
+            return Ok((local, true));
+        }
+
+        let lookup = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.computers.get(requested).map(|entry| {
+                (
+                    entry.is_self,
+                    entry.client.clone(),
+                    entry.name.clone(),
+                    entry.status_message.clone(),
+                )
+            })
+        };
+
+        if let Some((is_self, client, name, status_message)) = lookup {
+            if is_self {
+                let local = self.inner.workbench.ensure_local_environment().await?;
+                return Ok((local, true));
+            }
+            let client = client.ok_or_else(|| {
+                ShellError::Workbench(format!(
+                    "computer {name} ({requested}) is not connected ({status_message})"
+                ))
+            })?;
+            return Ok((client, false));
+        }
+
+        // Before `refresh_computers` finishes (or while signed out), still resolve the local Host
+        // daemon whenever `requested` matches the local Environment ID.
+        if let Ok(local) = self.inner.workbench.ensure_local_environment().await
+            && let Ok(info) = local.get_local_environment().await
+            && info.id == requested
+        {
+            return Ok((local, true));
+        }
+
+        Err(ShellError::Workbench(format!(
+            "computer not found: {requested}"
+        )))
+    }
+
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
     pub fn shutdown(&self, runtime: &ShellRuntime) {
         self.inner.watcher_shutdown.cancel();
