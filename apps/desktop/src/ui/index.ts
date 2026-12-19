@@ -53,6 +53,16 @@ export type {
 export { List, Scroll } from "./Scroll.tsx";
 export type { ListProps, ScrollProps } from "./Scroll.tsx";
 export {
+  acquireBrailleClock,
+  BRAILLE_FRAMES,
+  BRAILLE_TICK_MS,
+  currentBrailleGlyph,
+  getBrailleClockSubscribersForTest,
+  StatusIndicator,
+  stepBrailleClockForTest,
+} from "./StatusIndicator.tsx";
+export type { CanonicalAgentStatus, StatusIndicatorProps } from "./StatusIndicator.tsx";
+export {
   createToastController,
   dismissAllToasts,
   dismissToast,

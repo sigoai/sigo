@@ -210,6 +210,11 @@ pub enum ShellIntent {
         /// Target URL.
         url: String,
     },
+    /// Reveal a local Space folder in macOS Finder (`SIGO-1105`).
+    RevealInFinder {
+        /// Local filesystem path to reveal.
+        path: String,
+    },
     /// Deliver an incoming `sigo://` deep link to the shell.
     InjectDeepLink {
         /// Deep link URL.
@@ -587,6 +592,19 @@ impl ShellStore {
                 guard.hooks.opened_urls.push(url.clone());
                 guard.snapshot.last_external_url = url;
             }
+            ShellIntent::RevealInFinder { path } => {
+                let normalized = validate_local_finder_path(&path)?;
+                let recorded = format!("file://{normalized}");
+                guard.hooks.opened_urls.push(recorded.clone());
+                guard.snapshot.last_external_url = recorded;
+                #[cfg(all(target_os = "macos", not(test)))]
+                if !guard.snapshot.automation_active {
+                    let target = normalized.clone();
+                    let _ = std::process::Command::new("/usr/bin/open")
+                        .arg(target)
+                        .spawn();
+                }
+            }
             ShellIntent::InjectDeepLink { url } => {
                 guard.hooks.deep_links.push(url.clone());
                 guard.snapshot.last_deep_link = url;
@@ -697,5 +715,55 @@ pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
         Ok(())
     } else {
         Err(ShellError::InvalidExternalUrl(trimmed.to_owned()))
+    }
+}
+
+/// Validates a local filesystem path before revealing it in Finder (`SIGO-1105`).
+pub fn validate_local_finder_path(path: &str) -> Result<String, ShellError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(ShellError::InvalidIntent(String::from(
+            "Finder path must be a non-empty local path",
+        )));
+    }
+    Ok(trimmed.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reveal_in_finder_records_local_path_in_automation_mode() {
+        let store = ShellStore::new();
+        let snap = store
+            .dispatch(ShellIntent::RevealInFinder {
+                path: String::from("/Users/dev/sigo"),
+            })
+            .expect("valid path should succeed");
+        assert_eq!(snap.last_external_url, "file:///Users/dev/sigo");
+        let urls = store
+            .with_hooks(|hooks| hooks.opened_urls.clone())
+            .expect("hooks readable");
+        assert_eq!(urls, vec![String::from("file:///Users/dev/sigo")]);
+    }
+
+    #[test]
+    fn reveal_in_finder_rejects_empty_or_nul_path() {
+        let store = ShellStore::new();
+        assert!(
+            store
+                .dispatch(ShellIntent::RevealInFinder {
+                    path: String::from("   "),
+                })
+                .is_err()
+        );
+        assert!(
+            store
+                .dispatch(ShellIntent::RevealInFinder {
+                    path: String::from("/Users/dev\0/bad"),
+                })
+                .is_err()
+        );
     }
 }

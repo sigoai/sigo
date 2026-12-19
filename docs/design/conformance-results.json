@@ -397,6 +397,18 @@
       "file": "platform-web__tab-tasks__state-project-group.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
+    },
+    {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.light.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
     }
   ]
 }

@@ -1,50 +1,57 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import {
-  type InboxEntrySliceVm,
-  type InboxEntryVm,
-  type InboxSnapshotVm,
-  type SidebarInboxSliceVm,
-  SigoInbox,
-} from "sigo-native";
+import { SigoInbox } from "sigo-native";
 
-import { inboxStateColor, inboxTokens } from "./inbox-tokens.ts";
+import { Icon, Scroll } from "../ui/index.ts";
+import {
+  type AnyInboxGroup,
+  type AnyInboxSnapshot,
+  computeInboxTreeMeta,
+  findNextNeedsYouTarget,
+  sortInboxGroups,
+} from "./inbox-model.ts";
+import { InboxRow } from "./InboxRow.tsx";
 
 export interface InboxPanelProps {
-  readonly inbox: Accessor<SidebarInboxSliceVm | InboxSnapshotVm>;
+  readonly inbox: Accessor<AnyInboxSnapshot>;
   readonly theme?: string;
+  readonly nowMs?: number;
+  readonly reducedMotionOverride?: boolean;
+  readonly skipNativePopup?: boolean;
   readonly onNextNeedsYou?: () => void;
   readonly onOpenEntry?: (coreId: string, terminalId: string) => void;
+  readonly onMarkEntry?: (
+    coreId: string,
+    terminalId: string,
+    action: "pin" | "unpin" | "read" | "unread" | "snooze" | "mute" | "unmute",
+  ) => void;
   readonly onToggleCollapsed?: () => void;
   readonly onToggleGroup?: (group: string) => void;
 }
 
-const HELPER_INDENT_STEP = 14;
-
 /**
- * Native Inbox sidebar section (`DeskShell.dc.html`, `DP-058`, SIGO-1056).
+ * Unified cross-computer sidebar Inbox section (`DeskShell.dc.html`, `MainInboxPins`, `DU-004`,
+ * SIGO-1105).
  *
- * Reads exclusively from the independent `SigoInbox` signal so live agent attention updates
- * never trigger re-renders in terminal panes. Uses canonical agent states (`Needs you`,
- * `In progress`, `Done`, `Idle`, `Error`) and bold-only unread weight (decision 0009).
+ * - Consumes `SigoProjection.sidebarInbox()` (or `InboxSnapshotVm`) with zero inline hex colors.
+ * - Renders groups in strict canonical order: `Pinned` -> `Needs you` (incl. `Error`) -> `Done`
+ *   -> `In progress` -> `Idle` -> `Snoozed` (default collapsed).
+ * - Uses `<Each>` for groups and entries so group toggles and single-entry updates never rebuild
+ *   unrelated subtrees.
+ * - `Next` pill automatically expands a collapsed Inbox or target group before jumping.
  */
 export function InboxPanel(props: InboxPanelProps) {
-  const tokens = computed(() => inboxTokens(props.theme ?? "dark"));
-
-  const handleNext = () => {
-    if (props.onNextNeedsYou) {
-      props.onNextNeedsYou();
-    } else {
-      void SigoInbox.nextNeedsYou();
-    }
-  };
-
-  const handleOpenEntry = (coreId: string, terminalId: string) => {
-    if (props.onOpenEntry) {
-      props.onOpenEntry(coreId, terminalId);
-    } else {
-      void SigoInbox.openEntry(coreId, terminalId);
-    }
-  };
+  const orderedGroups = computed(() => sortInboxGroups(props.inbox().groups));
+  const bodyMode = computed<"collapsed" | "fallback" | "empty" | "groups">(() => {
+    const snap = props.inbox();
+    if (snap.inboxCollapsed) return "collapsed";
+    if (snap.hasFallback) return "fallback";
+    if (snap.groups.length === 0) return "empty";
+    return "groups";
+  });
+  const showCollapsedBadge = computed(
+    () => props.inbox().inboxCollapsed && props.inbox().needsYouCount > 0,
+  );
+  const hasNeedsYou = computed(() => props.inbox().needsYouCount > 0);
 
   const handleToggleCollapsed = () => {
     if (props.onToggleCollapsed) {
@@ -62,41 +69,109 @@ export function InboxPanel(props: InboxPanelProps) {
     }
   };
 
-  const renderEntryRow = (entry: InboxEntrySliceVm | InboxEntryVm) => {
-    const indent = entry.depth * HELPER_INDENT_STEP;
+  const handleNext = () => {
+    const snap = props.inbox();
+    if (snap.inboxCollapsed) {
+      handleToggleCollapsed();
+    }
+    const target = findNextNeedsYouTarget(snap);
+    if (target) {
+      const targetGroup = snap.groups.find((g) => g.label === target.group);
+      if (targetGroup?.collapsed) {
+        handleToggleGroup(target.group);
+      }
+    }
+    if (props.onNextNeedsYou) {
+      props.onNextNeedsYou();
+    } else {
+      void SigoInbox.nextNeedsYou();
+    }
+  };
+
+  const handleOpenEntry = (coreId: string, terminalId: string) => {
+    if (props.onOpenEntry) {
+      props.onOpenEntry(coreId, terminalId);
+    } else {
+      void SigoInbox.openEntry(coreId, terminalId);
+    }
+  };
+
+  const handleMarkEntry = (
+    coreId: string,
+    terminalId: string,
+    action: "pin" | "unpin" | "read" | "unread" | "snooze" | "mute" | "unmute",
+  ) => {
+    if (props.onMarkEntry) {
+      props.onMarkEntry(coreId, terminalId, action);
+    } else {
+      void SigoInbox.markEntry(coreId, terminalId, action);
+    }
+  };
+
+  const renderGroup = (group: Accessor<AnyInboxGroup>) => {
+    const groupLabel = computed(() => group().label);
+    const groupCount = computed(() => group().count);
+    const groupCollapsed = computed(() => group().collapsed);
+    const groupEntriesMeta = computed(() => {
+      const label = groupLabel();
+      const entries = props.inbox().entries.filter((e) => e.group === label);
+      return computeInboxTreeMeta(entries);
+    });
+
     return (
       <View
-        testID={`inbox-entry-${entry.terminalId}`}
-        role="button"
-        class="flex-row items-center justify-between gap-2 px-2 py-1"
-        style={{
-          ...(indent > 0 ? { paddingLeft: indent } : {}),
-          borderRadius: tokens().rowRadius,
-        }}
-        onPress={() => handleOpenEntry(entry.coreId, entry.terminalId)}
+        testID={`inbox-group-${groupLabel()}`}
+        role="region"
+        accessibilityLabel={`${groupLabel()} ${groupCount()}`}
+        class="flex-col gap-0.5"
       >
-        <View class="flex-row items-center gap-2">
-          <Text
-            testID={`inbox-title-${entry.terminalId}`}
-            class={entry.unread ? "font-semibold" : "font-normal"}
-            style={{ color: entry.unread ? tokens().fg : tokens().fgMuted }}
-          >
-            {entry.title.length > 0 ? entry.title : entry.terminalId}
+        <View
+          testID={`inbox-group-toggle-${groupLabel()}`}
+          role="button"
+          accessible={true}
+          focusable={true}
+          accessibilityLabel={`${groupLabel()} ${groupCount()}`}
+          accessibilityState={{ expanded: !groupCollapsed() }}
+          class="h-[24px] px-2 flex-row items-center gap-1.5 hover:bg-fill-hover rounded-(--radius-inner) cursor-default select-none"
+          onPress={() => handleToggleGroup(groupLabel())}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              handleToggleGroup(groupLabel());
+            }
+          }}
+        >
+          <Icon
+            name={groupCollapsed() ? "chevron-right" : "chevron-down"}
+            size="xs"
+            tone="subtle"
+          />
+          <Text class="text-(--text-caption) font-medium text-fg-subtle select-none">
+            {() => `${groupLabel()} ${groupCount()}`}
           </Text>
-          {entry.muted ? (
-            <Text testID={`inbox-muted-${entry.terminalId}`} style={{ color: tokens().fgSubtle }}>
-              Muted
-            </Text>
-          ) : null}
         </View>
-        {entry.state !== "Idle" ? (
-          <Text
-            testID={`inbox-state-${entry.terminalId}`}
-            style={{ color: inboxStateColor(entry.state, props.theme ?? "dark") }}
-          >
-            {entry.state}
-          </Text>
-        ) : null}
+
+        {() =>
+          groupCollapsed() ? null : (
+            <View testID={`inbox-group-items-${groupLabel()}`} class="flex-col gap-0.5">
+              <Each of={groupEntriesMeta()} key={(meta) => meta.key}>
+                {(meta) => (
+                  <InboxRow
+                    entry={() => meta().entry}
+                    hasNextSibling={() => meta().hasNextSibling}
+                    hasRootGuide={() => meta().hasRootGuide}
+                    {...(props.nowMs !== undefined && { nowMs: props.nowMs })}
+                    {...(props.reducedMotionOverride !== undefined && {
+                      reducedMotionOverride: props.reducedMotionOverride,
+                    })}
+                    {...(props.skipNativePopup ? { skipNativePopup: true } : {})}
+                    onOpen={handleOpenEntry}
+                    onMark={handleMarkEntry}
+                  />
+                )}
+              </Each>
+            </View>
+          )
+        }
       </View>
     );
   };
@@ -104,116 +179,119 @@ export function InboxPanel(props: InboxPanelProps) {
   return (
     <View
       testID="inbox-panel-root"
-      class="gap-2 rounded-md p-2"
-      style={{
-        backgroundColor: tokens().surfaceCard,
-        borderColor: tokens().lineHair,
-        borderWidth: 1,
-      }}
+      role="region"
+      accessibilityLabel="Inbox"
+      class="flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
     >
-      <View class="flex-row items-center justify-between gap-2">
+      <View class="h-[24px] px-2 flex-row items-center justify-between gap-2 shrink-0">
         <View
           testID="inbox-toggle-button"
           role="button"
-          class="flex-row items-center gap-2 px-1 py-0.5"
+          accessible={true}
+          focusable={true}
+          accessibilityLabel="Inbox"
+          accessibilityState={{ expanded: !props.inbox().inboxCollapsed }}
+          class="flex-row items-center gap-1.5 cursor-default select-none"
           onPress={handleToggleCollapsed}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              handleToggleCollapsed();
+            }
+          }}
         >
-          <Text class="font-semibold" style={{ color: tokens().fg }}>
-            Inbox
-          </Text>
-          {() => {
-            const snap = props.inbox();
-            if (!snap.inboxCollapsed || snap.needsYouCount === 0) return null;
-            return (
+          <Text class="text-(--text-label) font-semibold text-fg-subtle select-none">Inbox</Text>
+          {() =>
+            showCollapsedBadge() ? (
               <View
                 testID="inbox-needs-you-badge"
-                class="px-2 py-0.5"
-                style={{
-                  backgroundColor: tokens().statusAttention,
-                  borderRadius: tokens().pillRadius,
-                }}
+                accessible={true}
+                accessibilityLabel={`${props.inbox().needsYouCount} needs you`}
+                class="h-[16px] px-1.5 items-center justify-center rounded-(--radius-capsule) bg-status-attention"
               >
-                <Text style={{ color: tokens().surfaceCard }}>{`${snap.needsYouCount}`}</Text>
+                <Text class="text-(--text-caption) font-semibold text-fg-on-accent select-none">
+                  {() => `${props.inbox().needsYouCount}`}
+                </Text>
               </View>
-            );
-          }}
+            ) : null
+          }
         </View>
 
         {() =>
-          props.inbox().needsYouCount > 0 ? (
+          hasNeedsYou() ? (
             <View
               testID="inbox-next-button"
               role="button"
-              class="px-2 py-0.5"
-              style={{
-                backgroundColor: tokens().fillRegular,
-                borderRadius: tokens().pillRadius,
-              }}
+              accessible={true}
+              focusable={true}
+              accessibilityLabel="Next needs you"
+              class="h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
               onPress={handleNext}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  handleNext();
+                }
+              }}
             >
-              <Text style={{ color: tokens().fgMuted }}>Next</Text>
+              <Text class="text-(--text-caption) font-medium text-fg-muted select-none">Next</Text>
             </View>
           ) : null
         }
       </View>
 
       {() => {
-        const snap = props.inbox();
-        if (snap.inboxCollapsed) return null;
+        const mode = bodyMode();
+        if (mode === "collapsed") return null;
 
-        if (snap.hasFallback) {
+        if (mode === "fallback") {
           return (
-            <View testID="inbox-fallback" class="gap-1">
-              <Text style={{ color: tokens().fgMuted }}>
-                No terminals on this computer have reported agent status yet.
-              </Text>
-              {snap.fallback.map((item) => (
-                <View
-                  testID={`inbox-fallback-${item.terminalId}`}
-                  role="button"
-                  class="px-2 py-1"
-                  onPress={() => handleOpenEntry(item.coreId, item.terminalId)}
+            <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
+              <View testID="inbox-fallback" class="flex-col gap-1 px-2 pb-2">
+                <Text class="text-(--text-caption) text-fg-muted select-none">
+                  No terminals on this computer have reported agent status yet.
+                </Text>
+                <Each
+                  of={props.inbox().fallback}
+                  key={(item) => `${item.environmentId}:${item.coreId}:${item.terminalId}`}
                 >
-                  <Text style={{ color: tokens().fg }}>
-                    {item.title.length > 0 ? item.title : item.terminalId}
-                  </Text>
-                </View>
-              ))}
-            </View>
+                  {(item) => (
+                    <View
+                      testID={`inbox-fallback-${item().terminalId}`}
+                      role="button"
+                      accessible={true}
+                      focusable={true}
+                      accessibilityLabel={
+                        item().title.length > 0 ? item().title : item().terminalId
+                      }
+                      class="h-[28px] px-2 flex-row items-center rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
+                      onPress={() => handleOpenEntry(item().coreId, item().terminalId)}
+                    >
+                      <Text class="text-(--text-body) text-fg select-none truncate">
+                        {() => (item().title.length > 0 ? item().title : item().terminalId)}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </Scroll>
           );
         }
 
-        if (snap.groups.length === 0) {
+        if (mode === "empty") {
           return (
-            <Text testID="inbox-empty" style={{ color: tokens().fgMuted }}>
+            <Text testID="inbox-empty" class="px-2 text-(--text-caption) text-fg-muted select-none">
               No agents shown in Spaces.
             </Text>
           );
         }
 
         return (
-          <View testID="inbox-groups" class="gap-2">
-            {snap.groups.map((group) => {
-              const groupEntries = snap.entries.filter((e) => e.group === group.label);
-              return (
-                <View testID={`inbox-group-${group.label}`} class="gap-1">
-                  <View
-                    testID={`inbox-group-toggle-${group.label}`}
-                    role="button"
-                    class="flex-row items-center justify-between px-1 py-0.5"
-                    onPress={() => handleToggleGroup(group.label)}
-                  >
-                    <Text class="font-medium" style={{ color: tokens().fgMuted }}>
-                      {`${group.label} ${group.count}`}
-                    </Text>
-                  </View>
-                  {group.collapsed ? null : (
-                    <View class="gap-1">{groupEntries.map(renderEntryRow)}</View>
-                  )}
-                </View>
-              );
-            })}
-          </View>
+          <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
+            <View testID="inbox-groups" class="flex-col gap-2 pb-2">
+              <Each of={orderedGroups()} key={(group) => group.label}>
+                {(group) => renderGroup(group)}
+              </Each>
+            </View>
+          </Scroll>
         );
       }}
     </View>

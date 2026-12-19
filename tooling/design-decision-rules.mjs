@@ -97,6 +97,7 @@ function guardingTests(node) {
 const STATUS_MAP_FILES = new Set([
   "apps/web/src/ui/status-badge.tsx",
   "apps/mobile/src/ui/primitives/status-badge/StatusBadge.tsx",
+  "apps/desktop/src/ui/StatusIndicator.tsx",
 ]);
 const blueUtility = /(?:^|[^a-z0-9])(?:[a-z]+-)+(?:blue|sky|cyan)-(?:50|[1-9]00|950)(?![0-9])/;
 const statusActiveClass = /\bstatus-active(?:-dim)?\b(?!-)/;
