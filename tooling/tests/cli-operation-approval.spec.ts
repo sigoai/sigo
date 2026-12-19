@@ -11,9 +11,8 @@ import {
   terminalInboxSchema,
 } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
-import { localOwnerFetch, signInLocalOwner } from "./local-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 
 const probe = String.raw`
 import json, subprocess, sys, time
@@ -35,7 +34,7 @@ const cliApproval = z.object({
 const nativeApproval = z.object({ kind: z.literal("approval_required"), requestId: z.uuid() });
 const terminalSchema = z.object({ address: z.string(), reported: z.boolean().optional() });
 
-test("real native callers require one human decision only in Agent context", async ({ page }) => {
+test("real native callers require one human decision only in Agent context", async () => {
   const hc = process.env.SIGO_TEST_HC;
   test.skip(!hc, "Requires an isolated herdr-core.");
   test.setTimeout(75_000);
@@ -140,30 +139,12 @@ test("real native callers require one human decision only in Agent context", asy
       }),
     );
 
-    const unauthenticated = await fetch(new URL(OPERATION_APPROVAL_PATH, origin), {
-      method: "POST",
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ requestId, decision: "approve" }),
+    const approvalResponse = await owner(OPERATION_APPROVAL_PATH, {
+      requestId,
+      decision: "approve",
     });
-    expect(unauthenticated.status).toBe(403);
-    await signInLocalOwner(page.context(), stateDirectory, origin);
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(origin);
-    const card = page.getByRole("region", { name: "Operation approval" });
-    await expect(card.getByText("Allow new devices automatically")).toBeVisible();
-    await expect(card.getByText("claude-code")).toBeVisible();
-    await recordDesignShot(card, {
-      board: "RequestCard",
-      state: { platform: "desk", requestMode: "approval", settled: "false" },
-      theme: "light",
-    });
-    await card.getByRole("button", { name: "Approve" }).click();
-    await expect(card.getByText("Approved on This computer")).toBeVisible();
-    await recordDesignShot(card, {
-      board: "RequestCard",
-      state: { platform: "desk", requestMode: "approval", settled: "true" },
-      theme: "light",
-    });
+    expect(approvalResponse.status).toBe(200);
+    expect(operationApprovalSchema.parse(await approvalResponse.json()).state).toBe("approved");
     expect(policy()).toBe("trust");
     const repeated = await observer(OPERATION_APPROVAL_PATH, { requestId, decision: "decline" });
     expect(operationApprovalSchema.parse(await repeated.json()).state).toBe("approved");

@@ -1,6 +1,6 @@
 // Reusable periodic `pane.metrics` poller and layout grid seed helper for desktop-nsh gates (SIGO-1058).
 import type { NativeDesktopClient } from "../../../tests/desktop-native-fixture.ts";
-import type { LayoutSpaceSeed } from "../../workbench-94/topology.ts";
+import type { LayoutSpaceSeed } from "./shared/topology.ts";
 
 export interface PaneMetricsPoller {
   stop(): Promise<number[]>;

@@ -205,9 +205,6 @@ impl DaemonHostPort for LocalDaemonHostPort {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if std::env::var_os("SIGO_PORT").is_none() {
-            cmd.env("SIGO_PORT", "0");
-        }
         let child = cmd.spawn().map_err(|err| {
             EnvironmentClientError::Transport(format!(
                 "failed to spawn managed Host daemon {}: {err}",

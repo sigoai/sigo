@@ -49,7 +49,7 @@ use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
-    load_or_rotate_channel_keys, serve_mux_session,
+    load_or_rotate_channel_keys,
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
@@ -147,17 +147,13 @@ const POLICIES: [&str; 7] = [
 enum Caller {
     UnixOwner,
     UnixForeignUser,
-    LoopbackOwner,
-    LocalChannelOwner,
     TrustedDevice,
     UntrustedDevice,
 }
 
-const CALLERS: [Caller; 6] = [
+const CALLERS: [Caller; 4] = [
     Caller::UnixOwner,
     Caller::UnixForeignUser,
-    Caller::LoopbackOwner,
-    Caller::LocalChannelOwner,
     Caller::TrustedDevice,
     Caller::UntrustedDevice,
 ];
@@ -391,22 +387,15 @@ impl Daemon {
         let server = MuxSession::open_local(server, SessionRole::Responder, options());
         let router = Arc::clone(&self.router);
         let mut stop = self.stop.subscribe();
-        let peer = match caller {
-            Caller::UnixOwner | Caller::UnixForeignUser => PeerCredentials {
-                uid: 501,
-                pid: 1,
-                start_time_us: 1,
-                is_local_owner: caller == Caller::UnixOwner,
-                origin: PeerOrigin::UnixSocket,
-            },
-            _ => PeerCredentials::loopback_owner(501),
+        let peer = PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: caller == Caller::UnixOwner,
+            origin: PeerOrigin::UnixSocket,
         };
         tokio::spawn(async move {
-            if caller == Caller::LocalChannelOwner {
-                serve_mux_session(server, router, peer, stop).await;
-            } else {
-                serve_authenticated_mux_session(server, router, peer, &mut stop).await;
-            }
+            serve_authenticated_mux_session(server, router, peer, &mut stop).await;
         });
         let session = MuxSession::open_local(client, SessionRole::Initiator, options());
         (RpcClient::new(session.clone()), session)
@@ -903,12 +892,7 @@ async fn remote_computer_services_enforce_auth_and_remote_write_before_reading_r
         }
     }
 
-    for caller in [
-        Caller::UnixOwner,
-        Caller::UnixForeignUser,
-        Caller::LoopbackOwner,
-        Caller::LocalChannelOwner,
-    ] {
+    for caller in [Caller::UnixOwner, Caller::UnixForeignUser] {
         let (client, _session) = daemon.connect(caller).await;
         for path in target_read_paths.into_iter().chain(target_write_paths) {
             let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))

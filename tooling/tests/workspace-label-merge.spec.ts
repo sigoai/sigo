@@ -131,11 +131,3 @@ test("merges Task labels and guards Undo in Workspace settings", async ({ browse
   test.setTimeout(90_000);
   await verifyLabelMerge(browser, "web");
 });
-
-test("merges Task labels and guards Undo in Workspace settings in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 for desktop E2E.");
-  test.setTimeout(120_000);
-  await verifyLabelMerge(browser, "desktop");
-});

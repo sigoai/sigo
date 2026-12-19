@@ -30,7 +30,6 @@ import {
   updateModelSlotsRequestSchema,
 } from "../../../contexts/model-access/src/contract.ts";
 import { DOMAIN_CODES } from "../../../packages/daemon-protocol/src/index.ts";
-import { redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 
@@ -125,14 +124,8 @@ const REMOVED_LEGACY_MODEL_ROUTES: readonly string[] = [
 export function registerProtoModelAccessRoutes(registry: ProtoBackendRegistry): void {
   registerTypedRoutes(registry, MODEL_ACCESS_ROUTES, mapModelAccessErrorToHttpResponse);
   for (const route of REMOVED_LEGACY_MODEL_ROUTES) {
-    registry.registerLocalOwnerRoute(route, async (context, body) => {
-      const cookie = await redeemProtoLocalOwnerCookie(context.stateDirectory, context.origin);
-      return fetch(new URL(route, context.origin), {
-        method: "POST",
-        headers: { Origin: context.origin, "Content-Type": "application/json", Cookie: cookie },
-        body: JSON.stringify(body ?? {}),
-        ...(context.signal && { signal: context.signal }),
-      });
-    });
+    registry.registerLocalOwnerRoute(route, async () =>
+      Response.json({ error: "not_found" }, { status: 404 }),
+    );
   }
 }

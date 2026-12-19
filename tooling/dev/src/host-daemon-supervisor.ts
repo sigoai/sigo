@@ -20,8 +20,7 @@ export type HostDaemonReady = Extract<HostDaemonReport, { kind: "ready" }>;
 
 const daemonReadySchema = z.object({
   type: z.literal("daemon_ready"),
-  origin: z.url(),
-  workbenchUrl: z.url(),
+  socket: z.string(),
 });
 
 const daemonErrorSchema = z.object({
@@ -126,7 +125,6 @@ export class DevHostDaemon {
   /** Initial start; begins watching Rust/Proto source files once ready. */
   async start(): Promise<HostDaemonReady> {
     const ready = await this.#spawn(false);
-    this.#config.port = ready.port;
     for (const directory of watchedDirectories(repositoryRoot))
       this.#watchers.push(
         watch(directory, { recursive: true }, (_event, file) => {
@@ -175,11 +173,6 @@ export class DevHostDaemon {
       ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
       SIGO_STATE_DIR: this.#config.stateDirectory,
       HC_SOCKET: this.#config.coreSocket,
-      SIGO_PORT: String(this.#config.port),
-      ...(this.#config.webAssets && { SIGO_WEB_ASSETS: this.#config.webAssets }),
-      ...(this.#config.pageOrigins?.length && {
-        SIGO_PAGE_ORIGINS: this.#config.pageOrigins.join(","),
-      }),
     };
     const child = spawn(binary, ["daemon", "run", "--json"], {
       env: childEnv,
@@ -206,11 +199,9 @@ export class DevHostDaemon {
           const ready = daemonReadySchema.safeParse(parsedJson);
           if (ready.success) {
             settled = true;
-            const originUrl = new URL(ready.data.origin);
             resolve({
               kind: "ready",
-              port: Number(originUrl.port),
-              localWorkbenchUrl: ready.data.workbenchUrl,
+              socket: ready.data.socket,
             });
             return;
           }

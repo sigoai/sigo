@@ -34,7 +34,6 @@ function replay({
     static: { result: "success" },
     "test-discovery": { result: "success" },
     "test-web": { result: "success" },
-    "renderer-gpu": { result: "skipped" },
     ...updates,
   };
   return spawnSync(process.execPath, [gate], {
@@ -99,10 +98,10 @@ test("blocks the nightly gate when its clean build is skipped", () => {
 });
 
 test("requires sigo-bin platform proofs matching selected binary consumers", () => {
-  const linuxOnly = replay({
+  const macDesktop = replay({
     selected: ["static", "sigo-bin", "desktop"],
     recorded: [],
-    extraProofs: [["sigo-bin", "ubuntu-24.04"]],
+    extraProofs: [["sigo-bin", "macos-15"]],
     updates: {
       "test-discovery": { result: "skipped" },
       "test-web": { result: "skipped" },
@@ -110,8 +109,8 @@ test("requires sigo-bin platform proofs matching selected binary consumers", () 
       desktop: { result: "success" },
     },
   });
-  expect(linuxOnly.stderr).toBe("");
-  expect(linuxOnly.status).toBe(0);
+  expect(macDesktop.stderr).toBe("");
+  expect(macDesktop.status).toBe(0);
 
   const missingMacProof = replay({
     selected: ["static", "sigo-bin", "cli-binary"],

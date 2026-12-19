@@ -255,7 +255,7 @@ The Windows installer filename ends in `.unsigned.exe`. Windows may display an u
 
 In the tag-restricted `desktop-release` environment, configure `DESKTOP_RELEASE_APP_ID` and the `DESKTOP_RELEASE_APP_PRIVATE_KEY` secret for a GitHub App installed on this repository with read-only Administration permission. CI uses its short-lived token to check that immutable releases are enabled. The workflow token handles Release creation and uploads.
 
-The main CI gate uses the prebuilt terminal engine pinned by [`wasm.json`](./packages/terminal-vt/wasm.json). If the pinned GitHub Release asset is missing, publish it with the [Terminal VT wasm workflow](./.github/workflows/terminal-vt-wasm.yml) before running main CI. The Desktop release workflow rebuilds this engine from source and checks it against the pin before packaging.
+Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json). `packages/terminal-vt` provides pure TypeScript flow/layout helpers (`./flow` and `./layout`) for Mobile.
 
 ### Building a local macOS preview
 
@@ -275,10 +275,7 @@ In environments with a graphical session, you can run desktop E2E acceptance tes
 
 ### Local terminal engine (wasm libghostty-vt)
 
-`packages/terminal-vt` compiles the pinned Ghostty commit, the search patch, and Sigo's wasm bindings (`zig/sigo_vt.zig`: row-packed cell export, event buffers, history, and search) into a `wasm32-freestanding` `ReleaseSmall` `dist/ghostty-vt.wasm` that runs inside the parser worker pool ([ADR-0028](./docs/adr/0028-local-terminal-presentation.md)). Binaries are not committed to git; `wasm.json` records the build-input digest and artifact SHA-256:
-
-- Local builds download the release artifact per `wasm.json`, verify its SHA-256, and cache it under the gitignored `packages/terminal-vt/prebuilds/` directory. Set `SIGO_TERMINAL_VT_PREBUILT=1` to require the prebuilt artifact or `SIGO_TERMINAL_VT_PREBUILD_BASE=<url-or-dir>` to override where it comes from.
-- CI and `node packages/terminal-vt/scripts/build.ts --source` build from the version and patches in [ghostty.json](./tooling/ghostty/ghostty.json), download and verify the pinned Zig compiler, and check the resulting hash against `wasm.json`. After changing the source inputs, run `node packages/terminal-vt/scripts/build.ts --update` to update `wasm.json` and publish the artifact with the Terminal VT wasm workflow.
+`packages/terminal-vt` exports pure TypeScript flow and layout projections (`./flow` and `./layout`) for Mobile, while native Ghostty VT compilation uses the pinned commit and patches in [ghostty.json](./tooling/ghostty/ghostty.json) ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 
 Unit tests load the exact same wasm in Node. When `SIGO_TEST_HC` is set, the `core-parity` test feeds identical bytes into an isolated core and compares directly against `hc read --lines`; when unset, it compares against recorded fixtures in `test/fixtures` (update with `SIGO_VT_FIXTURE_UPDATE=1`).
 

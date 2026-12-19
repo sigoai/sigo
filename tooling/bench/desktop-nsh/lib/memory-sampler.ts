@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseFootprintBytesOutput } from "../../workbench-94/metrics.ts";
 import { medianOf, parseLsAppInfoWebKitHelpers, parsePsTimeTable } from "./metrics-parse.ts";
 import { startQuietSampler } from "./quiet-guard.ts";
+import { parseFootprintBytesOutput } from "./shared/metrics.ts";
 import type { MemoryProcessEntry, MemorySceneSample } from "./types.ts";
 
 const BYTES_PER_MIB = 1024 * 1024;

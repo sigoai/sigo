@@ -97,7 +97,7 @@ pnpm dev:desktop --agent --dev-core
 # ... READY service=https://api.staging.sigo.sh account=<account-id> cdp=http://127.0.0.1:<port>
 ```
 
-- Wait for the single `READY` line, then attach over CDP (for example Playwright `chromium.connectOverCDP(cdp)`); the workbench page is `sigo-local://workbench/`.
+- Wait for the single `READY` line; Desktop runs natively (`apps/desktop`) with embedded Web surface on `sigo-app://web/`.
 - Service defaults to staging; set `SIGO_SERVICE_ORIGIN` (shell or `.env.local`; the shell wins) to target another Service, such as a local Miniflare Service.
 - Each worktree has its own state dir (`.scratch/dev/state`), so its own Environment id and key, and it appears in "My computers" as a separate computer named after the worktree directory.
 - The token stays in the Desktop main-process memory: it is not written to the session file, logs, or the `READY` line, and Host daemon, Vite, and the renderer never receive it. Revoke it in Settings when done.

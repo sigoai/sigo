@@ -2,7 +2,7 @@
 
 Measured: 2026-12-03. Goal: on the current architecture after [ADR-0028](../adr/0028-local-terminal-presentation.md) landed (a parse worker running wasm `libghostty-vt` + a screen SharedArrayBuffer + a main-thread single-canvas WebGPU submit), quantify on the same machine "how far Sigo terminal rendering is from Ghostty", locate the bottleneck by segment for the shortfalls, and grade follow-up optimization candidates. This round does not change the production implementation.
 
-- Rerun tool and method: [`tooling/bench/terminal-compare/README.md`](../../tooling/bench/terminal-compare/README.md)
+- Rerun tool and method: historical `tooling/bench/terminal-compare/README.md` (deleted at ADR-0087 cutover)
 - Structured summary data: [`docs/research/data/terminal-renderer-vs-ghostty.json`](./data/terminal-renderer-vs-ghostty.json)
 - Raw frame sequences and screenshot archive: `.scratch/ticket/SIGO-318/bench/` (6 sets of raw `key-to-pixel` frame JSON, 4 sets of raw throughput frame JSON, 6 sets of CPU sampling JSON, two live 4+1 multi-pane screenshots, and 3 segment-probe JSON files)
 

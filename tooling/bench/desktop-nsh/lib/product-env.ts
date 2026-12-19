@@ -16,8 +16,8 @@ import {
   waitForCondition,
   waitForPidExit,
   type IsolatedCoreHandle,
-} from "../../workbench-94/isolated-workbench/core.ts";
-import type { LayoutSpaceSeed } from "../../workbench-94/topology.ts";
+} from "./shared/core.ts";
+import type { LayoutSpaceSeed } from "./shared/topology.ts";
 
 export { buildGridSpaceSeed } from "./pane-poller.ts";
 

@@ -1,6 +1,5 @@
 import {
   DESKTOP_WEB_SURFACE_ORIGIN,
-  DESKTOP_WORKBENCH_ORIGIN,
   isAllowedWebOrigin,
   MOBILE_APP_ORIGIN,
 } from "@sigo/accounts/contract";
@@ -18,7 +17,6 @@ export function isAllowedAccountSyncOrigin(
   return (
     isAllowedWebOrigin(webOrigin, origin) ||
     origin === MOBILE_APP_ORIGIN ||
-    origin === DESKTOP_WORKBENCH_ORIGIN ||
     origin === DESKTOP_WEB_SURFACE_ORIGIN
   );
 }

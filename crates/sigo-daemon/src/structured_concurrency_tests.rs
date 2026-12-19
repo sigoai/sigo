@@ -48,7 +48,6 @@ async fn start_test_daemon(prefix: &str) -> (PathBuf, RunningDaemon) {
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "test-host".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Scanned,
@@ -178,7 +177,13 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
             serve_authenticated_mux_session_with_token(
                 server_a,
                 router,
-                PeerCredentials::loopback_owner(0),
+                PeerCredentials {
+                    uid: 0,
+                    pid: 1,
+                    start_time_us: 1,
+                    is_local_owner: true,
+                    origin: crate::peer::PeerOrigin::UnixSocket,
+                },
                 token,
                 false,
             )
@@ -192,7 +197,13 @@ async fn cancelling_one_session_token_terminates_only_that_sessions_tasks() {
             serve_authenticated_mux_session_with_token(
                 server_b,
                 router,
-                PeerCredentials::loopback_owner(0),
+                PeerCredentials {
+                    uid: 0,
+                    pid: 1,
+                    start_time_us: 1,
+                    is_local_owner: true,
+                    origin: crate::peer::PeerOrigin::UnixSocket,
+                },
                 token,
                 false,
             )

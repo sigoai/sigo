@@ -201,12 +201,6 @@ test("Closing parent Tasks on the Web", async ({ browser }) => {
   await verifyDisposition(browser, "web");
 });
 
-test("Closing parent Tasks in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
-  test.setTimeout(160_000);
-  await verifyDisposition(browser, "desktop");
-});
-
 async function verifyDispositionLimit(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -280,10 +274,4 @@ async function verifyDispositionLimit(browser: Browser, platform: ProjectPlatfor
 test("Parent close limit on the Web", async ({ browser }) => {
   test.setTimeout(160_000);
   await verifyDispositionLimit(browser, "web");
-});
-
-test("Parent close limit in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
-  test.setTimeout(160_000);
-  await verifyDispositionLimit(browser, "desktop");
 });

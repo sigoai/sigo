@@ -12,7 +12,7 @@ import {
   SourceComparisonService,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
 test("publishes a committed source list and compares it through the native secure channel", async () => {
@@ -90,9 +90,7 @@ test("publishes a committed source list and compares it through the native secur
       expect(pending.status, pending.stderr).toBe(0);
       expect(JSON.parse(pending.stdout)).toMatchObject({ status: "waiting_for_owner" });
 
-      const local = await fixture.destinationOrigin();
-      const cookie = await redeemProtoLocalOwnerCookie(stateDir, local);
-      const owner = await connectProtoLoopbackDaemon(local, cookie);
+      const owner = await connectProtoLocalDaemon(stateDir);
       try {
         const publication = ExplainerPublicationService.method;
         const consent = (await owner.rpc.unary(publication.getPublicationConsent, {})).pending;

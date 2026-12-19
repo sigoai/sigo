@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -188,9 +188,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.throws(() => verifyMinimumVersionEnvelope(storedMin, wrongPublicKey));
   });
 
-  test("desktop-nsh-package.yml targets Apple Silicon macOS arm64 only, orders sign -> notarize -> staple -> archive, and leaves Electron desktop-package.yml intact", () => {
+  test("desktop-nsh-package.yml targets Apple Silicon macOS arm64 only, orders sign -> notarize -> staple -> archive, and replaces retired Electron workflow", () => {
     const workflow = readFileSync(NSH_WORKFLOW_PATH, "utf8");
-    const electronWorkflow = readFileSync(ELECTRON_WORKFLOW_PATH, "utf8");
     const packageScript = readFileSync(PACKAGE_SCRIPT_PATH, "utf8");
 
     // Top-level read-only permissions so preview workflow_dispatch never gains write access.
@@ -205,9 +204,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.equal(workflow.includes("win-x64"), false);
     assert.equal(workflow.includes(".nshpkg"), false);
 
-    // Electron release workflow stays completely separate and intact pre-cutover.
-    assert.ok(electronWorkflow.includes("apps/desktop-electron"));
-    assert.ok(electronWorkflow.includes("desktop-v[0-9]+.[0-9]+.[0-9]+"));
+    // Post-cutover: Electron release workflow is deleted and NSH release handles desktop-vX.Y.Z tags.
+    assert.equal(existsSync(ELECTRON_WORKFLOW_PATH), false);
+    assert.ok(workflow.includes("desktop-v[0-9]+.[0-9]+.[0-9]+"));
     assert.ok(workflow.includes("desktop-nsh-v[0-9]+.[0-9]+.[0-9]+"));
 
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!

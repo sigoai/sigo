@@ -277,7 +277,18 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       )
       .toBeGreaterThan(0);
 
-    await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site, github);
+
+    // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
+    await expect
+      .poll(
+        async () => {
+          const st = await session!.client.webviewState();
+          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
 
     const stateDirectory = join(root, "state");
     const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
@@ -481,7 +492,18 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       )
       .toBe(true);
 
-    await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site, github);
+
+    // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
+    await expect
+      .poll(
+        async () => {
+          const st = await session!.client.webviewState();
+          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
 
     // Wait for local Host daemon to link and come online on Relay, and get a bearer for the same GitHub account.
     await session.client.call("computers.refresh");

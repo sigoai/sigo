@@ -9,16 +9,14 @@ use prost::Message;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_host_core::{
     DAEMON_SOCKET_FILE, DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass,
-    DegradedCode, LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, LocalClientError, LocalDaemonClient,
-    LocalOwnerAuth, LogRotationConfig, RuntimeStoreTransaction, RuntimeVersion,
-    STARTUP_HEALTH_FILE, ServiceController, ServiceManagerKind, ServiceRegistration, ServiceState,
-    StartupHealth, SupervisionRegistry, build_daemon_subscriber, daemon_log_path,
-    degraded_code_str, ensure_private_socket_dir, has_remote_updater, inspect_native_socket,
-    installed_runtime_version, is_valid_version_link, load_or_create_local_owner_secret,
-    noop_platform_verifier, read_daemon_log_tail, read_local_owner_info, read_startup_health,
-    record_startup_failure, record_startup_serving, register_remote_updater,
-    resolve_runtime_store_web_assets_in, resolve_socket_endpoint, stage_bundled_release,
-    startup_retry_delay_ms_with_bounds,
+    DegradedCode, LocalClientError, LocalDaemonClient, LogRotationConfig, RuntimeStoreTransaction,
+    RuntimeVersion, STARTUP_HEALTH_FILE, ServiceController, ServiceManagerKind,
+    ServiceRegistration, ServiceState, StartupHealth, SupervisionRegistry, build_daemon_subscriber,
+    daemon_log_path, degraded_code_str, ensure_private_socket_dir, has_remote_updater,
+    inspect_native_socket, installed_runtime_version, is_valid_version_link,
+    noop_platform_verifier, read_daemon_log_tail, read_startup_health, record_startup_failure,
+    record_startup_serving, register_remote_updater, resolve_socket_endpoint,
+    stage_bundled_release, startup_retry_delay_ms_with_bounds,
 };
 #[cfg(unix)]
 use sigo_platform::service::{FakeServiceManager, ServiceAction};
@@ -121,40 +119,8 @@ fn paths_health_and_supervision_work_through_public_facade() {
 }
 
 #[test]
-fn local_owner_auth_web_assets_and_redacting_logs_work_through_public_facade() {
+fn redacting_logs_work_through_public_facade() {
     let dir = temp_dir("sigo-hc-owner");
-    let secret = load_or_create_local_owner_secret(&dir).unwrap();
-    assert!(dir.join(LOCAL_OWNER_KEY_FILE).is_file());
-
-    let auth = LocalOwnerAuth::new(dir.clone(), secret).unwrap();
-    auth.publish("http://127.0.0.1:41234").unwrap();
-    let info = read_local_owner_info(&dir).unwrap();
-    assert_eq!(info.origin, "http://127.0.0.1:41234");
-
-    let now = 1_760_000_000_000u64;
-    let token = auth.issue_token(now);
-    let session = auth.redeem(token.expose_secret(), now + 500).unwrap();
-    assert!(auth.redeem(token.expose_secret(), now + 501).is_none());
-    let expired = auth.issue_token(now - LOCAL_TOKEN_TTL_MS - 1_000);
-    assert!(auth.redeem(expired.expose_secret(), now).is_none());
-    let cookie = format!("{}={}", auth.cookie_name(), session.expose_secret());
-    assert!(auth.verify_cookie(Some(&cookie)).is_some());
-    auth.close();
-    assert!(read_local_owner_info(&dir).is_none());
-
-    // Web assets resolution ignores legacy layout and resolves canonical runtime store.
-    let runtime_root = dir.join("runtime-store");
-    let version_web = runtime_root.join("versions/1.0.0/web");
-    fs::create_dir_all(&version_web).unwrap();
-    fs::write(version_web.join("index.html"), "<html>ok</html>").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(
-        runtime_root.join("versions/1.0.0"),
-        runtime_root.join("current"),
-    )
-    .unwrap();
-    let resolved = resolve_runtime_store_web_assets_in(&dir, Some(&runtime_root)).unwrap();
-    assert_eq!(resolved, runtime_root.join("current/web"));
 
     // Rotating redacting log writer strips secrets at the sink boundary.
     let subscriber =

@@ -8,7 +8,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop-electron/src/shortcuts.ts#createDesktopShortcutMenu"
+        "component": "apps/desktop/ext/sigo-native/src/shortcuts.rs#ShortcutsController"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -30,7 +30,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop-electron/src/install-host-daemon.ts#installSigoCommand"
+        "component": "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs#ComputerController"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -53,7 +53,7 @@
       "target": {
         "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
       },
-      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#verified updates install silently when idle and announce completion once @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
       "exceptions": [
         {
           "state": {},
@@ -95,7 +95,7 @@
       },
       "status": "implemented",
       "target": {
-        "component": "apps/desktop-electron/src/tray.ts#SigoTray"
+        "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
       },
       "fixture": "manual:verify-desktop",
       "exceptions": [
@@ -361,7 +361,7 @@
       "target": {
         "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
-      "fixture": "e2e:tooling/tests/desktop.spec.ts#desktop discovers local core offline, edits layout and terminal, and restores same program after reopen @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial",
       "exceptions": [
         {
@@ -432,7 +432,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/tabs/Sidebar.tsx#Sidebar"
       },
-      "fixture": "e2e:tooling/tests/desktop-full-screen.spec.ts#macOS full screen aligns the sidebar toggle with Search @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "implemented"
     },
     {
@@ -444,7 +444,7 @@
       "target": {
         "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
       },
-      "fixture": "e2e:tooling/tests/desktop-updates.spec.ts#Desktop update restart hides connection notices through exit and restores the window after a failed install @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
       "status": "partial",
       "exceptions": [
         {
@@ -495,7 +495,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/tabs/TabBar.tsx#TabBar"
       },
-      "fixture": "e2e:tooling/tests/desktop-shortcuts.spec.ts#Desktop new tab and split shortcuts use workbench creation flow @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-shortcuts.spec.ts#DP-107, DP-108, DP-109, DP-110, DP-111: immediate rebind, held-key single New Space, unified creation shortcuts, shared sidebar action, and stale menu target rejection",
       "status": "implemented"
     },
     {
@@ -1195,7 +1195,7 @@
       "target": {
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
-      "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1293,7 +1293,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -1472,7 +1472,7 @@
       "target": {
         "component": "apps/web/src/features/devices/desktop-add-phone.tsx#AddPhoneDialog"
       },
-      "fixture": "e2e:tooling/tests/desktop-add-phone.spec.ts#desktop Add phone: scanning QR signs in and trusts in one step (bypassing approval code), shows connected, and prevents reuse @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-039: native-confirmed Add phone handoff redeems once on phone, blocks reuse, and invalidates on cancel",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1492,7 +1492,7 @@
       "target": {
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
-      "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop Account and devices: account and computers, new device notice, approval with verification code, revoke, local-only toggle, sign out @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1527,7 +1527,7 @@
       "target": {
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
-      "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop Account and devices: account and computers, new device notice, approval with verification code, revoke, local-only toggle, sign out @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1621,7 +1621,7 @@
       "target": {
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
-      "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-palette.spec.ts#DP-104, DP-106: platform shortcut opens palette, Tab drills into Space tabs with Select-tab shortcuts, Esc steps back and restores terminal focus",
       "status": "partial",
       "exceptions": [
         {
@@ -1706,7 +1706,7 @@
       "target": {
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
-      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
     },
     {
@@ -1719,7 +1719,7 @@
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -1774,7 +1774,7 @@
       "target": {
         "component": "apps/web/src/features/settings/desktop-appearance.tsx#DesktopAppearance"
       },
-      "fixture": "e2e:tooling/tests/desktop-appearance.spec.ts#appearance settings switch density to compact and theme to light and persist across reopen @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -1946,7 +1946,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
-      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames from the title and palette without changing the native Electron window @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "implemented"
     },
     {
@@ -1958,7 +1958,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
-      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
     },
     {
@@ -1971,7 +1971,7 @@
       "target": {
         "component": "apps/desktop/src/computer/CoreLostBanner.tsx#CoreLostBanner"
       },
-      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop local core disconnect moves from grace to reconnecting to Retry and clears on recovery @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals",
       "status": "implemented",
       "exceptions": [
         {
@@ -3021,7 +3021,7 @@
       "target": {
         "component": "apps/desktop/src/terminal/search/TerminalSearchBar.tsx#TerminalSearchBar"
       },
-      "fixture": "e2e:tooling/tests/terminal-search.spec.ts#desktop native find shortcut opens search once and restores terminal focus @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-01/02/04/05/07/10/11 & DP-083/084/103: scrollback p95<=8.3ms, selection, search, OSC 8 & OSC 7 file links, Kitty graphics, secure input, accessibility",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -3059,7 +3059,7 @@
       "target": {
         "component": "apps/desktop/src/terminal/search/TerminalSearchBar.tsx#TerminalSearchBar"
       },
-      "fixture": "e2e:tooling/tests/terminal-search.spec.ts#desktop native find shortcut opens search once and restores terminal focus @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-01/02/04/05/07/10/11 & DP-083/084/103: scrollback p95<=8.3ms, selection, search, OSC 8 & OSC 7 file links, Kitty graphics, secure input, accessibility",
       "status": "partial",
       "legacyDeviations": [
         {
@@ -3192,7 +3192,7 @@
       "state": {},
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop-electron/src/tray.ts#SigoTray"
+        "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
       },
       "fixture": "manual:verify-desktop",
       "status": "implemented"
@@ -3294,7 +3294,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Desktop: the close keys, one undo key, and a history that survives a restart @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
     },
     {
@@ -3306,7 +3306,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: says what is missing from a reopened tab, and where a pane without its old place went",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial",
       "exceptions": [
         {
@@ -3327,7 +3327,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: a program that ended is not brought back, and the next undo reopens the close before it",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial",
       "exceptions": [
         {
@@ -3357,7 +3357,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#drops a Desktop file into the local terminal as an absolute path without Enter",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -3376,7 +3376,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "fixture": "e2e:tooling/tests/terminal-file-drop.spec.ts#blocks Desktop file drops while Observing and after a takeover during the drag",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -3395,7 +3395,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#uploads a Web file to a Remote machine and inserts the landed path without Enter",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -3414,7 +3414,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "fixture": "e2e:tooling/tests/terminal-file-upload.spec.ts#rejects unsupported items and inserts the landed paths together in drop order",
+      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "implemented",
       "legacyDeviations": [
         {
@@ -4818,7 +4818,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -5048,7 +5048,7 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -5073,7 +5073,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5087,7 +5087,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5101,7 +5101,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -5131,7 +5131,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5145,7 +5145,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5159,7 +5159,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5173,7 +5173,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5187,7 +5187,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5201,7 +5201,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers an offline sub-task in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5239,7 +5239,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5470,7 +5470,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-activity-event-row.tsx#ActivityEventRow"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-attribution.spec.ts#shows Task Activity attribution and groups label changes in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5537,7 +5537,7 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -5561,7 +5561,7 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskList",
@@ -5663,7 +5663,7 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -5697,7 +5697,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5860,7 +5860,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -5893,7 +5893,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5956,7 +5956,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -5971,7 +5971,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-label-grouping.spec.ts#groups Tasks by label and moves Kanban cards in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6087,7 +6087,7 @@
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskNewTask",
@@ -6209,7 +6209,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6257,7 +6257,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6388,7 +6388,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-settings.spec.ts#manages Task labels in Workspace settings in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6421,7 +6421,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6445,7 +6445,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6470,7 +6470,7 @@
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -6493,7 +6493,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
@@ -6945,7 +6945,7 @@
         "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceTabsPill"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -7067,7 +7067,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -7080,7 +7080,7 @@
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "LabelPicker",
@@ -7091,7 +7091,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -7141,7 +7141,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -7154,7 +7154,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -7168,7 +7168,7 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
       },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -7183,7 +7183,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-tasks-slot.tsx#ProjectTasksSlot"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -7197,7 +7197,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-documents-slot.tsx#ProjectDocumentsSlot"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -7211,7 +7211,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -7225,7 +7225,7 @@
         "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskNewProject",
@@ -7238,7 +7238,7 @@
         "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskProjectList",
@@ -7715,7 +7715,7 @@
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-signed-out-account.spec.ts#desktop signed-out sidebar and Account phases: signedOut, signingIn, failed, and post-sign-in stay on Account page @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
     },
     {
       "board": "DeskDevices",
@@ -7727,7 +7727,7 @@
       "target": {
         "component": "apps/web/src/features/computers/remove-computer.tsx#RemoveComputerDialog"
       },
-      "fixture": "e2e:tooling/tests/desktop-devices.spec.ts#desktop My computers: removes an offline computer after confirming; online and This computer rows offer no Remove @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented"
     },
     {
@@ -7754,7 +7754,7 @@
       "target": {
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
-      "fixture": "e2e:tooling/tests/desktop-self-host.spec.ts#desktop self-hosted server switch: invalid address errors, valid switch with sign-in and persistence, and back to official @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-agent-self-host.spec.ts#DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official",
       "status": "implemented"
     },
     {
@@ -7769,7 +7769,7 @@
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-signed-out-account.spec.ts#desktop signed-out sidebar and Account phases: signedOut, signingIn, failed, and post-sign-in stay on Account page @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
     },
     {
       "platform": "desktop",
@@ -7782,7 +7782,7 @@
         "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-signed-out-account.spec.ts#desktop signed-out sidebar and Account phases: signedOut, signingIn, failed, and post-sign-in stay on Account page @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
     },
     {
       "platform": "desktop",
@@ -7794,7 +7794,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop first launch with core and no terminals opens workbench directly without auto-creating a terminal @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals"
     },
     {
       "platform": "desktop",
@@ -7806,7 +7806,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-core-lost.spec.ts#desktop first launch without core shows herdr-core not found with usable sidebar and Settings @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals"
     },
     {
       "board": "DeskFiles",
@@ -8000,7 +8000,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#opens an oversized helper at actual size and fits only on demand"
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
     },
     {
       "board": "TerminalPeek",
@@ -8012,7 +8012,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workbench @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
           "what": "The size notice shows the measured PTY dimensions.",
@@ -8031,7 +8031,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron Peek observes, sends controlled Escape, and pins to the workbench @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
           "what": "The former Observing strip retains its height and takes the terminal background.",
@@ -8050,7 +8050,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron keeps the last styled frame when an open Peek finishes (dark) @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
           "what": "A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.",
@@ -8069,7 +8069,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron shows the Peek header before the first terminal frame (dark) @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
           "what": "The loading presentation reserves the same status-strip height as the live view.",
@@ -8088,7 +8088,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#Electron browses an expanded branch with a nested helper (dark) @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
     },
     {
       "board": "TerminalPeek",
@@ -8099,7 +8099,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "implemented"
     },
     {
@@ -9130,7 +9130,7 @@
         "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
     },
     {
       "board": "DeskExplainerDiscussion",
@@ -9154,7 +9154,7 @@
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
       "exceptions": [
         {
           "state": {
@@ -9242,7 +9242,7 @@
         "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-workspace-copy.spec.ts#opens the retained Workspace Explainer through the Desktop proxy @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -9266,7 +9266,7 @@
         "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
       "exceptions": [
         {
           "state": {
@@ -9358,7 +9358,7 @@
         "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
       "exceptions": [
         {
           "state": {
@@ -9388,7 +9388,7 @@
         "component": "apps/desktop/src/web-surface/ExplainerPeek.tsx#ExplainerPeek"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-ready.spec.ts#opens and pins a ready Explainer without disturbing the Desktop PTY @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
     },
     {
       "board": "DeskExplainerEntry",
@@ -9446,7 +9446,7 @@
         "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop"
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity"
     },
     {
       "board": "DeskExplainerShare",
@@ -9470,7 +9470,7 @@
         "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicReview"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#approves a reviewed version through the Desktop Account proxy @desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-131..134 + DP-138 + DP-146 + DP-158: Explainer Peek over real PTY, bridge isolation, TipTap keys, IME, focus/caret, and tab-switch continuity",
       "exceptions": [
         {
           "state": {
@@ -9725,7 +9725,7 @@
         "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "exceptions": [
         {
           "state": {
@@ -9749,7 +9749,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {
@@ -9764,7 +9764,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskDetail",
@@ -9778,7 +9778,7 @@
         "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "LabelPicker",
@@ -9790,7 +9790,7 @@
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "LabelPicker",
@@ -9801,7 +9801,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once in Electron @desktop",
+      "fixture": "manual:verify-desktop",
       "status": "partial"
     },
     {

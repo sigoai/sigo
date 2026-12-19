@@ -117,8 +117,8 @@ function shareableWebOriginForService(serviceOrigin: string | undefined): string
 
 /**
  * Builds a canonical `?workspaces=<id>&task=<KEY-N>` share URL while preserving `?service=...`.
- * On Desktop (`sigo-local://workbench/...`), rewrites the base to the shareable Web origin so copied
- * links open cleanly in browsers and on teammates' machines instead of leaking `sigo-local://`.
+ * On Desktop (`sigo-app://web/...`), rewrites the base to the shareable Web origin so copied
+ * links open cleanly in browsers and on teammates' machines instead of leaking `sigo-app://`.
  */
 export function buildTaskShareUrl(
   currentHref: string,

@@ -14,7 +14,6 @@ import {
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
-import { signInLocalOwner } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Environment on the Account fixture: local API and Relay Workers + real Host daemon linked to the Account via `sigo login`.
@@ -51,11 +50,6 @@ export interface LinkedEnvironment {
   remoteHref: string;
   /** Sign the page in as the Account owner (call before opening remoteHref). */
   signIn(page: Page): Promise<void>;
-  /**
-   * Sign the page in as the local owner on the same Host daemon's local workbench (ADR-0014), returning the local workbench URL
-   * `<localListener>/computers/<environmentId>`. Used when both a local page and a Relay Trusted device are present.
-   */
-  signInLocal(page: Page): Promise<string>;
   /** Node-side device: ask Relay for a grant and redeem it inside the tunnel, returning an AccessSession. */
   trust(
     device: TestDevice,
@@ -188,12 +182,6 @@ export async function startLinkedEnvironment(
       async signIn(page) {
         await seedTerminalKeyboardCalibration(page, site.webOrigin);
         await signInAs(page, site.service, owner.sessionToken);
-      },
-      async signInLocal(page) {
-        const origin = await hostDaemon.origin;
-        await seedTerminalKeyboardCalibration(page, origin);
-        await signInLocalOwner(page.context(), join(root, "state"), origin);
-        return new URL(`/computers/${target.environmentId}`, origin).href;
       },
       async trust(device, label) {
         const response = await site.service.fetch(

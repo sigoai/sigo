@@ -1,236 +1,17 @@
-import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
 import {
   decodeProtoEnvironmentStreamEvent,
   streamProtoEnvironment,
 } from "../../../contexts/environment/src/client/proto-hello.ts";
 import { applyEnvironmentStreamEvent } from "../../../contexts/environment/src/contract.ts";
 import {
-  LOCAL_CHANNEL_FRAME_BYTES,
-  LOCAL_CHANNEL_PATH,
-  LOCAL_CHANNEL_PROTOCOL,
-} from "../../../contexts/relay/src/contract.ts";
-import {
   EnvironmentStreamService,
-  WorkbenchService,
-  type DiagnosticsResponse,
-  type GetCatalogResponse,
-  type StatusResponse,
   createDaemonRpcClient,
-  EnvironmentService,
   isDaemonRpcError,
   StatusCode,
-  type DaemonRpcClient,
-  type HelloResponse,
-  type RpcCallOptions,
 } from "../../../packages/daemon-protocol/src/index.ts";
-import {
-  openLocalSession,
-  type Carrier,
-  type Session,
-} from "../../../packages/secure-channel/src/index.ts";
-import {
-  connectProtoLocalDaemon,
-  DEFAULT_PROTO_PROTOCOL_VERSIONS,
-  type ProtoHelloOptions,
-} from "./local-client.ts";
+import type { Session } from "../../../packages/secure-channel/src/index.ts";
+import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
-
-type FrameListener = Parameters<Carrier["onMessage"]>[0];
-type CloseListener = Parameters<Carrier["onClose"]>[0];
-
-interface NodeWebSocketInit {
-  readonly protocols?: string[];
-  readonly headers?: Record<string, string>;
-}
-
-/**
- * Redeem a real Local owner cookie from the Rust loopback gateway (`POST /api/local/session`)
- * using the published `local-credential.json` in `stateDirectory`.
- */
-export async function redeemProtoLocalOwnerCookie(
-  stateDirectory: string,
-  origin: string,
-): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) {
-    throw new Error(`Missing local credential in ${stateDirectory}.`);
-  }
-  const token = issueLocalOwnerToken(credential);
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
-  });
-  if (redeemed.status !== 200) {
-    throw new Error(`Local owner token redemption failed: ${redeemed.status}`);
-  }
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) {
-    throw new Error("Local owner token redemption returned no Set-Cookie header.");
-  }
-  return cookie;
-}
-
-/**
- * Node-side loopback WebSocket `Carrier` targeting `/api/channel/local` with `Origin` and `Cookie`
- * headers, compatible with `@sigo/secure-channel` `openLocalSession`.
- */
-export function createNodeLoopbackChannelCarrier(
-  origin: string | URL,
-  cookie: string,
-  signal?: AbortSignal,
-): Carrier {
-  const originUrl = typeof origin === "string" ? new URL(origin) : origin;
-  const wsUrl = new URL(LOCAL_CHANNEL_PATH, originUrl);
-  wsUrl.protocol = originUrl.protocol === "https:" ? "wss:" : "ws:";
-
-  const WebSocketCtor = WebSocket as unknown as new (
-    url: URL,
-    init: NodeWebSocketInit,
-  ) => WebSocket;
-  const socket = new WebSocketCtor(wsUrl, {
-    protocols: [LOCAL_CHANNEL_PROTOCOL],
-    headers: { Cookie: cookie, Origin: originUrl.origin },
-  });
-  socket.binaryType = "arraybuffer";
-
-  const messages = new Set<FrameListener>();
-  const closures = new Set<CloseListener>();
-  let failure: Error | undefined;
-
-  function close(reason?: unknown) {
-    if (failure) return;
-    failure = reason instanceof Error ? reason : new Error("Loopback channel closed.");
-    signal?.removeEventListener("abort", onAbort);
-    for (const listener of closures) listener(failure);
-    closures.clear();
-    messages.clear();
-    try {
-      socket.close();
-    } catch {
-      // Socket already closing or closed.
-    }
-  }
-
-  function onAbort() {
-    close(signal?.reason ?? new Error("Loopback channel aborted."));
-  }
-
-  const ready = new Promise<void>((resolve, reject) => {
-    socket.addEventListener("open", () => resolve(), { once: true });
-    socket.addEventListener("error", () => reject(new Error("Loopback WebSocket error.")), {
-      once: true,
-    });
-    socket.addEventListener("close", () => reject(new Error("Loopback channel closed.")), {
-      once: true,
-    });
-  });
-  void ready.catch(() => {});
-
-  if (signal) {
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  }
-
-  socket.addEventListener("message", ({ data }: { data: unknown }) => {
-    if (failure) return;
-    if (!(data instanceof ArrayBuffer) || data.byteLength === 0) {
-      close(new Error("Invalid loopback WebSocket frame."));
-      return;
-    }
-    const frame = new Uint8Array(data);
-    for (const listener of messages) listener(frame);
-  });
-  socket.addEventListener("close", () => close(), { once: true });
-
-  return {
-    maxFrameSize: LOCAL_CHANNEL_FRAME_BYTES,
-    async open() {
-      if (failure) throw failure;
-      await ready;
-      if (failure) throw failure;
-    },
-    async writable() {
-      if (failure) throw failure;
-      await ready;
-      if (failure) throw failure;
-    },
-    async send(bytes) {
-      if (bytes.length === 0 || bytes.length > LOCAL_CHANNEL_FRAME_BYTES) {
-        throw new Error("Invalid loopback channel frame length.");
-      }
-      await ready;
-      if (failure) throw failure;
-      socket.send(bytes);
-    },
-    close,
-    onClose(listener) {
-      if (failure) listener(failure);
-      else closures.add(listener);
-      return () => closures.delete(listener);
-    },
-    onMessage(listener) {
-      messages.add(listener);
-      return () => messages.delete(listener);
-    },
-  };
-}
-
-export interface ProtoLoopbackDaemonClient {
-  readonly session: Session;
-  readonly rpc: DaemonRpcClient;
-  hello(options?: ProtoHelloOptions): Promise<HelloResponse>;
-  status(options?: RpcCallOptions): Promise<StatusResponse>;
-  diagnostics(options?: RpcCallOptions): Promise<DiagnosticsResponse>;
-  listCatalog(options?: RpcCallOptions): Promise<GetCatalogResponse>;
-  streamEnvironment(signal: AbortSignal): ReturnType<typeof streamProtoEnvironment>;
-  close(): void;
-}
-
-/**
- * Connect to the Rust loopback WebSocket mux gateway (`/api/channel/local`) as an authenticated
- * Local owner using `cookie`.
- */
-export async function connectProtoLoopbackDaemon(
-  origin: string | URL,
-  cookie: string,
-  signal?: AbortSignal,
-): Promise<ProtoLoopbackDaemonClient> {
-  const carrier = createNodeLoopbackChannelCarrier(origin, cookie, signal);
-  const session = await openLocalSession(carrier, "initiator");
-  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-  return {
-    session,
-    rpc,
-    hello(options = {}) {
-      return rpc.unary(
-        EnvironmentService.method.hello,
-        {
-          protocolVersions: [...(options.protocolVersions ?? DEFAULT_PROTO_PROTOCOL_VERSIONS)],
-          appVersion: options.appVersion ?? "0.0.0-test",
-          features: [...(options.features ?? [])],
-        },
-        options.callOptions,
-      );
-    },
-    status(options) {
-      return rpc.unary(EnvironmentService.method.status, {}, options);
-    },
-    diagnostics(options) {
-      return rpc.unary(EnvironmentService.method.diagnostics, {}, options);
-    },
-    listCatalog(options) {
-      return rpc.unary(WorkbenchService.method.getCatalog, {}, options);
-    },
-    streamEnvironment(streamSignal) {
-      return streamProtoEnvironment(session, streamSignal);
-    },
-    close() {
-      rpc.dispose();
-      session.close();
-    },
-  };
-}
 
 /**
  * Open a Web `Response` streaming NDJSON `EnvironmentStreamEvent` lines (or `TopicFrame` lines
@@ -367,19 +148,9 @@ export async function streamProtoEnvironmentAsNdjsonResponse(
 }
 
 /**
- * Register SIGO-830 Local owner session and loopback Environment stream routes onto the shared
- * proto test-helper registry (see `docs/agents/proto-test-helpers.md`).
+ * Register Local owner Environment stream route over the Rust Host daemon Unix socket.
  */
 export function registerProtoLocalOwnerRoutes(registry: ProtoBackendRegistry): void {
-  registry.registerLocalOwnerRoute("/api/local/session", async (context, body) => {
-    return fetch(new URL("/api/local/session", context.origin), {
-      method: "POST",
-      headers: { Origin: context.origin, "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-      ...(context.signal && { signal: context.signal }),
-    });
-  });
-
   registry.registerLocalOwnerRoute("/api/environment/stream", async (context, body) => {
     const client = await connectProtoLocalDaemon(context.stateDirectory);
     return streamProtoEnvironmentAsNdjsonResponse(
@@ -390,3 +161,5 @@ export function registerProtoLocalOwnerRoutes(registry: ProtoBackendRegistry): v
     );
   });
 }
+
+export { streamProtoEnvironment };

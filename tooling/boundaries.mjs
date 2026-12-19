@@ -264,26 +264,11 @@ export function checkBoundary(root, file, specifier) {
   if (source.tier === "apps" && source.name === "desktop" && !nshDesktopAllowedPackages.has(name)) {
     return "NSH Desktop TSX shell may only import @sigo/{keymap,commands,design-tokens} among workspace packages (ADR-0087 section 10).";
   }
-  // One Environment service per computer (ADR-0014, ADR-0072): the Electron desktop process holds no Environment state; the Environment service runs only in the Rust Host daemon.
-  if (
-    source.tier === "apps" &&
-    source.name === "desktop-electron" &&
-    environmentServices.has(specifier)
-  ) {
-    return "The desktop main process is a Host daemon client; environment services live in the Host daemon.";
-  }
-  if (
-    source.tier === "apps" &&
-    source.name === "desktop-electron" &&
-    deviceClients.has(specifier)
-  ) {
-    return "The desktop renderer opens other computers with the web relay client; the main process holds no device key or relay connection.";
-  }
   return null;
 }
 
 const clientApps = new Set(["web", "mobile"]);
-const serverApps = new Set(["desktop-electron", "server", "relay", "self-host", "turbo-cache"]);
+const serverApps = new Set(["server", "relay", "self-host", "turbo-cache"]);
 const nshDesktopAllowedPackages = new Set(["keymap", "commands", "design-tokens"]);
 const reactLibraries =
   /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core|react-db))(?:\/|$)/;
@@ -334,27 +319,6 @@ const botFoundationRank = new Map([
   ["bot-tooling", 2],
   ["pi-brain-adapter", 3],
 ]);
-
-/** Environment server entrypoints: Desktop is a pure client of the Rust Host daemon and may not import them. */
-const environmentServices = new Set([
-  "@sigo/environment/server",
-  "@sigo/terminals/server",
-  "@sigo/notifications/server",
-  "@sigo/layout/server",
-  "@sigo/files/server",
-  "@sigo/bots/server",
-  "@sigo/skills/server",
-  "@sigo/routines/server",
-  "@sigo/connectors/server",
-  "@sigo/model-access/server",
-  "@sigo/pi-brain-adapter",
-]);
-
-/**
- * Device-side Access and Relay clients: in desktop, these live only in the renderer process (reusing Web's Relay client, SIGO-167);
- * the main process holds no device key and opens no Relay connection.
- */
-const deviceClients = new Set(["@sigo/relay/client", "@sigo/access/client"]);
 
 export const boundaryRule = {
   meta: { schema: [], messages: { boundary: "{{reason}}" } },

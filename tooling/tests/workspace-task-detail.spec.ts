@@ -810,11 +810,3 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
   test.setTimeout(150_000);
   await verifyInlineSubTasks(browser, "web");
 });
-
-test("creates sub-tasks continuously and navigates between siblings in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
-  test.setTimeout(150_000);
-  await verifyInlineSubTasks(browser, "desktop");
-});

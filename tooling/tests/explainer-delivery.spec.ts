@@ -35,7 +35,7 @@ import {
 import { coreRpc } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
 
 test("a real isolated Host delivers signed work once and records explicit answers and revisions", async () => {
@@ -176,9 +176,7 @@ command("explainer", "answer", "--stdin", stdin=b"Only this explicit fixture ans
           no_parent: true,
         });
         expect(launch?.error).toBeUndefined();
-        const localOrigin = await fixture.destinationOrigin();
-        const cookie = await redeemProtoLocalOwnerCookie(stateDir, localOrigin);
-        const owner = await connectProtoLoopbackDaemon(localOrigin, cookie);
+        const owner = await connectProtoLocalDaemon(stateDir);
         try {
           const methods = ExplainerPublicationService.method;
           let pending = "";
@@ -490,9 +488,7 @@ subprocess.run([
       });
       expect(launch?.error).toBeUndefined();
 
-      const sourceDaemonOrigin = await fixture.sourceDaemonOrigin();
-      const sourceCookie = await redeemProtoLocalOwnerCookie(sourceStateDir, sourceDaemonOrigin);
-      const sourceOwner = await connectProtoLoopbackDaemon(sourceDaemonOrigin, sourceCookie);
+      const sourceOwner = await connectProtoLocalDaemon(sourceStateDir);
       try {
         const methods = ExplainerPublicationService.method;
         let pending = "";

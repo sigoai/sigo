@@ -27,7 +27,7 @@ describe("Files filter projection & client search", () => {
         matches: [[12, 16]],
       },
       {
-        path: "packages/terminal-view/src/pane-viewport.ts",
+        path: "packages/terminal-vt/src/flow.ts",
         kind: "file",
         matches: [[27, 31]],
       },
@@ -37,7 +37,7 @@ describe("Files filter projection & client search", () => {
     expect(tree.map((node) => `${node.kind}:${node.name}`)).toEqual([
       "dir:apps/web/src",
       "dir:docs/design",
-      "dir:packages/terminal-view/src",
+      "dir:packages/terminal-vt/src",
     ]);
 
     const appsDir = tree[0];

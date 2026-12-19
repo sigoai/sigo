@@ -171,9 +171,3 @@ test("manages Task labels in Workspace settings", async ({ browser }) => {
   test.setTimeout(90_000);
   await verifyLabelSettings(browser, "web");
 });
-
-test("manages Task labels in Workspace settings in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await verifyLabelSettings(browser, "desktop");
-});

@@ -1,8 +1,7 @@
-//! Integration tests for `/api/channel/local`, Relay v2 Noise NK + mux termination,
+//! Integration tests for Relay v2 Noise NK + mux termination,
 //! certified channel-key refresh, fast wake/network-change reconnect (p95 <= 1.5 s),
 //! and remote Account unlink detection against real local Miniflare Workers.
 //!
-//! Default `cargo test` runs the self-contained local channel test.
 //! Run the real Miniflare Service + Relay test + benchmark with:
 //! `cargo test --locked -p sigo-daemon --test integration relay_channel_and_reconnect:: -- --ignored --nocapture`
 
@@ -14,20 +13,13 @@ use std::time::{Duration, Instant};
 use crate::core_probe::CoreConfig;
 use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
 use crate::relay_link::read_environment_snapshot;
-use crate::relay_responder::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
-    load_or_rotate_channel_keys, relay_data_channel_to_carrier,
-};
+use crate::relay_responder::{load_or_rotate_channel_keys, relay_data_channel_to_carrier};
 use serde::Deserialize;
-use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_channel::session::{MuxSession, SessionOptions};
 use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
-use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, RelayHealthState,
@@ -41,10 +33,8 @@ use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
-use tokio::sync::mpsc;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -56,300 +46,6 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
     ));
     ensure_private_socket_dir(&dir).unwrap();
     dir
-}
-
-/// Minimal RFC 6455 client frame helper (masked client->server, unmasked server->client)
-/// for testing `/api/channel/local` without extra test dependencies.
-fn encode_masked_ws_binary(payload: &[u8]) -> Vec<u8> {
-    let mask = [0x12u8, 0x34, 0x56, 0x78];
-    let mut out = Vec::with_capacity(payload.len() + 14);
-    out.push(0x82); // FIN + binary
-    if payload.len() < 126 {
-        out.push(0x80 | (payload.len() as u8));
-    } else if payload.len() <= u16::MAX as usize {
-        out.push(0x80 | 126);
-        out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-    } else {
-        out.push(0x80 | 127);
-        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
-    }
-    out.extend_from_slice(&mask);
-    for (i, &b) in payload.iter().enumerate() {
-        out.push(b ^ mask[i % 4]);
-    }
-    out
-}
-
-fn client_local_ws_carrier(stream: TcpStream) -> CarrierParts {
-    let (mut reader, mut writer) = stream.into_split();
-    let closer = CarrierCloser::new();
-    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(32);
-    let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(32);
-
-    let w_closer = closer.clone();
-    tokio::spawn(async move {
-        while let Some(frame) = out_rx.recv().await {
-            if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
-                w_closer.close("client ws write failed");
-                break;
-            }
-        }
-    });
-
-    let r_closer = closer.clone();
-    tokio::spawn(async move {
-        loop {
-            let mut hdr = [0u8; 2];
-            if reader.read_exact(&mut hdr).await.is_err() {
-                r_closer.close("client ws closed");
-                break;
-            }
-            let opcode = hdr[0] & 0x0f;
-            let len_code = hdr[1] & 0x7f;
-            let payload_len = match len_code {
-                0..=125 => usize::from(len_code),
-                126 => {
-                    let mut ext = [0u8; 2];
-                    if reader.read_exact(&mut ext).await.is_err() {
-                        break;
-                    }
-                    usize::from(u16::from_be_bytes(ext))
-                }
-                _ => {
-                    let mut ext = [0u8; 8];
-                    if reader.read_exact(&mut ext).await.is_err() {
-                        break;
-                    }
-                    u64::from_be_bytes(ext) as usize
-                }
-            };
-            let mut payload = vec![0u8; payload_len];
-            if reader.read_exact(&mut payload).await.is_err() {
-                break;
-            }
-            match opcode {
-                0x2 => {
-                    if in_tx.send(payload).await.is_err() {
-                        break;
-                    }
-                }
-                0x8 => {
-                    r_closer.close("server closed");
-                    break;
-                }
-                _ => {}
-            }
-        }
-    });
-
-    struct ClientWsSender {
-        tx: mpsc::Sender<Vec<u8>>,
-    }
-    impl CarrierSender for ClientWsSender {
-        fn max_frame_size(&self) -> usize {
-            LOCAL_CHANNEL_FRAME_BYTES
-        }
-        fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
-            Box::pin(async move {
-                let encoded = encode_masked_ws_binary(&frame);
-                self.tx
-                    .send(encoded)
-                    .await
-                    .map_err(|_| MuxError::SessionClosed("ws closed".to_owned()))
-            })
-        }
-    }
-    struct ClientWsReceiver {
-        rx: mpsc::Receiver<Vec<u8>>,
-        closer: CarrierCloser,
-    }
-    impl CarrierReceiver for ClientWsReceiver {
-        fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
-            Box::pin(async move {
-                tokio::select! {
-                    maybe = self.rx.recv() => maybe.ok_or_else(|| MuxError::SessionClosed("ws closed".to_owned())),
-                    reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
-                }
-            })
-        }
-    }
-    CarrierParts::new(
-        LOCAL_CHANNEL_FRAME_BYTES,
-        Box::new(ClientWsSender { tx: out_tx }),
-        Box::new(ClientWsReceiver {
-            rx: in_rx,
-            closer: closer.clone(),
-        }),
-        closer,
-    )
-    .unwrap()
-}
-
-#[tokio::test]
-async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_origin() {
-    let state = temp_state_dir("sigo-local-chan");
-    let daemon = match start_daemon(DaemonOptions {
-        state_dir: state.clone(),
-        app_version: "0.1.0".to_owned(),
-        host: "cli".to_owned(),
-        port: 0,
-        managed: true,
-        core_config: CoreConfig {
-            source: CoreSourceKind::Explicit,
-            sockets: vec![state.join("missing.sock")],
-        },
-        handoff_path: None,
-        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
-        replica_credential_reader: None,
-    })
-    .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        _ => panic!("expected daemon to start"),
-    };
-
-    let owner = read_local_owner_info(&state).expect("local owner info");
-    let host_port = owner.origin.strip_prefix("http://").unwrap().to_owned();
-
-    // 1. Missing Local owner cookie returns 403.
-    {
-        let mut s = TcpStream::connect(&host_port).await.unwrap();
-        let req = format!(
-            "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
-             Host: {host_port}\r\n\
-             Origin: {}\r\n\
-             Upgrade: websocket\r\n\
-             Connection: Upgrade\r\n\
-             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-             Sec-WebSocket-Version: 13\r\n\
-             Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n",
-            owner.origin
-        );
-        s.write_all(req.as_bytes()).await.unwrap();
-        let mut resp = [0u8; 512];
-        let n = s.read(&mut resp).await.unwrap();
-        assert!(String::from_utf8_lossy(&resp[..n]).starts_with("HTTP/1.1 403"));
-    }
-
-    // Redeem a single-use Local owner token via POST /api/local/session for the HttpOnly cookie.
-    let session_cookie = {
-        let token =
-            issue_local_owner_token(owner.secret.expose_secret(), crate::clock::now_ms_u64());
-        let body = format!(r#"{{"token":"{}"}}"#, token.expose_secret());
-        let mut s = TcpStream::connect(&host_port).await.unwrap();
-        let req = format!(
-            "POST /api/local/session HTTP/1.1\r\n\
-             Host: {host_port}\r\n\
-             Origin: {}\r\n\
-             Content-Type: application/json\r\n\
-             Content-Length: {}\r\n\
-             Connection: close\r\n\r\n\
-             {body}",
-            owner.origin,
-            body.len()
-        );
-        s.write_all(req.as_bytes()).await.unwrap();
-        let mut raw = Vec::new();
-        s.read_to_end(&mut raw).await.unwrap();
-        let text = String::from_utf8_lossy(&raw);
-        assert!(
-            text.starts_with("HTTP/1.1 200"),
-            "expected 200 from /api/local/session, got: {text}"
-        );
-        text.lines()
-            .find_map(|line| {
-                let (k, v) = line.split_once(':')?;
-                k.eq_ignore_ascii_case("set-cookie")
-                    .then(|| v.trim().split(';').next().unwrap_or("").to_owned())
-            })
-            .expect("Set-Cookie header from /api/local/session")
-    };
-
-    // 2. Evil Origin returns 403 even with a valid Local owner cookie.
-    {
-        let mut s = TcpStream::connect(&host_port).await.unwrap();
-        let req = format!(
-            "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
-             Host: {host_port}\r\n\
-             Origin: https://evil.example\r\n\
-             Cookie: {session_cookie}\r\n\
-             Upgrade: websocket\r\n\
-             Connection: Upgrade\r\n\
-             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-             Sec-WebSocket-Version: 13\r\n\
-             Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
-        );
-        s.write_all(req.as_bytes()).await.unwrap();
-        let mut resp = [0u8; 512];
-        let n = s.read(&mut resp).await.unwrap();
-        assert!(String::from_utf8_lossy(&resp[..n]).starts_with("HTTP/1.1 403"));
-    }
-
-    // 3. Valid Local owner WebSocket upgrade succeeds and serves `Ping`, `Hello`, and `Status`.
-    let mut s = TcpStream::connect(&host_port).await.unwrap();
-    let req = format!(
-        "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
-         Host: {host_port}\r\n\
-         Origin: {}\r\n\
-         Cookie: {session_cookie}\r\n\
-         Upgrade: websocket\r\n\
-         Connection: Upgrade\r\n\
-         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-         Sec-WebSocket-Version: 13\r\n\
-         Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n",
-        owner.origin
-    );
-    s.write_all(req.as_bytes()).await.unwrap();
-    let mut resp = [0u8; 512];
-    let n = s.read(&mut resp).await.unwrap();
-    let header_text = String::from_utf8_lossy(&resp[..n]);
-    assert!(
-        header_text.starts_with("HTTP/1.1 101"),
-        "expected 101, got: {header_text}"
-    );
-    assert!(header_text.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
-
-    let carrier = client_local_ws_carrier(s);
-    let session =
-        MuxSession::open_local(carrier, SessionRole::Initiator, SessionOptions::default());
-
-    let rpc = RpcClient::new(session.clone());
-    let _ping: PingResponse = rpc
-        .unary(
-            environment_service::methods::PING,
-            &PingRequest {},
-            Default::default(),
-        )
-        .await
-        .unwrap();
-
-    let hello: HelloResponse = rpc
-        .unary(
-            environment_service::methods::HELLO,
-            &HelloRequest {
-                protocol_versions: vec![1],
-                app_version: "0.1.0".to_owned(),
-                features: vec!["diagnostics".to_owned()],
-            },
-            Default::default(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(hello.protocol_version, 1);
-
-    let status: StatusResponse = rpc
-        .unary(
-            environment_service::methods::STATUS,
-            &StatusRequest {},
-            Default::default(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(status.link_state, "not_linked");
-
-    session.close("done");
-    daemon.stop().await;
-    let _ = fs::remove_dir_all(&state);
 }
 
 #[derive(Debug, Deserialize)]
@@ -494,7 +190,6 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
-        port: 0,
         managed: true,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,

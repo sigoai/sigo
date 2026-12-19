@@ -12,7 +12,7 @@ import {
 } from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { runHostDaemon, startSigoCapture } from "./host-daemon-fixture.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 
@@ -36,7 +36,7 @@ test("publishes from the CLI into the open private list and follows the returned
   };
   const daemon = runHostDaemon(env, 15_000);
   try {
-    const localOrigin = await daemon.origin;
+    await daemon.origin;
     const owner = await createTestAccount(await site.service.d1());
     const ownerHeaders = { Authorization: `Bearer ${owner.sessionToken}` };
     const issued = await site.service.fetch("/api/auth/personal-access-token/create", {
@@ -80,8 +80,7 @@ test("publishes from the CLI into the open private list and follows the returned
       status: "waiting_for_owner",
     });
 
-    const cookie = await redeemProtoLocalOwnerCookie(state, localOrigin);
-    const localOwner = await connectProtoLoopbackDaemon(localOrigin, cookie);
+    const localOwner = await connectProtoLocalDaemon(state);
     try {
       const publication = ExplainerPublicationService.method;
       const consent = (await localOwner.rpc.unary(publication.getPublicationConsent, {})).pending;

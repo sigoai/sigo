@@ -41,22 +41,17 @@ const CORE_PACKAGES = [
   "@sigo/environment",
   "@sigo/terminals",
   "@sigo/relay",
-  "@sigo/terminal-renderer",
-  "@sigo/terminal-view",
   "@sigo/terminal-vt",
 ];
 
 // Desktop embeds Web assets and talks to the Rust Host daemon over its local Unix socket.
 const DESKTOP_INPUTS = [
-  /^apps\/desktop(?:-electron)?\//,
+  /^apps\/desktop\//,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
-  /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
-  /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
-  /^contexts\/access\/src\/infrastructure\/local-owner\./,
+  /^apps\/web\/src\/features\/(?:desktop-host\/|settings\/clipboard-settings\.)/,
   /^contexts\/environment\/src\/(?:contract\.|environment-stream-contract\.|server\.|infrastructure\/(?:core-|local-core-))/,
   /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|records\/)/,
-  /^packages\/(?:commands|daemon-protocol|keymap)\//,
-  /^packages\/terminal-view\/src\/(?:input\/|pointer\/(?:context-menu|controller)\.|view(?:-api|-input)?\.)/,
+  /^packages\/(?:commands|daemon-protocol|desktop-bridge|keymap)\//,
   /^tooling\/test-fixtures\//,
 ];
 
@@ -66,7 +61,6 @@ const CHECKS = {
   types: { prerequisites: [] },
   rust: {
     prerequisites: ["rustfmt", "clippy"],
-    packages: ["@sigo/terminal-renderer"],
     anyCrate: true,
     matches: (file) => isRustInput(file),
   },
@@ -76,13 +70,7 @@ const CHECKS = {
   "test-integration": {
     prerequisites: ["turbo:test:integration"],
     matches: (file) => artifactTestFiles.includes(file),
-    packages: [
-      ...WEB_PROCESSES,
-      "@sigo/turbo-cache",
-      "@sigo/desktop-electron",
-      "@sigo/desktop",
-      "@sigo/dev",
-    ],
+    packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
   },
   "sigo-bin": {
     prerequisites: ["rust:release-binary"],
@@ -100,15 +88,8 @@ const CHECKS = {
   },
   "test-browser": {
     prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
-    crates: ["sigo-terminal-renderer"],
     matches: (file) => WEB_CHANNEL_BROWSER_INPUT.test(file),
-    packages: [
-      "@sigo/relay",
-      "@sigo/secure-channel",
-      "@sigo/terminal-renderer",
-      "@sigo/terminal-view",
-      "@sigo/terminal-vt",
-    ],
+    packages: ["@sigo/relay", "@sigo/secure-channel"],
   },
   "gallery-linux": {
     prerequisites: [
@@ -123,16 +104,10 @@ const CHECKS = {
     packages: [...WEB_PROCESSES, "@sigo/test-fixtures"],
     matches: (file) => BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file),
   },
-  "renderer-gpu": {
-    prerequisites: ["@sigo/terminal-renderer#build", "playwright:chromium", "playwright:webkit"],
-    packages: ["@sigo/terminal-renderer"],
-    crates: ["sigo-terminal-renderer"],
-    releaseRisk: true,
-  },
   "e2e-real-core": {
     prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
-    crates: ["sigo", "sigo-terminal-renderer"],
+    crates: ["sigo"],
     matches: (file) =>
       CORE_INPUT.test(file) ||
       file === SEND_TO_TERMINAL ||
@@ -140,8 +115,8 @@ const CHECKS = {
     releaseRisk: true,
   },
   desktop: {
-    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "electron", "herdr-core"],
-    crates: ["sigo"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
+    crates: ["sigo", "sigo-native", "sigo-terminal-renderer"],
     matches: (file) =>
       DESKTOP_INPUTS.some((input) => input.test(file)) ||
       (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),

@@ -261,7 +261,6 @@ test("旧语义名在 web、mobile、画板与测试里零残留", () => {
       "apps/mobile/src",
       "apps/mobile/tailwind.config.js",
       "apps/desktop/src",
-      "apps/desktop-electron/src",
       "packages/design-tokens/src",
       "tooling/tests",
       "docs/design/*.dc.html",

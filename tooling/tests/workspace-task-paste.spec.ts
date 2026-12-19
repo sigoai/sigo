@@ -155,14 +155,6 @@ test("previews, creates, and safely undoes pasted sub-tasks", async ({ browser }
   await verifyPaste(browser, "web");
 });
 
-test("previews, creates, and safely undoes pasted sub-tasks in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(150_000);
-  await verifyPaste(browser, "desktop");
-});
-
 test("replays an offline pasted tree when another member deletes its external parent", async ({
   browser,
 }) => {

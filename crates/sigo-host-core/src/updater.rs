@@ -31,7 +31,6 @@ use uuid::Uuid;
 
 use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::health::record_startup_failure;
-use crate::local_owner::read_local_owner_info;
 use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
 use crate::service::{resolve_current_runtime, verify_runtime_signature};
 
@@ -63,7 +62,7 @@ pub const REHEARSED_SQLITE_STORES: &[&str] = &[
     "daemon-state.sqlite",
 ];
 
-const REHEARSED_STATE_FILES: &[&str] = &["account-link.json", "local-owner.key"];
+const REHEARSED_STATE_FILES: &[&str] = &["account-link.json"];
 
 const STORE_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PROGRESS_THRESHOLD_MS: u64 = 2_000;
@@ -957,10 +956,7 @@ pub async fn activate_staged_candidate(
     };
 
     let old_pid = holder.pid;
-    let previous_port = read_local_owner_info(state_dir)
-        .and_then(|info| url::Url::parse(&info.origin).ok())
-        .and_then(|u| u.port())
-        .filter(|&p| p > 0);
+    let previous_port: Option<u16> = None;
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
 
     // 1. Atomically point `current` at the candidate before invoking seamless handoff.

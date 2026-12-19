@@ -7,7 +7,7 @@ This checklist is the cutover floor for rebuilding Sigo Desktop on NSH ([ADR-008
 - **Baseline**: collected from `playwright test --config tooling/tests/playwright.config.ts --project=desktop --list` against `integration/sigo-1041` (`bd72d6cc1`).
 - **`@desktop` Playwright specs**: **102** files containing **169** `@desktop`-tagged test cases (44 of those 102 files include `desktop` in the filename; 4 additional `*desktop*.spec.ts` files run in `--project=web` without `@desktop`: `cross-computer-desktop-history.spec.ts`, `cross-computer-desktop-peek.spec.ts`, `desktop-host-surface.spec.ts`, and `desktop-sign-in-web.spec.ts`).
 - **Native terminal checklist**: **11** items from [ADR-0087 Section 4](./adr/0087-native-desktop-workbench-on-nsh.md#4-terminal-rendering-and-input) not covered by Electron specs (`NT-01`..`NT-11`).
-- **Desktop fixture seam mapping**: **8** capabilities from [desktop-fixture.ts](../tooling/tests/desktop-fixture.ts) (`DF-01`..`DF-08`), plus a note on [desktop-updates-fixture.ts](../tooling/tests/desktop-updates-fixture.ts).
+- **Desktop fixture seam mapping**: **8** capabilities from archived `desktop-fixture.ts` (`DF-01`..`DF-08`), plus a note on archived `desktop-updates-fixture.ts`.
 - **Automated completeness gate**: [desktop-parity-checklist.test.mjs](../tooling/tests/desktop-parity-checklist.test.mjs) runs in `pnpm vitest run --project tooling` and fails if any `@desktop` spec file is omitted, if any listed spec path becomes stale, if any required `NT-*` or `DF-*` item is missing, if a `Not ported` item lacks a reason, or if checkbox state disagrees with status.
 
 ## Legend
@@ -72,7 +72,7 @@ This checklist is the cutover floor for rebuilding Sigo Desktop on NSH ([ADR-008
 
 ## 2. `desktop-fixture.ts` Capability Mapping onto the NSH Automation Seam
 
-Every test-harness capability in [desktop-fixture.ts](../tooling/tests/desktop-fixture.ts) maps onto the test-only `sigo-native` automation seam (`SIGO-1046`, compiled strictly behind a test Cargo feature and stripped from release builds) or is explicitly retired when Electron-only:
+Every test-harness capability in archived `desktop-fixture.ts` maps onto the test-only `sigo-native` automation seam (`SIGO-1046`, compiled strictly behind a test Cargo feature and stripped from release builds) or is explicitly retired when Electron-only:
 
 - [x] **DF-01** | `SIGO-1046` | `ported` -- **Isolated environment and Host daemon supervision**. Electron today: Isolated `HOME`, `XDG_*`, `SIGO_STATE_DIR`, `SIGO_HOST_DAEMON_BIN`, `HC_SOCKET`, `SIGO_SERVICE_ORIGIN` (or unreachable offline proxy), `--user-data-dir`, and optional external `runHostDaemon` when `SIGO_TEST_DESKTOP_RUNTIME` is set. NSH seam: Pass identical isolated environment variables plus `SIGO_TEST_DATA_DIR` when launching the test-build NSH app; keep external `runHostDaemon` support for packaged runtime tests. Electron-only flags (`--user-data-dir`, Linux `DISPLAY`/`XAUTHORITY`, `--enable-unsafe-swiftshader`, Rosetta ANGLE flags) are unneeded on Apple Silicon macOS. Verified in `tooling/tests/desktop-native-fixture.ts`, `tooling/tests/desktop-native-smoke.spec.ts`, and `tooling/tests/desktop-native-host-daemon.spec.ts`.
 - [x] **DF-02** | `SIGO-1046` | `ported` -- **Mock keychain (`--use-mock-keychain`)**. Electron today: Passes `--use-mock-keychain` (and `--password-store=basic` on Linux) so `safeStorage` persists credentials inside the temp directory without touching the OS keychain. NSH seam: Test-build `SIGO_TEST_KEYCHAIN_FILE=<root>/keychain.json` wires an isolated file-backed `KeychainPort` adapter in `sigo-native` for `sigo-account-client`, persisting across app restarts without touching macOS Keychain. Verified in `apps/desktop/ext/sigo-native/src/keychain.rs`, `tooling/tests/desktop-native-smoke.spec.ts`, `tooling/tests/desktop-native-account.spec.ts`, and `tooling/tests/desktop-native-agent-self-host.spec.ts`.
@@ -83,7 +83,7 @@ Every test-harness capability in [desktop-fixture.ts](../tooling/tests/desktop-f
 - [x] **DF-07** | `SIGO-1046` | `ported` -- **Reduced motion emulation (`reducedMotion: "reduce"`)**. Electron today: Calls `window.emulateMedia({ reducedMotion: "reduce" })` on every Electron window because Playwright's config option is ignored by Electron. NSH seam: Test-build `SIGO_TEST_REDUCED_MOTION=1` snaps NSH `AnimatedValue` transitions natively and syncs reduced-motion preference into the embedded `sigo.webview` Web surface (ADR-0010). Verified in `apps/desktop/ext/sigo-native/src/state.rs`, `apps/desktop/ext/sigo-native/src/web_surface.rs`, `tooling/tests/desktop-native-smoke.spec.ts`, and `tooling/tests/desktop-native-web-surface.spec.ts`.
 - [x] **DF-08** | `SIGO-1046` | `ported` -- **Clean process teardown (`waitForProcessesExit`)**. Electron today: Sets quit dialog answer to `quit`, reads `app.getAppMetrics()` PIDs, closes Electron, stops external daemon, and awaits `waitForProcessesExit(pids)` before deleting temp dirs. NSH seam: Automation endpoint exposes `getProcessInfo()` (app PID + managed Host daemon PID) and `quit({ force: true })`; the Playwright fixture stops any external daemon and reuses `waitForProcessesExit()` before temp-dir cleanup. Verified in `tooling/tests/desktop-native-fixture.ts` and `tooling/tests/desktop-native-smoke.spec.ts`.
 
-> Companion update fixture note: [desktop-updates-fixture.ts](../tooling/tests/desktop-updates-fixture.ts) monkey-patches `electron-updater` in memory. Under NSH (`SIGO-1051`), update tests instead point `nsh/updater` at a local HTTP server serving a signed test `latest.json` and signed minimum-version file, paired with a test-only install/relaunch seam hook so the real update state machine runs end to end.
+> Companion update fixture note: archived `desktop-updates-fixture.ts` monkey-patched the legacy Electron updater in memory. Under NSH (`SIGO-1051`), update tests instead point `nsh/updater` at a local HTTP server serving a signed test `latest.json` and signed minimum-version file, paired with a test-only install/relaunch seam hook so the real update state machine runs end to end.
 
 ## 3. Native Terminal Checklist (ADR-0087 Section 4)
 
@@ -103,110 +103,110 @@ These 11 native terminal capabilities are part of the cutover floor and are not 
 
 ## 4. `@desktop` Spec File Index (102 Files, 169 Test Cases)
 
-| Spec File                                                                                                         | `@desktop` Tests | Item IDs           | Target Surface(s)         | Owning Ticket(s)         | Status           |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------: | ------------------ | ------------------------- | ------------------------ | ---------------- |
-| [command-palette-navigation.spec.ts](../tooling/tests/command-palette-navigation.spec.ts)                         |                2 | `DP-104`..`DP-105` | `S1`, `S1 + real-key/IME` | `SIGO-1057`              | `ported`         |
-| [command-palette.spec.ts](../tooling/tests/command-palette.spec.ts)                                               |                1 | `DP-106`           | `S1 + real-key/IME`       | `SIGO-1057`              | `ported`         |
-| [copy-terminal-id.spec.ts](../tooling/tests/copy-terminal-id.spec.ts)                                             |                1 | `DP-049`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [core-recovery.spec.ts](../tooling/tests/core-recovery.spec.ts)                                                   |                1 | `DP-001`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [core-slow-directory.spec.ts](../tooling/tests/core-slow-directory.spec.ts)                                       |                1 | `DP-002`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [cross-computer-desktop-access-approval.spec.ts](../tooling/tests/cross-computer-desktop-access-approval.spec.ts) |                3 | `DP-032`..`DP-034` | `S1`                      | `SIGO-1055`              | `ported`         |
-| [cross-computer-desktop-access.spec.ts](../tooling/tests/cross-computer-desktop-access.spec.ts)                   |                1 | `DP-035`           | `S1`                      | `SIGO-1055`              | `ported`         |
-| [cross-computer-desktop.spec.ts](../tooling/tests/cross-computer-desktop.spec.ts)                                 |                1 | `DP-036`           | `S1`                      | `SIGO-1055`              | `ported`         |
-| [desktop-account-relay.spec.ts](../tooling/tests/desktop-account-relay.spec.ts)                                   |                2 | `DP-037`..`DP-038` | `S1`                      | `SIGO-1055`              | `ported`         |
-| [desktop-add-phone.spec.ts](../tooling/tests/desktop-add-phone.spec.ts)                                           |                1 | `DP-039`           | `S1`                      | `SIGO-1050`              | `ported`         |
-| [desktop-agent.spec.ts](../tooling/tests/desktop-agent.spec.ts)                                                   |                4 | `DP-040`..`DP-043` | `S1`                      | `SIGO-1062`              | `ported`         |
-| [desktop-appearance.spec.ts](../tooling/tests/desktop-appearance.spec.ts)                                         |                1 | `DP-118`           | `S1`                      | `SIGO-1059`              | `ported`         |
-| [desktop-chat.spec.ts](../tooling/tests/desktop-chat.spec.ts)                                                     |                1 | `DP-079`           | `S1`                      | `SIGO-1069`              | `ported`         |
-| [desktop-cli-host-daemon.spec.ts](../tooling/tests/desktop-cli-host-daemon.spec.ts)                               |                2 | `DP-003`..`DP-004` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-computer-health.spec.ts](../tooling/tests/desktop-computer-health.spec.ts)                               |                2 | `DP-005`..`DP-006` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-computer-service.spec.ts](../tooling/tests/desktop-computer-service.spec.ts)                             |                3 | `DP-007`..`DP-009` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-core-choice.spec.ts](../tooling/tests/desktop-core-choice.spec.ts)                                       |                1 | `DP-010`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-core-lost.spec.ts](../tooling/tests/desktop-core-lost.spec.ts)                                           |                4 | `DP-011`..`DP-014` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-devices.spec.ts](../tooling/tests/desktop-devices.spec.ts)                                               |                2 | `DP-044`..`DP-045` | `S1`                      | `SIGO-1060`, `SIGO-1055` | `ported`         |
-| [desktop-directory-events.spec.ts](../tooling/tests/desktop-directory-events.spec.ts)                             |                1 | `DP-015`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-full-screen.spec.ts](../tooling/tests/desktop-full-screen.spec.ts)                                       |                1 | `DP-050`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [desktop-handoff.spec.ts](../tooling/tests/desktop-handoff.spec.ts)                                               |                1 | `DP-051`           | `S1`                      | `SIGO-1056`              | `ported`         |
-| [desktop-host-daemon.spec.ts](../tooling/tests/desktop-host-daemon.spec.ts)                                       |                2 | `DP-016`..`DP-017` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-hosting.spec.ts](../tooling/tests/desktop-hosting.spec.ts)                                               |                1 | `DP-119`           | `S1`                      | `SIGO-1061`              | `ported`         |
-| [desktop-linked-account.spec.ts](../tooling/tests/desktop-linked-account.spec.ts)                                 |                1 | `DP-046`           | `S1`                      | `SIGO-1050`              | `ported`         |
-| [desktop-local-presentation.spec.ts](../tooling/tests/desktop-local-presentation.spec.ts)                         |                2 | `DP-018`..`DP-019` | `S1`                      | `SIGO-1049`, `SIGO-1054` | `ported`         |
-| [desktop-login-item.spec.ts](../tooling/tests/desktop-login-item.spec.ts)                                         |                2 | `DP-020`..`DP-021` | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-managed-host-daemon.spec.ts](../tooling/tests/desktop-managed-host-daemon.spec.ts)                       |                1 | `DP-022`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-package.spec.ts](../tooling/tests/desktop-package.spec.ts)                                               |                1 | `DP-120`           | `S1`                      | `SIGO-1051`              | `ported`         |
-| [desktop-pane-font.spec.ts](../tooling/tests/desktop-pane-font.spec.ts)                                           |                2 | `DP-080`..`DP-081` | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [desktop-planned-restart.spec.ts](../tooling/tests/desktop-planned-restart.spec.ts)                               |                1 | `DP-023`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-process-isolation.spec.ts](../tooling/tests/desktop-process-isolation.spec.ts)                           |                1 | `DP-024`           | `S1`                      | `SIGO-1054`              | `ported`         |
-| [desktop-redraw.spec.ts](../tooling/tests/desktop-redraw.spec.ts)                                                 |                1 | `DP-082`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [desktop-self-host.spec.ts](../tooling/tests/desktop-self-host.spec.ts)                                           |                1 | `DP-047`           | `S1`                      | `SIGO-1062`              | `ported`         |
-| [desktop-shortcuts-settings.spec.ts](../tooling/tests/desktop-shortcuts-settings.spec.ts)                         |                1 | `DP-107`           | `S1`                      | `SIGO-1057`              | `ported`         |
-| [desktop-shortcuts.spec.ts](../tooling/tests/desktop-shortcuts.spec.ts)                                           |                5 | `DP-108`..`DP-112` | `S1 + real-key/IME`, `S1` | `SIGO-1057`, `SIGO-1062` | `ported`         |
-| [desktop-signed-out-account.spec.ts](../tooling/tests/desktop-signed-out-account.spec.ts)                         |                1 | `DP-048`           | `S1`                      | `SIGO-1050`              | `ported`         |
-| [desktop-single-service.spec.ts](../tooling/tests/desktop-single-service.spec.ts)                                 |                2 | `DP-025`, `DP-167` | `S1`, `Not ported`        | `SIGO-1054`, `SIGO-1056` | `mixed`          |
-| [desktop-tab-cache.spec.ts](../tooling/tests/desktop-tab-cache.spec.ts)                                           |                1 | `DP-168`           | `Not ported`              | `SIGO-1053`              | `not-applicable` |
-| [desktop-terminal-file-links.spec.ts](../tooling/tests/desktop-terminal-file-links.spec.ts)                       |                2 | `DP-083`..`DP-084` | `S1`                      | `SIGO-1068`              | `ported`         |
-| [desktop-terminal-paste-key.spec.ts](../tooling/tests/desktop-terminal-paste-key.spec.ts)                         |                3 | `DP-085`..`DP-087` | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [desktop-terminal-resize.spec.ts](../tooling/tests/desktop-terminal-resize.spec.ts)                               |                1 | `DP-052`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [desktop-tui-continuity.spec.ts](../tooling/tests/desktop-tui-continuity.spec.ts)                                 |                5 | `DP-053`..`DP-057` | `S1`                      | `SIGO-1053`              | `ported`         |
-| [desktop-unix-socket.spec.ts](../tooling/tests/desktop-unix-socket.spec.ts)                                       |                5 | `DP-026`..`DP-030` | `S1`                      | `SIGO-1049`, `SIGO-1054` | `ported`         |
-| [desktop-update-prompts.spec.ts](../tooling/tests/desktop-update-prompts.spec.ts)                                 |                2 | `DP-121`..`DP-122` | `S1`                      | `SIGO-1051`              | `ported`         |
-| [desktop-updates.spec.ts](../tooling/tests/desktop-updates.spec.ts)                                               |                7 | `DP-123`..`DP-129` | `S1`                      | `SIGO-1051`              | `ported`         |
-| [desktop-window-placement.spec.ts](../tooling/tests/desktop-window-placement.spec.ts)                             |                1 | `DP-130`           | `S1`                      | `SIGO-1062`              | `ported`         |
-| [desktop.spec.ts](../tooling/tests/desktop.spec.ts)                                                               |                1 | `DP-031`           | `S1`                      | `SIGO-1049`              | `ported`         |
-| [explainer-public.spec.ts](../tooling/tests/explainer-public.spec.ts)                                             |                1 | `DP-131`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
-| [explainer-ready.spec.ts](../tooling/tests/explainer-ready.spec.ts)                                               |                1 | `DP-132`           | `S1`                      | `SIGO-1059`              | `ported`         |
-| [explainer-workspace-copy.spec.ts](../tooling/tests/explainer-workspace-copy.spec.ts)                             |                1 | `DP-133`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
-| [explainers.spec.ts](../tooling/tests/explainers.spec.ts)                                                         |                1 | `DP-134`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
-| [inbox-sidebar.spec.ts](../tooling/tests/inbox-sidebar.spec.ts)                                                   |                1 | `DP-058`           | `S1`                      | `SIGO-1056`              | `ported`         |
-| [key-latency.spec.ts](../tooling/tests/key-latency.spec.ts)                                                       |                1 | `DP-088`           | `Real-key/IME`            | `SIGO-1058`              | `ported`         |
-| [keyboard-backup.spec.ts](../tooling/tests/keyboard-backup.spec.ts)                                               |                1 | `DP-113`           | `S1`                      | `SIGO-1057`              | `ported`         |
-| [keyboard-binding.spec.ts](../tooling/tests/keyboard-binding.spec.ts)                                             |                3 | `DP-114`..`DP-116` | `S1 + real-key/IME`, `S1` | `SIGO-1057`              | `ported`         |
-| [machine-image-paste.spec.ts](../tooling/tests/machine-image-paste.spec.ts)                                       |                2 | `DP-089`..`DP-090` | `S1`                      | `SIGO-1068`, `SIGO-1055` | `ported`         |
-| [pane-rename.spec.ts](../tooling/tests/pane-rename.spec.ts)                                                       |                1 | `DP-059`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [project-design.spec.ts](../tooling/tests/project-design.spec.ts)                                                 |                1 | `DP-135`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [project-documents.spec.ts](../tooling/tests/project-documents.spec.ts)                                           |                1 | `DP-136`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [reopen-closed.spec.ts](../tooling/tests/reopen-closed.spec.ts)                                                   |                2 | `DP-060`..`DP-061` | `S1`                      | `SIGO-1053`              | `ported`         |
-| [scratch-terminal-clipboard.spec.ts](../tooling/tests/scratch-terminal-clipboard.spec.ts)                         |                1 | `DP-091`           | `S1 + real-key/IME`       | `SIGO-1062`              | `ported`         |
-| [settings-channel.spec.ts](../tooling/tests/settings-channel.spec.ts)                                             |                1 | `DP-137`           | `S1`                      | `SIGO-1060`              | `ported`         |
-| [shortcut-diagnostic.spec.ts](../tooling/tests/shortcut-diagnostic.spec.ts)                                       |                1 | `DP-117`           | `S1 + real-key/IME`       | `SIGO-1057`              | `ported`         |
-| [space-lifecycle.spec.ts](../tooling/tests/space-lifecycle.spec.ts)                                               |                1 | `DP-062`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [space-switch-window.spec.ts](../tooling/tests/space-switch-window.spec.ts)                                       |                1 | `DP-169`           | `Not ported`              | `SIGO-1058`              | `not-applicable` |
-| [tab-create-agent.spec.ts](../tooling/tests/tab-create-agent.spec.ts)                                             |                1 | `DP-063`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [terminal-clipboard.spec.ts](../tooling/tests/terminal-clipboard.spec.ts)                                         |                6 | `DP-092`..`DP-097` | `S1 + real-key/IME`, `S1` | `SIGO-1068`              | `ported`         |
-| [terminal-file-drop.spec.ts](../tooling/tests/terminal-file-drop.spec.ts)                                         |                1 | `DP-098`           | `S1`                      | `SIGO-1068`              | `ported`         |
-| [terminal-file-upload.spec.ts](../tooling/tests/terminal-file-upload.spec.ts)                                     |                2 | `DP-099`..`DP-100` | `S1`                      | `SIGO-1068`              | `ported`         |
-| [terminal-keyboard-access.spec.ts](../tooling/tests/terminal-keyboard-access.spec.ts)                             |                1 | `DP-101`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [terminal-option.spec.ts](../tooling/tests/terminal-option.spec.ts)                                               |                1 | `DP-102`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [terminal-peek-sizing.spec.ts](../tooling/tests/terminal-peek-sizing.spec.ts)                                     |                1 | `DP-064`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [terminal-peek.spec.ts](../tooling/tests/terminal-peek.spec.ts)                                                   |                7 | `DP-065`..`DP-071` | `S1`                      | `SIGO-1053`              | `ported`         |
-| [terminal-scene-continuity.spec.ts](../tooling/tests/terminal-scene-continuity.spec.ts)                           |                1 | `DP-072`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [terminal-search.spec.ts](../tooling/tests/terminal-search.spec.ts)                                               |                1 | `DP-103`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
-| [terminal-viewer-split.spec.ts](../tooling/tests/terminal-viewer-split.spec.ts)                                   |                1 | `DP-073`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [terminal-writer-split.spec.ts](../tooling/tests/terminal-writer-split.spec.ts)                                   |                1 | `DP-074`           | `S1`                      | `SIGO-1053`              | `ported`         |
-| [viewer-presence.spec.ts](../tooling/tests/viewer-presence.spec.ts)                                               |                1 | `DP-075`           | `S1`                      | `SIGO-1056`              | `ported`         |
-| [workbench-layout-keys.spec.ts](../tooling/tests/workbench-layout-keys.spec.ts)                                   |                1 | `DP-076`           | `S1 + real-key/IME`       | `SIGO-1053`              | `ported`         |
-| [workbench-navigation.spec.ts](../tooling/tests/workbench-navigation.spec.ts)                                     |                1 | `DP-077`           | `S1 + real-key/IME`       | `SIGO-1053`              | `ported`         |
-| [workspace-label-collaboration.spec.ts](../tooling/tests/workspace-label-collaboration.spec.ts)                   |                1 | `DP-138`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
-| [workspace-label-groups.spec.ts](../tooling/tests/workspace-label-groups.spec.ts)                                 |                1 | `DP-139`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-label-lifecycle.spec.ts](../tooling/tests/workspace-label-lifecycle.spec.ts)                           |                1 | `DP-140`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-label-merge.spec.ts](../tooling/tests/workspace-label-merge.spec.ts)                                   |                1 | `DP-141`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-label-settings.spec.ts](../tooling/tests/workspace-label-settings.spec.ts)                             |                1 | `DP-142`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-projects-acceptance.spec.ts](../tooling/tests/workspace-projects-acceptance.spec.ts)                   |                1 | `DP-143`           | `S1 + S4`                 | `SIGO-1061`              | `ported`         |
-| [workspace-projects-perf.spec.ts](../tooling/tests/workspace-projects-perf.spec.ts)                               |                2 | `DP-144`..`DP-145` | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-projects.spec.ts](../tooling/tests/workspace-projects.spec.ts)                                         |                1 | `DP-146`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
-| [workspace-task-attribution.spec.ts](../tooling/tests/workspace-task-attribution.spec.ts)                         |                1 | `DP-147`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-bulk.spec.ts](../tooling/tests/workspace-task-bulk.spec.ts)                                       |                2 | `DP-148`..`DP-149` | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-description-conversion.spec.ts](../tooling/tests/workspace-task-description-conversion.spec.ts)   |                2 | `DP-150`..`DP-151` | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-detail.spec.ts](../tooling/tests/workspace-task-detail.spec.ts)                                   |                1 | `DP-152`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-disposition.spec.ts](../tooling/tests/workspace-task-disposition.spec.ts)                         |                2 | `DP-153`..`DP-154` | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-label-grouping.spec.ts](../tooling/tests/workspace-task-label-grouping.spec.ts)                   |                1 | `DP-155`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-labels.spec.ts](../tooling/tests/workspace-task-labels.spec.ts)                                   |                3 | `DP-156`..`DP-158` | `S4`, `S1 + S4`           | `SIGO-1059`              | `ported`         |
-| [workspace-task-moves.spec.ts](../tooling/tests/workspace-task-moves.spec.ts)                                     |                3 | `DP-159`..`DP-161` | `S4`, `S1 + S4`           | `SIGO-1059`, `SIGO-1061` | `ported`         |
-| [workspace-task-paste.spec.ts](../tooling/tests/workspace-task-paste.spec.ts)                                     |                1 | `DP-162`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-projects.spec.ts](../tooling/tests/workspace-task-projects.spec.ts)                               |                1 | `DP-163`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-sub-task-views.spec.ts](../tooling/tests/workspace-task-sub-task-views.spec.ts)                   |                1 | `DP-164`           | `S4`                      | `SIGO-1059`              | `ported`         |
-| [workspace-task-subtree-deletion.spec.ts](../tooling/tests/workspace-task-subtree-deletion.spec.ts)               |                2 | `DP-165`..`DP-166` | `S4`, `S1 + S4`           | `SIGO-1059`, `SIGO-1061` | `ported`         |
-| [worktree-entry-desktop.spec.ts](../tooling/tests/worktree-entry-desktop.spec.ts)                                 |                1 | `DP-078`           | `S1`                      | `SIGO-1062`              | `ported`         |
+| Spec File                                        | `@desktop` Tests | Item IDs           | Target Surface(s)         | Owning Ticket(s)         | Status           |
+| ------------------------------------------------ | ---------------: | ------------------ | ------------------------- | ------------------------ | ---------------- |
+| `command-palette-navigation.spec.ts`             |                2 | `DP-104`..`DP-105` | `S1`, `S1 + real-key/IME` | `SIGO-1057`              | `ported`         |
+| `command-palette.spec.ts`                        |                1 | `DP-106`           | `S1 + real-key/IME`       | `SIGO-1057`              | `ported`         |
+| `copy-terminal-id.spec.ts`                       |                1 | `DP-049`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `core-recovery.spec.ts`                          |                1 | `DP-001`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `core-slow-directory.spec.ts`                    |                1 | `DP-002`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `cross-computer-desktop-access-approval.spec.ts` |                3 | `DP-032`..`DP-034` | `S1`                      | `SIGO-1055`              | `ported`         |
+| `cross-computer-desktop-access.spec.ts`          |                1 | `DP-035`           | `S1`                      | `SIGO-1055`              | `ported`         |
+| `cross-computer-desktop.spec.ts`                 |                1 | `DP-036`           | `S1`                      | `SIGO-1055`              | `ported`         |
+| `desktop-account-relay.spec.ts`                  |                2 | `DP-037`..`DP-038` | `S1`                      | `SIGO-1055`              | `ported`         |
+| `desktop-add-phone.spec.ts`                      |                1 | `DP-039`           | `S1`                      | `SIGO-1050`              | `ported`         |
+| `desktop-agent.spec.ts`                          |                4 | `DP-040`..`DP-043` | `S1`                      | `SIGO-1062`              | `ported`         |
+| `desktop-appearance.spec.ts`                     |                1 | `DP-118`           | `S1`                      | `SIGO-1059`              | `ported`         |
+| `desktop-chat.spec.ts`                           |                1 | `DP-079`           | `S1`                      | `SIGO-1069`              | `ported`         |
+| `desktop-cli-host-daemon.spec.ts`                |                2 | `DP-003`..`DP-004` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-computer-health.spec.ts`                |                2 | `DP-005`..`DP-006` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-computer-service.spec.ts`               |                3 | `DP-007`..`DP-009` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-core-choice.spec.ts`                    |                1 | `DP-010`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-core-lost.spec.ts`                      |                4 | `DP-011`..`DP-014` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-devices.spec.ts`                        |                2 | `DP-044`..`DP-045` | `S1`                      | `SIGO-1060`, `SIGO-1055` | `ported`         |
+| `desktop-directory-events.spec.ts`               |                1 | `DP-015`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-full-screen.spec.ts`                    |                1 | `DP-050`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `desktop-handoff.spec.ts`                        |                1 | `DP-051`           | `S1`                      | `SIGO-1056`              | `ported`         |
+| `desktop-host-daemon.spec.ts`                    |                2 | `DP-016`..`DP-017` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-hosting.spec.ts`                        |                1 | `DP-119`           | `S1`                      | `SIGO-1061`              | `ported`         |
+| `desktop-linked-account.spec.ts`                 |                1 | `DP-046`           | `S1`                      | `SIGO-1050`              | `ported`         |
+| `desktop-local-presentation.spec.ts`             |                2 | `DP-018`..`DP-019` | `S1`                      | `SIGO-1049`, `SIGO-1054` | `ported`         |
+| `desktop-login-item.spec.ts`                     |                2 | `DP-020`..`DP-021` | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-managed-host-daemon.spec.ts`            |                1 | `DP-022`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-package.spec.ts`                        |                1 | `DP-120`           | `S1`                      | `SIGO-1051`              | `ported`         |
+| `desktop-pane-font.spec.ts`                      |                2 | `DP-080`..`DP-081` | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `desktop-planned-restart.spec.ts`                |                1 | `DP-023`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-process-isolation.spec.ts`              |                1 | `DP-024`           | `S1`                      | `SIGO-1054`              | `ported`         |
+| `desktop-redraw.spec.ts`                         |                1 | `DP-082`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `desktop-self-host.spec.ts`                      |                1 | `DP-047`           | `S1`                      | `SIGO-1062`              | `ported`         |
+| `desktop-shortcuts-settings.spec.ts`             |                1 | `DP-107`           | `S1`                      | `SIGO-1057`              | `ported`         |
+| `desktop-shortcuts.spec.ts`                      |                5 | `DP-108`..`DP-112` | `S1 + real-key/IME`, `S1` | `SIGO-1057`, `SIGO-1062` | `ported`         |
+| `desktop-signed-out-account.spec.ts`             |                1 | `DP-048`           | `S1`                      | `SIGO-1050`              | `ported`         |
+| `desktop-single-service.spec.ts`                 |                2 | `DP-025`, `DP-167` | `S1`, `Not ported`        | `SIGO-1054`, `SIGO-1056` | `mixed`          |
+| `desktop-tab-cache.spec.ts`                      |                1 | `DP-168`           | `Not ported`              | `SIGO-1053`              | `not-applicable` |
+| `desktop-terminal-file-links.spec.ts`            |                2 | `DP-083`..`DP-084` | `S1`                      | `SIGO-1068`              | `ported`         |
+| `desktop-terminal-paste-key.spec.ts`             |                3 | `DP-085`..`DP-087` | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `desktop-terminal-resize.spec.ts`                |                1 | `DP-052`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `desktop-tui-continuity.spec.ts`                 |                5 | `DP-053`..`DP-057` | `S1`                      | `SIGO-1053`              | `ported`         |
+| `desktop-unix-socket.spec.ts`                    |                5 | `DP-026`..`DP-030` | `S1`                      | `SIGO-1049`, `SIGO-1054` | `ported`         |
+| `desktop-update-prompts.spec.ts`                 |                2 | `DP-121`..`DP-122` | `S1`                      | `SIGO-1051`              | `ported`         |
+| `desktop-updates.spec.ts`                        |                7 | `DP-123`..`DP-129` | `S1`                      | `SIGO-1051`              | `ported`         |
+| `desktop-window-placement.spec.ts`               |                1 | `DP-130`           | `S1`                      | `SIGO-1062`              | `ported`         |
+| `desktop.spec.ts`                                |                1 | `DP-031`           | `S1`                      | `SIGO-1049`              | `ported`         |
+| `explainer-public.spec.ts`                       |                1 | `DP-131`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
+| `explainer-ready.spec.ts`                        |                1 | `DP-132`           | `S1`                      | `SIGO-1059`              | `ported`         |
+| `explainer-workspace-copy.spec.ts`               |                1 | `DP-133`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
+| `explainers.spec.ts`                             |                1 | `DP-134`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
+| `inbox-sidebar.spec.ts`                          |                1 | `DP-058`           | `S1`                      | `SIGO-1056`              | `ported`         |
+| `key-latency.spec.ts`                            |                1 | `DP-088`           | `Real-key/IME`            | `SIGO-1058`              | `ported`         |
+| `keyboard-backup.spec.ts`                        |                1 | `DP-113`           | `S1`                      | `SIGO-1057`              | `ported`         |
+| `keyboard-binding.spec.ts`                       |                3 | `DP-114`..`DP-116` | `S1 + real-key/IME`, `S1` | `SIGO-1057`              | `ported`         |
+| `machine-image-paste.spec.ts`                    |                2 | `DP-089`..`DP-090` | `S1`                      | `SIGO-1068`, `SIGO-1055` | `ported`         |
+| `pane-rename.spec.ts`                            |                1 | `DP-059`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `project-design.spec.ts`                         |                1 | `DP-135`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `project-documents.spec.ts`                      |                1 | `DP-136`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `reopen-closed.spec.ts`                          |                2 | `DP-060`..`DP-061` | `S1`                      | `SIGO-1053`              | `ported`         |
+| `scratch-terminal-clipboard.spec.ts`             |                1 | `DP-091`           | `S1 + real-key/IME`       | `SIGO-1062`              | `ported`         |
+| `settings-channel.spec.ts`                       |                1 | `DP-137`           | `S1`                      | `SIGO-1060`              | `ported`         |
+| `shortcut-diagnostic.spec.ts`                    |                1 | `DP-117`           | `S1 + real-key/IME`       | `SIGO-1057`              | `ported`         |
+| `space-lifecycle.spec.ts`                        |                1 | `DP-062`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `space-switch-window.spec.ts`                    |                1 | `DP-169`           | `Not ported`              | `SIGO-1058`              | `not-applicable` |
+| `tab-create-agent.spec.ts`                       |                1 | `DP-063`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `terminal-clipboard.spec.ts`                     |                6 | `DP-092`..`DP-097` | `S1 + real-key/IME`, `S1` | `SIGO-1068`              | `ported`         |
+| `terminal-file-drop.spec.ts`                     |                1 | `DP-098`           | `S1`                      | `SIGO-1068`              | `ported`         |
+| `terminal-file-upload.spec.ts`                   |                2 | `DP-099`..`DP-100` | `S1`                      | `SIGO-1068`              | `ported`         |
+| `terminal-keyboard-access.spec.ts`               |                1 | `DP-101`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `terminal-option.spec.ts`                        |                1 | `DP-102`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `terminal-peek-sizing.spec.ts`                   |                1 | `DP-064`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `terminal-peek.spec.ts`                          |                7 | `DP-065`..`DP-071` | `S1`                      | `SIGO-1053`              | `ported`         |
+| `terminal-scene-continuity.spec.ts`              |                1 | `DP-072`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `terminal-search.spec.ts`                        |                1 | `DP-103`           | `S1 + real-key/IME`       | `SIGO-1068`              | `ported`         |
+| `terminal-viewer-split.spec.ts`                  |                1 | `DP-073`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `terminal-writer-split.spec.ts`                  |                1 | `DP-074`           | `S1`                      | `SIGO-1053`              | `ported`         |
+| `viewer-presence.spec.ts`                        |                1 | `DP-075`           | `S1`                      | `SIGO-1056`              | `ported`         |
+| `workbench-layout-keys.spec.ts`                  |                1 | `DP-076`           | `S1 + real-key/IME`       | `SIGO-1053`              | `ported`         |
+| `workbench-navigation.spec.ts`                   |                1 | `DP-077`           | `S1 + real-key/IME`       | `SIGO-1053`              | `ported`         |
+| `workspace-label-collaboration.spec.ts`          |                1 | `DP-138`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
+| `workspace-label-groups.spec.ts`                 |                1 | `DP-139`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-label-lifecycle.spec.ts`              |                1 | `DP-140`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-label-merge.spec.ts`                  |                1 | `DP-141`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-label-settings.spec.ts`               |                1 | `DP-142`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-projects-acceptance.spec.ts`          |                1 | `DP-143`           | `S1 + S4`                 | `SIGO-1061`              | `ported`         |
+| `workspace-projects-perf.spec.ts`                |                2 | `DP-144`..`DP-145` | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-projects.spec.ts`                     |                1 | `DP-146`           | `S1 + S4`                 | `SIGO-1059`              | `ported`         |
+| `workspace-task-attribution.spec.ts`             |                1 | `DP-147`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-bulk.spec.ts`                    |                2 | `DP-148`..`DP-149` | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-description-conversion.spec.ts`  |                2 | `DP-150`..`DP-151` | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-detail.spec.ts`                  |                1 | `DP-152`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-disposition.spec.ts`             |                2 | `DP-153`..`DP-154` | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-label-grouping.spec.ts`          |                1 | `DP-155`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-labels.spec.ts`                  |                3 | `DP-156`..`DP-158` | `S4`, `S1 + S4`           | `SIGO-1059`              | `ported`         |
+| `workspace-task-moves.spec.ts`                   |                3 | `DP-159`..`DP-161` | `S4`, `S1 + S4`           | `SIGO-1059`, `SIGO-1061` | `ported`         |
+| `workspace-task-paste.spec.ts`                   |                1 | `DP-162`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-projects.spec.ts`                |                1 | `DP-163`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-sub-task-views.spec.ts`          |                1 | `DP-164`           | `S4`                      | `SIGO-1059`              | `ported`         |
+| `workspace-task-subtree-deletion.spec.ts`        |                2 | `DP-165`..`DP-166` | `S4`, `S1 + S4`           | `SIGO-1059`, `SIGO-1061` | `ported`         |
+| `worktree-entry-desktop.spec.ts`                 |                1 | `DP-078`           | `S1`                      | `SIGO-1062`              | `ported`         |
 
 ## 5. `@desktop` Spec Behavior Parity Items (`DP-001`..`DP-169`)
 

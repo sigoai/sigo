@@ -144,7 +144,7 @@ Per the root `package.json`:
   Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
 - `pnpm rust:check` starts with `tooling/check/rust-invariants.mjs`, which reads source text only and stays under 50 ms. Every native crate root must declare `#![forbid(unsafe_code)]`, and tests, examples, and build scripts may not contain `unsafe`. Put new OS or FFI code in `crates/sigo-platform` ([ADR-0079](../adr/0079-rust-layer0-platform-and-types.md)). Every native `crates/*/Cargo.toml` must declare `[lints] workspace = true` and inherit dependencies from root `[workspace.dependencies]`; production source outside `#[cfg(test)]` must not use `Result<..., String>` or crate-level `#![allow(clippy::unwrap_used | expect_used | panic)]` ([ADR-0080](../adr/0080-rust-workspace-governance-and-harness.md)).
-- `pnpm rust:check` fails when `cargo`, `rustfmt`, `clippy`, or the `wasm32-unknown-unknown` target is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
+- `pnpm rust:check` fails when `cargo`, `rustfmt`, or `clippy` is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
 - Rust property tests (`prop_*`) and simulations (`sim_*`) run in `pnpm rust:check` with the `fast` budget ([ADR-0085](../adr/0085-rust-proptest-and-deterministic-simulation-matrix.md)). See [Rust property tests](#rust-property-tests).
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
@@ -162,7 +162,7 @@ Per the root `package.json`:
 
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
 
-If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project terminal-view packages/terminal-view/src/screen-reader.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
+If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project secure-channel-browser packages/secure-channel/src/browser.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
 
 ### Rust property tests
 

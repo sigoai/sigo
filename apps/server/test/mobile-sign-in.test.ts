@@ -142,10 +142,10 @@ describe("App 以自己的来源开中继隧道", () => {
     const path = `/v2/environments/${environmentId}/client`;
     // DO returns 503 when the environment is offline; reaching the DO proves the Worker's origin and account checks allowed it.
     assert.notEqual(await upgrade(path, MOBILE_ORIGIN, jwt.token), 403);
-    // Desktop workbench renderer reuses Web's Relay client (SIGO-167), using the canonical origin of the workbench protocol page.
+    // Host daemon peer pool and Desktop Rust client present the canonical peer origin to Relay (ADR-0087 §8).
     assert.notEqual(await upgrade(path, "sigo-local://workbench", jwt.token), 403);
-    // Allow only this exact canonical string: the main process no longer opens Relay connections, legacy deep-link origins are rejected,
-    // and other hosts on the same scheme, ports, paths, or case variants are all rejected.
+    // Allow only this exact canonical string: legacy deep-link origins, other hosts on the same scheme,
+    // ports, paths, or case variants are all rejected.
     for (const origin of [
       "https://evil.test",
       "sh.sigo.desktop://",

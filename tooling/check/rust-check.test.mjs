@@ -76,11 +76,6 @@ test("a complete toolchain runs nextest and then doctests", () => {
   assert.ok(commands.includes("cargo fmt --all --check"));
   assert.ok(commands.includes("cargo deny check"));
   assert.ok(commands.includes("cargo machete --with-metadata"));
-  assert.ok(
-    commands.includes(
-      "cargo clippy --locked -p sigo-terminal-renderer --target wasm32-unknown-unknown -- -D warnings",
-    ),
-  );
   assert.doesNotMatch(output, /SKIP|WARNING/);
 });
 
@@ -95,13 +90,12 @@ const REMEDIES = {
   cargo: "rustup toolchain install 1.99.1",
   fmt: "rustup component add rustfmt --toolchain 1.99.1",
   clippy: "rustup component add clippy --toolchain 1.99.1",
-  wasm32: "rustup target add wasm32-unknown-unknown --toolchain 1.99.1",
   nextest: "cargo binstall cargo-nextest",
   deny: "cargo binstall cargo-deny",
   machete: "cargo binstall cargo-machete",
 };
 
-test.each(["cargo", "fmt", "clippy", "wasm32"])(
+test.each(["cargo", "fmt", "clippy"])(
   "a local run without %s fails before running any check",
   (tool) => {
     const { status, output, commands } = rustCheck({ missing: [tool] });
@@ -142,10 +136,10 @@ test.each(["deny", "machete"])("a local run without cargo-%s prints [SKIP] and p
 });
 
 test("all missing required tools are reported together", () => {
-  const { status, output } = rustCheck({ missing: ["fmt", "wasm32"] });
+  const { status, output } = rustCheck({ missing: ["fmt", "clippy"] });
   assert.equal(status, 1);
   assert.ok(output.includes(REMEDIES.fmt), output);
-  assert.ok(output.includes(REMEDIES.wasm32), output);
+  assert.ok(output.includes(REMEDIES.clippy), output);
 });
 
 test("a failing check fails the gate and stops later checks", () => {
@@ -166,19 +160,12 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
   ]);
 });
 
-test("the wasm32 check and its target are required only when the terminal renderer is in scope", () => {
-  const unaffected = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo"] });
-  assert.equal(unaffected.status, 0, unaffected.output);
-
-  const missing = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo-terminal-renderer"] });
-  assert.equal(missing.status, 1);
-  assert.ok(missing.output.includes(REMEDIES.wasm32), missing.output);
-
-  const { commands } = rustCheck({ args: ["-p", "sigo-terminal-renderer"] });
-  assert.ok(
-    commands.includes(
-      "cargo clippy --locked -p sigo-terminal-renderer --target wasm32-unknown-unknown -- -D warnings",
-    ),
+test("sigo-terminal-renderer runs as a pure native crate without wasm32 target", () => {
+  const result = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo-terminal-renderer"] });
+  assert.equal(result.status, 0, result.output);
+  assert.equal(
+    result.commands.some((command) => command.includes("wasm32-unknown-unknown")),
+    false,
   );
 });
 
@@ -397,32 +384,21 @@ describe("buildRustCheckCommands", () => {
   test("runs full workspace commands when scope is all", () => {
     const cmds = buildRustCheckCommands(
       { scope: "all", crates: [], includesWasmRenderer: true },
-      { ci: true, hasNextest: true, hasWasmTarget: true, hasDeny: true },
+      { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(cmds.map((cmd) => cmd.args)).toEqual([
       ["fmt", "--all", "--check"],
       ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"],
       ["nextest", "run", "--locked", "--workspace", "--profile", "ci"],
       ["test", "--doc", "--locked", "--workspace"],
-      [
-        "clippy",
-        "--locked",
-        "-p",
-        WASM_RENDERER_CRATE,
-        "--target",
-        "wasm32-unknown-unknown",
-        "--",
-        "-D",
-        "warnings",
-      ],
       ["deny", "check"],
     ]);
   });
 
-  test("prunes commands to -p crates and skips wasm32 clippy unless renderer is affected", () => {
+  test("prunes commands to -p crates as native targets", () => {
     const nativeOnly = buildRustCheckCommands(
       { scope: "partial", crates: ["sigo", "sigo-daemon"], includesWasmRenderer: false },
-      { ci: true, hasNextest: true, hasWasmTarget: true, hasDeny: true },
+      { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(nativeOnly.map((cmd) => cmd.args)).toEqual([
       ["fmt", "-p", "sigo", "-p", "sigo-daemon", "--check"],
@@ -443,55 +419,36 @@ describe("buildRustCheckCommands", () => {
       ["deny", "check"],
     ]);
 
-    const withWasm = buildRustCheckCommands(
+    const rendererCrate = buildRustCheckCommands(
       { scope: "partial", crates: [WASM_RENDERER_CRATE], includesWasmRenderer: true },
-      { ci: false, hasNextest: false, hasWasmTarget: true, hasDeny: true },
+      { ci: false, hasNextest: false, hasDeny: true },
     );
-    expect(withWasm.map((cmd) => cmd.args)).toEqual([
+    expect(rendererCrate.map((cmd) => cmd.args)).toEqual([
       ["fmt", "-p", WASM_RENDERER_CRATE, "--check"],
       ["clippy", "--locked", "-p", WASM_RENDERER_CRATE, "--all-targets", "--", "-D", "warnings"],
       ["test", "--locked", "-p", WASM_RENDERER_CRATE],
-      [
-        "clippy",
-        "--locked",
-        "-p",
-        WASM_RENDERER_CRATE,
-        "--target",
-        "wasm32-unknown-unknown",
-        "--",
-        "-D",
-        "warnings",
-      ],
       ["deny", "check"],
     ]);
   });
 
-  test("enforces CI tool requirements and skips wasm target check when renderer is unaffected", () => {
+  test("enforces CI tool requirements without requiring wasm32 target", () => {
     expect(() =>
       buildRustCheckCommands(
         { scope: "partial", crates: ["sigo"], includesWasmRenderer: false },
-        { ci: true, hasNextest: false, hasWasmTarget: false, hasDeny: true },
+        { ci: true, hasNextest: false, hasDeny: true },
       ),
     ).toThrow(/CI requires cargo-nextest/);
 
-    // Missing wasm target should NOT fail CI when renderer is outside the partial crate set.
     const noWasmNeeded = buildRustCheckCommands(
-      { scope: "partial", crates: ["sigo"], includesWasmRenderer: false },
-      { ci: true, hasNextest: true, hasWasmTarget: false, hasDeny: true },
+      { scope: "partial", crates: [WASM_RENDERER_CRATE], includesWasmRenderer: true },
+      { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(noWasmNeeded.some((cmd) => cmd.name === "clippy-wasm")).toBe(false);
 
     expect(() =>
       buildRustCheckCommands(
-        { scope: "partial", crates: [WASM_RENDERER_CRATE], includesWasmRenderer: true },
-        { ci: true, hasNextest: true, hasWasmTarget: false, hasDeny: true },
-      ),
-    ).toThrow(/CI requires the wasm32-unknown-unknown target/);
-
-    expect(() =>
-      buildRustCheckCommands(
         { scope: "partial", crates: ["sigo"], includesWasmRenderer: false },
-        { ci: true, hasNextest: true, hasWasmTarget: true, hasDeny: false },
+        { ci: true, hasNextest: true, hasDeny: false },
       ),
     ).toThrow(/CI requires cargo-deny/);
   });

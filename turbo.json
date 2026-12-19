@@ -168,8 +168,7 @@
         "@sigo/server#build",
         "@sigo/relay-worker#build",
         "@sigo/self-host#build",
-        "@sigo/turbo-cache#build",
-        "@sigo/desktop-electron#build"
+        "@sigo/turbo-cache#build"
       ],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
       "outputs": [],

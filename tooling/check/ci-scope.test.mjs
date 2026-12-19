@@ -96,7 +96,6 @@ test.each([
       "test-browser",
       "gallery-linux",
       "e2e",
-      "renderer-gpu",
       "e2e-real-core",
       "desktop",
       ...(event === "schedule" ? ["clean-build"] : []),
@@ -157,7 +156,7 @@ test("derives sigo-bin target platforms strictly from selected binary consumers"
   assert.deepEqual(plannedSigoBinPlatforms(["static"]), []);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "types", "rust", "test-web"]), []);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e"]), ["ubuntu-24.04"]);
-  assert.deepEqual(plannedSigoBinPlatforms(["static", "desktop"]), ["ubuntu-24.04"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "desktop"]), ["macos-15"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e-real-core"]), ["macos-15"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), ["ubuntu-24.04", "macos-15"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e", "e2e-real-core", "desktop"]), [

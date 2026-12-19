@@ -4,8 +4,7 @@
 //! `wgpu` textures/surfaces. [`scene`] converts dirty rows into cell and glyph instance batches
 //! shaped and rasterized by [`font`] and [`glyphs`], and [`gpu::GpuRenderer`] draws them through
 //! device-owned shared pipelines ([`gpu::GpuShared`]) and metrics-keyed shared glyph atlas pages
-//! ([`shared_atlas::DeviceGlyphPool`]). Pre-cutover wasm + WebGPU/WebGL2 bindings live behind
-//! `#[cfg(target_arch = "wasm32")]`.
+//! ([`shared_atlas::DeviceGlyphPool`]).
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +28,3 @@ pub mod shared_atlas;
 pub use wgpu;
 #[cfg(test)]
 mod test_screen;
-#[cfg(target_arch = "wasm32")]
-pub mod web;
-#[cfg(target_arch = "wasm32")]
-mod web_chrome;

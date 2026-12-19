@@ -14,7 +14,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 - Tab bar: height 44, matching the sidebar header row and centered on the desktop traffic lights (decision 0084); Space tile (20px) and name appear on the left only when the sidebar is collapsed; `role="tablist"` of free-standing 32px tabs with no track: agent mark with a status badge, weight 500 for every tab, raised `surface-float` selected tab (`elevation-rest` plus a 0.5px `line-hair` ring; decision 0086), capsule radius, content width up to 220px shrinking to 120px before the strip scrolls, close button on the selected tab only; 32px Create button right after the last tab; right side stays empty by default and shows on-demand conditional indicators (`<Device> is observing`, `Directory syncing`, and dev-only instance badge; decision 0063).
 - Create menu opens below the button. `Terminal` launches a shell in a new tab within the current Space. `New Scratch Terminal` opens the Files root's Scratch shell, with the Scratch shortcut shown next to the action. `New Space` opens a separate Space and its first shell on the current target. Use the arrow keys to navigate, Enter to choose, and Escape to return to the trigger. The Desktop new-tab shortcut launches a shell directly and is shown beside `Terminal`.
 - The Create menu starts supported agents in the current Space. The target checks available agents when the menu opens. Available agents appear first in preset order. Checking and unavailable results do not block opening Terminal. Confirmed missing agents show `Not installed` and cannot be selected. The selected target and focused terminal determine the directory for both checking and launching an agent.
-- Pane area: tiles [PaneCard](../../ui/pane-card.spec.md) cards with a 6px gap, 6px from the tab bar and the window edges (decision 0084) (tightened to 4px above 4 panes); a single pane renders as a focused card with symmetric 6px margin. When `dimMain` is true, the tab bar and pane grid dim to 45%, desaturate, and ignore pointer events while the sidebar stays live; `workNotice` floats as a non-blocking alert card above the pane area.
+- Pane area: tiles [PaneCard](../../web/src/ui/pane-card.spec.md) cards with a 6px gap, 6px from the tab bar and the window edges (decision 0084) (tightened to 4px above 4 panes); a single pane renders as a focused card with symmetric 6px margin. When `dimMain` is true, the tab bar and pane grid dim to 45%, desaturate, and ignore pointer events while the sidebar stays live; `workNotice` floats as a non-blocking alert card above the pane area.
 
 ## Variants
 
@@ -47,36 +47,36 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 
 ## Props mapping
 
-| Board              | Code                                 | Notes                                                                                                                     |
-| ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `focus`            | `CoreWorkbenchArea` internal state   | Focused pane is local view state rather than an external prop                                                             |
-| `claudeView`       | —                                    | Chat view is not yet implemented in code (SIGO-142)                                                                       |
-| `requestMode`      | —                                    | Same as above                                                                                                             |
-| `platform`         | `desktopWorkbench` (module constant) | Detected from runtime environment rather than passed as a prop                                                            |
-| `fullScreen`       | `data-window-full-screen`            | Tracks the native macOS window state and controls title bar clearance.                                                    |
-| `panes`            | `directory` + `useLayout`            | Code builds panes from core directory and layout tree                                                                     |
-| `viewer`           | `WorkbenchTabStatus` (tab bar)       | Derived from live viewers and shown on demand at the right end of the tab bar                                             |
-| `filesToggle`      | Not implemented                      | Files rail toggle at the right end of the tab bar while the rail is closed (decision 0081); the Files rail is not started |
-| `sidebarCollapsed` | `DeskShell.sidebarCollapsed`         | Shows Space tile and name on the left of the top bar when collapsed                                                       |
-| `tabCreateOpen`    | `TabCreateMenu`                      | Dropdown open state for the current Space's tab bar                                                                       |
-| `scratchRunning`   | `ScratchEntry`                       | Foreground activity indicator for a hidden Scratch terminal in the Create menu                                            |
-| `offlineMachine`   | Board sample                         | A disconnected remote machine keeps its target-scoped status                                                              |
-| `offlineFor`       | Board sample                         | Target-specific interruptions use their own status and recovery controls                                                  |
-| `dimMain`          | `WorkbenchLayer`                     | The foreground panes dim when the connection notice becomes visible                                                       |
-| `workNotice`       | Workbench connection banner          | One notice above the pane area, including recovery actions for persistent failures                                        |
-| `grid`             | —                                    | Board-only overview grid helper; code renders from the layout tree                                                        |
-| `diffStats`        | —                                    | Diff stats are not yet implemented in code (decision 0038)                                                                |
-| `explainerEntry`   | Pending                              | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
-| `inbox`            | —                                    | Board-only Inbox states cover pinning and row menus (SIGO-278) and public Explainer requests under Needs you (0146).      |
-| `paneProps`        | —                                    | Board-only overlay for demo PaneCard states                                                                               |
-| `toast`            | `sonner` `toast`                     | Undo-close notice (decision 0152): `closed-notice.tsx` on the shared toast, centered on the workbench beside the sidebar  |
-| `workEmpty`        | —                                    | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
-| `bots`             | —                                    | Bots section, Inbox bot tasks, and footer are not yet implemented (SIGO-309)                                              |
-| `workspaces`       | —                                    | Footer Workspaces entry and Inbox Task rows are not yet implemented (decision 0069)                                       |
-| `workspacesActive` | —                                    | Highlights the footer Workspaces entry; not yet implemented (decision 0069)                                               |
-| `botSelected`      | —                                    | Highlighting active bot conversation in sidebar is not yet implemented (SIGO-309)                                         |
-| `botAdd`           | —                                    | Board-only helper to prepend a newly created bot                                                                          |
-| `computerNotice`   | `useDegradedModules`                 | Attention dot on the footer Settings button while a module of this computer is degraded (decision 0152)                   |
+| Board              | Code                               | Notes                                                                                                                     |
+| ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `focus`            | `CoreWorkbenchArea` internal state | Focused pane is local view state rather than an external prop                                                             |
+| `claudeView`       | —                                  | Chat view is not yet implemented in code (SIGO-142)                                                                       |
+| `requestMode`      | —                                  | Same as above                                                                                                             |
+| `platform`         | macOS Apple Silicon (NSH)          | Native macOS shell rather than a browser runtime prop                                                                     |
+| `fullScreen`       | `data-window-full-screen`          | Tracks the native macOS window state and controls title bar clearance.                                                    |
+| `panes`            | `directory` + `useLayout`          | Code builds panes from core directory and layout tree                                                                     |
+| `viewer`           | `WorkbenchTabStatus` (tab bar)     | Derived from live viewers and shown on demand at the right end of the tab bar                                             |
+| `filesToggle`      | Not implemented                    | Files rail toggle at the right end of the tab bar while the rail is closed (decision 0081); the Files rail is not started |
+| `sidebarCollapsed` | `DeskShell.sidebarCollapsed`       | Shows Space tile and name on the left of the top bar when collapsed                                                       |
+| `tabCreateOpen`    | `TabCreateMenu`                    | Dropdown open state for the current Space's tab bar                                                                       |
+| `scratchRunning`   | `ScratchEntry`                     | Foreground activity indicator for a hidden Scratch terminal in the Create menu                                            |
+| `offlineMachine`   | Board sample                       | A disconnected remote machine keeps its target-scoped status                                                              |
+| `offlineFor`       | Board sample                       | Target-specific interruptions use their own status and recovery controls                                                  |
+| `dimMain`          | `WorkbenchLayer`                   | The foreground panes dim when the connection notice becomes visible                                                       |
+| `workNotice`       | Workbench connection banner        | One notice above the pane area, including recovery actions for persistent failures                                        |
+| `grid`             | —                                  | Board-only overview grid helper; code renders from the layout tree                                                        |
+| `diffStats`        | —                                  | Diff stats are not yet implemented in code (decision 0038)                                                                |
+| `explainerEntry`   | Pending                            | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
+| `inbox`            | —                                  | Board-only Inbox states cover pinning and row menus (SIGO-278) and public Explainer requests under Needs you (0146).      |
+| `paneProps`        | —                                  | Board-only overlay for demo PaneCard states                                                                               |
+| `toast`            | `sonner` `toast`                   | Undo-close notice (decision 0152): `closed-notice.tsx` on the shared toast, centered on the workbench beside the sidebar  |
+| `workEmpty`        | —                                  | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
+| `bots`             | —                                  | Bots section, Inbox bot tasks, and footer are not yet implemented (SIGO-309)                                              |
+| `workspaces`       | —                                  | Footer Workspaces entry and Inbox Task rows are not yet implemented (decision 0069)                                       |
+| `workspacesActive` | —                                  | Highlights the footer Workspaces entry; not yet implemented (decision 0069)                                               |
+| `botSelected`      | —                                  | Highlighting active bot conversation in sidebar is not yet implemented (SIGO-309)                                         |
+| `botAdd`           | —                                  | Board-only helper to prepend a newly created bot                                                                          |
+| `computerNotice`   | `useDegradedModules`               | Attention dot on the footer Settings button while a module of this computer is degraded (decision 0152)                   |
 
 ## Tokens
 

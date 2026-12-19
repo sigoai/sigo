@@ -21,8 +21,6 @@ use crate::watch::DeviceSessionWatch;
 pub enum PeerOrigin {
     /// Authenticated via kernel peer credentials on the local Unix domain socket.
     UnixSocket,
-    /// Authenticated via the HMAC-signed Local owner HTTP cookie on loopback `/api/channel/local`.
-    LoopbackCookie,
 }
 
 impl PeerOrigin {
@@ -30,12 +28,11 @@ impl PeerOrigin {
     pub fn caller_kind(self) -> &'static str {
         match self {
             Self::UnixSocket => "local",
-            Self::LoopbackCookie => "loopback",
         }
     }
 }
 
-/// Verified identity of a peer connected over the local Unix domain socket or loopback workbench.
+/// Verified identity of a peer connected over the local Unix domain socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerCredentials {
     pub uid: u32,
@@ -46,17 +43,6 @@ pub struct PeerCredentials {
 }
 
 impl PeerCredentials {
-    /// Constructs credentials for a cookie-authenticated Local workbench session on loopback.
-    pub fn loopback_owner(uid: u32) -> Self {
-        Self {
-            uid,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: true,
-            origin: PeerOrigin::LoopbackCookie,
-        }
-    }
-
     /// Constructs non-owner placeholder credentials (e.g. to reject Relay callers on owner-only RPCs).
     pub fn non_owner() -> Self {
         Self {
@@ -66,11 +52,6 @@ impl PeerCredentials {
             is_local_owner: false,
             origin: PeerOrigin::UnixSocket,
         }
-    }
-
-    /// Returns `true` only for a cookie-authenticated Local workbench browser session.
-    pub fn is_loopback_workbench(&self) -> bool {
-        self.is_local_owner && self.origin == PeerOrigin::LoopbackCookie
     }
 }
 
