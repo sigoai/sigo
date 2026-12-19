@@ -3,10 +3,10 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:2c1dfd2349d2d3c6`
+- Source hash: `sha256:a369b68628cc9c9f`
 - Page title: Component · Settings nav
 - Group: Shared components
-- Preview size: 208 × 300
+- Preview size: 208 × 344
 - Theme: dark / light
 
 ## State table
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `page` | enum | general / appearance / account / plan | "appearance" |
+| `page` | enum | general / appearance / terminal / computer / updates / account / plan | "appearance" |
 | `signedIn` | boolean | true / false | true |
 | `platform` | enum | desktop / web | "desktop" |
 | `planTag` | enum | Free / Pro / Max | "Pro" |
@@ -32,6 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
 | page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | not-started | 0 |
 | page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |
+| page=terminal / computer / updates, platform=desktop, signedIn=true | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 
@@ -65,6 +66,12 @@ State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/ex
 | page=plan, signedIn=true, platform=web, planTag=Pro | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Pro.light.png` |
 | page=plan, signedIn=true, platform=web, planTag=Max | dark | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Max.dark.png` |
 | page=plan, signedIn=true, platform=web, planTag=Max | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Max.light.png` |
+| page=terminal, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-terminal__signedIn-true__platform-desktop.dark.png` |
+| page=terminal, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-terminal__signedIn-true__platform-desktop.light.png` |
+| page=computer, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-computer__signedIn-true__platform-desktop.dark.png` |
+| page=computer, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-computer__signedIn-true__platform-desktop.light.png` |
+| page=updates, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-updates__signedIn-true__platform-desktop.dark.png` |
+| page=updates, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-updates__signedIn-true__platform-desktop.light.png` |
 
 ## Shared components
 
@@ -107,6 +114,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “General”
 - “Appearance”
 - “Shortcuts”
+- “Terminal”
+- “This computer”
+- “Updates”
 - “Plan and usage”
 - “Models”
 - “Personal access tokens”

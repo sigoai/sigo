@@ -54,7 +54,7 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web surface**:
-One Web view (a Workspace, Task, Document, Bot, Explainer, or settings page) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme.
+One Web view (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: Workspaces webview, embedded web, web tab
 
 **Host daemon**:
@@ -225,7 +225,7 @@ One rolling allowance window of an agent's vendor subscription on an environment
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `In progress`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Done**:
@@ -247,6 +247,10 @@ Per-environment user triage state shared across trusted devices (Task rows keep 
 
 **Pin**:
 Keeping an actively tracked agent fixed in the pinned section at the top of `Inbox` while preserving its live agent state and removing it from the lower state group. Independent of mute and snooze, cleared when the terminal ends, and owned by Sigo rather than core.
+
+**Snoozed**:
+The group at the end of `Inbox`, collapsed by default, holding rows temporarily deferred by a snooze mark (such as `Remind in 1 hour`). A snoozed row leaves its active priority group until its snooze expires, is cleared, or a new urgent event wakes it.
+_Avoid_: Deferred, Hidden, Later (as the Inbox group name)
 
 **Interrupted**:
 A terminal that stopped because its computer restarted or its host process was lost rather than exiting normally or being ended. An interrupted agent can be resumed in its original directory and pane slot.
