@@ -50,6 +50,10 @@ export interface TabCapsuleProps {
  * - Middle-click closes (keeping terminal running), double-click renames inline,
  *   drag-and-drop reorders within the active Space, and right-click opens a native `NSMenu`.
  */
+function nowMs(): number {
+  return Date.now();
+}
+
 export function TabCapsule(props: TabCapsuleProps) {
   const draftName = signal("");
   const dragOverEdge = signal<"before" | "after" | null>(null);
@@ -94,7 +98,7 @@ export function TabCapsule(props: TabCapsuleProps) {
 
   const handleSelectOrDoublePress = () => {
     const id = tabId();
-    const now = Date.now();
+    const now = nowMs();
     if (isActive() && now - lastPressMs() <= DOUBLE_CLICK_WINDOW_MS) {
       lastPressMs.set(0);
       props.onBeginRename(id);

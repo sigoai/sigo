@@ -10,7 +10,6 @@ import {
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
-  SigoComputer,
   SigoLayout,
   SigoShortcuts,
   type TabBarSliceVm,
@@ -20,6 +19,7 @@ import {
 } from "sigo-native";
 
 import { SensitiveActionDialog } from "./account/index.ts";
+import { resolveMainStageSlots } from "./desktop-shell-slots.tsx";
 import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
@@ -30,8 +30,6 @@ import {
   type DeskShellChromeContext,
   type DeskShellSlots,
   DeskSidebarDrawer,
-  DeskStateCoreLostView,
-  DeskStateEmptyWorkView,
   DeskTitleBar,
   type EmptyWorkKind,
   type MainStageMode,
@@ -43,11 +41,10 @@ import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
 import { SpacesSection } from "./sidebar/index.ts";
 import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
+import { ExplainerPeek } from "./web-surface/index.ts";
 import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
 import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
 import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
-import { SplitTree } from "./workbench/split/SplitTree.tsx";
 import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
 import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
 
@@ -294,48 +291,17 @@ export function DesktopShell(props: DesktopShellProps) {
         : {}),
   };
 
-  const resolvedMainStageSlots = {
-    workbench:
-      props.slots?.mainStage?.workbench ??
-      ((stageProps: { readonly hidden: Accessor<boolean> }) =>
-        props.layout ? (
-          <SplitTree
-            layout={props.layout}
-            snapshot={props.snapshot}
-            stageHidden={stageProps.hidden}
-          />
-        ) : null),
-    emptyWork:
-      props.slots?.mainStage?.emptyWork ??
-      (() => (
-        <DeskStateEmptyWorkView
-          kind={emptyWorkKind}
-          onNewTerminal={dispatchNewTerminal}
-          onFindAgain={() => {
-            void SigoComputer.retry();
-          }}
-          onOpenSettings={handleOpenSettings}
-        />
-      )),
-    coreLost:
-      props.slots?.mainStage?.coreLost ??
-      (() => (
-        <DeskStateCoreLostView
-          phase={corePhase}
-          socketPath={() => props.computerSnapshot?.().coreSocket ?? ""}
-          onRetry={() => {
-            void SigoComputer.retry();
-          }}
-          onUseAnotherSocket={handleOpenSettings}
-        />
-      )),
-    webSurface:
-      props.slots?.mainStage?.webSurface ??
-      ((surfaceProps: { readonly active: Accessor<boolean> }) =>
-        props.webSurface ? (
-          <WebSurfaceView webSurface={props.webSurface} active={surfaceProps.active} />
-        ) : null),
-  };
+  const resolvedMainStageSlots = resolveMainStageSlots({
+    customSlots: props.slots?.mainStage,
+    snapshot: props.snapshot,
+    layout: props.layout,
+    computerSnapshot: props.computerSnapshot,
+    webSurface: props.webSurface,
+    emptyWorkKind,
+    corePhase,
+    onNewTerminal: dispatchNewTerminal,
+    onOpenSettings: handleOpenSettings,
+  });
 
   return (
     <View

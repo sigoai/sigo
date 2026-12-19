@@ -7,10 +7,10 @@
 export type AgentPresetAvailability = "available" | "missing" | "unspecified";
 
 export interface AgentAvailabilityVm {
-  readonly claude: AgentPresetAvailability | string;
-  readonly codex: AgentPresetAvailability | string;
-  readonly opencode: AgentPresetAvailability | string;
-  readonly antigravity: AgentPresetAvailability | string;
+  readonly claude: AgentPresetAvailability | (string & {});
+  readonly codex: AgentPresetAvailability | (string & {});
+  readonly opencode: AgentPresetAvailability | (string & {});
+  readonly antigravity: AgentPresetAvailability | (string & {});
 }
 
 export interface TabItemSliceVm {
