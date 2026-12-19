@@ -123,16 +123,7 @@ struct CompositionRoot {
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
-static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static LAYOUT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static CHAT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static SHORTCUTS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static SCRATCH_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static INBOX_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
-static WEB_SURFACE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
@@ -225,12 +216,6 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
         );
         projection.start(&runtime);
-
-        #[cfg(target_os = "macos")]
-        appkit::window_placement::schedule_initial_placement(
-            &runtime,
-            !computer.snapshot().started_hidden,
-        );
 
         #[cfg(feature = "automation")]
         {
@@ -355,168 +340,30 @@ pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceControl
     Ok((active.runtime.spawner(), active.web_surface.clone()))
 }
 
-/// Ensures the NSH engine-thread bridge forwards Web surface snapshots into NSH signals.
-fn ensure_web_surface_signal_bridge(web_surface: &WebSurfaceController) {
-    if WEB_SURFACE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<WebSurfaceSnapshot>().set(web_surface.snapshot());
-    let mut snapshots = web_surface.subscribe();
+/// Creates an equality-checked NSH `signal<T: PartialEq>` backed by a Tokio `watch::Receiver`.
+///
+/// Uses `sig.set(next)` instead of `global::<T>()` or `update()` so identical snapshots emit zero
+/// QuickJS notifications (ADR-0087, SIGO-1104).
+fn watch_signal<T>(initial: T, mut rx: tokio::sync::watch::Receiver<T>) -> Signal<T>
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+{
+    let sig = signal(initial);
     drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<WebSurfaceSnapshot>().set(next);
+        while rx.changed().await.is_ok() {
+            let next = rx.borrow_and_update().clone();
+            sig.set(next);
         }
     }));
+    sig
 }
 
-/// Ensures the NSH engine-thread bridge forwards explicit Terminal <-> Chat view mode toggles.
-fn ensure_chat_view_modes_bridge(chat: &ChatController) {
-    if CHAT_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+/// Starts the process-wide OS deep-link and quit lifecycle listeners on the NSH engine thread.
+fn ensure_lifecycle_bridge(store: &ShellStore) {
+    if LIFECYCLE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
-    global::<ChatViewModesSnapshot>().set(chat.view_modes_snapshot());
-    let mut snapshots = chat.subscribe_view_modes();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ChatViewModesSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards layout snapshot changes into NSH.
-fn ensure_layout_signal_bridge(layout: &LayoutController) {
-    if LAYOUT_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<LayoutShellSnapshot>().set(layout.snapshot());
-    let mut snapshots = layout.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<LayoutShellSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards computer snapshot changes into NSH.
-fn ensure_computer_signal_bridge(computer: &ComputerController) {
-    if COMPUTER_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<ComputerSnapshot>().set(computer.snapshot());
-    let mut snapshots = computer.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ComputerSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards Inbox snapshot changes on an independent signal
-/// so Inbox & agent attention updates never re-render terminal panes (SIGO-1056).
-fn ensure_inbox_signal_bridge(inbox: &InboxController) {
-    if INBOX_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<InboxSnapshotVm>().set(inbox.snapshot());
-    let mut snapshots = inbox.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<InboxSnapshotVm>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards multi-computer snapshot changes into NSH.
-fn ensure_computers_signal_bridge(computers: &ComputersManager) {
-    if COMPUTERS_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<ComputersSnapshot>().set(computers.snapshot());
-    let mut snapshots = computers.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ComputersSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards updater snapshot changes into NSH.
-fn ensure_updater_signal_bridge(updater: &UpdaterStore) {
-    if UPDATER_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    if let Ok(initial) = updater.snapshot() {
-        global::<UpdaterSnapshot>().set(initial);
-    }
-    let mut snapshots = updater.subscribe_snapshots();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<UpdaterSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards Scratch sheet snapshots into NSH signals.
-fn ensure_scratch_signal_bridge(scratch: &ScratchController) {
-    if SCRATCH_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<ScratchSnapshot>().set(scratch.snapshot());
-    let mut snapshots = scratch.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ScratchSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards shortcuts snapshot changes into NSH.
-fn ensure_shortcuts_signal_bridge(shortcuts: &ShortcutsController) {
-    if SHORTCUTS_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    global::<ShortcutsSnapshot>().set(shortcuts.snapshot());
-    let mut snapshots = shortcuts.subscribe();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ShortcutsSnapshot>().set(next);
-        }
-    }));
-}
-
-/// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
-fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
-    if BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    if let Ok(initial) = store.snapshot() {
-        global::<ShellSnapshot>().set(initial);
-    }
-    global::<AccountSnapshot>().set(account.snapshot());
-    let mut snapshots = store.subscribe_snapshots();
-    let mut account_snapshots = account.subscribe();
     let mut quit_rx = store.subscribe_quit();
-    drop(spawn(async move {
-        while snapshots.changed().await.is_ok() {
-            let next = snapshots.borrow_and_update().clone();
-            global::<ShellSnapshot>().set(next);
-        }
-    }));
-    drop(spawn(async move {
-        while account_snapshots.changed().await.is_ok() {
-            let next = account_snapshots.borrow_and_update().clone();
-            global::<AccountSnapshot>().set(next);
-        }
-    }));
     drop(spawn(async move {
         loop {
             let url = nsh_core::prelude::next_url_scheme_open().await;
@@ -605,6 +452,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoMenuProbe>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
+    registry.module::<SigoProjection>();
     registry.module::<SigoWebSurface>();
 }
 
@@ -623,16 +471,19 @@ pub struct SigoShell;
 impl SigoShell {
     /// Returns a read-only reactive signal of the desktop shell view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShellSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let initial = active.store.snapshot().unwrap_or_default();
+                watch_signal(initial, active.store.subscribe_snapshots())
+            }
+            Err(_) => signal(ShellSnapshot::default()),
         }
-        global::<ShellSnapshot>()
     }
 
     /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
     pub async fn dispatch(intent_json: String) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let intent: ShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let workbench = active.workbench.clone();
@@ -640,16 +491,13 @@ impl SigoShell {
             .runtime
             .run_tracked(async move { workbench.dispatch_intent_async(intent).await })
             .await??;
-        global::<ShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Increments the reactive demo counter and returns the updated view-model snapshot.
     pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
-        global::<ShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -734,18 +582,18 @@ pub struct SigoLayout;
 impl SigoLayout {
     /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_layout_signal_bridge(&active.layout);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.layout.snapshot(), active.layout.subscribe())
+            }
+            Err(_) => signal(LayoutShellSnapshot::default()),
         }
-        global::<LayoutShellSnapshot>()
     }
 
     /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
     pub async fn dispatch(intent_json: String) -> Result<LayoutShellSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
-        ensure_layout_signal_bridge(&active.layout);
         let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let layout = active.layout.clone();
@@ -753,7 +601,6 @@ impl SigoLayout {
             .runtime
             .run_tracked(async move { layout.dispatch_intent_async(intent).await })
             .await??;
-        global::<LayoutShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
@@ -769,16 +616,18 @@ pub struct SigoAccount;
 impl SigoAccount {
     /// Returns a read-only reactive signal of the desktop account view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.account.snapshot(), active.account.subscribe())
+            }
+            Err(_) => signal(AccountSnapshot::default()),
         }
-        global::<AccountSnapshot>()
     }
 
     /// Starts system-browser PKCE sign-in (empty string chooses provider on the browser login page).
     pub fn sign_in(provider: String, _cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
             let chosen = (!provider.trim().is_empty()).then_some(provider.as_str());
@@ -792,7 +641,6 @@ impl SigoAccount {
     /// Reopens the exact pending system-browser sign-in URL.
     pub fn open_browser_again(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
             if let Err(err) = account.open_browser_again().await {
@@ -805,7 +653,6 @@ impl SigoAccount {
     /// Cancels an in-progress PKCE sign-in and returns to signed-out state.
     pub fn cancel_sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
             let _ = account.cancel_sign_in().await;
@@ -816,7 +663,6 @@ impl SigoAccount {
     /// Signs out, wipes Keychain credentials, and notifies listeners.
     pub fn sign_out(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
             if let Err(err) = account.sign_out("user_action").await {
@@ -833,45 +679,37 @@ impl SigoAccount {
         _cx: &mut ModuleCx,
     ) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
         let updated = active.account.snapshot();
-        global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
     pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         let updated = active
             .runtime
             .run_tracked(async move { account.switch_service_origin(&address).await })
             .await??;
-        global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         let updated = active
             .runtime
             .run_tracked(async move { account.use_official_service().await })
             .await??;
-        global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Clears any inline self-host server validation alert (`DP-047`).
     pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store, &active.account);
         let updated = active.account.clear_service_switch_error();
-        global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
@@ -884,17 +722,18 @@ pub struct SigoComputers;
 impl SigoComputers {
     /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_computers_signal_bridge(&active.computers);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.computers.snapshot(), active.computers.subscribe())
+            }
+            Err(_) => signal(ComputersSnapshot::default()),
         }
-        global::<ComputersSnapshot>()
     }
 
     /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
     pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let computers = active.computers.clone();
         active.runtime.spawn_tracked(async move {
             if let Err(err) = computers.refresh_computers().await {
@@ -907,9 +746,7 @@ impl SigoComputers {
     /// Updates and persists the sidebar computer filter (`"this"`, `"all"`, or an environment ID).
     pub fn set_filter(filter: String, _cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let updated = active.computers.set_filter(filter);
-        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -919,7 +756,6 @@ impl SigoComputers {
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let computers = active.computers.clone();
         active.runtime.spawn_tracked(async move {
             if let Err(err) = computers.retry_computer(&environment_id).await {
@@ -935,18 +771,14 @@ impl SigoComputers {
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let updated = active.computers.request_remove_computer(&environment_id)?;
-        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Cancels a pending offline computer removal prompt.
     pub fn cancel_remove_computer(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let updated = active.computers.cancel_remove_computer();
-        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -956,7 +788,6 @@ impl SigoComputers {
         _cx: &mut ModuleCx,
     ) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let computers = active.computers.clone();
         active.runtime.spawn_tracked(async move {
             let expected = (!environment_id.trim().is_empty()).then_some(environment_id.as_str());
@@ -970,18 +801,14 @@ impl SigoComputers {
     /// Navigates back in cross-computer history (`DP-036`).
     pub fn history_back(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let updated = active.computers.history_back()?;
-        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Navigates forward in cross-computer history (`DP-036`).
     pub fn history_forward(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        ensure_computers_signal_bridge(&active.computers);
         let updated = active.computers.history_forward()?;
-        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
@@ -994,11 +821,14 @@ pub struct SigoUpdater;
 impl SigoUpdater {
     /// Returns a read-only reactive signal of the desktop updater view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<UpdaterSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_updater_signal_bridge(&active.updater);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let initial = active.updater.snapshot().unwrap_or_default();
+                watch_signal(initial, active.updater.subscribe_snapshots())
+            }
+            Err(_) => signal(UpdaterSnapshot::default()),
         }
-        global::<UpdaterSnapshot>()
     }
 
     /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
@@ -1007,37 +837,28 @@ impl SigoUpdater {
         _cx: &mut ModuleCx,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.spawn_check(&active.runtime, manual)?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Downloads and verifies the available complete-app archive.
     pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.spawn_download(&active.runtime)?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
     pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_signal_bridge(&active.store, &active.account);
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.install_and_restart(false)?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Persists dismissal of the current optional update prompt (`0600` preferences).
     pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.dismiss_update_prompt()?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1047,9 +868,7 @@ impl SigoUpdater {
         _cx: &mut ModuleCx,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.set_auto_check_preference(enabled)?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1068,9 +887,7 @@ impl SigoUpdater {
     /// Dismisses the one-time "Updated to <version>" completion banner.
     pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        ensure_updater_signal_bridge(&active.updater);
         let updated = active.updater.clear_update_complete()?;
-        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
@@ -1083,17 +900,18 @@ pub struct SigoComputer;
 impl SigoComputer {
     /// Returns a read-only reactive signal of the managed Host daemon & core-health snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_computer_signal_bridge(&active.computer);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.computer.snapshot(), active.computer.subscribe())
+            }
+            Err(_) => signal(ComputerSnapshot::default()),
         }
-        global::<ComputerSnapshot>()
     }
 
     /// Retries connecting to the local Host daemon and `herdr-core` immediately.
     pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.retry_connection().await;
@@ -1104,7 +922,6 @@ impl SigoComputer {
     /// Stops the local Host daemon and transitions `This computer` offline (`DP-007`).
     pub fn go_offline(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.go_offline().await;
@@ -1115,7 +932,6 @@ impl SigoComputer {
     /// Starts/reconnects the local Host daemon (`DP-007`).
     pub fn go_online(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.go_online().await;
@@ -1126,7 +942,6 @@ impl SigoComputer {
     /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
     pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.remove_sigo().await;
@@ -1140,16 +955,13 @@ impl SigoComputer {
         _cx: &mut ModuleCx,
     ) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let updated = active.computer.set_login_item_manual(enabled);
-        global::<ComputerSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Switches the selected local `herdr-core` socket (`DP-010`).
     pub fn select_core(socket: String, _cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        ensure_computer_signal_bridge(&active.computer);
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.select_core(&socket).await;
@@ -1167,11 +979,13 @@ pub struct SigoShortcuts;
 impl SigoShortcuts {
     /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_shortcuts_signal_bridge(&active.shortcuts);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.shortcuts.snapshot(), active.shortcuts.subscribe())
+            }
+            Err(_) => signal(ShortcutsSnapshot::default()),
         }
-        global::<ShortcutsSnapshot>()
     }
 
     /// Validates and persists keyboard preferences JSON (`0600`).
@@ -1180,18 +994,14 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.save_preferences(preferences_json)?;
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
     pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.reset_all_preferences()?;
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1201,9 +1011,7 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.save_palette_memory(memory_json)?;
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1213,9 +1021,7 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.save_palette_favorites(favorites_json)?;
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1225,11 +1031,9 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
         let updated = active.shortcuts.sync_runtime_bindings(payload)?;
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1239,11 +1043,9 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let update: PaletteStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
         let updated = active.shortcuts.sync_palette_state(update);
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1254,9 +1056,7 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.set_settings_state(open, section);
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1266,11 +1066,9 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
             .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
         let updated = active.shortcuts.sync_diagnostic_state(update);
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1281,39 +1079,29 @@ impl SigoShortcuts {
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.open_palette(scope, restore_pane_id);
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Closes the native Command palette.
     pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
         let updated = active.shortcuts.close_palette();
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        ensure_shortcuts_signal_bridge(&active.shortcuts);
-        ensure_scratch_signal_bridge(&active.scratch);
         let scratch = active.scratch.clone();
         let toggled = active
             .runtime
             .run_tracked(async move { scratch.toggle().await })
             .await;
         let updated = match toggled {
-            Ok(Ok(snap)) => {
-                global::<ScratchSnapshot>().set(snap);
-                active.shortcuts.snapshot()
-            }
+            Ok(Ok(_)) => active.shortcuts.snapshot(),
             Ok(Err(_)) | Err(_) => active.shortcuts.toggle_scratch(),
         };
-        global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1345,10 +1133,13 @@ pub struct SigoChat;
 impl SigoChat {
     /// Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle).
     pub fn view_modes(_cx: &mut ModuleCx) -> Signal<ChatViewModesSnapshot> {
-        if let Ok(active) = root() {
-            ensure_chat_view_modes_bridge(&active.chat);
+        match root() {
+            Ok(active) => watch_signal(
+                active.chat.view_modes_snapshot(),
+                active.chat.subscribe_view_modes(),
+            ),
+            Err(_) => signal(ChatViewModesSnapshot::default()),
         }
-        global::<ChatViewModesSnapshot>()
     }
 
     /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
@@ -1366,10 +1157,8 @@ impl SigoChat {
         _cx: &mut ModuleCx,
     ) -> Result<ChatViewModesSnapshot, ShellError> {
         let active = root()?;
-        ensure_chat_view_modes_bridge(&active.chat);
         let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
         let (updated, _elapsed_ms) = active.chat.set_pane_view_mode(&pane_id, tid, &mode)?;
-        global::<ChatViewModesSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1513,19 +1302,12 @@ pub struct SigoInbox;
 
 #[module]
 impl SigoInbox {
-    /// Returns a read-only reactive signal of the Inbox view-model snapshot.
-    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<InboxSnapshotVm> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_inbox_signal_bridge(&active.inbox);
-        }
-        global::<InboxSnapshotVm>()
-    }
-
     /// Triggers an asynchronous Inbox snapshot refresh from the local Host daemon.
+    ///
+    /// UI components read unified multi-computer Inbox state from `SigoProjection.sidebarInbox()`
+    /// (SIGO-1116, SIGO-1104).
     pub fn refresh(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
         let inbox = active.inbox.clone();
         active.runtime.spawn_tracked(async move {
             let _ = inbox.refresh_async().await;
@@ -1536,8 +1318,6 @@ impl SigoInbox {
     /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
     pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
-        ensure_layout_signal_bridge(&active.layout);
         let inbox = active.inbox.clone();
         active
             .runtime
@@ -1551,8 +1331,6 @@ impl SigoInbox {
         terminal_id: String,
     ) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
-        ensure_layout_signal_bridge(&active.layout);
         let inbox = active.inbox.clone();
         active
             .runtime
@@ -1568,7 +1346,6 @@ impl SigoInbox {
         _cx: &mut ModuleCx,
     ) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
         let inbox = active.inbox.clone();
         active.runtime.spawn_tracked(async move {
             let _ = inbox
@@ -1581,18 +1358,14 @@ impl SigoInbox {
     /// Toggles the top-level Inbox section collapse state (revealing the `Needs you` badge).
     pub fn toggle_collapsed(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
         let updated = active.inbox.toggle_collapsed();
-        global::<InboxSnapshotVm>().set(updated.clone());
         Ok(updated)
     }
 
     /// Toggles collapse state for one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
     pub fn toggle_group(group: String, _cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
-        ensure_inbox_signal_bridge(&active.inbox);
         let updated = active.inbox.toggle_group(&group);
-        global::<InboxSnapshotVm>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1614,11 +1387,16 @@ pub struct SigoWebSurface;
 impl SigoWebSurface {
     /// Returns a read-only reactive signal of the Web surface view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
-        if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store, &active.account);
-            ensure_web_surface_signal_bridge(&active.web_surface);
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(
+                    active.web_surface.snapshot(),
+                    active.web_surface.subscribe(),
+                )
+            }
+            Err(_) => signal(WebSurfaceSnapshot::default()),
         }
-        global::<WebSurfaceSnapshot>()
     }
 
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
@@ -1629,11 +1407,9 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let tid = (!tab_id.trim().is_empty()).then_some(tab_id);
         let ttl = (!title.trim().is_empty()).then_some(title);
         let updated = active.web_surface.open_tab(tid, route, ttl);
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1643,27 +1419,21 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let updated = active.web_surface.select_tab(&tab_id);
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
     pub fn close_tab(tab_id: String, _cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let updated = active.web_surface.close_tab(&tab_id);
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
     pub fn hide(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let updated = active.web_surface.hide();
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1674,28 +1444,22 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let ttl = (!title.trim().is_empty()).then_some(title);
         let updated = active.web_surface.open_explainer_peek(route, ttl);
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Pins the currently open Explainer Peek into a full Web tab (`DP-132`).
     pub fn pin_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let updated = active.web_surface.pin_explainer_peek();
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Closes the floating Explainer Peek without disturbing underlying terminal panes.
     pub fn close_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let updated = active.web_surface.close_explainer_peek();
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
@@ -1705,7 +1469,6 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let ws = active.web_surface.clone();
         active.runtime.spawn_tracked(async move {
             let _ = ws.focus_web(restore_caret).await;
@@ -1719,7 +1482,6 @@ impl SigoWebSurface {
         _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let ws = active.web_surface.clone();
         let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
         active.runtime.spawn_tracked(async move {
@@ -1734,7 +1496,6 @@ impl SigoWebSurface {
         density: String,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
-        ensure_web_surface_signal_bridge(&active.web_surface);
         let ws = active.web_surface.clone();
         let parsed_theme = (!theme.trim().is_empty())
             .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
@@ -1744,7 +1505,6 @@ impl SigoWebSurface {
             .runtime
             .run_tracked(async move { ws.set_appearance(parsed_theme, parsed_density, None).await })
             .await?;
-        global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
@@ -1757,49 +1517,41 @@ pub struct SigoScratch;
 impl SigoScratch {
     /// Returns a read-only reactive signal of the Scratch terminal sheet snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ScratchSnapshot> {
-        if let Ok(active) = root() {
-            ensure_scratch_signal_bridge(&active.scratch);
+        match root() {
+            Ok(active) => watch_signal(active.scratch.snapshot(), active.scratch.subscribe()),
+            Err(_) => signal(ScratchSnapshot::default()),
         }
-        global::<ScratchSnapshot>()
     }
 
     /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
     pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        ensure_scratch_signal_bridge(&active.scratch);
         let scratch = active.scratch.clone();
         let updated = active
             .runtime
             .run_tracked(async move { scratch.toggle().await })
             .await??;
-        global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Toggles Scratch sheet zoom.
     pub fn toggle_zoom(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        ensure_scratch_signal_bridge(&active.scratch);
         let updated = active.scratch.toggle_zoom();
-        global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
     pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        ensure_scratch_signal_bridge(&active.scratch);
         let updated = active.scratch.set_focus(&target)?;
-        global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Opens or closes Scratch's in-pane search bar (`DP-091`).
     pub fn set_search_open(open: bool, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        ensure_scratch_signal_bridge(&active.scratch);
         let updated = active.scratch.set_search_open(open)?;
-        global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }

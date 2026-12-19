@@ -1,25 +1,18 @@
 import { expect, open, test } from "nsh/test";
 
-test("renders pre-warm skeleton before ready, Web tabs, and Explainer Peek pin/close", async () => {
+test("renders pre-warm skeleton before ready without standalone tab bar, and supports Explainer Peek pin/close", async () => {
   const app = await open("./WebSurfaceView.fixture.tsx");
 
   // Pre-warm skeleton displays while WebSurfaceReady has not yet arrived.
   expect(app.shows("Loading...")).toBe(true);
   expect(app.shows("Workspaces")).toBe(true);
-  expect(app.shows("Documents")).toBe(true);
-  expect(app.shows("Workbench")).toBe(true);
+  // Standalone Web tab bar and full-window takeover button are removed (SIGO-1104).
+  expect(app.shows("id:web-surface-tabbar")).toBe(false);
+  expect(app.shows("id:web-surface-back-to-workbench")).toBe(false);
 
   // Marking WebSurfaceReady removes the skeleton.
   await app.press("Mark ready");
   expect(app.shows("Loading...")).toBe(false);
-
-  // Selecting a Web tab dispatches selectTab.
-  await app.press("Documents");
-  await app.waitFor("Action: select:tab-docs");
-
-  // Returning to Workbench dispatches hide.
-  await app.press("Workbench");
-  await app.waitFor("Action: hide");
 
   // Opening Explainer Peek floats above without losing state, and Open as tab pins it.
   await app.press("Open peek");
