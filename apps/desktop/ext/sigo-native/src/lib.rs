@@ -27,6 +27,7 @@ pub mod keychain;
 pub mod layout;
 pub mod login_item;
 pub mod menu_bar;
+pub mod menu_probe;
 pub mod power;
 pub mod runtime;
 pub mod scratch;
@@ -62,6 +63,9 @@ pub use crate::inbox::{
     InboxSnapshotVm,
 };
 pub use crate::keychain::DesktopKeychain;
+pub use crate::menu_probe::{
+    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
 pub use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
     PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm, WorktreeEntryVm,
@@ -578,6 +582,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoUpdater>();
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
+    registry.module::<SigoMenuProbe>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoWebSurface>();
@@ -636,6 +641,64 @@ impl SigoShell {
     /// Reports whether the test-only automation seam feature is compiled into this binary.
     pub fn automation_enabled() -> bool {
         cfg!(feature = "automation")
+    }
+}
+
+/// Native popup menu automation probe bridge exposed to TSX via `import { SigoMenuProbe } from "sigo-native"`.
+#[module]
+pub struct SigoMenuProbe;
+
+#[module]
+impl SigoMenuProbe {
+    /// Returns the reactive pending selection request signal driven by `test.menu.select`.
+    pub fn pending_selection(_cx: &mut ModuleCx) -> Signal<MenuSelectionRequest> {
+        let probe = menu_probe::shared();
+        let sig = signal(probe.pending_selection());
+        let mut rx = probe.subscribe_selection();
+        drop(spawn(async move {
+            while rx.changed().await.is_ok() {
+                let next = rx.borrow_and_update().clone();
+                sig.set(next);
+            }
+        }));
+        sig
+    }
+
+    /// Records the most recently opened popup menu model when `automation` is enabled.
+    pub fn record_popup(payload_json: String) -> Result<u64, ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            Ok(menu_probe::shared().record_popup_json(&payload_json)?.revision)
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            let _ = payload_json;
+            Ok(0)
+        }
+    }
+
+    /// Marks the active popup menu closed while preserving its recorded model.
+    pub fn mark_closed() -> Result<u64, ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            Ok(menu_probe::shared().mark_closed()?.revision)
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            Ok(0)
+        }
+    }
+
+    /// Returns the last recorded popup menu snapshot as JSON.
+    pub fn snapshot_json() -> Result<String, ShellError> {
+        let snapshot = menu_probe::shared().snapshot()?;
+        serde_json::to_string(&snapshot)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))
+    }
+
+    /// Acknowledges that TSX processed the selection request for `revision`.
+    pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
+        menu_probe::shared().ack_selection(revision)
     }
 }
 

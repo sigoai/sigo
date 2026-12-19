@@ -257,3 +257,17 @@ export interface SigoShortcutsModule {
   recordSpaceVisit(spaceId: string): Promise<void>;
   focusTerminalPane(paneId: string): Promise<void>;
 }
+
+export interface MenuSelectionRequest {
+  readonly revision: number;
+  readonly menuId?: string | null;
+  readonly itemId?: string | null;
+}
+
+export interface SigoMenuProbeModule {
+  pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
+  recordPopup(payloadJson: string): number;
+  markClosed(): number;
+  snapshotJson(): string;
+  ackSelection(revision: number): void;
+}

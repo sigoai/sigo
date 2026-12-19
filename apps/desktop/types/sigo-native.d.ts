@@ -2,6 +2,7 @@ import type {
   SigoAccountModule,
   SigoComputerModule,
   SigoComputersModule,
+  SigoMenuProbeModule,
   SigoShortcutsModule,
   SigoUpdaterModule,
 } from "./sigo-native/platform.d.ts";
@@ -26,6 +27,7 @@ export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;
 export const SigoComputer: SigoComputerModule;
 export const SigoShortcuts: SigoShortcutsModule;
+export const SigoMenuProbe: SigoMenuProbeModule;
 export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoWebSurface: SigoWebSurfaceModule;

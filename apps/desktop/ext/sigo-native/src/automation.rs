@@ -106,6 +106,7 @@ const CAPABILITIES: &[&str] = &[
     "test.loginItem",
     "test.quitDialog",
     "test.confirmDialog",
+    "test.menu",
     "test.tray",
     "test.motion",
     "updater",
@@ -1282,6 +1283,19 @@ async fn dispatch_method(
         }
         "test.confirmDialog.setAnswer" => handle_set_confirm_answer(id, params, account),
         "test.confirmDialog.answer" => handle_answer_confirm_dialog(id, params, account),
+        "test.menu.snapshot" => match crate::menu_probe::shared().snapshot() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "test.menu.select" => {
+            let Some(item_id) = params.get("id").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "id must be a non-empty string", None);
+            };
+            match crate::menu_probe::shared().select(item_id) {
+                Ok(request) => RpcResponse::ok(id, json!({ "ok": true, "request": request })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "test.tray.snapshot" => match store.with_hooks(|h| h.tray.clone()) {
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, err),

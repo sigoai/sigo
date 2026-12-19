@@ -3,7 +3,8 @@
   "id": "sh.sigo.desktop",
   "version": "0.1.0",
   "build": 1,
-  "nsh": ">=0.10.0",
+  "nsh": ">=0.10.1",
+  "theme": "theme.json",
   "dependencies": {
     "sigo-native": {
       "path": "ext/sigo-native"

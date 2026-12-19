@@ -24,6 +24,7 @@ import {
   type TokenIssue,
 } from "../src/checks.ts";
 import { renderWebThemeCss } from "../src/css.ts";
+import { renderDesktopThemeArtifact } from "../src/desktop.ts";
 import { renderDtcgJson } from "../src/dtcg.ts";
 import { renderMobileThemeArtifacts } from "../src/mobile.ts";
 import { renderTokenReference } from "../src/reference.ts";
@@ -34,6 +35,7 @@ const repo = dirname(dirname(root));
 const webThemeCss = renderWebThemeCss();
 const targets = [
   { path: "packages/design-tokens/src/theme.css", content: webThemeCss },
+  renderDesktopThemeArtifact(),
   ...renderMobileThemeArtifacts(),
   ...renderBoardStylesheets(),
   { path: "docs/design-system/tokens.md", content: renderTokenReference() },
@@ -102,10 +104,11 @@ function writeIfChanged(relativePath: string, content: string): boolean {
 const readRedefinitionBaseline = () => readCountBaseline(REDEFINITION_BASELINE_PATH, "boards");
 const readDeprecatedBaseline = () => readCountBaseline(DEPRECATED_BASELINE_PATH, "files");
 
-/** Web / desktop shell sources (including Gallery), excluding generated files and tests. */
+/** Web / desktop shell sources (including Gallery), excluding generated files, tests, docs, and vector assets. */
 const webShellFiles = () =>
   trackedFiles(["apps/web/src", "apps/web/index.html", "apps/desktop/src"]).filter(
-    (file) => !/\.generated\.|\.test\./.test(file.path),
+    (file) =>
+      /\.(?:ts|tsx|js|jsx|css|html)$/.test(file.path) && !/\.generated\.|\.test\./.test(file.path),
   );
 
 const boardFiles = () => trackedFiles(["docs/design/*.dc.html"]);

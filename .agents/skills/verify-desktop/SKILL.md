@@ -15,44 +15,44 @@ Shared isolation, evidence, and cleanup rules live in [docs/agents/acceptance.md
 node --version                              # match .nvmrc major version
 pnpm --version
 command -v hc && hc --version               # real herdr-core CLI
-pnpm --filter @sigo/desktop exec electron --version
-echo "${DISPLAY-}${WAYLAND_DISPLAY-}"       # required on Linux; unused on macOS
+node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
 ```
 
-- **GUI session**: Electron requires an active desktop session (macOS login session or Linux `DISPLAY`/`WAYLAND_DISPLAY`). In headless SSH/CI environments, run automated non-GUI checks and mark desktop native checks `Unverified`.
-- **Electron runtime**: in a fresh checkout, run `pnpm --filter @sigo/desktop exec install-electron` before running Playwright desktop tests.
+- **GUI session**: Packaging and running `Sigo.app` interactively requires a macOS login GUI session. In headless SSH/CI environments, run headless `pnpm --filter @sigo/desktop test:nsh` and Rust `cargo test`, and mark native GUI checks `Unverified`.
+- **NSH runtime**: `apps/desktop/scripts/nsh-cli.mjs` resolves `nsh` (`>=0.10.1`) from `NSH_BIN`, `PATH`, or `~/.cache/sigo-nsh/nsh-v0.10.1/target/release/nsh`.
+- **UI primitives & theme**: Desktop styling uses `apps/desktop/theme.json` (generated from `@sigo/design-tokens`) and `apps/desktop/src/ui/` (wrapping `nsh/base`, `<Icon>`, `<AgentMark>`, `popupMenu`, `setApplicationMenuThrottled`, and `showAlertDialog`).
 - **Python 3**: required by `docs/prototypes/dual-viewer/probe.py` and `tooling/tests/direct-viewer.py`.
 
 ## 2. Build & Local Development vs. Preview
 
-- Use `pnpm dev` for everyday Web UI work. Use `pnpm dev:desktop` (`pnpm dev --desktop --no-open`, optionally with `--dev-core` or `--isolated`) when changing Electron shell features (titlebar, native menus/shortcuts, tray, window lifecycle). `pnpm dev:desktop` isolates userData under `.scratch/dev/electron`.
-- Agents needing a signed-in Desktop use `pnpm dev:desktop --agent` (add `--dev-core` or `--isolated`): it signs in with `SIGO_TOKEN` (a personal access token from the shell or the worktree's `.env.local`) against staging, or `SIGO_SERVICE_ORIGIN` when set, links this worktree as its own computer, and prints one `READY service=… account=<account id> cdp=…` line (the account id, never the email); attach to the `cdp` endpoint for automation. Missing or rejected tokens exit non-zero. See the `worktree` skill for setup. Unpackaged only; never point it at production.
-- For built production artifacts:
+- Use `pnpm dev` for everyday Web UI work. Use `pnpm --filter @sigo/desktop dev` (or `node apps/desktop/scripts/nsh-cli.mjs run`) when iterating on native NSH Desktop shell features (`apps/desktop/src`, `apps/desktop/src/ui`, `apps/desktop/ext/sigo-native`).
+- Run headless TSX component and trace checks with:
 
   ```sh
-  pnpm install --frozen-lockfile
-  pnpm build
-  pnpm --filter @sigo/desktop start
+  pnpm --filter @sigo/desktop test:nsh
+  node apps/desktop/scripts/nsh-cli.mjs test --trace
   ```
 
-  Always run `pnpm build` first so `@sigo/web/assets` exists. Never use `pnpm --filter @sigo/desktop start` for acceptance evidence—use Section 3's isolated core.
+- Build a release or automation-enabled `Sigo.app` bundle:
+
+  ```sh
+  pnpm --filter @sigo/web build
+  pnpm --filter @sigo/desktop package:mac
+  pnpm --filter @sigo/desktop package:automation
+  ```
+
+  `package:automation` stages `apps/desktop` with `sigo-native` feature `automation` enabled so `sigo.automation.v1` probes (`test.menu.snapshot`, `test.menu.select`, `test.confirmDialog`, `test.quitDialog`, `test.tray`) are available without altering release `apps/desktop/nsh.json`.
 
 ### Previewing a Branch Locally
 
-To preview a branch against the developer's daily core without colliding with the daily Sigo Electron profile, launch with an isolated `--user-data-dir`:
+Build and launch the packaged `Sigo.app` against an isolated core or state directory so it never collides with your daily Sigo profile:
 
 ```sh
-pnpm build
-SIGO_PREVIEW_DIR="$PWD/.scratch/preview-electron"
-mkdir -p "$SIGO_PREVIEW_DIR"
-SIGO_ELECTRON=$(node -p "require('./apps/desktop/node_modules/electron')")
-env -u HC_SOCKET -u SIGO_DEV_WEB_ORIGIN -u SIGO_DEV_USER_DATA \
-  open -n -a "${SIGO_ELECTRON%/Contents/MacOS/Electron}" \
-  --stdout "$SIGO_PREVIEW_DIR/desktop.log" --stderr "$SIGO_PREVIEW_DIR/desktop-error.log" \
-  --args "$PWD/apps/desktop" --user-data-dir="$SIGO_PREVIEW_DIR"
+pnpm --filter @sigo/desktop package:mac
+open -n apps/desktop/.nsh/out/release/Sigo.app
 ```
 
-Confirm the process owns a visible window before reporting launch success (inspect `$SIGO_PREVIEW_DIR/desktop-error.log` on failure). On Linux, run `./apps/desktop/node_modules/.bin/electron "$PWD/apps/desktop" --user-data-dir="$SIGO_PREVIEW_DIR"` directly in a persistent terminal. Quit the preview window with Cmd+Q when done.
+Confirm the process owns a visible window before reporting launch success. Quit the preview window with Cmd+Q when done.
 
 ## 3. Isolated Core & Local Discovery
 
@@ -69,7 +69,7 @@ Local core resolution order (`contexts/environment/src/infrastructure/core-sourc
 2. Persisted user selection in `$SIGO_STATE_DIR/environment.sqlite` (stays pinned even if offline so the user can choose another socket).
 3. Local scan of `$XDG_RUNTIME_DIR/herdr-core/*.sock` (excluding `.holder.`) and `$XDG_STATE_HOME/herdr-core/<name>/<name>.sock`, filtered by `HC_SESSION` if set.
 
-Launch Electron with `HC_SOCKET` unset and an isolated `--user-data-dir` to test automatic local core discovery:
+Launch the packaged `Sigo.app` with `HC_SOCKET` unset and an isolated `SIGO_STATE_DIR` to test automatic local core discovery:
 
 ```sh
 bash tooling/accept/isolated-core.sh desktop "$ROOT"
@@ -105,7 +105,7 @@ If `SIGO_TEST_DESKTOP=1` is omitted, desktop specs skip—never report skipped s
 
 ## 6. Evidence & Cleanup
 
-Save evidence in `<primary-checkout>/.scratch/<task>/` (verdict, `git rev-parse HEAD`, `hc --version`, Electron version, GUI session type, core socket, probe JSON before/after, screenshots via `screencapture -x` on macOS or native screenshot tool on Linux, unverified items, and cleanup summary).
+Save evidence in `<primary-checkout>/.scratch/<task>/` (verdict, `git rev-parse HEAD`, `hc --version`, `nsh --version`, GUI session type, core socket, probe JSON before/after, screenshots via `screencapture -x` on macOS, unverified items, and cleanup summary).
 
 Clean up only this run:
 
@@ -115,11 +115,11 @@ unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
   XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME SIGO_STATE_DIR
 ```
 
-Never run `pkill Electron`, `pkill Sigo`, or `pkill hc`.
+Never run `pkill Sigo` or `pkill hc`.
 
 ## 7. Failure Diagnosis & Unverified Scope
 
 - **Spec skipped**: ensure both `SIGO_TEST_DESKTOP=1` and `SIGO_TEST_HC="$(command -v hc)"` are set in a GUI session.
-- **Blank window or `ERR_FAILED` on `sigo-local://`**: run `pnpm build` from repo root so both `apps/web/dist` and `apps/desktop/dist` exist.
-- **Daily core appears in list**: verify temporary `HOME`/`XDG_*`/`SIGO_STATE_DIR` reached Electron.
-- Explicitly note unverified areas when not tested: Windows, Linux GUI (if tested on macOS), signed DMG packaging (see `package-desktop`), live OAuth/OS deep links, and multi-core switching.
+- **Blank Web surface**: run `pnpm --filter @sigo/web build` before `pnpm --filter @sigo/desktop package:automation` so `web-dist` is bundled into `Sigo.app`.
+- **Daily core appears in list**: verify temporary `HOME`/`XDG_*`/`SIGO_STATE_DIR` reached `Sigo.app`.
+- Explicitly note unverified areas when not tested: signed DMG packaging (see `package-desktop`), live OAuth/OS deep links, and multi-core switching.
