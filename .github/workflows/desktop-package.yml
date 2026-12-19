@@ -254,6 +254,17 @@ jobs:
         run: |
           mkdir -p apps/desktop/dist/host-daemon-release
           tar -xzf "$RUNNER_TEMP/sigo-host-daemon/sigo-$VERSION-darwin-$ARCH.tar.gz" -C apps/desktop/dist/host-daemon-release sigo
+      # Previews skip cli-macos, so build an unsigned runtime here; otherwise the preview DMG ships
+      # without a Host daemon and verify-dmg.sh cannot open a local Environment.
+      - name: Compile the macOS preview Host daemon runtime
+        if: matrix.platform == 'mac' && github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p sigo
+          lipo target/release/sigo -verify_arch "$([[ "$ARCH" == x64 ]] && echo x86_64 || echo arm64)"
+          mkdir -p apps/desktop/dist/host-daemon-release
+          cp target/release/sigo apps/desktop/dist/host-daemon-release/sigo
+          chmod 0755 apps/desktop/dist/host-daemon-release/sigo
       - if: matrix.platform == 'linux'
         uses: taiki-e/install-action@v2
         with:
