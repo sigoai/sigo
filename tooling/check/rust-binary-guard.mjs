@@ -2,7 +2,7 @@
 // executable and prints its native sections. `cargo bloat` runs from the warning watermark, or at
 // any size with --bloat, in the separate `bloat` profile so it never replaces the release binary.
 //
-// Usage: node tooling/check/rust-binary-guard.mjs [--target <triple>] [--binary <path>] [--bloat]
+// Usage: node tooling/check/rust-binary-guard.mjs [--target <triple>] [--binary <path>] [--bloat | --no-bloat]
 import { spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -21,8 +21,12 @@ const { values: options } = parseArgs({
     target: { type: "string" },
     binary: { type: "string" },
     bloat: { type: "boolean", default: false },
+    "no-bloat": { type: "boolean", default: false },
   },
 });
+if (options.bloat && options["no-bloat"]) {
+  throw new Error("--bloat and --no-bloat cannot be used together.");
+}
 const binary =
   options.binary ?? join(workspaceRoot, "target", options.target ?? "", "release", "sigo");
 
@@ -97,7 +101,7 @@ if (size > BUDGET_BYTES) failures.push(`${size} bytes exceeds the 16 MiB size bu
 
 const warnings = [];
 let bloat;
-if (options.bloat || size >= WATERMARK_BYTES) {
+if (!options["no-bloat"] && (options.bloat || size >= WATERMARK_BYTES)) {
   const args = ["bloat", "--profile", "bloat", "--locked", "-p", "sigo", "--crates", "-n", "20"];
   if (options.target) args.push("--target", options.target);
   const result = spawnSync("cargo", args, {
