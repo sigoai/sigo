@@ -764,6 +764,8 @@ impl WorkbenchManager {
                 let _ = self.inner.interactions.open_file_peek_externally()?;
                 self.sync_store_snapshot()
             }
+            ShellIntent::TakeControl { pane_id } => self.take_control_pane(&pane_id),
+            ShellIntent::LeaveTerminalView => self.leave_terminal_view(),
             other => self.inner.store.dispatch(other),
         }
     }
@@ -1349,6 +1351,47 @@ impl WorkbenchManager {
         let _ = self.set_pane_visibility(pane_id, visible);
     }
 
+    /// Explicitly takes write control of an `Observing` pane (`SIGO-1056`).
+    pub fn take_control_pane(&self, pane_id: &str) -> Result<ShellSnapshot, ShellError> {
+        let Some(pane) = self.terminal_pane(pane_id) else {
+            return Err(ShellError::PaneNotFound(pane_id.to_owned()));
+        };
+        pane.take_control();
+        self.sync_store_snapshot()
+    }
+
+    /// Releases every mounted terminal pane upon leaving the terminal view (`DP-075`), sending
+    /// `UpstreamRecord::Unmount` so connected phones immediately drop `"This computer"` from
+    /// viewer presence.
+    pub fn leave_terminal_view(&self) -> Result<ShellSnapshot, ShellError> {
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(session) = session {
+            let _ = session.release_all_mounts();
+        }
+        self.inner
+            .pane_order
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+        self.sync_store_snapshot()
+    }
+
+    /// Returns the aggregated canonical viewer presence label across active panes (decision 0063).
+    #[must_use]
+    pub fn active_viewers_label(&self) -> Option<String> {
+        self.inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .and_then(TerminalSession::active_viewers_label)
+    }
+
     async fn resolve_terminal_target(
         &self,
         env: &EnvironmentClient,
@@ -1623,6 +1666,13 @@ impl WorkbenchManager {
                         visible: vm.visible,
                         focused: vm.focused,
                         control_state: vm.control_state.to_owned(),
+                        other_holder: vm.other_holder.unwrap_or_default(),
+                        viewers: vm
+                            .viewers
+                            .iter()
+                            .map(|v| v.display_name().to_owned())
+                            .collect(),
+                        viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
                         scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
                         at_bottom: vm.at_bottom,
                         search_open: vm.search.open,

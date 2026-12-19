@@ -3,6 +3,7 @@ import {
   type AccountSnapshot,
   type ComputerSnapshot,
   type ComputersSnapshot,
+  type InboxSnapshotVm,
   type LayoutShellSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
@@ -13,6 +14,7 @@ import {
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
 import { ComputerServiceCard, CoreLostBanner } from "./computer/index.ts";
 import { ComputersPanel } from "./computers/index.ts";
+import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
 import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
@@ -30,6 +32,7 @@ export interface DesktopShellProps {
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
+  readonly inbox?: Accessor<InboxSnapshotVm>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -77,6 +80,7 @@ export function DesktopShell(props: DesktopShellProps) {
               <ComputerServiceCard snapshot={props.computerSnapshot} />
             ) : null}
             {props.computers ? <ComputersPanel computers={props.computers} /> : null}
+            {props.inbox ? <InboxPanel inbox={props.inbox} /> : null}
             <TerminalSettingsControls snapshot={props.snapshot} />
           </View>
         )

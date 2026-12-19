@@ -13,6 +13,10 @@ use crate::core_mgmt::{
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamPort,
     HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
+use crate::inbox_handoff::{
+    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
+    InboxStreamPort,
+};
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
@@ -346,6 +350,58 @@ pub trait EnvironmentConnectionPort: Send + Sync {
                 message: String::from("StreamEnvironment is not implemented on this transport"),
             })
         })
+    }
+
+    /// Executes `InboxService/GetInbox` returning the full snapshot (marks, parents, fallback, handoff).
+    fn get_inbox_snapshot(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<InboxSnapshotInfo, EnvironmentClientError>> {
+        Box::pin(async { Ok(InboxSnapshotInfo::default()) })
+    }
+
+    /// Opens an `InboxService/StreamInbox` server stream.
+    fn stream_inbox(
+        &self,
+        _resume_cursor: Option<InboxCursorInfo>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("StreamInbox is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `InboxService/MarkInbox`.
+    fn mark_inbox(
+        &self,
+        _action: InboxMarkActionKind,
+        _target: InboxMarkTarget,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
+    fn report_handoff_focus(
+        &self,
+        _target: Option<HandoffFocusTarget>,
+        _since_ms: u64,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        Box::pin(async { Ok(false) })
+    }
+
+    /// Executes `NotificationsService/ReportHandoffPresence` (Local owner only, `DP-051`).
+    fn report_handoff_presence(
+        &self,
+        _away: bool,
+        _at_ms: u64,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        Box::pin(async { Ok(false) })
     }
 
     /// Closes the underlying transport session.

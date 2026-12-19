@@ -4,6 +4,7 @@ import {
   SigoAccount,
   SigoComputer,
   SigoComputers,
+  SigoInbox,
   SigoLayout,
   SigoShell,
   SigoShortcuts,
@@ -19,6 +20,7 @@ const computers = await SigoComputers.snapshot();
 const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
 const shortcuts = await SigoShortcuts.snapshot();
+const inbox = await SigoInbox.snapshot();
 
 mount(() => (
   <Window id="main" title={snapshot().windowTitle}>
@@ -31,6 +33,7 @@ mount(() => (
         updaterSnapshot={updaterSnapshot}
         computerSnapshot={computerSnapshot}
         shortcuts={shortcuts}
+        inbox={inbox}
       />
     )}
   </Window>

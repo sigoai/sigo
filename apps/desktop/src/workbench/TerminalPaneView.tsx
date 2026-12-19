@@ -4,10 +4,12 @@ import {
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoChat,
+  SigoShell,
 } from "sigo-native";
 
 import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../chat/index.ts";
 import { TerminalSearchBar, ViewportScrollPill } from "../terminal/index.ts";
+import { workbenchTokens } from "./tokens.ts";
 
 interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -59,6 +61,10 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
   const focused = computed(() => pane()?.focused ?? false);
   const showTerminal = computed(() => visible() && viewMode() === "terminal");
   const showChat = computed(() => viewMode() === "chat");
+  const isObserving = computed(() => pane()?.controlState === "Observing");
+  const otherHolder = computed(() => pane()?.otherHolder ?? "");
+  const viewerPresenceLabel = computed(() => pane()?.viewerPresenceLabel ?? "");
+  const tokens = workbenchTokens("dark");
 
   const focusSurface = () => {
     if (viewMode() === "terminal") {
@@ -71,6 +77,11 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
     if (mode === "terminal") {
       surfaceRef()?.command("focus", {});
     }
+  };
+
+  const takeControl = () => {
+    focusSurface();
+    void SigoShell.dispatch(JSON.stringify({ type: "takeControl", paneId: props.paneId }));
   };
 
   return (
@@ -101,6 +112,18 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             theme={() => "dark"}
             onChange={setViewMode}
           />
+          {() => {
+            const presence = viewerPresenceLabel();
+            if (presence.length === 0) return null;
+            return (
+              <Text
+                testID={`terminal-pane-presence-${props.paneId}`}
+                style={{ color: tokens.fgMuted }}
+              >
+                {presence}
+              </Text>
+            );
+          }}
           <Text>
             {() => {
               const current = pane();
@@ -109,6 +132,33 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
           </Text>
         </View>
       </View>
+      {() =>
+        isObserving() ? (
+          <View
+            testID={`terminal-pane-observing-${props.paneId}`}
+            class="flex-row items-center justify-between gap-2 px-3 py-1"
+            style={{ backgroundColor: tokens.surfaceCard }}
+          >
+            <Text style={{ color: tokens.fgMuted }}>
+              {otherHolder().length > 0
+                ? `Observing | ${otherHolder()} is in control`
+                : "Observing | Type or click Take control"}
+            </Text>
+            <View
+              testID={`terminal-pane-take-control-${props.paneId}`}
+              role="button"
+              class="px-2 py-0.5"
+              style={{
+                backgroundColor: tokens.fillRegular,
+                borderRadius: tokens.rowRadius,
+              }}
+              onPress={takeControl}
+            >
+              <Text style={{ color: tokens.fg }}>Take control</Text>
+            </View>
+          </View>
+        ) : null
+      }
       <View class="relative flex-1">
         <View
           testID={`terminal-surface-slot-${props.paneId}`}

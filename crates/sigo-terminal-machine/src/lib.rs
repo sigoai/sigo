@@ -10,7 +10,29 @@
 
 #![forbid(unsafe_code)]
 
+pub mod handoff;
+pub mod presence;
+
 use std::collections::VecDeque;
+
+pub use handoff::{
+    FocusedTerminal, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent,
+    HandoffMachine, HandoffPhase, HandoffTarget,
+};
+pub use presence::{PresenceRoster, ViewerPresence, format_viewers_label};
+
+/// Canonical observing banner descriptor projected from [`ControlState::Observing`].
+///
+/// Uses canonical GLOSSARY terminology (`Observing` and `Take control` -- never `read-only` or `Run`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservingBanner {
+    /// Always `"Observing"`.
+    pub label: &'static str,
+    /// Human-readable holder detail (e.g. `"iPhone is in control"` or `"Type or click Take control"`).
+    pub detail: String,
+    /// Action button copy (always `"Take control"`).
+    pub cta: &'static str,
+}
 
 /// Conservative max chunk size per `Input` / `Reply` record (wire limit is 64 KiB).
 pub const MAX_INPUT_CHUNK_BYTES: usize = 60 * 1024;
@@ -117,6 +139,8 @@ pub enum TerminalEvent {
     VisibilityChanged { visible: bool },
     /// Pane focus changed.
     FocusChanged { focused: bool },
+    /// Application window attention state changed (foreground + focused per ADR-0016).
+    AttentionChanged { active: bool },
     /// User explicitly requested write control (e.g., Take control action or focus takeover).
     TakeRequested,
     /// User typed bytes into the terminal.
@@ -135,12 +159,16 @@ pub enum TerminalEvent {
         take: TakeOutcome,
         owner: LeaseOwner,
     },
+    /// Host daemon updated the list of other viewers observing this terminal (DP-075).
+    ViewersUpdated { viewers: Vec<ViewerPresence> },
     /// Host daemon unmounted this pane.
     Unmounted,
     /// Underlying records stream disconnected or reset.
     StreamReset,
     /// Caller requested unmount.
     UnmountRequested,
+    /// User left the terminal view; releases mount and viewer presence immediately (DP-075).
+    LeaveView,
 }
 
 /// Commands emitted by [`TerminalMachine::transition`] for the Layer 3 client.
@@ -177,9 +205,12 @@ pub struct TerminalMachine {
     state: ControlState,
     visible: bool,
     focused: bool,
+    attention_active: bool,
     auto_take: bool,
     grid: GridSize,
     cell: Option<CellSize>,
+    viewers: Vec<ViewerPresence>,
+    last_take_outcome: TakeOutcome,
     pending_resize: Option<GridSize>,
     pending_cell: Option<CellSize>,
     pending_inputs: VecDeque<Vec<u8>>,
@@ -202,9 +233,12 @@ impl TerminalMachine {
             state: ControlState::Unmounted,
             visible: true,
             focused: false,
+            attention_active: true,
             auto_take: true,
             grid: GridSize::new(80, 24),
             cell: None,
+            viewers: Vec::new(),
+            last_take_outcome: TakeOutcome::None,
             pending_resize: None,
             pending_cell: None,
             pending_inputs: VecDeque::new(),
@@ -218,6 +252,72 @@ impl TerminalMachine {
     #[must_use]
     pub fn state(&self) -> &ControlState {
         &self.state
+    }
+
+    /// Returns `true` when the pane is currently in `Observing` mode.
+    #[must_use]
+    pub const fn is_observing(&self) -> bool {
+        matches!(self.state, ControlState::Observing { .. })
+    }
+
+    /// Returns `true` when this pane holds write control with a valid non-zero epoch.
+    #[must_use]
+    pub const fn is_controlled(&self) -> bool {
+        matches!(self.state, ControlState::Controlled { .. })
+    }
+
+    /// Returns the name of the other holder when `Observing`, if reported by the Host daemon.
+    #[must_use]
+    pub fn other_holder(&self) -> Option<&str> {
+        match &self.state {
+            ControlState::Observing { other_holder } => other_holder.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Projects the canonical `Observing` banner descriptor when observing, or `None` otherwise.
+    #[must_use]
+    pub fn observing_banner(&self) -> Option<ObservingBanner> {
+        match &self.state {
+            ControlState::Observing { other_holder } => {
+                let detail = match other_holder.as_deref() {
+                    Some(holder) if !holder.trim().is_empty() => {
+                        format!("{} is in control", holder.trim())
+                    }
+                    _ => String::from("Type or click Take control"),
+                };
+                Some(ObservingBanner {
+                    label: "Observing",
+                    detail,
+                    cta: "Take control",
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Other viewers currently observing this terminal (never includes self).
+    #[must_use]
+    pub fn viewers(&self) -> &[ViewerPresence] {
+        &self.viewers
+    }
+
+    /// Canonical observer presence label (e.g. `"iPhone is observing"`), or `None` if alone.
+    #[must_use]
+    pub fn viewer_presence_label(&self) -> Option<String> {
+        format_viewers_label(&self.viewers)
+    }
+
+    /// Most recent `Take` outcome reported by the Host daemon.
+    #[must_use]
+    pub const fn last_take_outcome(&self) -> TakeOutcome {
+        self.last_take_outcome
+    }
+
+    /// Whether the desktop window currently holds user attention (ADR-0016).
+    #[must_use]
+    pub const fn attention_active(&self) -> bool {
+        self.attention_active
     }
 
     /// Whether the pane is currently visible.
@@ -257,6 +357,8 @@ impl TerminalMachine {
                 self.pending_cell = self.cell;
                 self.pending_inputs.clear();
                 self.pending_replies.clear();
+                self.viewers.clear();
+                self.last_take_outcome = TakeOutcome::None;
                 self.state = ControlState::Mounting;
                 actions.push(TerminalAction::SendMount {
                     visible,
@@ -281,6 +383,9 @@ impl TerminalMachine {
             }
             TerminalEvent::FocusChanged { focused } => {
                 self.focused = focused;
+            }
+            TerminalEvent::AttentionChanged { active } => {
+                self.attention_active = active;
             }
             TerminalEvent::TakeRequested => {
                 if matches!(self.state, ControlState::Observing { .. }) {
@@ -364,6 +469,7 @@ impl TerminalMachine {
                 if matches!(self.state, ControlState::Unmounted) {
                     return actions;
                 }
+                self.last_take_outcome = take;
                 match owner {
                     LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
                         let requested_grid = match self.state {
@@ -404,17 +510,33 @@ impl TerminalMachine {
                     }
                 }
             }
+            TerminalEvent::ViewersUpdated { viewers } => {
+                if matches!(self.state, ControlState::Unmounted) {
+                    self.viewers.clear();
+                } else {
+                    let mut deduped = Vec::with_capacity(viewers.len());
+                    for v in viewers {
+                        if !deduped.contains(&v) {
+                            deduped.push(v);
+                        }
+                    }
+                    self.viewers = deduped;
+                }
+            }
             TerminalEvent::Unmounted | TerminalEvent::StreamReset => {
                 self.pending_inputs.clear();
                 self.pending_replies.clear();
                 self.pending_resize = None;
+                self.viewers.clear();
                 self.state = ControlState::Unmounted;
             }
-            TerminalEvent::UnmountRequested => {
+            TerminalEvent::UnmountRequested | TerminalEvent::LeaveView => {
                 if !matches!(self.state, ControlState::Unmounted) {
                     self.pending_inputs.clear();
                     self.pending_replies.clear();
                     self.pending_resize = None;
+                    self.viewers.clear();
+                    self.visible = false;
                     self.state = ControlState::Unmounted;
                     actions.push(TerminalAction::SendUnmount);
                 }
@@ -661,7 +783,19 @@ mod tests {
             Just(TerminalEvent::MountedAck),
             any::<bool>().prop_map(|visible| TerminalEvent::VisibilityChanged { visible }),
             any::<bool>().prop_map(|focused| TerminalEvent::FocusChanged { focused }),
+            any::<bool>().prop_map(|active| TerminalEvent::AttentionChanged { active }),
             Just(TerminalEvent::TakeRequested),
+            prop::collection::vec(
+                prop_oneof![
+                    Just(ViewerPresence::Computer),
+                    Just(ViewerPresence::Device {
+                        name: Some(String::from("iPhone"))
+                    }),
+                    Just(ViewerPresence::Device { name: None }),
+                ],
+                0..5,
+            )
+            .prop_map(|viewers| TerminalEvent::ViewersUpdated { viewers }),
             prop::collection::vec(any::<u8>(), 0..32)
                 .prop_map(|data| TerminalEvent::UserInput { data }),
             prop::collection::vec(any::<u8>(), 0..16)
@@ -697,17 +831,54 @@ mod tests {
             Just(TerminalEvent::Unmounted),
             Just(TerminalEvent::StreamReset),
             Just(TerminalEvent::UnmountRequested),
+            Just(TerminalEvent::LeaveView),
         ]
     }
 
     proptest! {
         #[test]
         fn never_emits_zero_epoch_or_zero_dimensions_or_zero_seq(
-            events in prop::collection::vec(arb_terminal_event(), 1..100)
+            events in prop::collection::vec(arb_terminal_event(), 1..120)
         ) {
             let mut machine = TerminalMachine::new();
             for event in events {
+                let was_unmounted = matches!(machine.state(), ControlState::Unmounted);
+                let is_leave = matches!(event, TerminalEvent::LeaveView | TerminalEvent::UnmountRequested);
                 let actions = machine.transition(event);
+                // State-machine structural invariants after every single transition:
+                match machine.state() {
+                    ControlState::Controlled { epoch } => {
+                        prop_assert!(*epoch >= 1);
+                        prop_assert!(machine.is_controlled());
+                        prop_assert!(!machine.is_observing());
+                        prop_assert!(machine.observing_banner().is_none());
+                    }
+                    ControlState::Taking { take_id, grid } => {
+                        prop_assert!(*take_id >= 1);
+                        prop_assert!(grid.cols >= 1 && grid.rows >= 1);
+                    }
+                    ControlState::Observing { .. } => {
+                        prop_assert!(machine.is_observing());
+                        let banner = machine.observing_banner().expect("observing banner present");
+                        prop_assert_eq!(banner.label, "Observing");
+                        prop_assert_eq!(banner.cta, "Take control");
+                        prop_assert!(!banner.detail.to_ascii_lowercase().contains("read-only"));
+                    }
+                    ControlState::Unmounted => {
+                        prop_assert!(machine.viewers().is_empty());
+                        prop_assert!(machine.pending_inputs.is_empty());
+                        prop_assert!(machine.pending_replies.is_empty());
+                    }
+                    ControlState::Mounting => {}
+                }
+                if is_leave {
+                    prop_assert_eq!(machine.state(), &ControlState::Unmounted);
+                    if was_unmounted {
+                        prop_assert!(actions.is_empty());
+                    } else {
+                        prop_assert_eq!(&actions, &[TerminalAction::SendUnmount]);
+                    }
+                }
                 for action in actions {
                     match action {
                         TerminalAction::SendMount { initial_grid, .. } => {
@@ -734,6 +905,123 @@ mod tests {
                         TerminalAction::SendVisibility { .. } | TerminalAction::SendUnmount => {}
                     }
                 }
+            }
+        }
+
+        #[test]
+        fn two_client_contention_never_leaves_both_clients_claiming_same_epoch_with_replayed_input(
+            ops in prop::collection::vec(0_u8..6, 1..80)
+        ) {
+            let mut client_a = TerminalMachine::new();
+            let mut client_b = TerminalMachine::new();
+            let mut daemon_epoch: u32 = 0;
+            let mut daemon_owner: u8 = 0; // 0 = none, 1 = A, 2 = B
+
+            for m in [&mut client_a, &mut client_b] {
+                let _ = m.transition(TerminalEvent::MountRequested {
+                    grid: GridSize::new(80, 24),
+                    cell: None,
+                    visible: true,
+                    auto_take: false,
+                });
+                let _ = m.transition(TerminalEvent::MountedAck);
+            }
+
+            for op in ops {
+                match op {
+                    0 => {
+                        // A requests take -> daemon grants A, displaces B.
+                        let _ = client_a.transition(TerminalEvent::TakeRequested);
+                        daemon_epoch += 1;
+                        daemon_owner = 1;
+                        let _ = client_a.transition(TerminalEvent::ControlUpdate {
+                            epoch: daemon_epoch,
+                            take_id: 1,
+                            take: TakeOutcome::Taken,
+                            owner: LeaseOwner::SelfOwned,
+                        });
+                        let _ = client_b.transition(TerminalEvent::ControlUpdate {
+                            epoch: daemon_epoch,
+                            take_id: 0,
+                            take: TakeOutcome::None,
+                            owner: LeaseOwner::Other {
+                                holder: Some(String::from("This computer")),
+                            },
+                        });
+                    }
+                    1 => {
+                        // B requests take -> daemon grants B, displaces A.
+                        let _ = client_b.transition(TerminalEvent::TakeRequested);
+                        daemon_epoch += 1;
+                        daemon_owner = 2;
+                        let _ = client_b.transition(TerminalEvent::ControlUpdate {
+                            epoch: daemon_epoch,
+                            take_id: 1,
+                            take: TakeOutcome::Taken,
+                            owner: LeaseOwner::SelfOwned,
+                        });
+                        let _ = client_a.transition(TerminalEvent::ControlUpdate {
+                            epoch: daemon_epoch,
+                            take_id: 0,
+                            take: TakeOutcome::None,
+                            owner: LeaseOwner::Other {
+                                holder: Some(String::from("iPhone")),
+                            },
+                        });
+                    }
+                    2 => {
+                        // A types while Observing -> queues Take; daemon rejects with Conflict.
+                        let _ = client_a.transition(TerminalEvent::UserInput {
+                            data: b"x".to_vec(),
+                        });
+                        if daemon_owner == 2 {
+                            let _ = client_a.transition(TerminalEvent::ControlUpdate {
+                                epoch: daemon_epoch,
+                                take_id: 1,
+                                take: TakeOutcome::Conflict,
+                                owner: LeaseOwner::Other {
+                                    holder: Some(String::from("iPhone")),
+                                },
+                            });
+                            prop_assert!(client_a.pending_inputs.is_empty());
+                        }
+                    }
+                    3 => {
+                        // B leaves view -> daemon releases control to None.
+                        let _ = client_b.transition(TerminalEvent::LeaveView);
+                        if daemon_owner == 2 {
+                            daemon_owner = 0;
+                            let _ = client_a.transition(TerminalEvent::ControlUpdate {
+                                epoch: daemon_epoch,
+                                take_id: 0,
+                                take: TakeOutcome::None,
+                                owner: LeaseOwner::None,
+                            });
+                        }
+                        // Remount B for subsequent steps.
+                        let _ = client_b.transition(TerminalEvent::MountRequested {
+                            grid: GridSize::new(80, 24),
+                            cell: None,
+                            visible: true,
+                            auto_take: false,
+                        });
+                        let _ = client_b.transition(TerminalEvent::MountedAck);
+                    }
+                    4 => {
+                        let _ = client_a.transition(TerminalEvent::GridResized {
+                            grid: GridSize::new(100, 30),
+                            cell: None,
+                        });
+                    }
+                    _ => {
+                        let _ = client_b.transition(TerminalEvent::GridResized {
+                            grid: GridSize::new(90, 28),
+                            cell: None,
+                        });
+                    }
+                }
+                // At most one client can be Controlled at any point in time.
+                prop_assert!(!(client_a.is_controlled() && client_b.is_controlled()));
             }
         }
     }
