@@ -128,6 +128,46 @@ describe("Task board moves", () => {
   const bug = makeLabel("bug", "Bug");
   const copy = makeLabel("copy", "Copy");
   const existing = makeLabel("existing", "Existing");
+  it("counts actual label operations and the changed status separately in a two-dimensional move", () => {
+    const tasks = [
+      { ...task("one", "aV"), labelIds: [bug.id] },
+      { ...task("two", "bV"), labelIds: [bug.id] },
+      { ...task("three", "cV", target.id), labelIds: [existing.id] },
+    ];
+    const result = planTaskBoardMove({
+      tasks,
+      destination: {
+        column: { dimension: "status", value: target.id },
+        lane: { dimension: "label", value: copy.id },
+      },
+      destinationTasks: [],
+      sourceGroups: new Map(
+        tasks.map((row) => [
+          row.id,
+          {
+            column: { dimension: "status", value: row.statusId },
+            lane: { dimension: "label", value: row.labelIds[0] },
+          },
+        ]),
+      ),
+      statuses: DEFAULT_TASK_STATUSES,
+      labels: new Map([
+        [bug.id, bug],
+        [existing.id, existing],
+        [copy.id, copy],
+      ]),
+      canMutate: true,
+      ordering: "priority",
+    });
+    expect(result).toMatchObject({
+      allowed: true,
+      lines: [
+        "Status → Planned · 2 Tasks",
+        "Swap Bug for Copy · 2 Tasks; Swap Existing for Copy · 1 Task",
+        "Placed by Priority",
+      ],
+    });
+  });
   it("moves to a new status and swaps only the source label lane", () => {
     const row = { ...moving, labelIds: [bug.id, existing.id] };
     const result = planTaskBoardMove({

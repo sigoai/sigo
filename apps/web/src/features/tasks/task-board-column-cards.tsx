@@ -62,6 +62,8 @@ function VirtualColumnCards({
   const scroll = useRef<HTMLDivElement>(null);
   const [focusedTaskId, setFocusedTaskId] = useState<string>();
   const hasGap = renderGap !== undefined;
+  // SIGO-1089 profiled 1,000 cards at 60fps with bounded mounted rows. TanStack Virtual's
+  // incompatible-library hook opts out of React Compiler and caches measurements by these option identities.
   const items = useMemo(() => {
     if (!hasGap) return tasks;
     const before = gapBeforeTaskId

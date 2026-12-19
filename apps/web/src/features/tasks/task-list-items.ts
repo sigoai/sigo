@@ -1,5 +1,7 @@
 import {
   compareTasksByOrdering,
+  buildTaskListRows,
+  type TaskListPresentationOptions,
   type TaskOrdering,
   type TaskCategoryGroup,
   type TaskListPresentationRow,
@@ -61,21 +63,17 @@ export function taskOccurrence(item: Extract<VirtualListItem, { kind: "task" }>)
 
 export function flattenPropertyColumns(
   columns: readonly TaskBoardColumn[],
-  groups: readonly TaskCategoryGroup[],
   ordering: TaskOrdering,
+  presentation: TaskListPresentationOptions,
 ): VirtualListItem[] {
-  const rowsById = new Map(
-    groups.flatMap((group) => (group.listRows ?? []).map((row) => [row.task.id, row] as const)),
-  );
   return columns.flatMap((column): VirtualListItem[] => {
-    const rows = column.tasks.flatMap((task) => {
-      const row = rowsById.get(task.id);
-      return row ? [{ ...row, depth: 0 }] : [];
-    });
-    rows.sort((a, b) => compareTasksByOrdering(a.task, b.task, ordering));
+    const rows = buildTaskListRows(
+      column.tasks.toSorted((a, b) => compareTasksByOrdering(a, b, ordering)),
+      presentation,
+    );
     return [
       { kind: "property-header", column, taskIds: column.tasks.map(({ id }) => id) },
-      ...rows.map((row) => ({ kind: "task" as const, task: row.task, depth: row.depth })),
+      ...rows.map((row) => Object.assign(row, { kind: "task" as const })),
     ];
   });
 }

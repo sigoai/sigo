@@ -101,7 +101,7 @@ async function verifyKeyboardMoves(browser: Browser, platform: ProjectPlatform) 
     const link = list.getByRole("link", { name: /Reconcile failed payouts/ });
     await link.focus();
     await page.keyboard.press("Space");
-    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     await expect(link).toHaveAccessibleName(/In progress/);
     await expect(link).toBeFocused();

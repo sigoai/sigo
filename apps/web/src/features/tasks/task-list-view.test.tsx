@@ -596,6 +596,71 @@ describe("TaskListView", () => {
     expect(screen.queryByRole("link", { name: /Canceled task/ })).toBeNull();
   });
 
+  it("keeps same-group sub-tasks nested and different-group sub-tasks reachable", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "parent", title: "Parent Task", priority: "high", manualOrderKey: "xV" }),
+        makeTask({
+          id: "child",
+          title: "Same group child",
+          priority: "high",
+          parentTaskId: "parent",
+          subTaskOrderKey: "aV",
+          manualOrderKey: "aV",
+        }),
+        makeTask({
+          id: "other",
+          title: "Different group child",
+          priority: "low",
+          parentTaskId: "parent",
+          subTaskOrderKey: "bV",
+          manualOrderKey: "bV",
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Priority$/ }));
+    expect(screen.getByRole("link", { name: /Same group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Collapse Parent Task" }));
+    expect(screen.queryByRole("link", { name: /Same group child/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Different group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Expand Parent Task" }));
+    expect(screen.getByRole("link", { name: /Same group child/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("restores focus to a surviving label card after a keyboard removal", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("safari", "Safari")],
+      tasks: [
+        makeTask({ id: "t-1", title: "Multiple labels", labelIds: ["bug", "safari"] }),
+        makeTask({ id: "none", title: "No label" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    const safari = within(screen.getByRole("region", { name: "Safari" })).getByRole("link", {
+      name: /Multiple labels/,
+    });
+    safari.focus();
+    await user.keyboard(" {ArrowRight}{Enter}");
+    const survivor = within(screen.getByRole("region", { name: "Bug" })).getByRole("link", {
+      name: /Multiple labels/,
+    });
+    await waitFor(() => expect(survivor).toHaveFocus());
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["bug"]);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
   it("supports keyboard S/P/A/Shift+D edits, Undo toast, and Cmd+Z revert without spinners", async () => {
     const tasks: TaskRow[] = [
       makeTask({

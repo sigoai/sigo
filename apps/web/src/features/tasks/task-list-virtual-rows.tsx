@@ -303,7 +303,10 @@ export function TaskListVirtualRows({
       }}
       onEnd={(location) => {
         const target = location && destination(location);
-        const result = location && target && moves.plan(location.sourceId, target);
+        const result =
+          location && target && moves.dragId === location.sourceId
+            ? moves.plan(location.sourceId, target)
+            : undefined;
         pointer.current = null;
         moves.finish(
           result?.allowed ? result.positions : [],
@@ -389,7 +392,6 @@ export function TaskListVirtualRows({
                           result={target ? active : result}
                           sortedSource={!!sortedSource}
                           ordering={ordering}
-                          count={movingIds.size}
                           onSwitchToManual={move?.onSwitchToManual}
                         />
                       )}
@@ -401,8 +403,7 @@ export function TaskListVirtualRows({
         </ListDropCanvas>
         {completedFooter && <ListCompletedFooter {...completedFooter} />}
         <TaskKeyboardFeedback
-          name={moves.keyboard.lifted?.name}
-          announcement={moves.keyboard.announcement}
+          {...{ name: moves.keyboard.lifted?.name, announcement: moves.keyboard.announcement }}
         />
       </section>
     </DragSurface>

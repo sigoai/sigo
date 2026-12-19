@@ -1,4 +1,8 @@
-import type { TaskListFilters, TaskOrdering } from "@sigo/tasks/contract";
+import type {
+  TaskListFilters,
+  TaskOrdering,
+  TaskListPresentationOptions,
+} from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
@@ -44,6 +48,7 @@ export function useTaskListRows({
   grouping,
   columns,
   ordering,
+  presentation,
   labelSections,
   isProjectList,
   hasFilters,
@@ -56,6 +61,7 @@ export function useTaskListRows({
   readonly grouping: TaskGrouping;
   readonly columns?: readonly TaskBoardColumn[];
   readonly ordering: TaskOrdering;
+  readonly presentation: TaskListPresentationOptions;
   readonly labelSections: readonly TaskLabelSection[] | undefined;
   readonly isProjectList: boolean;
   readonly hasFilters: boolean;
@@ -71,7 +77,7 @@ export function useTaskListRows({
       : grouping === "project" && !isProjectList
         ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined, ordering)
         : columns && (grouping === "priority" || grouping === "owner")
-          ? flattenPropertyColumns(columns, groups, ordering)
+          ? flattenPropertyColumns(columns, ordering, presentation)
           : flattenGroups(groups, expandedClosed);
     return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };
   }, [
@@ -79,6 +85,7 @@ export function useTaskListRows({
     grouping,
     columns,
     ordering,
+    presentation,
     labelSections,
     isProjectList,
     hasFilters,

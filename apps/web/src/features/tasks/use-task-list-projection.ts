@@ -1,6 +1,5 @@
-import type { TaskOrdering } from "@sigo/tasks/contract";
+import type { TaskOrdering, TaskListPresentationOptions } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { useMemo } from "react";
 
 import {
   projectTaskBoardLanes,
@@ -18,6 +17,7 @@ export function useTaskListProjection({
   filtered,
   preferences,
   ordering,
+  presentation,
   layout,
   labels,
   members,
@@ -32,6 +32,7 @@ export function useTaskListProjection({
   filtered: ReturnType<typeof useTaskListQuery>;
   preferences: ReturnType<typeof useTaskGrouping>;
   ordering: TaskOrdering;
+  presentation: TaskListPresentationOptions;
   layout: TaskLayout;
   labels: WorkspaceTaskLabels;
   members: readonly WorkspaceMember[];
@@ -91,18 +92,16 @@ export function useTaskListProjection({
     showEmptyColumns: true,
     ordering,
   });
-  const lanes = useMemo(
-    () =>
-      layout === "kanban" && swimlanes
-        ? projectTaskBoardLanes(columns, laneGroups, menuColumns)
-        : undefined,
-    [layout, swimlanes, columns, laneGroups, menuColumns],
-  );
+  const lanes =
+    layout === "kanban" && swimlanes
+      ? projectTaskBoardLanes(columns, laneGroups, menuColumns)
+      : undefined;
   const rows = useTaskListRows({
     groups: filtered.groups,
     grouping,
     columns,
     ordering,
+    presentation,
     labelSections,
     isProjectList,
     hasFilters,

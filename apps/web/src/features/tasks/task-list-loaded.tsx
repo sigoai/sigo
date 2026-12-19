@@ -151,6 +151,7 @@ export function TaskListLoaded({
     filtered,
     preferences: groupingPreferences,
     ordering,
+    presentation: { subTasks: display.subTasks, collapsedTaskIds: display.collapsedTaskIds },
     layout,
     labels,
     members,
@@ -192,6 +193,8 @@ export function TaskListLoaded({
     session,
     recordWorkspaceUndo,
     selection.clear,
+    filtered.statuses,
+    members,
   );
   const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 

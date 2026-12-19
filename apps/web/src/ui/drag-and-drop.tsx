@@ -7,9 +7,15 @@ import {
   useDroppable,
   type DragMoveEvent,
 } from "@dnd-kit/react";
+import { MOTION_DURATION, MOTION_EASING } from "@sigo/design-tokens";
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import "./styles/drag-and-drop.css";
+
+const dragAnimation = {
+  duration: MOTION_DURATION.fast.value,
+  easing: "cubic-bezier(" + MOTION_EASING.standard.join(",") + ")",
+};
 
 const sensors = [
   PointerSensor.configure({
@@ -78,7 +84,7 @@ export function DragSurface({
           typeof matchMedia !== "undefined" &&
           matchMedia("(prefers-reduced-motion: reduce)").matches
             ? null
-            : { duration: 150, easing: "ease" }
+            : dragAnimation
         }
       >
         {(source) => overlay(String(source.id))}
@@ -98,32 +104,72 @@ export function useDropTarget(id: string) {
 }
 
 /** Animate changed layout positions, including rows restored by optimistic rollback. */
+interface DragLayoutItem {
+  readonly bounds: DOMRect;
+  readonly taskId: string | undefined;
+}
+
+function dragLayoutBounds(elements: NodeListOf<HTMLElement> | undefined, itemAttribute: string) {
+  const items = new Map<string, DragLayoutItem>();
+  for (const element of elements ?? []) {
+    const id = element.getAttribute(itemAttribute);
+    if (!id) continue;
+    items.set(id, {
+      bounds: element.getBoundingClientRect(),
+      taskId:
+        element.dataset.taskId ??
+        element.querySelector<HTMLElement>("[data-task-id]")?.dataset.taskId,
+    });
+  }
+  return items;
+}
+
+/** Match an occurrence that left one label group to the same Task in the restored group. */
+function movedOccurrenceBounds(
+  id: string,
+  item: DragLayoutItem,
+  before: ReadonlyMap<string, DragLayoutItem>,
+  after: ReadonlyMap<string, DragLayoutItem>,
+): DOMRect | undefined {
+  const exact = before.get(id);
+  if (exact) return exact.bounds;
+  if (!item.taskId) return undefined;
+  const removed = [...before].filter(
+    ([oldId, old]) => !after.has(oldId) && old.taskId === item.taskId,
+  );
+  const added = [...after].filter(
+    ([newId, next]) => !before.has(newId) && next.taskId === item.taskId,
+  );
+  return removed.length === 1 && added.length === 1 ? removed[0]?.[1].bounds : undefined;
+}
+
 export function useDragLayoutTransition(
   root: RefObject<HTMLElement | null>,
   dragging: boolean,
   itemAttribute: string,
 ) {
-  const previous = useRef<{ bounds: Map<string, DOMRect>; dragging: boolean } | null>(null);
+  const previous = useRef<{ bounds: Map<string, DragLayoutItem>; dragging: boolean } | null>(null);
   useLayoutEffect(() => {
-    const bounds = new Map<string, DOMRect>();
     const elements = root.current?.querySelectorAll<HTMLElement>(`[${itemAttribute}]`);
+    const bounds = dragLayoutBounds(elements, itemAttribute);
     const last = previous.current;
     const reduced =
       typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     for (const element of elements ?? []) {
       const id = element.getAttribute(itemAttribute);
       if (!id) continue;
-      const next = element.getBoundingClientRect();
-      bounds.set(id, next);
-      const old = last?.bounds.get(id);
+      const item = bounds.get(id);
+      if (!item || !last) continue;
+      const next = item.bounds;
+      const old = movedOccurrenceBounds(id, item, last.bounds, bounds);
       if (reduced || dragging || last?.dragging || !old) continue;
       const x = old.left - next.left;
       const y = old.top - next.top;
       if ((x !== 0 || y !== 0) && typeof element.animate === "function") {
-        element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], {
-          duration: 150,
-          easing: "ease",
-        });
+        element.animate(
+          [{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
+          dragAnimation,
+        );
       }
     }
     previous.current = { bounds, dragging };

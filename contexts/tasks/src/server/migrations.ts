@@ -9,7 +9,7 @@ import {
   taskLabelGroupsSql,
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
-import { migrateTaskManualOrder } from "./task-manual-order-migration.ts";
+import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
@@ -353,6 +353,8 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       version: 28,
       name: "protect_board_move_undo",
       sql: `
+        ALTER TABLE task_manual_order_operations ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX task_manual_order_operation_time ON task_manual_order_operations(created_at);
         CREATE TRIGGER task_manual_order_clear_on_lifecycle AFTER UPDATE OF deleted_at ON tasks
         WHEN OLD.deleted_at IS NOT NEW.deleted_at
         BEGIN
@@ -381,5 +383,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         END;
       `,
     },
+    { version: 29, name: "normalize_manual_order_keys", sql: normalizeManualOrderKeys },
   ],
 };

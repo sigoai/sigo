@@ -13,6 +13,7 @@ const targetId = (id: string) => `reorder:${id}`;
 export function useReorderRow(id: string, disabled: boolean) {
   const { ref: dragRef, handleRef, isDragSource } = useDragItem(id, disabled);
   const { ref: targetRef } = useDropTarget(targetId(id));
+  // React detaches changed callback refs. Preserve the combined DndKit registration across drag-state renders.
   const ref = useCallback(
     (element: HTMLElement | null) => {
       dragRef(element);

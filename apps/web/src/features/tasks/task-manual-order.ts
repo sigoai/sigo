@@ -14,6 +14,7 @@ export type MoveTaskToEdge = (
   group: readonly TaskRow[],
   taskId: string,
   edge: ManualOrderEdge,
+  selectionGroups?: readonly { tasks: readonly TaskRow[]; ids: ReadonlySet<string> }[],
 ) => void;
 
 export function taskManualOrderActions({
@@ -48,6 +49,8 @@ export function taskManualOrderActions({
       }
     }
     const selected = selectedIds.size ? selectedIds : new Set([id]);
+    const eligible = new Set(groups.flatMap((group) => group.map((task) => task.id)));
+    if ([...selected].some((taskId) => !eligible.has(taskId))) return;
     moveWorkspaceTasksToEdge(
       session,
       selectedIds.size ? groups : activeGroup ? [activeGroup] : [],
@@ -56,8 +59,24 @@ export function taskManualOrderActions({
       recordUndo,
     );
   }
-  const moveToEdge: MoveTaskToEdge = (group, taskId, edge) => {
-    moveWorkspaceTasksToEdge(session, [group], new Set([taskId]), edge, recordUndo);
+  const moveToEdge: MoveTaskToEdge = (group, taskId, edge, selectionGroups) => {
+    if (selectionGroups) {
+      const positions = selectionGroups.flatMap(({ tasks, ids }) =>
+        planManualOrderEdge(tasks, ids, edge),
+      );
+      if (positions.length && positions.length <= 500)
+        moveWorkspaceBoardTasks(
+          session,
+          positions,
+          recordUndo,
+          (positions.length === 1 ? "Task" : String(positions.length) + " Tasks") +
+            " moved to " +
+            edge,
+        );
+      return;
+    }
+    const ids = selectedIds.has(taskId) ? selectedIds : new Set([taskId]);
+    moveWorkspaceTasksToEdge(session, [group], ids, edge, recordUndo);
   };
   function handleShortcut(event: KeyboardEvent, id: string | null, occurrence?: string) {
     if (
@@ -94,7 +113,7 @@ export function moveWorkspaceTasksToEdge(
     }
   }
   const positions = [...positionsById.values()];
-  if (!positions.length) return;
+  if (!positions.length || ids.size > 500) return;
   const label = positions.length === 1 ? "Task" : `${positions.length} Tasks`;
   moveWorkspaceBoardTasks(session, positions, recordUndo, `${label} moved to ${edge}`);
 }

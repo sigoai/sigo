@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
-import { boardMovePreview } from "./task-board-selection.ts";
 import type { ListDragGap, ListDragRow as LogicalRow } from "./task-list-drag-layout.ts";
 
 export function ListCompletedFooter({
@@ -137,14 +136,12 @@ export function ListGroupDragNote({
   result,
   sortedSource,
   ordering,
-  count,
   onSwitchToManual,
 }: {
   target: boolean;
   result: TaskBoardMovePlan | undefined;
   sortedSource: boolean;
   ordering: TaskOrdering;
-  count: number;
   onSwitchToManual: (() => void) | undefined;
 }) {
   if (target && result?.allowed)
@@ -153,7 +150,9 @@ export function ListGroupDragNote({
         role="status"
         className="pointer-events-none absolute top-2 right-3 flex gap-2 text-label font-medium text-accent"
       >
-        {boardMovePreview(result.lines, count).join(" · ")}
+        {result.lines.map((line) => (
+          <span key={line}>{line}</span>
+        ))}
       </span>
     );
   if (sortedSource)

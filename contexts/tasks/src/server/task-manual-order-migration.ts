@@ -2,6 +2,30 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import { allocateManualOrderKeys } from "../contract/task-manual-order.ts";
+import { rebalanceStoredTaskManualOrder } from "./task-manual-order-records.ts";
+
+export function normalizeManualOrderKeys(tx: SqliteExecutor): string {
+  if (tx.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ws_mutations'")) {
+    tx.run(
+      "UPDATE task_manual_order_operations SET created_at = COALESCE((SELECT created_at FROM ws_mutations WHERE mutation_id = task_manual_order_operations.id LIMIT 1), 0) WHERE created_at = 0",
+    );
+  }
+  if (
+    tx.get("SELECT id FROM tasks WHERE manual_order_key LIKE '%0' LIMIT 1") ||
+    tx.get(
+      "SELECT id FROM task_manual_order_operations WHERE undone = 0 AND EXISTS (SELECT 1 FROM json_each(positions_json) WHERE json_extract(value, '$.previousKey') LIKE '%0') LIMIT 1",
+    )
+  ) {
+    rebalanceStoredTaskManualOrder(tx, true);
+    if (tx.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ws_changes'")) {
+      tx.run("DELETE FROM ws_changes");
+      tx.run(
+        "UPDATE ws_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'seq'",
+      );
+    }
+  }
+  return "SELECT 1;";
+}
 
 export function migrateTaskManualOrder(tx: SqliteExecutor): string {
   tx.run("ALTER TABLE tasks ADD COLUMN manual_order_key TEXT NOT NULL DEFAULT 'aV'");

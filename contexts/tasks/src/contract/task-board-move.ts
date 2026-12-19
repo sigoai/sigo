@@ -158,13 +158,22 @@ export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMoveP
   const lines: string[] = [];
   for (const group of [destination.column, destination.lane]) {
     if (!group) continue;
-    const previews = new Set<string>();
+    const previews = new Map<string, number>();
     for (const [index, task] of moving.entries()) {
       const result = planGroupChange(request, task, group, changes[index]!);
       if (result.denied) return { allowed: false, reason: result.denied };
-      if (result.preview) previews.add(result.preview);
+      if (result.preview) previews.set(result.preview, (previews.get(result.preview) ?? 0) + 1);
     }
-    lines.push(...previews);
+    if (previews.size)
+      lines.push(
+        [...previews]
+          .map(([preview, count]) =>
+            moving.length === 1
+              ? preview
+              : preview + " · " + String(count) + (count === 1 ? " Task" : " Tasks"),
+          )
+          .join("; "),
+      );
   }
   const changed = changes.filter((position) => Object.keys(position).length > 1);
   const changesProperty = changed.length > 0;

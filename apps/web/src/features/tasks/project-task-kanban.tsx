@@ -4,7 +4,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { useMemo, useRef, useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 
 import { DragSurface, useDragLayoutTransition } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
@@ -28,9 +28,11 @@ import {
 } from "./task-board-projection.ts";
 import {
   boardCardSelection,
+  boardEdgeSelectionGroups,
   boardTaskOccurrences,
   liftBoardSelection,
   planBoardOccurrenceMove,
+  selectedBoardOccurrences,
   type BoardDragSelection,
   type BoardPlacement,
 } from "./task-board-selection.ts";
@@ -75,25 +77,14 @@ export function ProjectTaskKanban({
   const { panning, ...panHandlers } = useTaskBoardPan();
   useDragLayoutTransition(board, dragged !== null, "data-task-board-card");
   const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
-  const statusById = useMemo(
-    () => new Map(allStatuses.map((status) => [status.id, status])),
-    [allStatuses],
-  );
-  const ordered = useMemo(
-    () => columns ?? projectTaskBoardColumns({ groups, grouping, statuses: allStatuses, ordering }),
-    [columns, groups, grouping, allStatuses, ordering],
-  );
-  const cells = useMemo(() => lanes?.flatMap(({ cells }) => cells) ?? ordered, [lanes, ordered]);
-  const moveTargets = useMemo(
-    () => lanes?.flatMap(({ menuCells }) => menuCells) ?? menuColumns ?? ordered,
-    [lanes, menuColumns, ordered],
-  );
-  const projected = useMemo(() => boardTaskOccurrences(cells), [cells]);
-  const occurrences = useMemo(
-    () => new Map(projected.map((occurrence) => [occurrence.id, occurrence])),
-    [projected],
-  );
-  const columnsById = useMemo(() => new Map(cells.map((column) => [column.id, column])), [cells]);
+  const statusById = new Map(allStatuses.map((status) => [status.id, status]));
+  const ordered =
+    columns ?? projectTaskBoardColumns({ groups, grouping, statuses: allStatuses, ordering });
+  const cells = lanes?.flatMap(({ cells }) => cells) ?? ordered;
+  const moveTargets = lanes?.flatMap(({ menuCells }) => menuCells) ?? menuColumns ?? ordered;
+  const projected = boardTaskOccurrences(cells);
+  const occurrences = new Map(projected.map((occurrence) => [occurrence.id, occurrence]));
+  const columnsById = new Map(cells.map((column) => [column.id, column]));
   const closed = ordered.filter(
     (column) => isClosed(column) && (!hasFilters || column.tasks.length > 0),
   );
@@ -102,22 +93,16 @@ export function ProjectTaskKanban({
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
   const displayColumns = [...openColumns, ...expandedClosed, ...collapsedClosed];
-  const visible = useMemo(
-    () =>
-      boardTaskOccurrences(
-        (lanes
-          ? lanes
-              .filter(({ header }) => !collapsedLanes.has(header.id))
-              .flatMap(({ cells }) => cells)
-          : ordered
-        ).filter(
-          (column) =>
-            !isClosed(column) ||
-            ((overrides.get(column.baseColumnId ?? column.id) ?? onlyClosed) &&
-              (!hasFilters || column.tasks.length > 0)),
-        ),
-      ),
-    [lanes, collapsedLanes, ordered, overrides, onlyClosed, hasFilters],
+  const visible = boardTaskOccurrences(
+    (lanes
+      ? lanes.filter(({ header }) => !collapsedLanes.has(header.id)).flatMap(({ cells }) => cells)
+      : ordered
+    ).filter(
+      (column) =>
+        !isClosed(column) ||
+        ((overrides.get(column.baseColumnId ?? column.id) ?? onlyClosed) &&
+          (!hasFilters || column.tasks.length > 0)),
+    ),
   );
   const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
   const restoreFocus = useTaskMoveFocus(board);
@@ -152,7 +137,7 @@ export function ProjectTaskKanban({
               return next;
             });
           setFocusTarget({ columnId, taskId });
-          restoreFocus(taskBoardOccurrenceId(taskId, column));
+          restoreFocus({ occurrence: taskBoardOccurrenceId(taskId, column), taskId });
         }
         onBoardMove?.(positions);
       }
@@ -160,10 +145,8 @@ export function ProjectTaskKanban({
       setPlacement(null);
     },
   });
-  const pinnedTaskIds = useMemo(() => {
-    const source = dragged && occurrences.get(dragged.id);
-    return source ? new Set([source.task.id]) : undefined;
-  }, [dragged, occurrences]);
+  const draggedSource = dragged && occurrences.get(dragged.id);
+  const pinnedTaskIds = draggedSource ? new Set([draggedSource.task.id]) : undefined;
 
   const pointer = useTaskBoardPointer({ ordering, dragged, placement, columnsById, setPlacement });
 
@@ -268,7 +251,6 @@ export function ProjectTaskKanban({
           ordering={ordering}
           onSwitchToManual={onSwitchToManual}
           byLabel={column.group.dimension.startsWith("label")}
-          taskCount={dragged?.taskIds.size ?? 1}
         />
         <TaskBoardColumnCards
           tasks={tasks}
@@ -311,7 +293,21 @@ export function ProjectTaskKanban({
                   keyboard.lifted?.occurrenceId === occurrenceId ? keyboard.cancel : undefined
                 }
                 onMoveToEdge={
-                  onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
+                  onMoveToEdge
+                    ? (edge) => {
+                        const source = occurrences.get(occurrenceId);
+                        const moving =
+                          source &&
+                          selectedBoardOccurrences(source, projected, selection, ordering);
+                        if (!moving) return;
+                        onMoveToEdge(
+                          tasks,
+                          task.id,
+                          edge,
+                          boardEdgeSelectionGroups(moving, columnsById),
+                        );
+                      }
+                    : undefined
                 }
                 moveMenu={
                   canMutate && (
@@ -343,7 +339,7 @@ export function ProjectTaskKanban({
       onMove={pointer.onMove}
       onEnd={(location) => {
         const target = pointer.end(location);
-        if (location && target) {
+        if (location && target && dragged?.id === location.sourceId) {
           const result = plan(location.sourceId, target);
           if (result.allowed && result.positions.length) onBoardMove?.(result.positions);
         }
@@ -397,6 +393,7 @@ export function ProjectTaskKanban({
             setOverrides((current) => new Map(current).set(id, expanded))
           }
           renderColumn={renderColumn}
+          preview={(column) => (dragged ? plan(dragged.id, { columnId: column.id }) : undefined)}
           panning={panning}
           panHandlers={panHandlers}
         />

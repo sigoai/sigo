@@ -1,4 +1,4 @@
-import type { TaskStatusRow } from "@sigo/tasks/contract";
+import type { TaskStatusRow, TaskBoardMovePlan } from "@sigo/tasks/contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
@@ -25,6 +25,7 @@ interface SwimlanesProps {
   onToggleLane: (id: string) => void;
   onToggleColumn: (id: string, expanded: boolean) => void;
   renderCell: (cell: TaskBoardColumn) => ReactNode;
+  preview: (cell: TaskBoardColumn) => TaskBoardMovePlan | undefined;
   panning: boolean;
   panHandlers: Omit<ReturnType<typeof useTaskBoardPan>, "panning">;
 }
@@ -87,6 +88,7 @@ export function TaskBoardGrid({
         activeId={props.activeId}
         onExpand={(id) => props.onToggleColumn(id, true)}
         renderColumn={renderColumn}
+        preview={props.preview}
       />
     </>
   );
@@ -104,6 +106,7 @@ export function TaskBoardSwimlanes({
   onToggleLane,
   onToggleColumn,
   renderCell,
+  preview,
   panning,
   panHandlers,
 }: SwimlanesProps) {
@@ -202,6 +205,7 @@ export function TaskBoardSwimlanes({
                         id={cell.id}
                         data-board-cell={cell.id}
                         active={activeId === cell.id}
+                        result={preview(cell)}
                         aria-label={`${header.name}, ${column.name}, show column`}
                         onClick={() => onToggleColumn(column.id, true)}
                         className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-0 bg-fill-faint py-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"

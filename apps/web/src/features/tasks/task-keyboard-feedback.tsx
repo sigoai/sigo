@@ -41,19 +41,38 @@ export function TaskKeyboardFeedback({
 export function useTaskMoveFocus(
   root: RefObject<HTMLElement | null>,
   reveal?: (id: string) => void,
+  resolveOccurrence?: (taskId: string) => string | undefined,
 ) {
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ occurrence: string; taskId: string } | null>(null);
   useLayoutEffect(() => {
     if (!pending) return;
     let frame = 0;
     let attempts = 0;
     function focus() {
-      if (attempts++ > 30) return;
-      const target = [
+      attempts += 1;
+      const candidates = [
         ...(root.current?.querySelectorAll<HTMLElement>("[data-task-move-focus]") ?? []),
-      ].find((element) => element.dataset.taskMoveFocus === pending);
+      ];
+      const target =
+        candidates.find((element) => element.dataset.taskMoveFocus === pending?.occurrence) ??
+        (attempts > 2
+          ? candidates.find(
+              (element) =>
+                element.closest<HTMLElement>("[data-task-id]")?.dataset.taskId === pending?.taskId,
+            )
+          : undefined) ??
+        (attempts > 30 ? candidates[0] : undefined);
       if (!target) {
-        reveal?.(pending!);
+        if (attempts > 30) {
+          root.current?.focus();
+          setPending(null);
+          return;
+        }
+        const occurrence =
+          attempts > 2
+            ? (resolveOccurrence?.(pending!.taskId) ?? pending!.occurrence)
+            : pending!.occurrence;
+        reveal?.(occurrence);
         frame = requestAnimationFrame(focus);
         return;
       }
@@ -62,6 +81,6 @@ export function useTaskMoveFocus(
     }
     frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
-  }, [pending, root, reveal]);
+  }, [pending, root, reveal, resolveOccurrence]);
   return setPending;
 }

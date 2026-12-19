@@ -144,19 +144,9 @@ export function liftBoardSelection(
 ): BoardDragSelection | null {
   const source = projected.find((occurrence) => occurrence.id === id);
   if (!source) return null;
-  const taskIds = selection?.ids.has(source.task.id) ? selection.ids : new Set([source.task.id]);
-  const byTaskId = new Map<string, BoardTaskOccurrence>();
-  for (const occurrence of projected) {
-    const taskId = occurrence.task.id;
-    if (!taskIds.has(taskId)) continue;
-    if (!byTaskId.has(taskId) || selection?.occurrences.get(taskId) === occurrence.id)
-      byTaskId.set(taskId, occurrence);
-  }
-  // The occurrence grabbed by the pointer determines its label to swap.
-  byTaskId.set(source.task.id, source);
-  const occurrences = [...byTaskId.values()];
-  if (ordering === "manual") occurrences.sort((a, b) => compareManualTaskOrder(a.task, b.task));
-
+  const occurrences = selectedBoardOccurrences(source, projected, selection, ordering);
+  if (!occurrences) return null;
+  const taskIds = new Set(occurrences.map(({ task }) => task.id));
   const heights = new Map<string, number>();
   let gap = 0;
   for (const card of root?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? []) {
@@ -170,11 +160,45 @@ export function liftBoardSelection(
     (sum, occurrence) => sum + (heights.get(occurrence.id) ?? bounds?.height ?? 0),
     gap * Math.max(0, occurrences.length - 1),
   );
-  return { id, occurrences, taskIds: new Set(byTaskId.keys()), height };
+  return { id, occurrences, taskIds, height };
 }
 
-export function boardMovePreview(lines: readonly string[], taskCount: number) {
-  if (taskCount < 2) return lines;
-  const suffix = ` \u00b7 ${taskCount} Tasks`;
-  return lines.map((line) => (line.startsWith("Placed by ") ? line : line + suffix));
+export function selectedBoardOccurrences(
+  source: BoardTaskOccurrence,
+  projected: readonly BoardTaskOccurrence[],
+  selection: TaskBoardSelection | undefined,
+  ordering: TaskOrdering,
+): BoardTaskOccurrence[] | null {
+  const taskIds = selection?.ids.has(source.task.id) ? selection.ids : new Set([source.task.id]);
+  if (taskIds.size > 500) return null;
+  const byTaskId = new Map<string, BoardTaskOccurrence>();
+  for (const occurrence of projected) {
+    const taskId = occurrence.task.id;
+    if (!taskIds.has(taskId)) continue;
+    if (!byTaskId.has(taskId) || selection?.occurrences.get(taskId) === occurrence.id)
+      byTaskId.set(taskId, occurrence);
+  }
+  // The occurrence grabbed by the pointer determines its label to swap.
+  byTaskId.set(source.task.id, source);
+  if (byTaskId.size !== taskIds.size) return null;
+  const occurrences = [...byTaskId.values()];
+  if (ordering === "manual") occurrences.sort((a, b) => compareManualTaskOrder(a.task, b.task));
+
+  return occurrences;
+}
+
+export function boardEdgeSelectionGroups(
+  moving: readonly BoardTaskOccurrence[],
+  columnsById: ReadonlyMap<string, TaskBoardColumn>,
+) {
+  const idsByColumn = new Map<string, Set<string>>();
+  for (const occurrence of moving) {
+    const ids = idsByColumn.get(occurrence.columnId) ?? new Set<string>();
+    ids.add(occurrence.task.id);
+    idsByColumn.set(occurrence.columnId, ids);
+  }
+  return [...idsByColumn].flatMap(([id, ids]) => {
+    const cell = columnsById.get(id);
+    return cell ? [{ tasks: cell.tasks, ids }] : [];
+  });
 }

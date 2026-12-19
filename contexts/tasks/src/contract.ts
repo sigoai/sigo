@@ -162,10 +162,11 @@ export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";
 export { selectSubTaskProgress, type SubTaskProgress } from "./domain/sub-task-progress.ts";
 export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";
 
-export type {
-  SubTaskDisplayMode,
-  TaskListPresentationOptions,
-  TaskListPresentationRow,
+export {
+  buildTaskListRows,
+  type SubTaskDisplayMode,
+  type TaskListPresentationOptions,
+  type TaskListPresentationRow,
 } from "./domain/task-list-rows.ts";
 
 export {

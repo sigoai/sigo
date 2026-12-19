@@ -394,3 +394,67 @@ it("replays a queued Manual move between its original neighbours after rebalance
     store.close();
   }
 });
+
+it("preserves predecessor ownership across consecutive Board Undos", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "ada", role: "owner", name: "Ada" }],
+    });
+    const mutate = (mutationId: string, type: string, payload: unknown) =>
+      kernel.executeMutation({ accountId: "ada", mutationId, type, payload });
+    await mutate("create", CREATE_TASK_MUTATION, { id: "task", title: "Task", priority: "low" });
+    await mutate("one", MOVE_TASK_BOARD_MUTATION, {
+      positions: [{ id: "task", priority: "medium", manualOrderKey: "xV" }],
+    });
+    await mutate("two", MOVE_TASK_BOARD_MUTATION, {
+      positions: [{ id: "task", priority: "urgent", manualOrderKey: "zV" }],
+    });
+    expect(
+      (await mutate("undo-two", MOVE_TASK_BOARD_MUTATION, { undoOperationId: "two" })).result,
+    ).toMatchObject({ tasks: [{ priority: "medium", manualOrderKey: "xV" }] });
+    expect(
+      (await mutate("undo-one", MOVE_TASK_BOARD_MUTATION, { undoOperationId: "one" })).result,
+    ).toMatchObject({ tasks: [{ priority: "low" }] });
+  } finally {
+    store.close();
+  }
+});
+
+it("normalizes legacy trailing-zero keys without changing Task order", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    runNamespaceMigrations(store, [
+      {
+        ...TASKS_DO_MIGRATIONS,
+        migrations: TASKS_DO_MIGRATIONS.migrations.filter(({ version }) => version <= 27),
+      },
+    ]);
+    store.run(
+      "INSERT INTO tasks (id, number, title, created_by, created_at, updated_at, manual_order_key) VALUES ('one', 1, 'One', 'ada', 1, 1, 'a'), ('two', 2, 'Two', 'ada', 1, 1, 'a0'), ('three', 3, 'Three', 'ada', 1, 1, 'a01')",
+    );
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "ada", role: "owner", name: "Ada" }],
+    });
+    const snapshot = await kernel.pull({ accountId: "ada", sinceSeq: 0 });
+    if (snapshot.mode !== "snapshot") throw new Error("Expected snapshot");
+    const tasks = taskRowSchema
+      .array()
+      .parse(snapshot.collections.find(({ collection }) => collection === "tasks")?.items)
+      .sort(compareManualTaskOrder);
+    expect(tasks.map(({ id }) => id)).toEqual(["one", "two", "three"]);
+    expect(tasks.every(({ manualOrderKey }) => !manualOrderKey.endsWith("0"))).toBe(true);
+  } finally {
+    store.close();
+  }
+});

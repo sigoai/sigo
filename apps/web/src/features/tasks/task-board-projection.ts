@@ -16,7 +16,6 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { useMemo } from "react";
 
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { groupTasksByLabel } from "./task-label-grouping.ts";
@@ -66,35 +65,20 @@ export function useTaskBoardColumns({
   showEmptyColumns,
   ordering,
 }: Omit<TaskBoardProjectionRequest, "grouping"> & { grouping: TaskBoardGrouping | null }) {
-  return useMemo(
-    () =>
-      grouping === null
-        ? []
-        : projectTaskBoardColumns({
-            groups,
-            grouping,
-            statuses,
-            members,
-            currentAccountId,
-            projects,
-            labels,
-            showCompleted,
-            showEmptyColumns,
-            ordering,
-          }),
-    [
-      groups,
-      grouping,
-      statuses,
-      members,
-      currentAccountId,
-      projects,
-      labels,
-      showCompleted,
-      showEmptyColumns,
-      ordering,
-    ],
-  );
+  return grouping === null
+    ? []
+    : projectTaskBoardColumns({
+        groups,
+        grouping,
+        statuses,
+        members,
+        currentAccountId,
+        projects,
+        labels,
+        showCompleted,
+        showEmptyColumns,
+        ordering,
+      });
 }
 
 export function useExpandedClosedTaskGroups(
@@ -102,14 +86,10 @@ export function useExpandedClosedTaskGroups(
   closedOverrides: ReadonlyMap<string, boolean>,
   onlyClosed: boolean,
 ) {
-  return useMemo(
-    () =>
-      new Set(
-        groups
-          .filter((group) => group.isClosed && (closedOverrides.get(group.statusId) ?? onlyClosed))
-          .map((group) => group.statusId),
-      ),
-    [groups, closedOverrides, onlyClosed],
+  return new Set(
+    groups
+      .filter((group) => group.isClosed && (closedOverrides.get(group.statusId) ?? onlyClosed))
+      .map((group) => group.statusId),
   );
 }
 

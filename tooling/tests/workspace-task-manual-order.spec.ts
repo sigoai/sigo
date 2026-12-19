@@ -127,6 +127,19 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
     await expect.poll(titles).toEqual([second.title, first.title, third.title]);
     await page.keyboard.press(`${projectMod}+z`);
     await expect.poll(titles).toEqual([third.title, second.title, first.title]);
+    await planned.getByRole("link", { name: new RegExp(third.title) }).focus();
+    await page.keyboard.press("x");
+    await planned.getByRole("link", { name: new RegExp(first.title) }).focus();
+    await page.keyboard.press("x");
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await expect.poll(titles).toEqual([third.title, first.title, second.title]);
+    await expect.poll(() => listIds(ownerList)).toEqual([third.id, first.id, second.id]);
+    await page.keyboard.press(`${projectMod}+z`);
+    await expect.poll(titles).toEqual([third.title, second.title, first.title]);
+    await planned.getByRole("link", { name: new RegExp(third.title) }).focus();
+    await page.keyboard.press("x");
+    await planned.getByRole("link", { name: new RegExp(first.title) }).focus();
+    await page.keyboard.press("x");
     await dragTaskPointer(
       page,
       planned.getByRole("link", { name: new RegExp(first.title) }),

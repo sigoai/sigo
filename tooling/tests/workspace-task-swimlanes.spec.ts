@@ -70,6 +70,17 @@ async function verifySwimlanes(browser: Browser, platform: ProjectPlatform) {
       element.scrollTop = 0;
     });
 
+    const collapsed = board.getByRole("button", { name: "Urgent, Accepted, show column" });
+    await dragTaskPointer(page, card("High, Planned"), collapsed);
+    await expect(collapsed).toHaveAccessibleDescription(/Status.*Accepted.*Priority.*Urgent/);
+    await expect(page.getByRole("status").filter({ hasText: "Status → Accepted" })).toContainText(
+      "Priority → Urgent",
+    );
+    await page.mouse.up();
+    await expect(collapsed).toContainText("1");
+    await undo();
+    await expect(card("High, Planned")).toBeVisible();
+
     await dragTaskPointer(page, card("High, Planned"), cell("Urgent, In progress"));
     await expect(
       cell("Urgent, In progress").getByText("Status → In progress", { exact: true }),

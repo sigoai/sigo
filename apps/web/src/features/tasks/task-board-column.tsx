@@ -8,11 +8,12 @@ import {
 } from "@sigo/tasks/contract";
 import { ChevronLeft } from "lucide-react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
 import type { TaskBoardColumn } from "./task-board-projection.ts";
-import { boardMovePreview } from "./task-board-selection.ts";
 import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
@@ -98,7 +99,6 @@ export function BoardColumnMoveFeedback({
   ordering,
   onSwitchToManual,
   byLabel,
-  taskCount,
 }: {
   result: TaskBoardMovePlan | undefined;
   sortedSource: boolean;
@@ -106,7 +106,6 @@ export function BoardColumnMoveFeedback({
   ordering: TaskOrdering;
   onSwitchToManual: (() => void) | undefined;
   byLabel: boolean;
-  taskCount: number;
 }) {
   return (
     <>
@@ -134,7 +133,7 @@ export function BoardColumnMoveFeedback({
           )}
           role="status"
         >
-          {boardMovePreview(result.lines, taskCount).map((line) => (
+          {result.lines.map((line) => (
             <div key={line}>{line}</div>
           ))}
         </div>
@@ -166,16 +165,54 @@ export function CollapsedDropColumn({
   id,
   active,
   className,
+  result,
   ...props
-}: ComponentProps<"button"> & { id: string; active: boolean }) {
+}: ComponentProps<"button"> & {
+  id: string;
+  active: boolean;
+  result?: TaskBoardMovePlan | undefined;
+}) {
   const { ref } = useDropTarget(id);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const [bounds, setBounds] = useState<DOMRect | null>(null);
+  const lines = result?.allowed ? result.lines : result ? [result.reason] : [];
+  useLayoutEffect(() => {
+    if (!active || !button.current) return;
+    setBounds(button.current.getBoundingClientRect());
+  }, [active]);
   return (
-    <button
-      ref={ref}
-      type="button"
-      className={cn(className, active && "ring-1 ring-accent ring-inset")}
-      {...props}
-    />
+    <>
+      <button
+        ref={(element) => {
+          button.current = element;
+          ref(element);
+        }}
+        type="button"
+        className={cn(
+          className,
+          active && result?.allowed && "ring-1 ring-accent ring-inset",
+          result && !result.allowed && "opacity-50",
+        )}
+        aria-description={lines.join(". ") || undefined}
+        title={lines.join(". ") || undefined}
+        {...props}
+      />
+      {active &&
+        bounds &&
+        lines.length > 0 &&
+        createPortal(
+          <div
+            role="status"
+            className="pointer-events-none fixed z-40 max-w-64 -translate-x-full rounded-inner border border-line-hair bg-surface-popover px-3 py-2 text-label text-fg-on-popover shadow-overlay"
+            style={{ left: bounds.left - 8, top: Math.max(8, bounds.top) }}
+          >
+            {lines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -186,6 +223,7 @@ export function BoardClosedColumns({
   activeId,
   onExpand,
   renderColumn,
+  preview,
 }: {
   expanded: readonly TaskBoardColumn[];
   collapsed: readonly TaskBoardColumn[];
@@ -193,6 +231,7 @@ export function BoardClosedColumns({
   activeId: string | undefined;
   onExpand: (id: string) => void;
   renderColumn: (column: TaskBoardColumn, collapsible: boolean) => ReactNode;
+  preview: (column: TaskBoardColumn) => TaskBoardMovePlan | undefined;
 }) {
   if (!expanded.length && !collapsed.length) return null;
   return (
@@ -214,6 +253,7 @@ export function BoardClosedColumns({
                 key={status.id}
                 id={status.id}
                 active={activeId === status.id}
+                result={preview(column)}
                 aria-expanded="false"
                 onClick={() => onExpand(status.id)}
                 className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
