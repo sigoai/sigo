@@ -709,8 +709,6 @@ impl LayoutController {
         });
     }
 
-    /// Returns the latest acyclic layout snapshot.
-    #[must_use]
     /// Queries `WorktreeService/GetAgentAvailability` on the connected local core (`DP-063`, `SIGO-1107`).
     /// Returns all `"unspecified"` when no core is connected so the Create menu stays usable offline.
     pub async fn agent_availability(&self) -> Result<AgentAvailabilityVm, ShellError> {
