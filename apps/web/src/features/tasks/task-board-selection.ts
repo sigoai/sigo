@@ -1,0 +1,116 @@
+import { compareManualTaskOrder, type TaskOrdering, type TaskRow } from "@sigo/tasks/contract";
+
+import type { DragLocation } from "../../ui/drag-and-drop.tsx";
+import type { useTaskListSelection } from "./use-task-list-selection.ts";
+
+export type TaskBoardSelection = ReturnType<typeof useTaskListSelection>;
+
+export interface BoardTaskOccurrence {
+  readonly id: string;
+  readonly task: TaskRow;
+  readonly columnId: string;
+}
+
+export interface BoardDragSelection {
+  readonly id: string;
+  readonly occurrences: readonly BoardTaskOccurrence[];
+  readonly taskIds: ReadonlySet<string>;
+  readonly height: number;
+}
+
+export interface BoardPlacement {
+  readonly columnId: string;
+  readonly beforeTaskId?: string;
+}
+
+export function boardDragDestination(
+  location: DragLocation,
+  ordering: TaskOrdering,
+  dragged: BoardDragSelection | null,
+  placement: BoardPlacement | null,
+): BoardPlacement | null {
+  if (!location.targetId || !location.targetElement) return null;
+  if (ordering !== "manual") return { columnId: location.targetId };
+  const cards = Array.from(
+    location.targetElement.querySelectorAll<HTMLElement>("[data-task-board-card]"),
+  );
+  const gap = location.targetElement.querySelector<HTMLElement>("[data-active-board-gap]");
+  const bounds = gap?.getBoundingClientRect();
+  if (
+    placement?.columnId === location.targetId &&
+    bounds &&
+    location.y >= bounds.top &&
+    location.y <= bounds.bottom
+  )
+    return placement;
+  const before = cards.find((card) => {
+    const rect = card.getBoundingClientRect();
+    return (
+      !dragged?.taskIds.has(card.dataset.taskId ?? "") && location.y < rect.top + rect.height / 2
+    );
+  })?.dataset.taskId;
+  return { columnId: location.targetId, ...(before && { beforeTaskId: before }) };
+}
+
+export function boardCardSelection(
+  selection: TaskBoardSelection | undefined,
+  occurrence: BoardTaskOccurrence,
+  visible: readonly BoardTaskOccurrence[],
+) {
+  if (!selection?.enabled) return undefined;
+  return {
+    checked: selection.ids.has(occurrence.task.id),
+    toggle: (range: boolean) =>
+      selection.toggleRow(occurrence.task.id, range, occurrence.id, {
+        visibleTaskIds: visible.map(({ task }) => task.id),
+        visibleOccurrences: visible.map(({ id }) => id),
+        idsByOccurrence: new Map(visible.map(({ id, task }) => [id, task.id])),
+      }),
+  };
+}
+
+/** Snapshot one source occurrence per selected Task, independent of gesture order. */
+export function liftBoardSelection(
+  id: string,
+  visible: readonly BoardTaskOccurrence[],
+  selection: TaskBoardSelection | undefined,
+  ordering: TaskOrdering,
+  root: HTMLElement | null,
+  bounds: DOMRect | undefined,
+): BoardDragSelection | null {
+  const source = visible.find((occurrence) => occurrence.id === id);
+  if (!source) return null;
+  const taskIds = selection?.ids.has(source.task.id) ? selection.ids : new Set([source.task.id]);
+  const byTaskId = new Map<string, BoardTaskOccurrence>();
+  for (const occurrence of visible) {
+    const taskId = occurrence.task.id;
+    if (!taskIds.has(taskId)) continue;
+    if (!byTaskId.has(taskId) || selection?.occurrences.get(taskId) === occurrence.id)
+      byTaskId.set(taskId, occurrence);
+  }
+  // The occurrence grabbed by the pointer determines its label to swap.
+  byTaskId.set(source.task.id, source);
+  const occurrences = [...byTaskId.values()];
+  if (ordering === "manual") occurrences.sort((a, b) => compareManualTaskOrder(a.task, b.task));
+
+  const heights = new Map<string, number>();
+  let gap = 0;
+  for (const card of root?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? []) {
+    const occurrenceId = card.dataset.taskBoardCard;
+    if (!occurrenceId) continue;
+    heights.set(occurrenceId, card.getBoundingClientRect().height);
+    if (occurrenceId === id && card.parentElement)
+      gap = Number.parseFloat(getComputedStyle(card.parentElement).rowGap) || 0;
+  }
+  const height = occurrences.reduce(
+    (sum, occurrence) => sum + (heights.get(occurrence.id) ?? bounds?.height ?? 0),
+    gap * Math.max(0, occurrences.length - 1),
+  );
+  return { id, occurrences, taskIds: new Set(byTaskId.keys()), height };
+}
+
+export function boardMovePreview(lines: readonly string[], taskCount: number) {
+  if (taskCount < 2) return lines;
+  const suffix = ` \u00b7 ${taskCount} Tasks`;
+  return lines.map((line) => (line.startsWith("Placed by ") ? line : line + suffix));
+}

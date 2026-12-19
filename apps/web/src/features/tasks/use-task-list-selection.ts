@@ -10,10 +10,11 @@ export interface TaskSelectionToggle {
 
 interface Selection {
   readonly ids: ReadonlySet<string>;
+  readonly occurrences: ReadonlyMap<string, string>;
   readonly anchor: string | null;
 }
 
-const emptySelection: Selection = { ids: new Set(), anchor: null };
+const emptySelection: Selection = { ids: new Set(), occurrences: new Map(), anchor: null };
 
 export function useTaskListSelection(
   enabled: boolean,
@@ -34,28 +35,51 @@ export function useTaskListSelection(
   const ids = hasSelection
     ? new Set([...selection.ids].filter((id) => tasks.has(id)))
     : emptySelection.ids;
-  if (ids.size !== selection.ids.size) setSelection({ ...selection, ids });
+  if (ids.size !== selection.ids.size)
+    setSelection({
+      ...selection,
+      ids,
+      occurrences: new Map([...selection.occurrences].filter(([id]) => ids.has(id))),
+    });
 
-  function select(targets: readonly string[], checked: boolean, anchor: string | null) {
+  function select(
+    targets: readonly string[],
+    checked: boolean,
+    anchor: string | null,
+    targetOccurrences: readonly string[] = targets,
+  ) {
     const next = new Set(ids);
-    for (const id of targets) {
-      if (checked) next.add(id);
-      else next.delete(id);
+    const occurrences = new Map(selection.occurrences);
+    for (const [index, id] of targets.entries()) {
+      if (checked) {
+        next.add(id);
+        if (!occurrences.has(id)) occurrences.set(id, targetOccurrences[index] ?? id);
+      } else {
+        next.delete(id);
+        occurrences.delete(id);
+      }
     }
-    setSelection({ ids: next, anchor });
+    setSelection({ ids: next, occurrences, anchor });
   }
 
-  function toggleRow(id: string, range: boolean, occurrence: string = id) {
+  function toggleRow(
+    id: string,
+    range: boolean,
+    occurrence: string = id,
+    visibleOrder?: TaskListRowOrder,
+  ) {
     let targets: readonly string[] = [id];
+    let occurrences: readonly string[] = [occurrence];
     if (range && selection.anchor !== null) {
-      const { visibleTaskIds, visibleOccurrences } = getRowOrder();
+      const { visibleTaskIds, visibleOccurrences } = visibleOrder ?? getRowOrder();
       const start = visibleOccurrences.indexOf(selection.anchor);
       const end = visibleOccurrences.indexOf(occurrence);
       if (start >= 0 && end >= 0) {
         targets = visibleTaskIds.slice(Math.min(start, end), Math.max(start, end) + 1);
+        occurrences = visibleOccurrences.slice(Math.min(start, end), Math.max(start, end) + 1);
       }
     }
-    select(targets, !ids.has(id), occurrence);
+    select(targets, !ids.has(id), occurrence, occurrences);
   }
 
   function groupToggle(targets: readonly string[]): TaskSelectionToggle {
@@ -78,6 +102,7 @@ export function useTaskListSelection(
   return {
     enabled,
     ids,
+    occurrences: selection.occurrences,
     selected,
     toggleRow,
     groupToggle,

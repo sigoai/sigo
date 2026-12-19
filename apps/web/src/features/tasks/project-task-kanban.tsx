@@ -13,21 +13,13 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { ChevronLeft, Ellipsis } from "lucide-react";
-import {
-  Fragment,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-  type CSSProperties,
-} from "react";
+import { Fragment, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import {
   DragSurface,
   useDragItem,
   useDragLayoutTransition,
   useDropTarget,
-  type DragLocation,
 } from "../../ui/drag-and-drop.tsx";
 import {
   DropdownMenu,
@@ -36,6 +28,16 @@ import {
   DropdownMenuTrigger,
   cn,
 } from "../../ui/index.ts";
+import { BoardGap, TaskBoardDragOverlay } from "./task-board-drag-overlay.tsx";
+import {
+  boardCardSelection,
+  boardDragDestination,
+  boardMovePreview,
+  liftBoardSelection,
+  type BoardDragSelection,
+  type BoardPlacement,
+  type TaskBoardSelection,
+} from "./task-board-selection.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -58,12 +60,11 @@ export function ProjectTaskKanban({
   onSwitchToManual,
   onBoardMove,
   labels,
+  selection,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const [dragged, setDragged] = useState<{ id: string; height: number } | null>(null);
-  const [placement, setPlacement] = useState<{ columnId: string; beforeTaskId?: string } | null>(
-    null,
-  );
+  const [dragged, setDragged] = useState<BoardDragSelection | null>(null);
+  const [placement, setPlacement] = useState<BoardPlacement | null>(null);
   const board = useRef<HTMLElement>(null);
   useDragLayoutTransition(board, dragged !== null, "data-task-board-card");
   const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
@@ -87,35 +88,24 @@ export function ProjectTaskKanban({
   const openColumns = ordered.filter((status) => !isStatusCategoryClosed(status.category));
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
-
-  function destination(location: DragLocation) {
-    if (!location.targetId || !location.targetElement) return null;
-    if (ordering !== "manual") return { columnId: location.targetId };
-    const cards = Array.from(
-      location.targetElement.querySelectorAll<HTMLElement>("[data-task-board-card]"),
-    );
-    const gap = location.targetElement.querySelector<HTMLElement>("[data-active-board-gap]");
-    const bounds = gap?.getBoundingClientRect();
-    if (
-      placement?.columnId === location.targetId &&
-      bounds &&
-      location.y >= bounds.top &&
-      location.y <= bounds.bottom
-    )
-      return placement;
-    const before = cards.find((card) => {
-      const rect = card.getBoundingClientRect();
-      return (
-        card.dataset.taskBoardCard !== location.sourceId && location.y < rect.top + rect.height / 2
-      );
-    })?.dataset.taskBoardCard;
-    return { columnId: location.targetId, ...(before && { beforeTaskId: before }) };
-  }
+  const visible = [...openColumns, ...expandedClosed].flatMap((status) =>
+    (tasksByStatus.get(status.id) ?? []).map((task) => ({
+      id: task.id,
+      task,
+      columnId: status.id,
+    })),
+  );
 
   function plan(taskId: string, target: NonNullable<typeof placement>) {
-    const task = tasksById.get(taskId);
+    const moving = dragged?.occurrences ?? visible.filter(({ id }) => id === taskId);
+    const tasks = moving.flatMap(({ task }) => {
+      const current = tasksById.get(task.id);
+      return current ? [current] : [];
+    });
+    if (tasks.length !== moving.length)
+      return { allowed: false as const, reason: "Task is no longer available" };
     return planTaskBoardMove({
-      tasks: task ? [task] : [],
+      tasks,
       destination: {
         column: { dimension: "status", value: target.columnId },
         ...(target.beforeTaskId && { beforeTaskId: target.beforeTaskId }),
@@ -152,7 +142,7 @@ export function ProjectTaskKanban({
       : undefined;
     const active = placement?.columnId === status.id;
     const sortedSource =
-      dragged && ordering !== "manual" && tasks.some(({ id }) => id === dragged.id);
+      dragged && ordering !== "manual" && tasks.some(({ id }) => dragged.taskIds.has(id));
     const showGap = active && result?.allowed && ordering === "manual" && !!result.positions.length;
     return (
       <StatusDropColumn
@@ -204,7 +194,7 @@ export function ProjectTaskKanban({
             className="mx-1.5 rounded-inner bg-accent/10 px-2 py-2 text-center text-label text-fg"
             role="status"
           >
-            {result.lines.map((line) => (
+            {boardMovePreview(result.lines, dragged?.taskIds.size ?? 1).map((line) => (
               <div key={line}>{line}</div>
             ))}
           </div>
@@ -217,6 +207,12 @@ export function ProjectTaskKanban({
               )}
               <DraggableTaskKanbanCard
                 {...cardProps(task, status)}
+                selection={boardCardSelection(
+                  selection,
+                  { id: task.id, task, columnId: status.id },
+                  visible,
+                )}
+                ghost={dragged?.taskIds.has(task.id) ?? false}
                 onMoveToEdge={
                   onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
                 }
@@ -254,9 +250,11 @@ export function ProjectTaskKanban({
 
   return (
     <DragSurface
-      onStart={(id, bounds) => setDragged({ id, height: bounds?.height ?? 0 })}
+      onStart={(id, bounds) =>
+        setDragged(liftBoardSelection(id, visible, selection, ordering, board.current, bounds))
+      }
       onMove={(location) => {
-        const next = destination(location);
+        const next = boardDragDestination(location, ordering, dragged, placement);
         setPlacement((current) =>
           current?.columnId === next?.columnId && current?.beforeTaskId === next?.beforeTaskId
             ? current
@@ -264,7 +262,7 @@ export function ProjectTaskKanban({
         );
       }}
       onEnd={(location) => {
-        const target = location && destination(location);
+        const target = location && boardDragDestination(location, ordering, dragged, placement);
         if (location && target) {
           const result = plan(location.sourceId, target);
           if (result.allowed && result.positions.length) onBoardMove?.(result.positions);
@@ -278,18 +276,16 @@ export function ProjectTaskKanban({
         return (
           task &&
           status && (
-            <div
-              inert
-              className="pointer-events-none scale-[1.03] rounded-inner shadow-overlay motion-reduce:scale-100"
-            >
+            <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
               <TaskKanbanCard {...cardProps(task, status)} />
-            </div>
+            </TaskBoardDragOverlay>
           )
         );
       }}
     >
       <section
         ref={board}
+        data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
         className="flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
       >
@@ -377,18 +373,7 @@ function CollapsedDropColumn({
 
 function DraggableTaskKanbanCard(props: ComponentProps<typeof TaskKanbanCard>) {
   const { ref, isDragSource } = useDragItem(props.task.id, !props.canMutate);
-  return <TaskKanbanCard {...props} dragRef={ref} ghost={isDragSource} />;
-}
-
-function BoardGap({ height }: { height: number }) {
-  return (
-    <div
-      aria-hidden="true"
-      data-active-board-gap
-      className="h-(--drag-gap-height) shrink-0 rounded-inner border border-dashed border-accent transition-[height] duration-150 motion-reduce:transition-none starting:h-0"
-      style={{ "--drag-gap-height": `${height}px` } as CSSProperties}
-    />
-  );
+  return <TaskKanbanCard {...props} dragRef={ref} ghost={isDragSource || props.ghost === true} />;
 }
 
 export interface ProjectTaskKanbanProps {
@@ -408,4 +393,5 @@ export interface ProjectTaskKanbanProps {
   readonly onBoardMove?: (positions: readonly TaskBoardPosition[]) => void;
   readonly onMoveToEdge?: MoveTaskToEdge | undefined;
   readonly labels?: WorkspaceTaskLabels | undefined;
+  readonly selection?: TaskBoardSelection | undefined;
 }
