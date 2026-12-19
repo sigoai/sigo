@@ -1,3 +1,4 @@
+import { allocateManualOrderKeys } from "@sigo/tasks/contract";
 import { z } from "zod";
 
 import {
@@ -58,6 +59,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
     const primaryOwner = input.ownerAccountIds[0] ?? "test-owner";
+    const manualKeys = allocateManualOrderKeys(input.count);
 
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
@@ -125,9 +127,9 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
         sql.exec(
           `INSERT OR REPLACE INTO tasks (
             id, number, title, status_id, priority, owner_id, due_date,
-            description_markdown, description_source, project_id, parent_task_id, sub_task_order_key,
+            description_markdown, description_source, project_id, parent_task_id, sub_task_order_key, manual_order_key,
             created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'client', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
           id,
           index,
           title,
@@ -139,6 +141,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           index % 2 === 1 && !parentTaskId ? (input.projectId ?? null) : null,
           parentTaskId,
           parentTaskId ? "a0" : null,
+          manualKeys[index - 1],
           primaryOwner,
           ts,
           ts,

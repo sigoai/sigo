@@ -9,7 +9,7 @@ export function TaskKeyboardFeedback({
 }) {
   return (
     <>
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>
       {name && (
