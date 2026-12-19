@@ -1,6 +1,7 @@
 import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
   findTaskStatusByRole,
+  resolveTaskStatus,
   selectVisibleSubTasks,
   selectTaskDisposition,
   type MoveTaskPositionInput,
@@ -16,6 +17,7 @@ import {
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 
+import { DragSurface } from "../../ui/drag-and-drop.tsx";
 import { Button } from "../../ui/index.ts";
 import type { NewTaskSubmitPayload } from "./new-task-dialog.tsx";
 import { SubTaskCreation } from "./sub-task-creation.tsx";
@@ -23,6 +25,7 @@ import { useHideCompletedSubTasks, writeHideCompletedSubTasks } from "./sub-task
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { SubTaskRow } from "./sub-task-row.tsx";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
+import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 import { formatTaskRef } from "./use-task-detail-layout.ts";
@@ -122,7 +125,6 @@ export function SubTasksSection({
     childrenByParent,
     visibleRows: rows,
     moveTask: canMutate ? onMove : undefined,
-    expand: (id) => setExpandedRows((previous) => new Set(previous).add(id)),
   });
   if (!canMutate && !hasChildren) return null;
   const acceptedStatus = findTaskStatusByRole(statuses, "accepted");
@@ -244,7 +246,32 @@ export function SubTasksSection({
         </div>
       )}
       {showingChildren && hasChildren && (
-        <>
+        <DragSurface
+          onStart={moves.surface.onStart}
+          onMove={moves.surface.onMove}
+          onEnd={moves.surface.onEnd}
+          overlay={(id) => {
+            const task = rows.find(({ row }) => row.id === id)?.row;
+            return (
+              task && (
+                <div
+                  inert
+                  className="pointer-events-none flex min-h-8.5 w-fit max-w-full items-center gap-2 rounded-inner bg-surface-popover px-2 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+                >
+                  <TaskStatusGlyph
+                    status={resolveTaskStatus(
+                      task.statusId,
+                      new Map(statuses.map((status) => [status.id, status])),
+                    )}
+                    statuses={statuses}
+                  />
+                  <span className="text-fg-subtle tabular-nums">{task.identifier}</span>
+                  <span className="truncate">{task.title}</span>
+                </div>
+              )
+            );
+          }}
+        >
           {rows.map(({ row, depth }) => (
             <SubTaskRow
               key={row.id}
@@ -270,7 +297,7 @@ export function SubTasksSection({
                 : `${String(hidden)} completed or canceled sub-tasks hidden`}
             </p>
           )}
-        </>
+        </DragSurface>
       )}
       {canMutate && (
         <SubTaskCreation

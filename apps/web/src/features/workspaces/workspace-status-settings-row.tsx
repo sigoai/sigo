@@ -1,7 +1,7 @@
 import type { TaskStatusColor, TaskStatusRow } from "@sigo/tasks/contract";
 import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
-import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../ui/index.ts";
+import { useReorderRow } from "../../ui/use-row-reordering.ts";
 import { TaskStatusGlyph } from "../tasks/index.ts";
 import { labelColorName } from "./workspace-label-editor.tsx";
 import { StatusColorPalette } from "./workspace-status-editor.tsx";
@@ -27,19 +28,23 @@ const CELL_BUTTON =
   "min-w-0 cursor-pointer truncate rounded-row px-1 text-left outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
 
 function DragHandle({
-  onDragStart,
-  onDragEnd,
+  handleRef,
+  onKeyDown,
+  onBlur,
 }: {
-  readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
-  readonly onDragEnd: () => void;
+  readonly handleRef: (element: HTMLButtonElement | null) => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  readonly onBlur: () => void;
 }) {
   return (
     <button
       type="button"
       aria-label="Drag to reorder"
-      draggable
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
+      aria-keyshortcuts="Space ArrowUp ArrowDown Enter Escape"
+      data-drag-handle
+      ref={handleRef}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
       className="grid h-3.5 w-2.5 flex-none cursor-grab place-items-center border-0 bg-transparent p-0 text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
     >
       <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true" className="flex-none">
@@ -68,8 +73,8 @@ export interface WorkspaceStatusSettingsRowState {
   readonly colorOpen: boolean;
   readonly deleteOpen: boolean;
   readonly deleteBlockedReason?: string | undefined;
-  readonly dragging: boolean;
-  readonly dropTarget: boolean;
+  readonly keyboardLifted: boolean;
+  readonly dropPosition?: "before" | "after" | undefined;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
 }
@@ -80,10 +85,8 @@ export interface WorkspaceStatusSettingsRowActions {
   readonly onEdit: (focusDescription: boolean) => void;
   readonly onMove: (direction: "up" | "down") => void;
   readonly onDelete: () => void;
-  readonly onDragStart: (event: DragEvent<HTMLElement>) => void;
-  readonly onDragEnd: () => void;
-  readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
-  readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  readonly onBlur: () => void;
 }
 
 export function WorkspaceStatusSettingsRow({
@@ -102,45 +105,47 @@ export function WorkspaceStatusSettingsRow({
     colorOpen,
     deleteOpen,
     deleteBlockedReason,
-    dragging,
-    dropTarget,
+    keyboardLifted,
+    dropPosition,
     canMoveUp,
     canMoveDown,
   } = state;
-  const {
-    onColorOpen,
-    onColor,
-    onEdit,
-    onMove,
-    onDelete,
-    onDragStart,
-    onDragEnd,
-    onDragOver,
-    onDrop,
-  } = actions;
+  const { onColorOpen, onColor, onEdit, onMove, onDelete, onKeyDown, onBlur } = actions;
   const [menuOpen, setMenuOpen] = useState(false);
   const deleteSelectedRef = useRef(false);
   const blockedNoteId = useId();
   const colorName = labelColorName(status.color);
   const taskLabel = count === 1 ? "Task" : "Tasks";
   const ariaLabel = `${status.name}, ${colorName}${rolesText ? `, ${rolesText}` : ""}, ${String(count)} ${taskLabel}`;
+  const { ref: dragRef, handleRef, isDragSource } = useReorderRow(status.id, false);
   return (
     <li
+      ref={dragRef}
       aria-label={ariaLabel}
       className="relative"
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      data-dragging={dragging ? "true" : undefined}
-      data-drop-target={dropTarget ? "true" : undefined}
+      data-dragging={isDragSource || keyboardLifted || undefined}
+      data-keyboard-dragging={keyboardLifted || undefined}
+      data-drop-position={dropPosition}
     >
+      {dropPosition && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute right-1 left-1 z-10 h-0.5 rounded-capsule bg-accent",
+            dropPosition === "before" ? "-top-0.25" : "-bottom-0.25",
+          )}
+        />
+      )}
       <div
         data-slot="workspace-status-row"
         className={cn(
           "flex min-h-8.5 items-center gap-2.5 rounded-row px-1 py-0.5",
-          (dragging || dropTarget || colorOpen || menuOpen || deleteOpen) && "bg-fill-hover",
+          (colorOpen || menuOpen || deleteOpen) && "bg-fill-hover",
+          isDragSource && "opacity-25",
+          keyboardLifted && "bg-fill-regular shadow-overlay",
         )}
       >
-        <DragHandle onDragStart={onDragStart} onDragEnd={onDragEnd} />
+        <DragHandle handleRef={handleRef} onKeyDown={onKeyDown} onBlur={onBlur} />
         <Popover open={colorOpen} onOpenChange={onColorOpen}>
           <PopoverTrigger asChild>
             <Button

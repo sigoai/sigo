@@ -6612,8 +6612,16 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus @desktop",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task sibling drag reorder with keyboard focus @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "drag-nest" },
+          "what": "Dragging into a different parent is no longer available.",
+          "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
+          "ticket": "SIGO-1088"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6818,8 +6826,16 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus",
-      "status": "partial"
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task sibling drag reorder with keyboard focus",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "drag-nest" },
+          "what": "Dragging into a different parent is no longer available.",
+          "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
+          "ticket": "SIGO-1088"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

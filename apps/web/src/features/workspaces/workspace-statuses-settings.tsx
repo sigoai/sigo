@@ -17,10 +17,13 @@ import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Plus, Search, X } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { DragSurface } from "../../ui/drag-and-drop.tsx";
 import { Button, Input } from "../../ui/index.ts";
+import { useRowReordering } from "../../ui/use-row-reordering.ts";
 import {
   isEditableShortcutTarget,
   isTaskComposingKey,
+  TaskStatusGlyph,
   useOptionalWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
@@ -80,10 +83,28 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
     session,
     currentAccountId,
     rawStatuses,
-    canonical,
     categoryRows,
   });
   const { editor, notice } = actions;
+  const reorder = useRowReordering({
+    rows: canonical
+      .filter(
+        (status) =>
+          matchesQuery(status) && !(editor?.mode === "edit" && editor.status.id === status.id),
+      )
+      .map((status) => ({
+        id: status.id,
+        name: status.name,
+        group: status.category,
+      })),
+    onCommit: (sourceId, targetId) => {
+      const source = canonical.find((status) => status.id === sourceId);
+      const target = canonical.find((status) => status.id === targetId);
+      if (!source || !target || source.category !== target.category) return;
+      const index = categoryRows(source.category).findIndex((status) => status.id === targetId);
+      if (index >= 0) actions.moveStatus(source, index, `${source.name} moved`);
+    },
+  });
 
   function matchesQuery(status: TaskStatusRow): boolean {
     return (
@@ -134,8 +155,8 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
           colorOpen: actions.colorOpenId === status.id,
           deleteOpen,
           deleteBlockedReason: statusDeleteBlockedReason(status, canonical, count),
-          dragging: actions.draggingId === status.id,
-          dropTarget: actions.dropTargetId === status.id,
+          keyboardLifted: reorder.keyboard && reorder.sourceId === status.id,
+          dropPosition: reorder.targetId === status.id ? reorder.position : undefined,
           canMoveUp: index > 0,
           canMoveDown: index < rows.length - 1,
         }}
@@ -172,10 +193,8 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
             if (directDelete) actions.deleteStatusDirect(status);
             else actions.openDelete(status);
           },
-          onDragStart: (event) => actions.handleDragStart(status, event),
-          onDragEnd: actions.handleDragEnd,
-          onDragOver: (event) => actions.handleDragOver(status, event),
-          onDrop: (event) => actions.handleDrop(status, event),
+          onKeyDown: (event) => reorder.onKeyDown(event, status.id),
+          onBlur: () => reorder.onBlur(status.id),
         }}
       />
     );
@@ -252,61 +271,87 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
         rawStatuses={rawStatuses}
         onMoveRole={(role, target) => actions.moveRole(role, target)}
       />
-      <div className="flex flex-col gap-1.5">
-        {visibleCategories.map((category) => {
-          const label = TASK_CATEGORY_LABELS[category];
-          const allRows = categoryRows(category);
-          const rows = allRows.filter(matchesQuery);
-          const creating = editor?.mode === "create" && editor.category === category;
+      <p role="status" className="sr-only">
+        {reorder.announcement}
+      </p>
+      <DragSurface
+        onStart={reorder.onStart}
+        onMove={reorder.onMove}
+        onEnd={reorder.onEnd}
+        overlay={(id) => {
+          const status = canonical.find((row) => row.id === id);
           return (
-            <section key={category} aria-label={label} className="flex flex-col">
-              <h4 className="m-0 flex h-7 items-center gap-2 rounded-row bg-fill-faint pr-1.5 pl-3 text-body font-semibold">
-                <span>{label}</span>
-                <span className="text-label font-normal text-fg-subtle">
-                  {isStatusCategoryClosed(category) ? "closed" : "open"}
+            status && (
+              <div
+                inert
+                className="pointer-events-none flex min-h-8.5 w-fit max-w-full items-center gap-2 rounded-row bg-surface-popover px-2 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+              >
+                <TaskStatusGlyph status={status} statuses={canonical} />
+                <span className="font-medium">{status.name}</span>
+                <span className="min-w-0 truncate text-label text-fg-muted">
+                  {status.description}
                 </span>
-                <span className="flex-1" />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  iconOnly
-                  aria-label={`Add a status to ${label}`}
-                  title={atCapacity ? WORKSPACE_TASK_STATUS_LIMIT_MESSAGE : undefined}
-                  disabled={atCapacity}
-                  className="size-6 text-fg-subtle"
-                  onClick={() => actions.startCreate(category, atCapacity)}
-                >
-                  <Plus aria-hidden="true" className="size-3" />
-                </Button>
-              </h4>
-              <ul className="m-0 list-none p-0">
-                {rows.map((status) => {
-                  const fullIndex = allRows.findIndex((row) => row.id === status.id);
-                  return renderStatusRow(status, fullIndex, allRows);
-                })}
-                {creating && editor?.mode === "create" && (
-                  <li key={`new-${category}`}>
-                    <WorkspaceStatusEditor
-                      key={`create-${category}`}
-                      initial={editor.initial}
-                      creating
-                      category={category}
-                      focusDescription={editor.focusDescription}
-                      findDuplicate={(name) => findDuplicate(undefined, name)}
-                      onCancel={actions.cancelEditor}
-                      onSave={actions.saveEditor}
-                    />
-                  </li>
-                )}
-              </ul>
-            </section>
+              </div>
+            )
           );
-        })}
-        {query && visibleCategories.length === 0 && (
-          <p className="m-0 text-body text-fg-muted">{`No status matches "${query}".`}</p>
-        )}
-      </div>
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          {visibleCategories.map((category) => {
+            const label = TASK_CATEGORY_LABELS[category];
+            const allRows = categoryRows(category);
+            const rows = allRows.filter(matchesQuery);
+            const creating = editor?.mode === "create" && editor.category === category;
+            return (
+              <section key={category} aria-label={label} className="flex flex-col">
+                <h4 className="m-0 flex h-7 items-center gap-2 rounded-row bg-fill-faint pr-1.5 pl-3 text-body font-semibold">
+                  <span>{label}</span>
+                  <span className="text-label font-normal text-fg-subtle">
+                    {isStatusCategoryClosed(category) ? "closed" : "open"}
+                  </span>
+                  <span className="flex-1" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="small"
+                    iconOnly
+                    aria-label={`Add a status to ${label}`}
+                    title={atCapacity ? WORKSPACE_TASK_STATUS_LIMIT_MESSAGE : undefined}
+                    disabled={atCapacity}
+                    className="size-6 text-fg-subtle"
+                    onClick={() => actions.startCreate(category, atCapacity)}
+                  >
+                    <Plus aria-hidden="true" className="size-3" />
+                  </Button>
+                </h4>
+                <ul className="m-0 list-none p-0">
+                  {rows.map((status) => {
+                    const fullIndex = allRows.findIndex((row) => row.id === status.id);
+                    return renderStatusRow(status, fullIndex, allRows);
+                  })}
+                  {creating && editor?.mode === "create" && (
+                    <li key={`new-${category}`}>
+                      <WorkspaceStatusEditor
+                        key={`create-${category}`}
+                        initial={editor.initial}
+                        creating
+                        category={category}
+                        focusDescription={editor.focusDescription}
+                        findDuplicate={(name) => findDuplicate(undefined, name)}
+                        onCancel={actions.cancelEditor}
+                        onSave={actions.saveEditor}
+                      />
+                    </li>
+                  )}
+                </ul>
+              </section>
+            );
+          })}
+          {query && visibleCategories.length === 0 && (
+            <p className="m-0 text-body text-fg-muted">{`No status matches "${query}".`}</p>
+          )}
+        </div>
+      </DragSurface>
       {notice && (
         <WorkspaceStatusNoticeToast
           notice={notice}

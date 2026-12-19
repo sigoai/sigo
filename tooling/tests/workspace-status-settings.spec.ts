@@ -188,17 +188,47 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
     await notice.getByRole("button", { name: /Undo/ }).click();
     expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
 
-    await statusRow(settings, "Staging QA")
-      .getByRole("button", { name: "Drag to reorder" })
-      .dragTo(statusRow(settings, "In progress"));
+    const handle = statusRow(settings, "Staging QA").getByRole("button", {
+      name: "Drag to reorder",
+    });
+    const dragTo = async (name: string) => {
+      const source = await handle.boundingBox();
+      const target = await statusRow(settings, name).boundingBox();
+      if (!source || !target) throw new Error("Expected visible status rows");
+      await member.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+      await member.mouse.down();
+      await member.mouse.move(source.x + source.width / 2, target.y + target.height / 2, {
+        steps: 12,
+      });
+      await member.mouse.up();
+    };
+    await dragTo("Planned");
+    expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
+    await dragTo("In progress");
     await expect(notice).toContainText("Staging QA moved");
     expect(await order()).toEqual(["Staging QA", "In progress", "In review", "Changes requested"]);
     await notice.getByRole("button", { name: /Undo/ }).click();
     expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
-    await statusRow(settings, "Staging QA")
-      .getByRole("button", { name: "Drag to reorder" })
-      .dragTo(statusRow(settings, "In progress"));
+    await handle.focus();
+    await member.keyboard.press("Space");
+    await expect(statusRow(settings, "Staging QA")).toHaveAttribute("data-dragging", "true");
+    await member.keyboard.press("ArrowUp");
+    await expect(statusRow(settings, "Changes requested")).toHaveAttribute(
+      "data-drop-position",
+      "before",
+    );
+    await member.keyboard.press("ArrowUp");
+    await member.keyboard.press("ArrowUp");
+    await member.keyboard.press("Enter");
+    await expect(handle).toBeFocused();
     expect(await order()).toEqual(["Staging QA", "In progress", "In review", "Changes requested"]);
+    await member.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+z`);
+    expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
+    await handle.focus();
+    await member.keyboard.press("Space");
+    await member.keyboard.press("ArrowUp");
+    await member.keyboard.press("Escape");
+    expect(await order()).toEqual(["In progress", "In review", "Changes requested", "Staging QA"]);
 
     const snapshot = await fixture.client.pull({ sinceSeq: 0 });
     if (snapshot.mode !== "snapshot") throw new Error("Expected status snapshot.");

@@ -17,6 +17,7 @@ const sensors = [
         : [new PointerActivationConstraints.Distance({ value: 4 })],
     preventActivation: (event) =>
       event.target instanceof Element &&
+      !event.target.closest("[data-drag-handle]") &&
       !!event.target.closest("button,input,textarea,select,[contenteditable=true],[data-no-drag]"),
   }),
 ];
