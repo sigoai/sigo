@@ -1,0 +1,28 @@
+{
+  "name": "sigo-relay",
+  "private": true,
+  "type": "module",
+  "description": "Sigo self-hosted service: combined API and Relay Cloudflare Worker (D1 + R2 + Durable Objects).",
+  "scripts": {
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.116.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SIGO_SERVICE_ORIGIN": "Origin of this Worker, e.g. `https://sigo-relay.<subdomain>.workers.dev`. Used as the issuer for account JWTs and grants; computers fetch signing public keys from it. Omit path and trailing slash.",
+      "SIGO_WEB_ORIGIN": "Allowed Sigo Web origin for sign-in (single origin). Use the official Web origin or your own self-hosted `apps/web` origin.",
+      "BETTER_AUTH_SECRET": "Random secret for encrypting sessions and signing keys (at least 32 bytes, e.g. `openssl rand -base64 32`). Rotating it invalidates all sessions.",
+      "GITHUB_CLIENT_ID": "GitHub OAuth App Client ID. Set callback URL to `<SIGO_SERVICE_ORIGIN>/api/auth/callback/github`.",
+      "GITHUB_CLIENT_SECRET": "GitHub OAuth App Client secret.",
+      "GOOGLE_CLIENT_ID": "Google OAuth Client ID (Web application). Set redirect URI to `<SIGO_SERVICE_ORIGIN>/api/auth/callback/google`. Leave empty if not using Google sign-in.",
+      "GOOGLE_CLIENT_SECRET": "Google OAuth Client secret. Leave empty if not using Google sign-in.",
+      "APPLE_CLIENT_ID": "Optional. Web Sign in with Apple Services ID (requires your own Apple Developer account). Set Return URL to `<SIGO_SERVICE_ORIGIN>/api/auth/callback/apple`. All five Apple values are required to enable Apple sign-in.",
+      "APPLE_APP_BUNDLE_IDENTIFIER": "Optional. Your own iOS app bundle ID; if you do not have your own app, set the same value as APPLE_CLIENT_ID (untested). Do not use the official app bundle ID: native Apple sign-in in the official app is restricted to the official service.",
+      "APPLE_TEAM_ID": "Optional. 10-character Apple Developer Team ID.",
+      "APPLE_KEY_ID": "Optional. Key ID for the key enabled for Sign in with Apple.",
+      "APPLE_PRIVATE_KEY": "Optional. Full contents of the `.p8` key file (PEM)."
+    }
+  }
+}

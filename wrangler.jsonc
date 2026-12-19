@@ -1,0 +1,106 @@
+{
+  "name": "sigo-relay",
+  "send_metrics": false,
+  "main": "worker/index.js",
+  "compatibility_date": "2026-02-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "enable_request_signal"
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sigo",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "CLOUD_STORAGE",
+      "bucket_name": "sigo-cloud"
+    },
+    {
+      "binding": "EXPLAINER_CONTENT",
+      "bucket_name": "sigo-explainers"
+    },
+    {
+      "binding": "EXPLAINER_PUBLIC_CONTENT",
+      "bucket_name": "sigo-explainers-public"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ENVIRONMENT_RELAY",
+        "class_name": "EnvironmentRelay"
+      },
+      {
+        "name": "CLOUD_ENVIRONMENT",
+        "class_name": "CloudEnvironmentDO"
+      },
+      {
+        "name": "WORKSPACE_STORE",
+        "class_name": "WorkspaceStore"
+      },
+      {
+        "name": "COLLAB_ROOM",
+        "class_name": "CollabRoom"
+      },
+      {
+        "name": "EXPLAINER_STORE",
+        "class_name": "ExplainerStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "AccountRelay"
+      ]
+    },
+    {
+      "tag": "v2",
+      "deleted_classes": [
+        "AccountRelay"
+      ],
+      "new_sqlite_classes": [
+        "EnvironmentRelay"
+      ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "CloudEnvironmentDO"
+      ]
+    },
+    {
+      "tag": "v4",
+      "new_sqlite_classes": [
+        "WorkspaceStore"
+      ]
+    },
+    {
+      "tag": "v5",
+      "new_sqlite_classes": [
+        "CollabRoom"
+      ]
+    },
+    {
+      "tag": "v6",
+      "new_sqlite_classes": [
+        "ExplainerStore"
+      ]
+    }
+  ],
+  "no_bundle": true,
+  "vars": {
+    "SIGO_WEB_ORIGIN": "",
+    "SIGO_SERVICE_ORIGIN": ""
+  }
+}
