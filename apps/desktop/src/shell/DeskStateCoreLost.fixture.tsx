@@ -243,6 +243,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   ],
   worktreePicker: {
     open: false,
+    mode: "open",
     loading: false,
     query: "",
     error: "",

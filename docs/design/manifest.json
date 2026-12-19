@@ -1574,15 +1574,18 @@
       "target": {
         "component": "apps/desktop/src/workbench/worktree/WorktreePickerOverlay.tsx#WorktreePickerOverlay"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
       "status": "partial"
     },
     {
       "board": "DeskNewTerminal",
       "state": {},
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.tsx#DeskNewTerminalDialog"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskAppearance",
@@ -3126,7 +3129,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
       "status": "partial"
     },
     {
@@ -3138,8 +3141,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
-      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -3159,8 +3162,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/chrome/UndoCloseToast.tsx#UndoCloseToast"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
-      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "implemented",
       "exceptions": [
         {
           "state": {
@@ -8097,7 +8100,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "partial"
     },
     {
@@ -8109,15 +8112,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The size notice shows the measured PTY dimensions.",
-          "reason": "The last control holder may be unknown.",
-          "ticket": "SIGO-453"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8128,15 +8124,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The former Observing strip retains its height and takes the terminal background.",
-          "reason": "The first takeover uses the settled viewport and sends one PTY size.",
-          "ticket": "SIGO-453"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8147,15 +8136,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "A cold or unpainted exit shows the retained plain-text screen. An available live frame keeps its VT styles.",
-          "reason": "herdr-core terminal.read returns text with normalized wrapping and trailing whitespace and omits VT attributes.",
-          "ticket": "SIGO-453"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8166,15 +8148,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The loading presentation reserves the same status-strip height as the live view.",
-          "reason": "The first usable frame and input share a settled viewport.",
-          "ticket": "SIGO-453"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
@@ -8185,7 +8160,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "partial"
     },
     {
@@ -8197,7 +8172,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "partial"
     },
     {
@@ -9079,20 +9054,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/scratch/ScratchSheet.tsx#ScratchSheet"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Zoom button tooltip shows the canonical keymap chord label (⇧⌘Enter on macOS, Ctrl+Shift+Enter elsewhere, reflecting user rebinding) instead of static ⌘⇧↵.",
-          "reason": "Matches pane-menu and @sigo/keymap shortcutChordLabel conventions and stays accurate when users rebind toggle-pane-zoom.",
-          "ticket": "SIGO-607"
-        },
-        {
-          "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
-          "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
-          "ticket": "SIGO-607"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskSettingsGeneral",

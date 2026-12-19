@@ -79,6 +79,7 @@ function makeLayout(
     undoToast: { visible: false, variant: "info", text: "", detail: "", canUndo: false },
     worktreePicker: {
       open: false,
+      mode: "open",
       loading: false,
       query: "",
       error: "",
