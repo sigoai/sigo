@@ -134,8 +134,8 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Context menu (right-click or the keyboard menu key on a row): the same actions as the peek's More menu, most frequent first. Open in editor and Reveal in Finder appear only for this computer. -->
-    <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 334px; width: 236px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same actions as the peek's More menu, most frequent first. Open in editor and Reveal in Finder appear only for this computer. -->
+    <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 334px; width: 236px; box-sizing: border-box; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg)">
       <sc-for list="{{menu}}" as="m" hint-placeholder-count="8">
         <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="menuitem" style="{{m.style}}">
@@ -144,7 +144,7 @@ body{margin:0}
           </button>
         </sc-if>
         <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: 1px; margin: 5px 8px; background: var(--line-overlay-divider)"></div>
+          <div role="separator" style="height: .5px; margin: 4px 5px; background: var(--line-hair)"></div>
         </sc-if>
       </sc-for>
     </div>

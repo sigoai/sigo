@@ -5,6 +5,8 @@ component: apps/desktop/src/DesktopShell.tsx#DesktopShell
 
 # DeskShell
 
+> **Note (`SIGO-1114`):** The content below describes the legacy Web `DeskShell` implementation and is pending rewrite for the persistent native NSH workbench shell in `SIGO-1104`.
+
 Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0149](../../../docs/design/decisions/0149-calmer-even-workbench-sidebar.md), [0021](../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../docs/design/decisions/0022-pane-card-geometry.md), [0063](../../../docs/design/decisions/0063-remove-workbench-status-bar.md), and [0138](../../../docs/design/decisions/0138-pane-focus-by-background-only.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `WorkbenchArea` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
 
 ## Structure
