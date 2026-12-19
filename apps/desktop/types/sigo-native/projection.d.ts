@@ -26,4 +26,5 @@ export interface SigoProjectionModule {
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   paneChrome(paneId: string): Promise<Accessor<PaneChromeSliceVm>>;
   paletteIndex(): Promise<Accessor<PaletteIndexSliceVm>>;
+  queryPalette(requestJson: string): string;
 }

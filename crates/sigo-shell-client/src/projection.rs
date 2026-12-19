@@ -696,6 +696,17 @@ impl WorkbenchProjection {
         self.inner.palette_index.current()
     }
 
+    /// Queries the unified Rust palette index with cross-type ranking, sectioning, highlight
+    /// spans, and scope projection (`SIGO-1109`).
+    #[must_use]
+    pub fn query_palette(
+        &self,
+        request: &crate::palette::PaletteQueryRequest,
+    ) -> crate::palette::PaletteQueryResult {
+        let index = self.inner.palette_index.current();
+        crate::palette::query_palette(&index, request)
+    }
+
     #[must_use]
     pub fn subscribe_palette_index(&self) -> SliceReceiver<PaletteIndexSlice> {
         self.inner.palette_index.subscribe()

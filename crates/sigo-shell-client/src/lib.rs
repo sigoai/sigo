@@ -10,6 +10,7 @@
 mod coalesce;
 mod error;
 mod inbox;
+mod palette;
 mod ports;
 mod projection;
 mod slices;
@@ -21,6 +22,12 @@ pub use coalesce::{
 pub use error::ShellClientError;
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
+};
+pub use palette::{
+    PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
+    PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead, PaletteScope,
+    PaletteScopeChip, PaletteTextSpan, query_palette, split_highlight, tile_initial,
+    tile_tone_for_key,
 };
 pub use ports::{
     BoxFuture, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot,

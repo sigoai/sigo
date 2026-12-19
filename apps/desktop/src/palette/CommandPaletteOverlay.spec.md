@@ -1,0 +1,61 @@
+---
+board: DeskPalette
+component: apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay
+platform: desktop
+---
+
+# CommandPaletteOverlay (DeskPalette)
+
+Native 680px Command palette (`⌘K`) and bottom-right 300px Actions overlay built on NSH `List` and `sigo-shell-client`'s Rust palette index (`SIGO-1109`, `DU-010`, `DP-104`..`DP-106`, `DP-116`).
+
+## Structure
+
+- Full-window scrim (`fill-scrim`, `testID="command-palette-backdrop"`) holding a centered `top-[120px]` modal panel (`w-[680px] max-w-[92%]`, `surface-popover`, `radius-panel`, `line-hair`).
+- 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), and search `Input`.
+- Virtualized results list (`PaletteResultsList`): NSH `<List>` (`estimatedItemSize={40}`) rendering section headers and 40px `PaletteRow` rows (22x22 letter tile / vector icon / 8px label dot, matched-character `accent` highlights, open-task count, 6px status dot, right-aligned kind label, 20px shortcut capsule) plus centered `No results found` empty state.
+- 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 34px action rows + 20px kbd capsules, and 40px `Search actions` input.
+- 38px footer (`PaletteFooter`): dynamic left and right keyboard hints.
+
+### NSH `Command` Spike Decision
+
+Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `Command` supports `filterable={false}` and custom `renderItem`/`renderGroup`, its `CommandEntry` omits per-query highlight spans (`pre`/`hit`/`post` and `metaPre`/`metaHit`/`metaPost`) and intercepts `Escape`/`ArrowUp`/`ArrowDown`/`Enter` internally in ways that conflict with `⌘P` Space quick-switch (commit on `Meta` release), `Tab` drill-in, `Backspace` scope-pill pop, `Ctrl+J`/`K`/`N`/`P` navigation (`DP-116`), `⌘1..⌘9` tab selection, and the anchored `⌘K` Actions overlay. Therefore `DeskPalette` uses `nsh` `<List>` with custom highlight spans backed by `crates/sigo-shell-client/src/palette.rs`.
+
+## Variants
+
+- Root views: `empty` (`Recent` / `Needs you` / `Favorites`) and `results` (cross-type native `Results` + async Web surface `Tasks`, `Documents`, `Explainers` sections when SPA is ready).
+- Scoped views: `spaces` (`⌘P`), `spaces-switching` (held/cycling `⌘P`), `inside` (`Tab` drill-in grouped by Tab with `⌘1..⌘9`), and `pane-commands` (`Commands` scope).
+- Specialized result views: `pane-name`, `actions` (`⌘K` Actions overlay), `labels-mixed`, `labels-similar`, `labels-long`, and `labels-empty`.
+
+## States
+
+- `view`: empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands / labels-mixed / labels-similar / labels-long / labels-empty
+
+## Props mapping
+
+| Board              | Code                                                                                                     | Notes                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `view`             | Rust `query_palette` scope + query + `actionsOpen` + `quickSwitchPhase` (`fixtureProjection` in fixture) | Covers all 12 views of `DeskPalette.dc.html`.                                                                    |
+| `explainerResults` | `SigoProjection.paletteIndex().webResults` populated via `SigoWebSurface.requestPaletteSearch`           | Appends `Tasks` / `Documents` / `Explainers` sections when Web SPA is ready; omitted while offline or unmounted. |
+
+## Tokens
+
+- `surface-popover`, `surface-ground`, `fill-scrim`, `fill-selected`, `fill-hover`, `fill-regular`
+- `fg`, `fg-muted`, `fg-subtle`, `fg-disabled`, `accent`, `line-hair`
+- `radius-panel`, `radius-card`, `radius-row`, `radius-capsule`
+- `status-attention`, `status-active`, `status-done`
+- `tile-1`, `fg-on-tile-1`, `label-blue`, `label-red`, `label-yellow`
+
+## Accessibility
+
+- Dialog surface uses `role="dialog"` with `accessibilityLabel="Search"`.
+- Scope chips use `role="button"` with `Remove <Scope> scope` / `Leave <Space>` labels.
+- Results container uses `role="listbox"` with dynamic `accessibilityLabel`; each row uses `role="option"` and canonical `accessibilityLabel`.
+- Actions overlay uses `role="menu"` (`Actions for <Title>`) and `role="menuitem"`; empty state uses `role="status"`.
+- Closing the palette restores keyboard focus to the previously active terminal pane (`SigoShortcuts.focusTerminalPane`).
+
+## Do not
+
+- Do not use `bg-surface-float` in desktop TSX (use `bg-surface-popover` per `tokens:check`).
+- Do not create reactive signals inside `PaletteRow` or virtualized `<List>` renderers.
+- Do not display raw internal Space or terminal IDs as primary titles or substitute emoji/text glyphs for vector icons.
+- Do not block native search results while waiting for the Web surface bridge (`SigoWebSurface.requestPaletteSearch`).

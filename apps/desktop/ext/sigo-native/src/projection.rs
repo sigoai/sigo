@@ -1046,6 +1046,20 @@ impl ShellProjectionController {
         self.projection.palette_index().into()
     }
 
+    pub fn query_palette_json(
+        &self,
+        request_json: &str,
+    ) -> Result<String, crate::state::ShellError> {
+        let request: sigo_shell_client::PaletteQueryRequest = serde_json::from_str(request_json)
+            .map_err(|err| {
+                crate::state::ShellError::InvalidIntent(format!("invalid palette query: {err}"))
+            })?;
+        let result = self.projection.query_palette(&request);
+        serde_json::to_string(&result).map_err(|err| {
+            crate::state::ShellError::InvalidIntent(format!("palette serialize failed: {err}"))
+        })
+    }
+
     #[must_use]
     pub fn subscribe_palette_index(&self) -> SliceReceiver<sigo_shell_client::PaletteIndexSlice> {
         self.projection.subscribe_palette_index()

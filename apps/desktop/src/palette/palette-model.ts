@@ -1,36 +1,18 @@
-// Pure Command palette projection built directly on `@sigo/commands` and `@sigo/keymap`
-// (ADR-0065, ADR-0087, DeskPalette.dc.html, DP-104..106, DP-116).
 import {
   advanceQuickSwitch,
-  currentScope,
-  escapeHint,
   itemRefKey,
-  itemsInScope,
-  orderSpacesScope,
-  paletteHome,
-  paletteSections,
   popScope,
   pushScope,
   QUICK_SWITCH_IDLE,
-  rankPaletteItems,
   resolvePaletteKey,
-  scopeLabel,
-  scopePlaceholder,
   serializeFavorites,
   serializePaletteMemory,
   SHORTCUT_COMMAND_COPY,
   sidebarCommandTitle,
-  spacesScopePreselected,
   stepQuickSwitch,
   type Favorites,
-  type ItemAction,
   type ItemRef,
-  type PaletteItem,
-  type PaletteKeyAction,
-  type PaletteKeyPress,
   type PaletteMemory,
-  type PaletteResult,
-  type PaletteSection,
   type QuickSwitchPhase,
   type Scope,
   type ScopeStack,
@@ -46,8 +28,6 @@ import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
-  actionsForPaletteItem,
-  allowAllOwners,
   currentTimestampMs,
   decodeInitialScope,
   encodeScopeStack,
@@ -59,15 +39,20 @@ import {
   recordPaletteVisit,
   togglePaletteFavorite,
 } from "./palette-registry.ts";
+import {
+  paletteQueryResultSchema,
+  type PaletteActionRowVm,
+  type PaletteListEntry,
+  type PaletteQueryResultVm,
+  type PaletteResultGroupVm,
+  type PaletteResultRowVm,
+} from "./palette-types.ts";
 
 export {
-  actionsForPaletteItem,
   advanceQuickSwitch,
-  currentScope,
   currentTimestampMs,
   decodeInitialScope,
   encodeScopeStack,
-  escapeHint,
   isItemFavorited,
   itemRefKey,
   loadPaletteFavorites,
@@ -77,42 +62,43 @@ export {
   QUICK_SWITCH_IDLE,
   recordPaletteVisit,
   resolvePaletteKey,
-  scopeLabel,
-  scopePlaceholder,
   serializeFavorites,
   serializePaletteMemory,
   stepQuickSwitch,
   togglePaletteFavorite,
   type Favorites,
-  type ItemAction,
-  type PaletteItem,
-  type PaletteKeyAction,
-  type PaletteKeyPress,
+  type ItemRef,
   type PaletteMemory,
-  type PaletteResult,
   type QuickSwitchPhase,
   type Scope,
   type ScopeStack,
 };
 
-export interface PaletteDisplayGroup {
-  readonly label: string;
-  readonly rows: readonly PaletteResult[];
-  readonly shortcutLabel?: string;
+interface RustCommandInput {
+  readonly id: string;
+  readonly kind: "command" | "settings-page";
+  readonly title: string;
+  readonly subtitle: string;
+  readonly searchTerms: readonly string[];
+  readonly shortcut: string | null;
+  readonly disabled: boolean;
+  readonly targetId: string;
 }
 
-export interface PaletteProjection {
-  readonly placeholder: string;
-  readonly chips: readonly {
-    readonly key: string;
-    readonly label: string;
-    readonly aria: string;
+interface RustInsideTabInput {
+  readonly tabId: string;
+  readonly name: string;
+  readonly shortcut: string | null;
+  readonly available: boolean;
+  readonly panes: readonly {
+    readonly terminalId: string;
+    readonly paneId: string | null;
+    readonly title: string;
+    readonly subtitle: string;
+    readonly agentState: string | null;
+    readonly programKey: string | null;
+    readonly isAgent: boolean;
   }[];
-  readonly groups: readonly PaletteDisplayGroup[];
-  readonly flatRows: readonly PaletteResult[];
-  readonly defaultSelectedId: string;
-  readonly hintsLeft: readonly string[];
-  readonly hintsRight: readonly string[];
 }
 
 function shortcutLabelsByAction(
@@ -128,303 +114,237 @@ function shortcutLabelsByAction(
   return map;
 }
 
-/**
- * Collects live Spaces, Terminals, and Commands into `@sigo/commands` `PaletteItem`s.
- */
-export function buildPaletteItems(
+export function buildRustCommandInputs(
   layout: LayoutShellSnapshot | undefined,
   effective: EffectiveShortcutBindings,
-): readonly PaletteItem[] {
-  const items: PaletteItem[] = [];
+  signedIn: boolean,
+): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
-  const coreId = layout?.coreId || LOCAL_CORE_ID;
-
-  for (const space of layout?.spaces ?? []) {
-    const ref: ItemRef = {
-      kind: "space",
-      environmentId: LOCAL_ENVIRONMENT_ID,
-      coreId,
-      spaceId: space.id,
-    };
-    items.push({
-      ref,
-      title: space.name,
-      subtitle: space.folder || "This computer",
-      searchTerms: [space.id, space.folder].filter(Boolean),
-      primaryCommand: "space.open",
-      alternateCommand: "space.open-new-window",
-      enterable: true,
-    });
-  }
-
-  for (const pane of layout?.panes ?? []) {
-    const ref: ItemRef = {
-      kind: "terminal",
-      environmentId: LOCAL_ENVIRONMENT_ID,
-      coreId,
-      address: pane.terminalId,
-    };
-    const agentState =
-      pane.agentState === "Needs you" ||
-      pane.agentState === "In progress" ||
-      pane.agentState === "Done" ||
-      pane.agentState === "Idle" ||
-      pane.agentState === "Error"
-        ? pane.agentState
-        : undefined;
-    items.push({
-      ref,
-      title: pane.title || pane.terminalId,
-      subtitle: pane.controlState,
-      searchTerms: [pane.terminalId, pane.paneId],
-      primaryCommand: "terminal.open",
-      enterable: false,
-      ...(agentState ? { accessories: { agentState } } : {}),
-    });
-  }
-
+  const commands: RustCommandInput[] = [];
   for (const action of DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
     const title =
       action === "toggle-sidebar"
         ? sidebarCommandTitle(layout?.sidebarCollapsed ?? false)
         : copy[0];
-    const bindingLabels = shortcuts.get(action);
-    const ref: ItemRef = { kind: "command", commandId: action };
-    items.push({
-      ref,
+    const binding = shortcuts.get(action)?.[0] ?? null;
+    commands.push({
+      id: `command:${action}`,
+      kind: "command",
       title,
       subtitle: copy[1],
       searchTerms: [action, copy[2]],
-      primaryCommand: "command.run",
-      enterable: false,
-      accessories: {
-        shortcut: bindingLabels && bindingLabels.length > 0 ? bindingLabels : ["Unbound"],
-      },
+      shortcut: binding,
+      disabled: false,
+      targetId: action,
     });
   }
-
-  for (const settingsItem of buildDesktopSettingsPaletteItems(true)) {
-    items.push(settingsItem);
+  for (const item of buildDesktopSettingsPaletteItems(signedIn)) {
+    if (item.ref.kind !== "settings-page") continue;
+    commands.push({
+      id: `settings-page:${item.ref.pageId}`,
+      kind: "settings-page",
+      title: item.title,
+      subtitle: item.subtitle ?? "Settings",
+      searchTerms: item.searchTerms ?? ["Settings"],
+      shortcut: null,
+      disabled: false,
+      targetId: item.ref.pageId,
+    });
   }
-
-  return items;
+  return commands;
 }
 
-/**
- * Builds the `Tab 1 · main` / `Tab 2 · web` sections when drilling inside a Space (`Tab`, DP-104),
- * attaching the effective `Select tab` shortcuts (`⌘1`, `⌘2`, ...) to each tab's first row.
- */
-export function buildInsideSpaceSections(
+export function buildRustInsideTabs(
   layout: LayoutShellSnapshot | undefined,
   effective: EffectiveShortcutBindings,
   spaceId: string,
-): readonly PaletteSection[] {
+): readonly RustInsideTabInput[] {
   if (!layout || layout.activeSpaceId !== spaceId) return [];
   const shortcuts = shortcutLabelsByAction(effective);
-  const coreId = layout.coreId || LOCAL_CORE_ID;
-  const sections: PaletteSection[] = [];
-
-  for (let index = 0; index < layout.tabs.length; index += 1) {
-    const tab = layout.tabs[index]!;
-    const selectAction =
-      index < 8 ? (`select-tab-${index + 1}` as DesktopCommandId) : "select-last-tab";
-    const tabShortcut = shortcuts.get(selectAction);
+  return layout.tabs.map((tab, index) => {
+    const action = index < 8 ? (`select-tab-${index + 1}` as DesktopCommandId) : "select-last-tab";
+    const shortcut = shortcuts.get(action)?.[0] ?? (index < 9 ? `⌘${index + 1}` : null);
     const tabPanes = layout.panes.filter((pane) => tab.active && pane.visible);
-    const sectionItems: PaletteItem[] = [];
+    return {
+      tabId: tab.id,
+      name: tab.name,
+      shortcut,
+      available: tab.available,
+      panes: tabPanes.map((pane) => ({
+        terminalId: pane.terminalId,
+        paneId: pane.paneId,
+        title: pane.title || "Terminal",
+        subtitle: pane.agentState === "Needs you" ? "Waiting for reply" : pane.controlState,
+        agentState: pane.agentState || null,
+        programKey: null,
+        isAgent: Boolean(pane.agentState),
+      })),
+    };
+  });
+}
 
-    if (tabPanes.length > 0) {
-      for (let paneIndex = 0; paneIndex < tabPanes.length; paneIndex += 1) {
-        const pane = tabPanes[paneIndex]!;
-        const item: PaletteItem = {
-          ref: {
-            kind: "terminal",
-            environmentId: LOCAL_ENVIRONMENT_ID,
-            coreId,
-            address: pane.terminalId,
-          },
-          title: pane.title || pane.terminalId,
-          subtitle: pane.controlState,
-          searchTerms: [pane.terminalId, tab.name],
-          primaryCommand: "terminal.open",
-          enterable: false,
-          ...(tabShortcut && paneIndex === 0 ? { accessories: { shortcut: tabShortcut } } : {}),
-        };
-        sectionItems.push(item);
-      }
-    } else {
-      sectionItems.push({
-        ref: {
-          kind: "terminal",
-          environmentId: LOCAL_ENVIRONMENT_ID,
-          coreId,
-          address: tab.id,
-        },
-        title: tab.name,
-        subtitle: `${tab.paneCount} pane${tab.paneCount === 1 ? "" : "s"}`,
-        searchTerms: [tab.id, tab.name],
-        primaryCommand: "terminal.open",
-        enterable: false,
-        accessories: {
-          ...(tabShortcut ? { shortcut: tabShortcut } : {}),
-          ...(!tab.available ? { unavailable: "Unavailable tab" } : {}),
-        },
-      });
+function encodeRustScopeStack(stack: ScopeStack): readonly Record<string, string>[] {
+  return stack.map((scope) => {
+    if (scope.kind === "items") {
+      return { kind: scope.itemKind === "space" ? "spaces" : "commands" };
     }
-
-    sections.push({
-      label: `Tab ${index + 1} · ${tab.name}`,
-      items: sectionItems,
-      ...(tabShortcut ? { shortcut: tabShortcut } : {}),
-    });
-  }
-
-  return sections;
+    const spaceId = scope.container.kind === "space" ? scope.container.spaceId : "";
+    return { kind: "insideSpace", spaceId };
+  });
 }
 
-function containerTitleForScope(
-  scope: Scope | undefined,
-  layout: LayoutShellSnapshot | undefined,
-): string {
-  if (scope?.kind !== "inside" || scope.container.kind !== "space") return "";
-  const spaceId = scope.container.spaceId;
-  return layout?.spaces.find((s) => s.id === spaceId)?.name ?? spaceId;
-}
-
-export function projectPalette(params: {
+export function buildPaletteQueryRequestJson(params: {
   readonly query: string;
   readonly stack: ScopeStack;
   readonly actionsOpen: boolean;
   readonly quickSwitchPhase: QuickSwitchPhase;
+  readonly selectedId: string;
   readonly layout: LayoutShellSnapshot | undefined;
   readonly effective: EffectiveShortcutBindings;
   readonly memory: PaletteMemory;
   readonly favorites: Favorites;
-  readonly now?: number;
-}): PaletteProjection {
-  const { query, stack, actionsOpen, quickSwitchPhase, layout, effective, memory, favorites } =
-    params;
-  const now = params.now ?? currentTimestampMs();
-  const scope = currentScope(stack);
-  const allItems = buildPaletteItems(layout, effective);
-  const coreId = layout?.coreId || LOCAL_CORE_ID;
-  const currentSpaceRef = layout?.activeSpaceId
-    ? itemRefKey({
-        kind: "space",
-        environmentId: LOCAL_ENVIRONMENT_ID,
-        coreId,
-        spaceId: layout.activeSpaceId,
-      })
-    : undefined;
+  readonly signedIn: boolean;
+}): string {
+  const topScope = params.stack.at(-1);
+  const insideSpaceId =
+    topScope?.kind === "inside" && topScope.container.kind === "space"
+      ? topScope.container.spaceId
+      : "";
+  const recentIds = [...params.memory.visits]
+    .toSorted((a, b) => b.visitedAt - a.visitedAt)
+    .map((v) => v.itemId);
+  const favoriteIds = params.favorites.items.map((f) => f.itemId);
 
-  const chips = stack.map((entry) => {
-    const title = containerTitleForScope(entry, layout);
-    const label = scopeLabel(entry, title);
-    const aria = entry.kind === "inside" ? `Leave ${label}` : `Remove ${label} scope`;
-    return { key: `${entry.kind}:${label}`, label, aria };
+  return JSON.stringify({
+    query: params.query,
+    scopeStack: encodeRustScopeStack(params.stack),
+    activeSpaceId: params.layout?.activeSpaceId || null,
+    activeEnvironmentId: LOCAL_ENVIRONMENT_ID,
+    quickSwitchPhase: params.quickSwitchPhase,
+    actionsOpen: params.actionsOpen,
+    selectedId: params.selectedId || null,
+    recentIds,
+    favoriteIds,
+    commands: buildRustCommandInputs(params.layout, params.effective, params.signedIn),
+    insideTabs: insideSpaceId
+      ? buildRustInsideTabs(params.layout, params.effective, insideSpaceId)
+      : [],
   });
+}
 
-  const placeholder = scope
-    ? scopePlaceholder(scope, containerTitleForScope(scope, layout))
-    : "Search or run a command";
-
-  let groups: PaletteDisplayGroup[] = [];
-  let defaultSelectedId = "";
-
-  if (scope?.kind === "inside" && scope.container.kind === "space") {
-    const sections = buildInsideSpaceSections(layout, effective, scope.container.spaceId);
-    const grouped = paletteSections(sections, {
-      query,
-      memory,
-      now,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    groups = [];
-    for (const group of grouped) {
-      const firstShortcut = group.shortcut?.[0];
-      groups.push(
-        firstShortcut
-          ? { label: group.label, rows: group.results, shortcutLabel: firstShortcut }
-          : { label: group.label, rows: group.results },
-      );
-    }
-    defaultSelectedId = groups[0]?.rows[0]?.id ?? "";
-  } else if (scope?.kind === "items" && scope.itemKind === "space") {
-    const scoped = itemsInScope(allItems, scope);
-    const ranked = rankPaletteItems(scoped, {
-      query,
-      memory,
-      now,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    const ordered = orderSpacesScope(ranked, {
-      query,
-      memory,
-      current: currentSpaceRef,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    groups = ordered.length > 0 ? [{ label: "Spaces", rows: ordered }] : [];
-    defaultSelectedId = spacesScopePreselected(ordered) ?? ordered[0]?.id ?? "";
-  } else if (scope?.kind === "items") {
-    const scoped = itemsInScope(allItems, scope);
-    const ranked = rankPaletteItems(scoped, {
-      query,
-      memory,
-      now,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    const label = scopeLabel(scope);
-    groups = ranked.length > 0 ? [{ label, rows: ranked }] : [];
-    defaultSelectedId = ranked[0]?.id ?? "";
-  } else if (query.trim() === "") {
-    const home = paletteHome(allItems, {
-      memory,
-      favorites,
-      current: currentSpaceRef,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    groups = home.groups.map((g) => ({ label: g.label, rows: g.results }));
-    if (groups.length === 0) {
-      const fallback = rankPaletteItems(allItems, {
-        query: "",
-        memory,
-        now,
-        isOwnerAuthorized: allowAllOwners,
-      }).slice(0, 8);
-      if (fallback.length > 0) {
-        groups = [{ label: "Results", rows: fallback }];
-      }
-    }
-    defaultSelectedId = home.preselected ?? groups[0]?.rows[0]?.id ?? "";
-  } else {
-    const ranked = rankPaletteItems(allItems, {
-      query,
-      memory,
-      now,
-      isOwnerAuthorized: allowAllOwners,
-    });
-    groups = ranked.length > 0 ? [{ label: "Results", rows: ranked }] : [];
-    defaultSelectedId = ranked[0]?.id ?? "";
+export function parsePaletteQueryResult(rawJson: string): PaletteQueryResultVm | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    const checked = paletteQueryResultSchema.safeParse(parsed);
+    return checked.success ? checked.data : null;
+  } catch {
+    return null;
   }
+}
 
-  const flatRows = groups.flatMap((g) => g.rows);
-  const switching = quickSwitchPhase === "switching";
-  const hintsLeft = switching
-    ? ["⌘P Next", "Release ⌘ Open"]
-    : actionsOpen
-      ? ["↑↓ Select", "↵ Choose"]
-      : scope?.kind === "items" && scope.itemKind === "command"
-        ? ["↑↓ Select", "↵ Run"]
-        : ["↑↓ Select", "↵ Open", "⌘K Actions"];
-  const hintsRight = [switching ? "esc Cancel" : escapeHint({ query, stack, actionsOpen })];
+export function flattenPaletteGroups(
+  groups: readonly PaletteResultGroupVm[],
+): readonly PaletteListEntry[] {
+  const entries: PaletteListEntry[] = [];
+  for (const group of groups) {
+    entries.push({ kind: "group", key: `group:${group.id}`, label: group.label });
+    for (const row of group.rows) {
+      entries.push({ kind: "row", key: `row:${row.id}`, row });
+    }
+  }
+  return entries;
+}
 
-  return {
-    placeholder,
-    chips,
-    groups,
-    flatRows,
-    defaultSelectedId,
-    hintsLeft,
-    hintsRight,
-  };
+export function flatRowsFromProjection(
+  projection: PaletteQueryResultVm,
+): readonly PaletteResultRowVm[] {
+  const rows: PaletteResultRowVm[] = [];
+  for (const group of projection.groups) {
+    for (const row of group.rows) rows.push(row);
+  }
+  return rows;
+}
+
+export function itemRefForPaletteRow(
+  row: PaletteResultRowVm,
+  coreId = LOCAL_CORE_ID,
+): ItemRef | null {
+  switch (row.itemKind) {
+    case "space":
+      return {
+        kind: "space",
+        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
+        coreId,
+        spaceId: row.targetId,
+      };
+    case "terminal":
+    case "inbox":
+      return {
+        kind: "terminal",
+        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
+        coreId,
+        address: row.targetId,
+      };
+    case "command":
+      return { kind: "command", commandId: row.targetId };
+    case "settings-page":
+      return { kind: "settings-page", pageId: row.targetId };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Returns the contextual Actions list for the selected palette row (`DeskPalette.dc.html` `actions`).
+ */
+export function actionsForPaletteRow(
+  row: PaletteResultRowVm | undefined,
+  favorites: Favorites,
+): readonly PaletteActionRowVm[] {
+  if (!row) return [];
+  const ref = itemRefForPaletteRow(row);
+  const favorited = ref ? isItemFavorited(favorites, ref) : false;
+  const favLabel = favorited ? "Remove from Favorites" : "Add to Favorites";
+
+  if (row.itemKind === "space") {
+    return [
+      { id: "space.open", title: "Open", kbd: "↵" },
+      { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
+      { id: "space.new-tab", title: "New tab here", kbd: "⌘T" },
+      { id: "space.rename", title: "Rename", kbd: "⌘R" },
+      { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
+      { id: "space.favorite", title: favLabel, kbd: "⇧⌘F" },
+      { id: "space.close", title: "Close Space", destructive: true },
+    ];
+  }
+  if (row.itemKind === "terminal" || row.itemKind === "inbox") {
+    return [
+      { id: "terminal.open", title: "Open", kbd: "↵" },
+      { id: "terminal.open-right", title: "Open in right pane", kbd: "⌘↵" },
+      { id: "terminal.rename", title: "Rename", kbd: "⌘R" },
+      { id: "terminal.copy-id", title: "Copy terminal ID", kbd: "⌘." },
+      { id: "terminal.favorite", title: favLabel, kbd: "⇧⌘F" },
+      { id: "terminal.close", title: "Close pane (keep running)", kbd: "⌘W" },
+    ];
+  }
+  if (row.itemKind === "command") {
+    return [
+      { id: "command.run", title: "Run command", kbd: "↵" },
+      { id: "command.favorite", title: favLabel, kbd: "⇧⌘F" },
+    ];
+  }
+  return [
+    { id: "item.open", title: "Open", kbd: "↵" },
+    ...(ref ? [{ id: "item.favorite", title: favLabel, kbd: "⇧⌘F" }] : []),
+  ];
+}
+
+export function filterPaletteActions(
+  actions: readonly PaletteActionRowVm[],
+  query: string,
+): readonly PaletteActionRowVm[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return actions;
+  return actions.filter((action) => action.title.toLowerCase().includes(needle));
 }

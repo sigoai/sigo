@@ -1,61 +1,81 @@
-import type { DesktopCommandId } from "@sigo/keymap";
-import { type Accessor, computed, type KeyEvent, signal, View } from "nsh";
+import { type Accessor, computed, effect, type KeyEvent, signal, View } from "nsh";
 import {
   type LayoutShellSnapshot,
+  type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
-  SigoLayout,
+  SigoProjection,
   SigoShortcuts,
+  SigoWebSurface,
 } from "sigo-native";
 
+import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
 import {
-  parseDesktopKeyboardPreferences,
-  resolveDesktopBindings,
-  runDesktopCommand,
-  shortcutSurfaceTokens,
-} from "../shortcuts/index.ts";
+  dispatchPaletteKeyDown,
+  executePaletteItemAction,
+  executePaletteRowActivation,
+} from "./palette-actions.ts";
+import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
 import {
-  actionsForPaletteItem,
-  advanceQuickSwitch,
-  currentTimestampMs,
+  actionsForPaletteRow,
+  buildPaletteQueryRequestJson,
   decodeInitialScope,
   encodeScopeStack,
+  filterPaletteActions,
+  flatRowsFromProjection,
+  flattenPaletteGroups,
   loadPaletteFavorites,
   loadPaletteMemory,
+  parsePaletteQueryResult,
   popScope,
-  projectPalette,
-  pushScope,
   QUICK_SWITCH_IDLE,
-  recordPaletteVisit,
-  resolvePaletteKey,
-  serializeFavorites,
-  serializePaletteMemory,
   stepQuickSwitch,
-  togglePaletteFavorite,
-  type ItemAction,
-  type PaletteResult,
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
-import { buildEscapePalettePress, isCmdOnly, isCtrlOnly } from "./palette-registry.ts";
-import { PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
+import type {
+  PaletteActionRowVm,
+  PaletteQueryResultVm,
+  PaletteResultRowVm,
+} from "./palette-types.ts";
+import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
+import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 
 export interface CommandPaletteOverlayProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
+  readonly signedIn?: Accessor<boolean>;
+  /** Deterministic overrides for `DeskPalette` fixture captures (`SIGO-1109`). */
+  readonly fixtureOpen?: boolean;
+  readonly fixtureQuery?: string;
+  readonly fixtureProjection?: PaletteQueryResultVm;
+  readonly fixtureActionsOpen?: boolean;
+  readonly fixtureActions?: readonly PaletteActionRowVm[];
+  readonly fixtureActiveId?: string;
+  readonly fixtureQuickSwitchPhase?: QuickSwitchPhase;
 }
 
+const WEB_SEARCH_LIMIT = 8;
+
 /**
- * Single native Command palette matching `DeskPalette.dc.html` (ADR-0065, ADR-0087,
- * `DP-104`, `DP-105`, `DP-106`, `DP-116`).
+ * 680px native Command palette (`⌘K`) implementing all 12 `DeskPalette.dc.html` views,
+ * Rust-indexed cross-type search, async Web surface results, and bottom-right 300px
+ * Actions overlay (`DP-104`..`DP-106`, `DP-116`, `DU-010`, `SIGO-1109`).
  */
 export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
-  const query = signal("");
+  const query = signal(props.fixtureQuery ?? "");
   const stackOverride = signal<ScopeStack | null>(null);
-  const selectedId = signal("");
-  const actionsOpen = signal(false);
+  const selectedId = signal(props.fixtureActiveId ?? "");
+  const actionsOpen = signal(Boolean(props.fixtureActionsOpen));
+  const actionsQuery = signal("");
+  const actionsSelectedIndex = signal(0);
   const quickSwitchOverride = signal<QuickSwitchPhase | null>(null);
+  const rustProjection = signal<PaletteQueryResultVm | null>(null);
 
-  const tokens = computed(() => shortcutSurfaceTokens(props.layout?.().theme ?? "dark"));
+  const isOpen = computed(() =>
+    props.fixtureOpen !== undefined ? props.fixtureOpen : props.shortcuts().paletteOpen,
+  );
+  const signedIn = computed(() => props.signedIn?.() ?? true);
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
   );
@@ -63,49 +83,110 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
 
   const activeStack = computed<ScopeStack>(() => {
-    const snap = props.shortcuts();
-    if (!snap.paletteOpen) return [];
+    if (!isOpen()) return [];
     const custom = stackOverride();
-    return custom ?? decodeInitialScope(snap.paletteInitialScope, props.layout?.().coreId);
+    return (
+      custom ?? decodeInitialScope(props.shortcuts().paletteInitialScope, props.layout?.().coreId)
+    );
   });
 
   const activeQuickSwitch = computed<QuickSwitchPhase>(() => {
-    const snap = props.shortcuts();
-    if (!snap.paletteOpen) return QUICK_SWITCH_IDLE;
+    if (props.fixtureQuickSwitchPhase) return props.fixtureQuickSwitchPhase;
+    if (!isOpen()) return QUICK_SWITCH_IDLE;
     const custom = quickSwitchOverride();
     if (custom !== null) return custom;
-    return snap.paletteInitialScope === "spaces" ? "held" : QUICK_SWITCH_IDLE;
+    return props.shortcuts().paletteInitialScope === "spaces" ? "held" : QUICK_SWITCH_IDLE;
   });
 
-  const projection = computed(() =>
-    projectPalette({
+  // Query the Rust `sigo-shell-client` palette index whenever query, scope, or index slice changes.
+  effect(() => {
+    if (props.fixtureProjection || !isOpen()) return;
+    // Track paletteIndex slice updates reactively.
+    const indexVersion = props.paletteIndex?.().spaces.length ?? 0;
+    const webVersion = props.paletteIndex?.().webResults.length ?? 0;
+    void (indexVersion + webVersion);
+    const requestJson = buildPaletteQueryRequestJson({
+      query: query(),
+      stack: activeStack(),
+      actionsOpen: actionsOpen(),
+      quickSwitchPhase: activeQuickSwitch(),
+      selectedId: selectedId(),
+      layout: props.layout?.(),
+      effective: effective(),
+      memory: memory(),
+      favorites: favorites(),
+      signedIn: signedIn(),
+    });
+    try {
+      const raw = SigoProjection.queryPalette(requestJson);
+      const parsed = parsePaletteQueryResult(raw);
+      if (parsed) rustProjection.set(parsed);
+    } catch {
+      // Fallback projection handles standalone fixtures without a live projection runtime.
+    }
+  });
+
+  // Request async Web surface results (Tasks, Documents, Explainers) via SIGO-1106 bridge.
+  effect(() => {
+    if (props.fixtureProjection || !isOpen()) return;
+    const q = query().trim();
+    if (!q || activeStack().length > 0) return;
+    try {
+      void SigoWebSurface.requestPaletteSearch(q, WEB_SEARCH_LIMIT);
+    } catch {
+      // Non-fatal when Web SPA is not ready; native results remain unblocked.
+    }
+  });
+
+  const projection = computed<PaletteQueryResultVm>(() => {
+    if (props.fixtureProjection) return props.fixtureProjection;
+    const rust = rustProjection();
+    if (rust) return rust;
+    return buildFallbackPaletteProjection({
       query: query(),
       stack: activeStack(),
       actionsOpen: actionsOpen(),
       quickSwitchPhase: activeQuickSwitch(),
       layout: props.layout?.(),
+      paletteIndex: props.paletteIndex?.(),
       effective: effective(),
-      memory: memory(),
-      favorites: favorites(),
-    }),
-  );
+      signedIn: signedIn(),
+    });
+  });
+
+  const flatRows = computed(() => flatRowsFromProjection(projection()));
+  const listEntries = computed(() => flattenPaletteGroups(projection().groups));
+  const activeId = computed(() => selectedId() || projection().defaultSelectedId);
+  const activeRow = computed(() => {
+    const rows = flatRows();
+    const id = activeId();
+    return rows.find((row) => row.id === id) ?? rows[0];
+  });
+
+  const availableActions = computed<readonly PaletteActionRowVm[]>(() => {
+    const base = props.fixtureActions ?? actionsForPaletteRow(activeRow(), favorites());
+    return filterPaletteActions(base, actionsQuery());
+  });
 
   function resetLocalState() {
     query.set("");
     stackOverride.set(null);
     selectedId.set("");
     actionsOpen.set(false);
+    actionsQuery.set("");
+    actionsSelectedIndex.set(0);
     quickSwitchOverride.set(null);
   }
 
   function mirrorState() {
+    if (props.fixtureOpen !== undefined) return;
     void SigoShortcuts.syncPaletteState(
       JSON.stringify({
         open: props.shortcuts().paletteOpen,
         initialScope: props.shortcuts().paletteInitialScope,
         query: query(),
         scopeStack: encodeScopeStack(activeStack()),
-        selectedId: selectedId() || projection().defaultSelectedId,
+        selectedId: activeId(),
         actionsOpen: actionsOpen(),
         quickSwitchPhase: activeQuickSwitch(),
         restorePaneId: props.shortcuts().paletteRestorePaneId,
@@ -122,67 +203,36 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     }
   }
 
-  function activateRow(row: PaletteResult | undefined) {
-    if (!row || row.item.accessories?.unavailable) return;
-    const ref = row.item.ref;
-    const nextMemory = recordPaletteVisit(memory(), ref, currentTimestampMs());
-    void SigoShortcuts.savePaletteMemory(serializePaletteMemory(nextMemory));
-    resetLocalState();
-
-    if (ref.kind === "space") {
-      void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId: ref.spaceId }));
-      void SigoShortcuts.recordSpaceVisit(ref.spaceId);
-      void SigoShortcuts.closePalette();
-      return;
-    }
-    if (ref.kind === "terminal") {
-      const tabs = props.layout?.().tabs ?? [];
-      if (tabs.some((tab) => tab.id === ref.address)) {
-        void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: ref.address }));
-      } else {
-        void SigoLayout.dispatch(
-          JSON.stringify({ type: "focusTerminal", terminalId: ref.address }),
-        );
-      }
-      void SigoShortcuts.closePalette();
-      return;
-    }
-    if (ref.kind === "settings-page") {
-      void SigoShortcuts.closePalette();
-      void SigoShortcuts.setSettingsState(true, ref.pageId);
-      return;
-    }
-    if (ref.kind === "command") {
-      void SigoShortcuts.closePalette();
-      runDesktopCommand(ref.commandId as DesktopCommandId, props.layout?.());
-    }
+  function activateRow(row: PaletteResultRowVm | undefined, alternate = false) {
+    executePaletteRowActivation({
+      row,
+      alternate,
+      layout: props.layout?.(),
+      memory: memory(),
+      onReset: resetLocalState,
+    });
   }
 
-  function runItemAction(act: ItemAction, row: PaletteResult) {
-    if (act.id.endsWith(".favorite")) {
-      const nextFavs = togglePaletteFavorite(favorites(), row.item.ref);
-      void SigoShortcuts.savePaletteFavorites(serializeFavorites(nextFavs));
-      actionsOpen.set(false);
-    } else if (act.id === "space.new-tab") {
-      void SigoLayout.dispatch(JSON.stringify({ type: "createTab" }));
-      resetLocalState();
-      void SigoShortcuts.closePalette();
-    } else {
-      activateRow(row);
-    }
-  }
-
-  function currentActiveRow(): PaletteResult | undefined {
-    const proj = projection();
-    const id = selectedId() || proj.defaultSelectedId;
-    return proj.flatRows.find((row) => row.id === id) ?? proj.flatRows[0];
+  function runAction(action: PaletteActionRowVm, row: PaletteResultRowVm) {
+    executePaletteItemAction({
+      action,
+      row,
+      layout: props.layout?.(),
+      memory: memory(),
+      favorites: favorites(),
+      onReset: resetLocalState,
+      onCloseActions: () => {
+        actionsOpen.set(false);
+        actionsQuery.set("");
+        mirrorState();
+      },
+    });
   }
 
   function moveSelection(delta: number) {
-    const rows = projection().flatRows;
+    const rows = flatRows();
     if (rows.length === 0) return;
-    const currentId = selectedId() || projection().defaultSelectedId;
-    const currentIndex = rows.findIndex((row) => row.id === currentId);
+    const currentIndex = rows.findIndex((row) => row.id === activeId());
     const start = currentIndex === -1 ? (delta > 0 ? -1 : 0) : currentIndex;
     const next = rows[(start + delta + rows.length) % rows.length];
     if (next) {
@@ -191,228 +241,147 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     }
   }
 
-  function handleKeyDown(event: KeyEvent) {
-    if (event.isComposing) {
-      const stepped = stepQuickSwitch(activeQuickSwitch(), { kind: "composition" });
-      quickSwitchOverride.set(stepped.phase);
-      return;
-    }
-
-    // DP-116: Ctrl+J / Ctrl+K / Ctrl+N / Ctrl+P navigate list items inside search input.
-    if (isCtrlOnly(event.modifiers)) {
-      const lower = event.key.toLowerCase();
-      if (lower === "j" || lower === "n") {
-        moveSelection(1);
-        return;
-      }
-      if (lower === "k" || lower === "p") {
-        moveSelection(-1);
-        return;
-      }
-    }
-
-    if (event.key === "ArrowDown") {
-      moveSelection(1);
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      moveSelection(-1);
-      return;
-    }
-
-    // DP-106 / SIGO-741: Cmd+K inside palette toggles selected item's Actions panel.
-    const cmdOnly = isCmdOnly(event.modifiers);
-    if (cmdOnly && event.key.toLowerCase() === "k") {
-      actionsOpen.set(!actionsOpen());
-      mirrorState();
-      return;
-    }
-
-    // DP-105: Cmd+P inside Spaces scope steps quick-switch (repeat never arms).
-    const topScope = activeStack().at(-1);
-    if (
-      cmdOnly &&
-      event.key.toLowerCase() === "p" &&
-      topScope?.kind === "items" &&
-      topScope.itemKind === "space"
-    ) {
-      const step = stepQuickSwitch(activeQuickSwitch(), {
-        kind: "press",
-        repeat: event.repeat,
-        composing: event.isComposing,
-      });
-      quickSwitchOverride.set(step.phase);
-      if (step.effect === "advance") {
-        const rows = projection().flatRows.map((row) => ({
-          id: row.id,
-          available: !row.item.accessories?.unavailable,
-        }));
-        const nextId = advanceQuickSwitch(rows, selectedId() || projection().defaultSelectedId, 1);
-        if (nextId) selectedId.set(nextId);
-      }
-      mirrorState();
-      return;
-    }
-
-    if (event.key === "Enter" && !event.modifiers.platform && !event.modifiers.control) {
-      activateRow(currentActiveRow());
-      return;
-    }
-
-    if (event.key === "Escape") {
-      handleEscapeKey();
-      return;
-    }
-
-    const activeRow = currentActiveRow();
-    applyPaletteAction(
-      resolvePaletteKey(
-        {
-          key: event.key,
-          composing: event.isComposing,
-          metaKey: event.modifiers.platform,
-          ctrlKey: event.modifiers.control,
-          altKey: event.modifiers.alt,
-          shiftKey: event.modifiers.shift,
-        },
-        {
-          query: query(),
-          stack: activeStack(),
-          actionsOpen: actionsOpen(),
-          selected: activeRow?.item,
-        },
-      ),
-    );
-  }
-
-  function applyPaletteAction(action: ReturnType<typeof resolvePaletteKey>) {
-    if (!action) return;
-    switch (action.kind) {
-      case "close-actions":
-        actionsOpen.set(false);
-        break;
-      case "clear-query":
-        query.set("");
-        selectedId.set("");
-        break;
-      case "pop-scope":
-        stackOverride.set(popScope(activeStack()));
-        quickSwitchOverride.set(QUICK_SWITCH_IDLE);
-        selectedId.set("");
-        break;
-      case "push-scope":
-        query.set("");
-        stackOverride.set(pushScope(activeStack(), action.scope));
-        quickSwitchOverride.set(QUICK_SWITCH_IDLE);
-        selectedId.set("");
-        break;
-      case "close":
-        closeAndRestoreFocus();
-        return;
-    }
+  function handlePopScope() {
+    if (activeStack().length === 0) return;
+    stackOverride.set(popScope(activeStack()));
+    quickSwitchOverride.set(QUICK_SWITCH_IDLE);
+    selectedId.set("");
     mirrorState();
   }
 
-  function handleEscapeKey() {
-    if (activeQuickSwitch() === "switching") {
-      const step = stepQuickSwitch(activeQuickSwitch(), { kind: "escape" });
-      quickSwitchOverride.set(step.phase);
-      if (step.effect === "dismiss") closeAndRestoreFocus();
+  function handleEscape() {
+    if (actionsOpen()) {
+      actionsOpen.set(false);
+      actionsQuery.set("");
+      mirrorState();
       return;
     }
-    applyPaletteAction(
-      resolvePaletteKey(buildEscapePalettePress(), {
-        query: query(),
-        stack: activeStack(),
-        actionsOpen: actionsOpen(),
-        selected: currentActiveRow()?.item,
-      }),
-    );
+    if (activeQuickSwitch() === "switching") {
+      closeAndRestoreFocus();
+      return;
+    }
+    if (query().length > 0) {
+      query.set("");
+      selectedId.set("");
+      mirrorState();
+      return;
+    }
+    if (activeStack().length > 0) {
+      handlePopScope();
+      return;
+    }
+    closeAndRestoreFocus();
+  }
+
+  function handleKeyDown(event: KeyEvent) {
+    dispatchPaletteKeyDown(event, {
+      activeStack,
+      activeQuickSwitch,
+      actionsOpen,
+      availableActions,
+      actionsSelectedIndex,
+      projection,
+      flatRows,
+      activeId,
+      activeRow,
+      coreId: () => props.layout?.().coreId ?? "",
+      setQuickSwitch: (phase) => quickSwitchOverride.set(phase),
+      setActionsOpen: (open) => actionsOpen.set(open),
+      setActionsQuery: (q) => actionsQuery.set(q),
+      setActionsSelectedIndex: (idx) => actionsSelectedIndex.set(idx),
+      setSelectedId: (id) => selectedId.set(id),
+      setStack: (stack) => stackOverride.set(stack),
+      setQuery: (q) => query.set(q),
+      moveSelection,
+      activateRow,
+      runAction,
+      handleEscape,
+      mirrorState,
+    });
   }
 
   function handleKeyUp(event: KeyEvent) {
-    if (event.key !== "Meta" && event.key !== "Command" && event.key !== "Super") return;
-    const active = currentActiveRow();
+    if (event.key !== "Meta" && event.key !== "Super" && event.key !== "Command") return;
+    const row = activeRow();
     const step = stepQuickSwitch(activeQuickSwitch(), {
       kind: "release",
-      selectionAvailable: Boolean(active && !active.item.accessories?.unavailable),
+      selectionAvailable: Boolean(row && !row.disabled),
     });
     quickSwitchOverride.set(step.phase);
     if (step.effect === "commit") {
-      activateRow(active);
-      return;
+      activateRow(row);
     }
-    mirrorState();
   }
 
   return (
-    <View testID="command-palette-host">
-      {() => {
-        if (!props.shortcuts().paletteOpen) return null;
-        const proj = projection();
-        const activeRow = currentActiveRow();
-        const availableActions = activeRow
-          ? actionsForPaletteItem(activeRow.item, favorites())
-          : [];
-
-        return (
+    <>
+      {isOpen() ? (
+        <View
+          testID="command-palette-backdrop"
+          class="absolute inset-0 z-50 bg-fill-scrim"
+          onPress={closeAndRestoreFocus}
+        >
           <View
-            testID="command-palette-scrim"
-            class="absolute inset-0 z-40 items-center px-4 pt-12"
-            style={{ backgroundColor: tokens().fillScrim }}
+            testID="command-palette-dialog"
+            role="dialog"
+            accessibilityLabel="Search"
+            class="absolute left-0 right-0 top-[120px] items-center"
             onKeyDown={handleKeyDown}
             onKeyUp={handleKeyUp}
           >
-            <View
-              testID="command-palette-dialog"
-              role="dialog"
-              accessibilityLabel="Command palette"
-              class="w-full gap-1"
-              style={{
-                backgroundColor: tokens().surfacePopover,
-                borderColor: tokens().lineHair,
-                borderWidth: 1,
-                borderRadius: tokens().radiusPanel,
-              }}
-            >
+            <View class="relative w-[680px] max-w-[92%] rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-hair overflow-hidden">
               <PaletteHeader
-                chips={proj.chips}
-                query={query()}
-                placeholder={proj.placeholder}
-                tokens={tokens()}
-                onPopScope={() => {
-                  stackOverride.set(popScope(activeStack()));
-                  selectedId.set("");
-                  mirrorState();
-                }}
+                chips={() => projection().chips}
+                query={query}
+                placeholder={() => projection().placeholder}
+                onPopScope={handlePopScope}
                 onQueryChange={(value) => {
                   query.set(value);
                   selectedId.set("");
+                  if (value.length > 0 && activeQuickSwitch() !== QUICK_SWITCH_IDLE) {
+                    quickSwitchOverride.set(QUICK_SWITCH_IDLE);
+                  }
                   mirrorState();
                 }}
-                onSubmit={() => activateRow(activeRow)}
-                onEscape={handleEscapeKey}
+                onSubmit={() => activateRow(activeRow())}
+                onEscape={handleEscape}
+                onBackspaceEmpty={handlePopScope}
               />
 
               <PaletteResultsList
-                groups={proj.groups}
-                activeRow={activeRow}
-                quickSwitchPhase={activeQuickSwitch()}
-                actionsOpen={actionsOpen()}
-                availableActions={availableActions}
-                hintsLeft={proj.hintsLeft}
-                hintsRight={proj.hintsRight}
-                tokens={tokens()}
-                onSelectRow={(row) => {
-                  selectedId.set(row.id);
-                  activateRow(row);
-                }}
-                onRunItemAction={runItemAction}
+                entries={listEntries}
+                listLabel={() => projection().listLabel}
+                activeId={activeId}
+                quickSwitchPhase={activeQuickSwitch}
+                actionsOpen={actionsOpen}
+                onSelectRow={(row) => activateRow(row)}
+              />
+
+              {actionsOpen() && activeRow() ? (
+                <PaletteActionsOverlay
+                  itemTitle={activeRow()!.fullTitle}
+                  actions={availableActions()}
+                  selectedIndex={actionsSelectedIndex()}
+                  query={actionsQuery()}
+                  onQueryChange={(v) => actionsQuery.set(v)}
+                  onSelectIndex={(idx) => actionsSelectedIndex.set(idx)}
+                  onRunAction={(act) => runAction(act, activeRow()!)}
+                  onEscape={() => {
+                    actionsOpen.set(false);
+                    actionsQuery.set("");
+                    mirrorState();
+                  }}
+                />
+              ) : null}
+
+              <PaletteFooter
+                hintsLeft={() => projection().hintsLeft}
+                hintsRight={() => projection().hintsRight}
               />
             </View>
           </View>
-        );
-      }}
-    </View>
+        </View>
+      ) : null}
+    </>
   );
 }
