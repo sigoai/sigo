@@ -23,7 +23,7 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::terminals::v1::{GetInboxRequest, InboxServiceClient};
-use sigo_rpc::{RpcCallOptions, ServerResponseStream};
+use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::core_mgmt::{
@@ -40,6 +40,7 @@ use crate::proto_edge::{
 };
 use crate::transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    RpcResponseStreamPort,
 };
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -364,6 +365,42 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         Ok(Box::new(MuxRecordsStream { stream }))
     }
 
+    fn unary_rpc_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        request: Vec<u8>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let method = method.to_owned();
+        Box::pin(async move {
+            let rpc = rpc?;
+            rpc.unary_bytes(method, request, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)
+        })
+    }
+
+    fn open_server_stream_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        request: Vec<u8>,
+    ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let method = method.to_owned();
+        Box::pin(async move {
+            let rpc = rpc?;
+            let call = rpc
+                .open_call(method, RpcCallOptions::default())
+                .map_err(map_rpc_error)?;
+            call.send_request_bytes(request)
+                .await
+                .map_err(map_rpc_error)?;
+            call.close_requests();
+            Ok(Box::new(MuxRpcResponseStream { call }) as Box<dyn RpcResponseStreamPort>)
+        })
+    }
+
     fn ping(&self, timeout: Duration) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         Box::pin(async move {
@@ -571,6 +608,20 @@ impl RecordsStreamPort for MuxRecordsStream {
 
     fn close(&self) {
         self.stream.reset();
+    }
+}
+
+struct MuxRpcResponseStream {
+    call: RpcCallStream,
+}
+
+impl RpcResponseStreamPort for MuxRpcResponseStream {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async move { self.call.recv_response_bytes().await.map_err(map_rpc_error) })
+    }
+
+    fn cancel(&self) {
+        self.call.cancel();
     }
 }
 

@@ -11,6 +11,7 @@ pub(crate) mod ime;
 mod input;
 mod layer;
 mod render_thread;
+pub(crate) mod resize_tx;
 mod submitter;
 
 use std::ffi::c_void;
@@ -78,11 +79,15 @@ impl PaneComponent {
             return;
         }
         // Drop and join any previous render thread before attaching the new pane.
+        if let Some(prev) = self.pane_id.as_deref() {
+            resize_tx::unregister_surface(prev);
+        }
         self.detach_ime_automation();
         self.render_handle = None;
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);
         self.pane_id = Some(pane_id.clone());
+        resize_tx::register_surface(&pane_id, self.surface_view.clone());
 
         let Ok((rt_handle, workbench)) = crate::workbench_handles() else {
             return;
@@ -131,6 +136,9 @@ impl Drop for PaneComponent {
     fn drop(&mut self) {
         // Detach observers & input/IME views and synchronously join the render thread before the
         // `CAMetalLayer` owned by `surface_view` is deallocated.
+        if let Some(prev) = self.pane_id.as_deref() {
+            resize_tx::unregister_surface(prev);
+        }
         self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
         self.input_view.set_ime_view(None);

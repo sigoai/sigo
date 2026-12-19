@@ -1,18 +1,38 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import type { ShellSnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, ShellSnapshot } from "sigo-native";
 
+import { UndoCloseToast } from "./chrome/UndoCloseToast.tsx";
+import { TerminalPeekOverlay } from "./peek/TerminalPeekOverlay.tsx";
+import { SplitTree } from "./split/SplitTree.tsx";
+import { Sidebar } from "./tabs/Sidebar.tsx";
+import { TabBar } from "./tabs/TabBar.tsx";
 import { TerminalPaneView } from "./TerminalPaneView.tsx";
+import { workbenchTokens } from "./tokens.ts";
 
 export interface WorkbenchViewProps {
   readonly snapshot: Accessor<ShellSnapshot>;
+  readonly layout?: Accessor<LayoutShellSnapshot>;
 }
 
 /**
- * Local workbench pane container for the tracer bullet (SIGO-1049).
- * Keys pane mounts on the set of pane IDs only so per-pane metadata revisions never tear down
- * live `CAMetalLayer` views. Full tabs, sidebar, split tree, and Peek land in SIGO-1053.
+ * Full native workbench shell (`DeskShell.dc.html`, `PaneCard.dc.html`, `TerminalPeek.dc.html`,
+ * `MainUndoClose.dc.html`, `SIGO-1053`).
+ *
+ * When a layout document is projected by `sigo-layout-client`, renders the native Sidebar,
+ * TabBar, recursive SplitTree with `sigo.divider` handles, PaneChrome, TerminalPeek overlay, and
+ * UndoCloseToast. Falls back to the flat pane strip when terminals are mounted directly without a
+ * seeded layout document (`SIGO-1049` compatibility).
  */
 export function WorkbenchView(props: WorkbenchViewProps) {
+  const hasLayoutTree = computed(() => {
+    const currentLayout = props.layout?.();
+    return Boolean(currentLayout && currentLayout.connected && currentLayout.spaces.length > 0);
+  });
+
+  const surfaceGround = computed(
+    () => workbenchTokens(props.layout?.().theme ?? "dark").surfaceGround,
+  );
+
   const paneIdsKey = computed(() =>
     props
       .snapshot()
@@ -21,27 +41,52 @@ export function WorkbenchView(props: WorkbenchViewProps) {
   );
 
   return (
-    <View testID="desktop-workbench-root" class="flex-1 gap-2 p-2">
-      <View
-        testID="desktop-workbench-header"
-        class="flex-row items-center justify-between px-2 py-1"
-      >
-        <Text testID="desktop-workbench-title" class="font-semibold">
-          {() => props.snapshot().windowTitle}
-        </Text>
-        <Text testID="desktop-workbench-connection">
-          {() => `This computer | ${props.snapshot().connectionState}`}
-        </Text>
-      </View>
-      <View testID="desktop-workbench-panes" class="flex-1 flex-row gap-2">
-        {() => {
-          const key = paneIdsKey();
-          const ids = key.length > 0 ? key.split("\0") : [];
-          return ids.map((paneId) => (
-            <TerminalPaneView paneId={paneId} snapshot={props.snapshot} />
-          ));
-        }}
-      </View>
+    <View testID="desktop-workbench-root" class="flex-1">
+      {() => {
+        const layoutAccessor = props.layout;
+        if (layoutAccessor && hasLayoutTree()) {
+          return (
+            <View
+              testID="desktop-workbench-layout"
+              class="flex-1 flex-row"
+              style={{ backgroundColor: surfaceGround() }}
+            >
+              <Sidebar layout={layoutAccessor} />
+              <View class="flex-1 gap-2 p-2">
+                <TabBar layout={layoutAccessor} />
+                <SplitTree layout={layoutAccessor} snapshot={props.snapshot} />
+                <TerminalPeekOverlay layout={layoutAccessor} />
+                <UndoCloseToast layout={layoutAccessor} />
+              </View>
+            </View>
+          );
+        }
+
+        return (
+          <View class="flex-1 gap-2 p-2">
+            <View
+              testID="desktop-workbench-header"
+              class="flex-row items-center justify-between px-2 py-1"
+            >
+              <Text testID="desktop-workbench-title" class="font-semibold">
+                {() => props.snapshot().windowTitle}
+              </Text>
+              <Text testID="desktop-workbench-connection">
+                {() => `This computer | ${props.snapshot().connectionState}`}
+              </Text>
+            </View>
+            <View testID="desktop-workbench-panes" class="flex-1 flex-row gap-2">
+              {() => {
+                const key = paneIdsKey();
+                const ids = key.length > 0 ? key.split("\0") : [];
+                return ids.map((paneId) => (
+                  <TerminalPaneView paneId={paneId} snapshot={props.snapshot} />
+                ));
+              }}
+            </View>
+          </View>
+        );
+      }}
     </View>
   );
 }

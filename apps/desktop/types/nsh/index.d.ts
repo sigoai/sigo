@@ -6,17 +6,36 @@ export interface Signal<T> {
   update(updater: (current: T) => T): void;
 }
 
+export interface AnimatedSpringConfig {
+  readonly stiffness: number;
+  readonly damping: number;
+}
+
+export interface AnimatedValue {
+  set(value: number): void;
+  spring(target: number, config?: AnimatedSpringConfig): void;
+}
+
 export function signal<T>(initial: T): Signal<T>;
 export function computed<T>(fn: () => T): Accessor<T>;
 export function effect(fn: () => void | (() => void)): () => void;
+export function createAnimatedValue(initial: number): AnimatedValue;
+export function reduceMotion(): boolean;
 export function mount(root: () => JSX.Element): () => void;
 
 export interface ViewStyle {
   readonly flex?: number;
   readonly flexDirection?: "row" | "column";
-  readonly width?: number | string;
-  readonly height?: number | string;
+  readonly width?: number | string | AnimatedValue;
+  readonly height?: number | string | AnimatedValue;
+  readonly minWidth?: number;
+  readonly minHeight?: number;
+  readonly paddingLeft?: number;
   readonly backgroundColor?: string;
+  readonly borderColor?: string;
+  readonly borderWidth?: number;
+  readonly borderRadius?: number;
+  readonly opacity?: number | AnimatedValue;
   readonly visibility?: "visible" | "hidden";
   readonly pointerEvents?: "auto" | "none";
 }
@@ -52,10 +71,15 @@ export interface ViewProps {
   children?: JSX.Children;
 }
 
+export interface TextStyle {
+  readonly color?: string;
+}
+
 export interface TextProps {
   id?: string;
   testID?: string;
   class?: string;
+  style?: TextStyle;
   children?: JSX.Children;
 }
 

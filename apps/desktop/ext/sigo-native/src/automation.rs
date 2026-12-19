@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::account::{AccountController, SensitiveActionRequest};
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
 use crate::daemon_supervisor::ComputerController;
+use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
@@ -54,6 +55,9 @@ pub enum AutomationError {
 const CAPABILITIES: &[&str] = &[
     "workbench.snapshot",
     "workbench.dispatchIntent",
+    "layout.snapshot",
+    "layout.dispatchIntent",
+    "layout.clipboard",
     "pane.gridText",
     "pane.metrics",
     "pane.ime",
@@ -148,6 +152,7 @@ impl RpcResponse {
 struct AutomationDeps {
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -159,6 +164,7 @@ pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -178,6 +184,7 @@ pub fn start_from_env(
         runtime,
         store,
         workbench,
+        layout,
         account,
         computers,
         updater,
@@ -195,6 +202,7 @@ pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -233,6 +241,7 @@ pub fn start_on_socket(
     let deps = AutomationDeps {
         store,
         workbench,
+        layout,
         account,
         computers,
         updater,
@@ -251,6 +260,7 @@ pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
     _workbench: WorkbenchManager,
+    _layout: LayoutController,
     _account: AccountController,
     _computers: ComputersManager,
     _updater: UpdaterStore,
@@ -374,6 +384,7 @@ async fn dispatch_method(
 ) -> RpcResponse {
     let store = &deps.store;
     let workbench = &deps.workbench;
+    let layout = &deps.layout;
     let account = &deps.account;
     let computers = &deps.computers;
     let updater = &deps.updater;
@@ -385,6 +396,9 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
+        "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
+        "layout.dispatchIntent" => handle_layout_dispatch_intent(id, params, layout).await,
+        "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
         "pane.gridText" => handle_pane_grid_text(id, params, workbench),
         "pane.metrics" => handle_pane_metrics(id, params, workbench),
         "pane.ime" => handle_pane_ime(id, params),
@@ -1056,6 +1070,24 @@ async fn handle_dispatch_intent(
     }
 }
 
+async fn handle_layout_dispatch_intent(
+    id: Value,
+    params: Value,
+    layout: &LayoutController,
+) -> RpcResponse {
+    let intent_value = params.get("intent").cloned().unwrap_or(params);
+    let intent: LayoutShellIntent = match serde_json::from_value(intent_value) {
+        Ok(intent) => intent,
+        Err(err) => {
+            return RpcResponse::err(id, -32602, format!("invalid layout intent: {err}"), None);
+        }
+    };
+    match layout.dispatch_intent_async(intent).await {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
 fn handle_pane_grid_text(id: Value, params: Value, workbench: &WorkbenchManager) -> RpcResponse {
     let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: paneId", None);
@@ -1643,10 +1675,12 @@ mod tests {
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
+        let layout = LayoutController::new(workbench.clone());
         start_on_socket(
             &runtime,
             store.clone(),
             workbench,
+            layout,
             account,
             computers,
             updater,

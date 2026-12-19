@@ -33,6 +33,15 @@ pub trait RecordsStreamPort: Send + Sync {
     fn close(&self);
 }
 
+/// Server-streaming RPC response port carrying raw protobuf message frames (`sigo-rpc`).
+pub trait RpcResponseStreamPort: Send {
+    /// Receives the next response payload frame, or `None` after an `OK` trailer.
+    fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>>;
+
+    /// Cancels the server-streaming RPC cleanly.
+    fn cancel(&self);
+}
+
 /// Active Environment connection port backed by either local Unix mux or a Relay v2 + Noise NK channel.
 pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `EnvironmentService/Hello`.
@@ -160,6 +169,33 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError>;
+
+    /// Executes a unary protobuf RPC on the active Environment channel (`sigo-rpc`).
+    fn unary_rpc_bytes<'a>(
+        &'a self,
+        _method: &'a str,
+        _request: Vec<u8>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Transport(String::from(
+                "raw unary RPC unsupported on this transport",
+            )))
+        })
+    }
+
+    /// Opens a server-streaming protobuf RPC on the active Environment channel (`sigo-rpc`).
+    fn open_server_stream_bytes<'a>(
+        &'a self,
+        _method: &'a str,
+        _request: Vec<u8>,
+    ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Transport(String::from(
+                "server-streaming RPC unsupported on this transport",
+            )))
+        })
+    }
 
     /// Executes `EnvironmentService/Ping`.
     fn ping(&self, _timeout: Duration) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {

@@ -3,6 +3,7 @@
 //! Native macOS views (`sigo.pane`, `sigo.input`, `sigo.webview`) register here. Only modules
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
+pub mod divider;
 pub mod glyph_cache;
 pub mod pane;
 
@@ -11,6 +12,7 @@ use nsh_platform_macos::Components;
 /// Registers Sigo-owned native AppKit components with the NSH macOS backend.
 pub fn register(components: &Components) {
     pane::register(components);
+    divider::register(components);
 }
 
 /// Gracefully joins background GPU submitter and glyph cache worker threads owned by AppKit modules.

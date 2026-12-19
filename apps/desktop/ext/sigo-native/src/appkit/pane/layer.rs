@@ -13,13 +13,15 @@ use nsh_platform_macos::objc2::{
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSView, NSWindow, NSWindowDidChangeOcclusionStateNotification,
-    NSWindowDidDeminiaturizeNotification, NSWindowDidMiniaturizeNotification,
+    NSWindowDidDeminiaturizeNotification, NSWindowDidEnterFullScreenNotification,
+    NSWindowDidExitFullScreenNotification, NSWindowDidMiniaturizeNotification,
     NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSNotificationCenter, NSSize};
 use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
 
 use crate::appkit::pane::render_thread::PaneRenderShared;
+use crate::appkit::pane::resize_tx;
 
 pub(crate) struct SurfaceIvars {
     shared: Arc<PaneRenderShared>,
@@ -63,6 +65,7 @@ define_class!(
             // SAFETY: Invokes `NSView`'s superclass `setFrameSize:`.
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
             self.sync_geometry_inner(false);
+            resize_tx::present_for_live_resize(self, &self.ivars().shared, self.inLiveResize());
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
@@ -96,6 +99,22 @@ define_class!(
         #[unsafe(method(sigoWindowVisibilityChanged:))]
         fn window_visibility_changed(&self, _notification: &NSNotification) {
             self.sync_geometry_inner(true);
+        }
+
+        #[unsafe(method(sigoWindowDidEnterFullScreen:))]
+        fn window_did_enter_full_screen(&self, _notification: &NSNotification) {
+            if let Ok((_, layout)) = crate::layout_handles() {
+                layout.set_full_screen_from_window(true);
+            }
+            self.sync_geometry_inner(false);
+        }
+
+        #[unsafe(method(sigoWindowDidExitFullScreen:))]
+        fn window_did_exit_full_screen(&self, _notification: &NSNotification) {
+            if let Ok((_, layout)) = crate::layout_handles() {
+                layout.set_full_screen_from_window(false);
+            }
+            self.sync_geometry_inner(false);
         }
     }
 );
@@ -149,16 +168,31 @@ impl SigoPaneSurfaceView {
                 Some(NSWindowDidDeminiaturizeNotification),
                 Some(&*window),
             );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(sigoWindowDidEnterFullScreen:),
+                Some(NSWindowDidEnterFullScreenNotification),
+                Some(&*window),
+            );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(sigoWindowDidExitFullScreen:),
+                Some(NSWindowDidExitFullScreenNotification),
+                Some(&*window),
+            );
         }
     }
 
     /// Synchronizes drawable dimensions, scale factor, display refresh period, and window
     /// visibility with the pane's render thread.
-    ///
-    /// Extension hook for `SIGO-1053`: `pane/resize_tx.rs` will plug `presentsWithTransaction`
-    /// synchronization into live bounds changes here.
     pub(crate) fn sync_geometry(&self) {
         self.sync_geometry_inner(false);
+    }
+
+    /// Synchronizes geometry during an active `CATransaction` live resize or `sigo.divider` drag.
+    pub(crate) fn sync_geometry_for_live_resize(&self) {
+        self.sync_geometry_inner(false);
+        resize_tx::present_for_live_resize(self, &self.ivars().shared, true);
     }
 
     fn sync_geometry_inner(&self, check_occlusion: bool) {

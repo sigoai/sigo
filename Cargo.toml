@@ -27,6 +27,8 @@ sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capt
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
 sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
+sigo-layout-client = { version = "0.1.0", path = "crates/sigo-layout-client" }
+sigo-layout-machine = { version = "0.1.0", path = "crates/sigo-layout-machine" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
 sigo-notifications = { version = "0.1.0", path = "crates/sigo-notifications" }
 sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }

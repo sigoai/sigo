@@ -41,6 +41,7 @@ pub use transport::local::{
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    RpcResponseStreamPort,
 };
 pub use types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,

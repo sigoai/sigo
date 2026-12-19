@@ -1,0 +1,19 @@
+[package]
+name = "sigo-layout-machine"
+description = "Pure sans-IO layout scene model, edit convergence, focus, Peek, and undo-close state machine (ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+sigo-types = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

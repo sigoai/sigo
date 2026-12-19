@@ -3432,6 +3432,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-layout-client"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "serde",
+ "serde_json",
+ "sigo-environment-client",
+ "sigo-layout-machine",
+ "sigo-protocol",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-layout-machine"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "sigo-types",
+ "thiserror",
+]
+
+[[package]]
 name = "sigo-model-access"
 version = "0.1.0"
 dependencies = [
@@ -3476,6 +3505,8 @@ dependencies = [
  "sigo-account-client",
  "sigo-environment-client",
  "sigo-host-core",
+ "sigo-layout-client",
+ "sigo-layout-machine",
  "sigo-platform",
  "sigo-relay-initiator",
  "sigo-release",

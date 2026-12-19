@@ -16,6 +16,7 @@ pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
 pub mod keychain;
+pub mod layout;
 pub mod login_item;
 pub mod menu_bar;
 pub mod power;
@@ -37,6 +38,10 @@ pub use crate::computers::{
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::keychain::DesktopKeychain;
+pub use crate::layout::{
+    LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
+    PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
+};
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::power::PowerMonitor;
@@ -55,6 +60,7 @@ struct CompositionRoot {
     runtime: ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -63,6 +69,7 @@ struct CompositionRoot {
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static LAYOUT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
@@ -72,6 +79,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let runtime = ShellRuntime::new()?;
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
+        let layout = LayoutController::new(workbench.clone());
+        layout.start_auto_attach(&runtime);
         workbench.start_auto_connect(&runtime);
         let account = AccountController::from_env(&runtime, store.clone())?;
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
@@ -85,6 +94,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             &runtime,
             store.clone(),
             workbench.clone(),
+            layout.clone(),
             account.clone(),
             computers.clone(),
             updater.clone(),
@@ -96,6 +106,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             runtime,
             store,
             workbench,
+            layout,
             account,
             computers,
             updater,
@@ -113,6 +124,27 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 {
     let active = root()?;
     Ok((active.runtime.handle(), active.workbench.clone()))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn layout_handles() -> Result<(tokio::runtime::Handle, LayoutController), ShellError> {
+    let active = root()?;
+    Ok((active.runtime.handle(), active.layout.clone()))
+}
+
+/// Ensures the NSH engine-thread bridge forwards layout snapshot changes into NSH.
+fn ensure_layout_signal_bridge(layout: &LayoutController) {
+    if LAYOUT_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<LayoutShellSnapshot>().set(layout.snapshot());
+    let mut snapshots = layout.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<LayoutShellSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards computer snapshot changes into NSH.
@@ -197,6 +229,7 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
         while quit_rx.changed().await.is_ok() {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
+                    active_root.layout.shutdown(&active_root.runtime);
                     active_root.computers.shutdown(&active_root.runtime);
                     active_root.workbench.shutdown(&active_root.runtime);
                     #[cfg(target_os = "macos")]
@@ -217,6 +250,7 @@ fn native(registry: &mut Registry) {
     // the native module loads so Playwright can connect immediately on app launch.
     let _ = root();
     registry.module::<SigoShell>();
+    registry.module::<SigoLayout>();
     registry.module::<SigoAccount>();
     registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
@@ -272,6 +306,40 @@ impl SigoShell {
     /// Reports whether the test-only automation seam feature is compiled into this binary.
     pub fn automation_enabled() -> bool {
         cfg!(feature = "automation")
+    }
+}
+
+/// Native desktop layout bridge exposed to TSX via `import { SigoLayout } from "sigo-native"`.
+///
+/// Exposes acyclic plain view-model snapshots (`LayoutShellSnapshot`) and typed layout intents
+/// (`SIGO-1053`, ADR-0087).
+#[module]
+pub struct SigoLayout;
+
+#[module]
+impl SigoLayout {
+    /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_layout_signal_bridge(&active.layout);
+        }
+        global::<LayoutShellSnapshot>()
+    }
+
+    /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
+    pub fn dispatch(
+        intent_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        ensure_layout_signal_bridge(&active.layout);
+        let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let updated = active.layout.dispatch_intent(&active.runtime, intent)?;
+        global::<LayoutShellSnapshot>().set(updated.clone());
+        Ok(updated)
     }
 }
 

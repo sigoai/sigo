@@ -19,7 +19,9 @@ use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
-use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
+use crate::transport::{
+    EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
+};
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
@@ -367,6 +369,62 @@ impl EnvironmentClient {
                         && let Some(fresh) = self.current_connection().await
                     {
                         return fresh.open_terminal_records_stream(priority);
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Executes a unary protobuf RPC on the active Environment channel (`idempotent` retries once
+    /// after silent reconnect; non-idempotent writes never auto-replay).
+    pub async fn unary_rpc_bytes(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+        idempotent: bool,
+    ) -> Result<Vec<u8>, EnvironmentClientError> {
+        if idempotent {
+            let method = method.to_owned();
+            return self
+                .call_idempotent(move |conn, options| {
+                    let method = method.clone();
+                    let request = request.clone();
+                    Box::pin(async move {
+                        conn.unary_rpc_bytes(&method, request, options.rpc_timeout)
+                            .await
+                    })
+                })
+                .await;
+        }
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res
+            && let Some(reason) = err.as_disconnect_reason()
+        {
+            self.record_transport_lost(reason).await;
+        }
+        res
+    }
+
+    /// Opens a server-streaming protobuf RPC on the active Environment channel.
+    pub async fn open_server_stream_bytes(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+    ) -> Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        match conn.open_server_stream_bytes(method, request.clone()).await {
+            Ok(stream) => Ok(stream),
+            Err(err) => {
+                if let Some(reason) = err.as_disconnect_reason() {
+                    self.record_transport_lost(reason).await;
+                    if self.attempt_connect_once().await.is_ok()
+                        && let Some(fresh) = self.current_connection().await
+                    {
+                        return fresh.open_server_stream_bytes(method, request).await;
                     }
                 }
                 Err(err)
