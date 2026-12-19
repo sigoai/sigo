@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("renders terminal font, Option-as-Alt, and Secure Keyboard Entry settings reacting to sigo-native", async () => {
-  const app = await open("../../App.tsx");
+  const app = await open("./TerminalSettingsControls.fixture.tsx");
   expect(app.shows("Terminal")).toBe(true);
   expect(app.shows("14 px")).toBe(true);
   expect(app.shows("Both sides as Alt")).toBe(true);

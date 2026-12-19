@@ -137,8 +137,14 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
       .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 20_000 })
       .toBeGreaterThanOrEqual(1);
     await expect
-      .poll(async () => (await session!.client.paneGridText("pane-0")).text, { timeout: 20_000 })
-      .toContain("BOOT_READY");
+      .poll(
+        async () => {
+          const g = await session!.client.paneGridText("pane-0");
+          return g.cols !== 80 && g.text.includes("BOOT_READY");
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
 
     // Stream OSC 7 CWD, OSC 8 hyperlinks, CJK text, and Kitty graphics APC live into the attached PTY.
     const screenTail = [

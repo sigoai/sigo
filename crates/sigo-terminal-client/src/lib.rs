@@ -9,6 +9,7 @@ pub mod links;
 pub mod mouse;
 mod pane;
 pub mod paste;
+pub mod resume;
 pub mod scrollback;
 pub mod search;
 pub mod selection;
@@ -22,12 +23,15 @@ pub use links::{DetectedLink, LinkTarget, is_allowed_external_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::TerminalPane;
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
+pub use resume::{PaneResumeState, ResumeDisposition};
 pub use scrollback::{ScrollbackSnapshot, ScrollbarGeometry, WheelScrollAction};
 pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
 pub use selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 pub use session::TerminalSession;
 pub use sigo_environment_client::TerminalStreamPriority;
-pub use sigo_records::records::{FileUploadStatus, PasteResult, TerminalImageType};
+pub use sigo_records::records::{
+    FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
+};
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,
     MouseModes, MouseTracking, OptionAsAlt, RenderState, ScrollbackConfig, keys,

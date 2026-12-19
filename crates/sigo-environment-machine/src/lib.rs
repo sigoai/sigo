@@ -6,9 +6,24 @@
 
 #![forbid(unsafe_code)]
 
+pub mod core_health;
+pub mod daemon;
+pub mod login_item;
+
 use std::time::Duration;
 
 use sigo_types::time::UnixMs;
+
+pub use crate::core_health::{
+    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
+    CoreHealthPhase, CorePowerPhase, DirectorySyncState,
+};
+pub use crate::daemon::{
+    ComputerServicePhase, DaemonAction, DaemonEvent, DaemonHolder, ManagedDaemonMachine,
+    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
+    project_tray_status,
+};
+pub use crate::login_item::{LoginItemMachine, LoginItemPolicy};
 
 /// Reason an environment connection was lost, rejected, or closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -153,6 +168,12 @@ pub enum ConnectionEvent {
     TransportLost { reason: DisconnectReason },
     /// Scheduled reconnect backoff timer expired.
     RetryTimerElapsed,
+    /// Host daemon initiated a planned seamless restart / upgrade drain (`PrepareRestart`).
+    PlannedRestartStarted { target_pid: Option<u64> },
+    /// Host OS entered system sleep; suspend failure counting and retry timers.
+    SystemSuspended,
+    /// Host OS woke from system sleep; trigger immediate health check or reconnect.
+    SystemResumed,
     /// Caller requested clean shutdown.
     DisconnectRequested,
 }
@@ -170,6 +191,10 @@ pub enum ConnectionAction {
     CancelRetry,
     /// Close the active transport, if any.
     CloseTransport,
+    /// Forward power state change to `CoreManagementService/ReportCorePower`.
+    ReportPower { suspended: bool },
+    /// Run an immediate liveness probe (`Ping` / `Diagnostics`) on an existing connection.
+    ProbeHealth,
     /// Notify observers that the environment reached `Connected`.
     NotifyConnected {
         generation: u64,
@@ -191,6 +216,9 @@ pub struct EnvironmentMachine {
     state: ConnectionState,
     generation: u64,
     ever_connected: bool,
+    planned_restart: bool,
+    power_suspended: bool,
+    consecutive_failures: u32,
 }
 
 impl EnvironmentMachine {
@@ -202,6 +230,9 @@ impl EnvironmentMachine {
             state: ConnectionState::Disconnected,
             generation: 0,
             ever_connected: false,
+            planned_restart: false,
+            power_suspended: false,
+            consecutive_failures: 0,
         }
     }
 
@@ -215,6 +246,31 @@ impl EnvironmentMachine {
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Returns `true` while draining across a planned seamless daemon restart (`DP-023`).
+    #[must_use]
+    pub const fn is_planned_restart(&self) -> bool {
+        self.planned_restart
+    }
+
+    /// Returns `true` while the host OS is suspended (`DP-001`).
+    #[must_use]
+    pub const fn is_power_suspended(&self) -> bool {
+        self.power_suspended
+    }
+
+    /// Returns consecutive transport/handshake failures since the last successful `Hello`.
+    #[must_use]
+    pub const fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
+    }
+
+    /// Returns `true` when user-visible disconnect notices should be suppressed (planned restart
+    /// drain or OS sleep).
+    #[must_use]
+    pub const fn suppress_interruption_notice(&self) -> bool {
+        self.planned_restart || self.power_suspended
     }
 
     /// Applies `event` at logical wall time `now` with caller-supplied `jitter_seed` and returns
@@ -257,6 +313,8 @@ impl EnvironmentMachine {
                     self.generation = self.generation.saturating_add(1);
                     let reconnected = self.ever_connected;
                     self.ever_connected = true;
+                    self.planned_restart = false;
+                    self.consecutive_failures = 0;
                     let generation = self.generation;
                     self.state = ConnectionState::Connected {
                         generation,
@@ -303,9 +361,71 @@ impl EnvironmentMachine {
                 | ConnectionState::Failed { .. } => {}
             },
             ConnectionEvent::RetryTimerElapsed => {
-                if let ConnectionState::Reconnecting { attempt, .. } = self.state {
+                if !self.power_suspended
+                    && let ConnectionState::Reconnecting { attempt, .. } = self.state
+                {
                     self.state = ConnectionState::Connecting { attempt };
                     actions.push(ConnectionAction::OpenTransport { attempt });
+                }
+            }
+            ConnectionEvent::PlannedRestartStarted { .. } => match self.state {
+                ConnectionState::Connected { .. } => {
+                    self.planned_restart = true;
+                    actions.push(ConnectionAction::CloseTransport);
+                    let delay = Duration::from_millis(self.config.delay_ms(1, jitter_seed));
+                    let next_retry_at = now.saturating_add(delay);
+                    self.state = ConnectionState::Reconnecting {
+                        attempt: 1,
+                        next_retry_at,
+                        reason: DisconnectReason::Restarting,
+                        was_connected: true,
+                    };
+                    actions.push(ConnectionAction::NotifyDisconnected {
+                        reason: DisconnectReason::Restarting,
+                        will_retry: true,
+                    });
+                    if !self.power_suspended {
+                        actions.push(ConnectionAction::ScheduleRetry {
+                            at: next_retry_at,
+                            attempt: 1,
+                        });
+                    }
+                }
+                ConnectionState::Reconnecting { .. } => {
+                    self.planned_restart = true;
+                }
+                ConnectionState::Disconnected
+                | ConnectionState::Connecting { .. }
+                | ConnectionState::Handshaking { .. }
+                | ConnectionState::Failed { .. } => {}
+            },
+            ConnectionEvent::SystemSuspended => {
+                if !self.power_suspended {
+                    self.power_suspended = true;
+                    if matches!(self.state, ConnectionState::Reconnecting { .. }) {
+                        actions.push(ConnectionAction::CancelRetry);
+                    }
+                    actions.push(ConnectionAction::ReportPower { suspended: true });
+                }
+            }
+            ConnectionEvent::SystemResumed => {
+                if self.power_suspended {
+                    self.power_suspended = false;
+                    actions.push(ConnectionAction::ReportPower { suspended: false });
+                    match self.state {
+                        ConnectionState::Connected { .. } => {
+                            actions.push(ConnectionAction::ProbeHealth);
+                        }
+                        ConnectionState::Reconnecting { .. } => {
+                            self.state = ConnectionState::Connecting { attempt: 1 };
+                            actions.push(ConnectionAction::CancelRetry);
+                            actions.push(ConnectionAction::OpenTransport { attempt: 1 });
+                        }
+                        ConnectionState::Disconnected
+                        | ConnectionState::Connecting { .. }
+                        | ConnectionState::Handshaking { .. }
+                        | ConnectionState::Failed { .. } => {}
+                    }
                 }
             }
             ConnectionEvent::DisconnectRequested => {
@@ -314,6 +434,7 @@ impl EnvironmentMachine {
                     ConnectionState::Connected { .. } | ConnectionState::Handshaking { .. }
                 );
                 let had_retry = matches!(self.state, ConnectionState::Reconnecting { .. });
+                self.planned_restart = false;
                 if had_retry {
                     actions.push(ConnectionAction::CancelRetry);
                 }
@@ -342,6 +463,7 @@ impl EnvironmentMachine {
         actions: &mut Vec<ConnectionAction>,
     ) {
         if reason == DisconnectReason::Manual {
+            self.planned_restart = false;
             self.state = ConnectionState::Disconnected;
             actions.push(ConnectionAction::NotifyDisconnected {
                 reason,
@@ -350,6 +472,7 @@ impl EnvironmentMachine {
             return;
         }
         if !reason.is_retryable() {
+            self.planned_restart = false;
             self.state = ConnectionState::Failed { reason };
             actions.push(ConnectionAction::NotifyDisconnected {
                 reason,
@@ -357,23 +480,37 @@ impl EnvironmentMachine {
             });
             return;
         }
-        let next_attempt = previous_attempt.saturating_add(1).max(1);
+        if !self.power_suspended && !self.planned_restart {
+            self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        }
+        let next_attempt = if self.power_suspended {
+            previous_attempt.max(1)
+        } else {
+            previous_attempt.saturating_add(1).max(1)
+        };
         let delay = Duration::from_millis(self.config.delay_ms(next_attempt, jitter_seed));
         let next_retry_at = now.saturating_add(delay);
+        let effective_reason = if self.planned_restart {
+            DisconnectReason::Restarting
+        } else {
+            reason
+        };
         self.state = ConnectionState::Reconnecting {
             attempt: next_attempt,
             next_retry_at,
-            reason,
+            reason: effective_reason,
             was_connected,
         };
         actions.push(ConnectionAction::NotifyDisconnected {
-            reason,
+            reason: effective_reason,
             will_retry: true,
         });
-        actions.push(ConnectionAction::ScheduleRetry {
-            at: next_retry_at,
-            attempt: next_attempt,
-        });
+        if !self.power_suspended {
+            actions.push(ConnectionAction::ScheduleRetry {
+                at: next_retry_at,
+                attempt: next_attempt,
+            });
+        }
     }
 }
 

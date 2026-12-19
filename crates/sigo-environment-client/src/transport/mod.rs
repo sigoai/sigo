@@ -7,6 +7,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use crate::core_mgmt::{
+    AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
+    CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamPort,
+    HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
+};
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
@@ -155,6 +160,147 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError>;
+
+    /// Executes `EnvironmentService/Ping`.
+    fn ping(&self, _timeout: Duration) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Executes `EnvironmentService/PrepareRestart` (local owner only).
+    fn prepare_restart(
+        &self,
+        _next_executable: Option<String>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<PrepareRestartInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("PrepareRestart is only supported on local connections"),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/GetLocalEnvironment`.
+    fn get_local_environment(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/GetAccountLinkStatus`.
+    fn get_account_link_status(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<AccountLinkStatusInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/GetCoreState`.
+    fn get_core_state(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<CoreStateSnapshot, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/SelectCore`.
+    fn select_core<'a>(
+        &'a self,
+        _socket: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<CoreSelectOutcomeInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/GetCoreLog`.
+    fn get_core_log(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Vec<CoreLogEntryInfo>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/ReportCorePower`.
+    fn report_core_power(
+        &self,
+        _event: CorePowerEvent,
+        _at_ms: i64,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<CorePowerReport, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/GetHostDaemonStatus`.
+    fn get_host_daemon_status(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<HostDaemonStatusInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "CoreManagementService is only supported on local connections",
+                ),
+            })
+        })
+    }
+
+    /// Opens an `EnvironmentStreamService/StreamEnvironment` server stream.
+    fn stream_environment(
+        &self,
+        _resume_cursor: Option<EnvironmentStreamCursor>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("StreamEnvironment is not implemented on this transport"),
+            })
+        })
+    }
 
     /// Closes the underlying transport session.
     fn close(&self);

@@ -225,6 +225,10 @@ pub struct TerminalViewModel {
     pub bell_count: u64,
     pub output_bytes: u64,
     pub input_bytes: u64,
+    /// Number of times this pane resumed its stream across reconnects.
+    pub resumed_count: u32,
+    /// Whether user input is currently gated (e.g. while local core or Host daemon is disconnected).
+    pub input_gated: bool,
     pub unmounted_reason: Option<UnmountReason>,
     pub scrollback_rows_from_bottom: u64,
     pub at_bottom: bool,

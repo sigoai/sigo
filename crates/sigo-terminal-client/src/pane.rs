@@ -7,15 +7,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_records::records::{
-    ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, MountMode,
-    PasteResult, TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType,
+    ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
+    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
     UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
     CellSize, GridSize, LeaseOwner, TakeOutcome, TerminalAction, TerminalEvent, TerminalMachine,
 };
 use sigo_vt::{
-    KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, Terminal, TerminalEvent as VtEvent,
+    KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
+    TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -30,6 +31,7 @@ use crate::paste::{
     CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
     encode_text_paste,
 };
+use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState, WheelScrollAction};
 use crate::search::{SearchController, TerminalSearchSnapshot};
 use crate::selection::{
@@ -47,6 +49,7 @@ const REDRAW_RESTORE_MS: u64 = 100;
 
 struct PaneCore {
     vt: Terminal,
+    scrollback_config: ScrollbackConfig,
     key_encoder: KeyEncoder,
     mouse: MouseController,
     machine: TerminalMachine,
@@ -59,6 +62,8 @@ struct PaneCore {
     keyboard_access: KeyboardAccessMode,
     is_remote_machine: bool,
     fallback_cwd: Option<String>,
+    resume: PaneResumeState,
+    auto_take: bool,
     title: String,
     bell_count: u64,
     synchronized_output: bool,
@@ -82,7 +87,7 @@ pub struct TerminalPane {
     pane_id: String,
     mount_id: u32,
     address: TerminalAddress,
-    upstream_tx: mpsc::UnboundedSender<UpstreamRecord>,
+    upstream_tx: Mutex<mpsc::UnboundedSender<UpstreamRecord>>,
     tracker: TaskTracker,
     shutdown: CancellationToken,
     pending_redraw_token: Arc<AtomicU64>,
@@ -90,6 +95,7 @@ pub struct TerminalPane {
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
     visible: AtomicBool,
     focused: AtomicBool,
+    input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
     dirty_generation: AtomicU64,
     output_bytes: AtomicU64,
@@ -156,6 +162,8 @@ impl TerminalPane {
             bell_count: 0,
             output_bytes: 0,
             input_bytes: 0,
+            resumed_count: 0,
+            input_gated: false,
             unmounted_reason: None,
             scrollback_rows_from_bottom: sb_snap.rows_from_bottom,
             at_bottom: sb_snap.at_bottom,
@@ -173,12 +181,13 @@ impl TerminalPane {
             pane_id: config.pane_id.clone(),
             mount_id,
             address: config.address.clone(),
-            upstream_tx,
+            upstream_tx: Mutex::new(upstream_tx),
             tracker,
             shutdown,
             pending_redraw_token: Arc::new(AtomicU64::new(0)),
             core: Mutex::new(PaneCore {
                 vt,
+                scrollback_config: config.scrollback,
                 key_encoder,
                 mouse,
                 machine,
@@ -191,6 +200,8 @@ impl TerminalPane {
                 keyboard_access: KeyboardAccessMode::Input,
                 is_remote_machine: config.is_remote_machine,
                 fallback_cwd: config.fallback_cwd.clone(),
+                resume: PaneResumeState::default(),
+                auto_take: config.auto_take,
                 title: String::new(),
                 bell_count: 0,
                 synchronized_output: false,
@@ -208,6 +219,7 @@ impl TerminalPane {
             wake_sink: Mutex::new(None),
             visible: AtomicBool::new(config.visible),
             focused: AtomicBool::new(config.focused),
+            input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
             dirty_generation: AtomicU64::new(1),
             output_bytes: AtomicU64::new(0),
@@ -254,6 +266,29 @@ impl TerminalPane {
     #[must_use]
     pub fn has_pending_key_echo(&self) -> bool {
         self.pending_key_echo.load(Ordering::Acquire)
+    }
+
+    /// Returns the active rev-7 resume cursor for this pane, if one has been negotiated.
+    #[must_use]
+    pub fn resume_cursor(&self) -> Option<TerminalResumeCursor> {
+        self.lock_core().resume.cursor()
+    }
+
+    /// Gates or ungates user input delivery (e.g. while local core or Host daemon is disconnected,
+    /// DP-001 / DP-024). While gated, keys are dropped without leaking to the PTY.
+    pub fn set_input_gated(&self, gated: bool) {
+        let prev = self.input_gated.swap(gated, Ordering::AcqRel);
+        if prev == gated {
+            return;
+        }
+        let core = self.lock_core();
+        self.publish_view_model_locked(&core);
+    }
+
+    /// Whether user input is currently gated.
+    #[must_use]
+    pub fn is_input_gated(&self) -> bool {
+        self.input_gated.load(Ordering::Acquire)
     }
 
     /// Monotonic counter incremented whenever VT content or overlay state requires redraw.
@@ -443,6 +478,9 @@ impl TerminalPane {
     /// Encodes a native keyboard event via `sigo-vt::KeyEncoder` against this terminal's live
     /// modes, snaps scrollback to bottom (`NT-01`), clears selection, and sends bytes upstream.
     pub fn send_key(&self, input: &KeyInput<'_>, option_as_alt: OptionAsAlt) -> usize {
+        if self.input_gated.load(Ordering::Acquire) {
+            return 0;
+        }
         let (encoded, snapped, actions) = {
             let mut core = self.lock_core();
             let encoded = {
@@ -491,7 +529,7 @@ impl TerminalPane {
 
     /// Sends raw encoded input bytes to the terminal (snapping scrollback to bottom).
     pub fn send_raw_bytes(&self, bytes: &[u8]) -> usize {
-        if bytes.is_empty() {
+        if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
         self.input_bytes
@@ -580,8 +618,13 @@ impl TerminalPane {
                 "image exceeds maximum protocol size",
             )));
         }
+        let tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         for rec in records {
-            let _ = self.upstream_tx.send(rec);
+            let _ = tx.send(rec);
         }
         Ok(paste_id)
     }
@@ -623,8 +666,13 @@ impl TerminalPane {
                 "file exceeds maximum protocol size",
             )));
         }
+        let tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         for rec in records {
-            let _ = self.upstream_tx.send(rec);
+            let _ = tx.send(rec);
         }
         Ok(paste_id)
     }
@@ -656,14 +704,18 @@ impl TerminalPane {
         let shrunk_rows = rows - 1;
         let token = (u64::from(epoch) << 32) | (u64::from(cols) << 16) | u64::from(shrunk_rows);
         self.pending_redraw_token.store(token, Ordering::Release);
-        let _ = self.upstream_tx.send(UpstreamRecord::Resize {
+        let upstream_tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let _ = upstream_tx.send(UpstreamRecord::Resize {
             mount_id: self.mount_id,
             epoch,
             cols,
             rows: shrunk_rows,
         });
         let pending = Arc::clone(&self.pending_redraw_token);
-        let upstream_tx = self.upstream_tx.clone();
         let shutdown = self.shutdown.clone();
         let mount_id = self.mount_id;
         drop(self.tracker.spawn(async move {
@@ -1185,7 +1237,13 @@ impl TerminalPane {
                 bracketed,
                 data: bytes[offset..end].to_vec(),
             };
-            if self.upstream_tx.send(record).is_err() {
+            let send_failed = self
+                .upstream_tx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .send(record)
+                .is_err();
+            if send_failed {
                 self.pending_pastes
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1501,6 +1559,7 @@ impl TerminalPane {
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         let reply_actions = {
             let mut core = self.lock_core();
+            core.resume.on_output_bytes(bytes.len());
             core.vt.feed(bytes);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1563,6 +1622,54 @@ impl TerminalPane {
             self.dispatch_actions(reply_actions);
         }
         self.mark_dirty_and_wake();
+    }
+
+    pub(crate) fn on_resume_started(&self, cursor: TerminalResumeCursor, snapshot: bool) {
+        let mut core = self
+            .core
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let disposition = core.resume.on_resume_started(cursor, snapshot);
+        if disposition == ResumeDisposition::ResetForFreshSnapshot {
+            let grid = core.machine.grid();
+            if let Ok(fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
+                core.vt = fresh_vt;
+                {
+                    let PaneCore { vt, scrollback, .. } = &mut *core;
+                    let _ = scrollback.sync(vt);
+                }
+                core.needs_full_render = true;
+            }
+        }
+        self.publish_view_model_locked(&core);
+    }
+
+    pub(crate) fn reattach_and_remount(&self, new_tx: mpsc::UnboundedSender<UpstreamRecord>) {
+        self.pending_redraw_token.store(0, Ordering::Release);
+        *self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = new_tx;
+        let actions = {
+            let mut core = self
+                .core
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let grid = core.machine.grid();
+            let auto_take = core.auto_take;
+            let _ = core.machine.transition(TerminalEvent::StreamReset);
+            let actions = core.machine.transition(TerminalEvent::MountRequested {
+                grid,
+                cell: None,
+                visible: true,
+                auto_take,
+            });
+            core.unmounted_reason = None;
+            core.needs_full_render = true;
+            self.publish_view_model_locked(&core);
+            actions
+        };
+        self.dispatch_actions(actions);
     }
 
     pub(crate) fn on_mounted(&self) {
@@ -1700,21 +1807,37 @@ impl TerminalPane {
     }
 
     fn dispatch_actions(&self, actions: Vec<TerminalAction>) {
+        let tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         for action in actions {
             let record = match action {
                 TerminalAction::SendMount {
                     visible,
                     initial_grid,
-                } => UpstreamRecord::Mount {
-                    mount_id: self.mount_id,
-                    visible,
-                    screen_only: false,
-                    reference: self.address.to_record_reference(),
-                    mode: MountMode::InitialGrid(TerminalGrid {
-                        cols: initial_grid.cols,
-                        rows: initial_grid.rows,
-                    }),
-                },
+                } => {
+                    let mode = self
+                        .core
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .resume
+                        .mount_mode(
+                            true,
+                            TerminalGrid {
+                                cols: initial_grid.cols,
+                                rows: initial_grid.rows,
+                            },
+                        );
+                    UpstreamRecord::Mount {
+                        mount_id: self.mount_id,
+                        visible,
+                        screen_only: false,
+                        reference: self.address.to_record_reference(),
+                        mode,
+                    }
+                }
                 TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
                     mount_id: self.mount_id,
                     visible,
@@ -1758,7 +1881,7 @@ impl TerminalPane {
                     mount_id: self.mount_id,
                 },
             };
-            let _ = self.upstream_tx.send(record);
+            let _ = tx.send(record);
         }
     }
 
@@ -1783,6 +1906,8 @@ impl TerminalPane {
             bell_count: core.bell_count,
             output_bytes: self.output_bytes.load(Ordering::Relaxed),
             input_bytes: self.input_bytes.load(Ordering::Relaxed),
+            resumed_count: core.resume.resumed_count(),
+            input_gated: self.input_gated.load(Ordering::Acquire),
             unmounted_reason: core.unmounted_reason,
             scrollback_rows_from_bottom: sb.rows_from_bottom,
             at_bottom: sb.at_bottom,
