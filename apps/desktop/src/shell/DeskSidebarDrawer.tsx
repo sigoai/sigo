@@ -114,14 +114,11 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
         ) : null}
       </View>
 
-      <View
-        testID="desk-sidebar-footer-slot"
-        class="h-[52px] px-3 flex-row items-center justify-between shrink-0"
-      >
+      <View testID="desk-sidebar-footer-slot" class="shrink-0">
         {props.slots?.footer ? (
           props.slots.footer(props.context)
         ) : (
-          <View class="flex-1 flex-row items-center justify-end gap-1">
+          <View class="h-[52px] px-3 flex-row items-center justify-end gap-1">
             <IconButton
               testID="desk-sidebar-settings-button"
               icon="settings"

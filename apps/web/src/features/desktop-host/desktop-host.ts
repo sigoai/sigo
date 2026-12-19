@@ -12,9 +12,12 @@ import {
   type DesktopBridgeAccountSnapshot,
   type DesktopBridgeClient,
   type DesktopBridgeDensity,
+  type DesktopBridgeExplainerSummaryInput,
   type DesktopBridgeFocusEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgeOpenTerminalPaneInput,
+  type DesktopBridgePaletteSearchRequestEvent,
+  type DesktopBridgePaletteSearchResponseInput,
   type DesktopBridgePreferences,
   type DesktopBridgeReportWebRouteInput,
   type DesktopBridgeShortcutsSyncEvent,
@@ -75,11 +78,16 @@ export interface DesktopHost {
   }): void;
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onPaletteSearchRequest(
+    listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
+  ): () => void;
   getTabPool(): WebTabPoolState;
   subscribeTabPool(listener: () => void): () => void;
   registerTabCaretRestorer(restorer: (tabId?: string) => boolean): () => void;
@@ -252,6 +260,12 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     notifyWebSurfaceReady(route, mountedTabs) {
       client.notifyWebSurfaceReady(route, mountedTabs);
     },
+    reportExplainerSummary(input) {
+      client.reportExplainerSummary(input);
+    },
+    respondPaletteSearch(input) {
+      client.respondPaletteSearch(input);
+    },
     onNavigate(listener) {
       return client.onNavigate(listener);
     },
@@ -266,6 +280,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     onFocusSurface(listener) {
       return client.onFocusSurface(listener);
+    },
+    onPaletteSearchRequest(listener) {
+      return client.onPaletteSearchRequest(listener);
     },
     getTabPool() {
       return tabPool;

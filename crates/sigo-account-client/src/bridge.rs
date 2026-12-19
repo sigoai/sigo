@@ -7,10 +7,11 @@ use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, CreatedPersonalAccessTokenResult,
     DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
-    SensitiveAccountActionCompleted, SensitiveAccountActionError, SensitiveAccountActionResponse,
-    SensitiveActionErrorCode, SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference,
-    WebToNative, native_to_web, owner_access_action_request, owner_access_action_response,
-    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
+    PaletteSearchItemKind, PaletteSearchRequest, SensitiveAccountActionCompleted,
+    SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
+    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebToNative, native_to_web,
+    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
+    sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
@@ -18,7 +19,8 @@ use sigo_service_client::environments::EnvironmentLinkOutcome;
 
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
-    BridgePreferences, BridgeSensitiveErrorCode, BridgeThemePreference,
+    BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,
+    BridgeSensitiveErrorCode, BridgeThemePreference,
 };
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
@@ -136,7 +138,9 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierStreamFrame(_)
             | web_to_native::Payload::CarrierCloseStream(_)
             | web_to_native::Payload::CarrierResetStream(_)
-            | web_to_native::Payload::OwnerAccessAction(_),
+            | web_to_native::Payload::OwnerAccessAction(_)
+            | web_to_native::Payload::ReportExplainerSummary(_)
+            | web_to_native::Payload::PaletteSearchResponse(_),
         ) => native_to_web::Payload::Error(BridgeError {
             code: "non_account_payload".into(),
             message: "Navigation, sync, and carrier payloads must be routed through decode_bridge_incoming."
@@ -584,6 +588,71 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             environment_id: req.environment_id,
             action: req.action.map(from_proto_owner_access_action),
         },
+        Some(web_to_native::Payload::ReportExplainerSummary(summary)) => {
+            if summary.has_unread && !summary.available {
+                return Err(BridgeDecodeError::InvalidFrame(
+                    "Explainer summary cannot report unread when unavailable.".into(),
+                ));
+            }
+            BridgeIncoming::ReportExplainerSummary {
+                request_id,
+                available: summary.available,
+                count: summary.count,
+                has_unread: summary.has_unread,
+            }
+        }
+        Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
+            const MAX_PALETTE_ITEMS: usize = 100;
+            const MAX_QUERY_LEN: usize = 512;
+            if resp.query.len() > MAX_QUERY_LEN {
+                return Err(BridgeDecodeError::InvalidFrame(
+                    "PaletteSearchResponse query exceeds maximum length.".into(),
+                ));
+            }
+            if resp.items.len() > MAX_PALETTE_ITEMS {
+                return Err(BridgeDecodeError::InvalidFrame(
+                    "PaletteSearchResponse exceeds maximum item count.".into(),
+                ));
+            }
+            let mut items = Vec::with_capacity(resp.items.len());
+            for item in resp.items {
+                let kind = match PaletteSearchItemKind::try_from(item.kind) {
+                    Ok(PaletteSearchItemKind::Task) => BridgePaletteSearchItemKind::Task,
+                    Ok(PaletteSearchItemKind::Document) => BridgePaletteSearchItemKind::Document,
+                    Ok(PaletteSearchItemKind::Explainer) => BridgePaletteSearchItemKind::Explainer,
+                    _ => {
+                        return Err(BridgeDecodeError::InvalidFrame(
+                            "PaletteSearchResultItem has invalid or unspecified kind.".into(),
+                        ));
+                    }
+                };
+                if item.id.trim().is_empty() || item.title.trim().is_empty() {
+                    return Err(BridgeDecodeError::InvalidFrame(
+                        "PaletteSearchResultItem requires non-empty id and title.".into(),
+                    ));
+                }
+                if !item.route.starts_with('/') || item.route.starts_with("//") {
+                    return Err(BridgeDecodeError::InvalidFrame(
+                        "PaletteSearchResultItem route must be an in-app relative path.".into(),
+                    ));
+                }
+                items.push(BridgePaletteSearchResultItem {
+                    kind,
+                    id: item.id,
+                    title: item.title,
+                    subtitle: item.subtitle,
+                    route: item.route,
+                    workspace_id: item.workspace_id,
+                    workspace_name: item.workspace_name,
+                    unread: item.unread,
+                });
+            }
+            BridgeIncoming::PaletteSearchResponse {
+                request_id,
+                query: resp.query,
+                items,
+            }
+        }
         None => BridgeIncoming::Empty { request_id },
     };
     Ok(decoded)
@@ -756,6 +825,19 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
                             http_status: *http_status,
                         },
                     )),
+                },
+            )),
+        },
+        BridgeOutgoing::PaletteSearchRequest {
+            request_id,
+            query,
+            limit,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::PaletteSearchRequest(
+                PaletteSearchRequest {
+                    query: query.clone(),
+                    limit: *limit,
                 },
             )),
         },
@@ -952,6 +1034,142 @@ mod tests {
             Some(native_to_web::Payload::OwnerAccessAction(OwnerAccessActionResponse {
                 outcome: Some(owner_access_action_response::Outcome::Error(err))
             })) if err.code == SensitiveActionErrorCode::Cancelled as i32
+        ));
+    }
+
+    #[test]
+    fn decodes_and_validates_explainer_summary_and_palette_search_frames() {
+        let summary_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportExplainerSummary(
+                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
+                    available: true,
+                    count: 4,
+                    has_unread: true,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&summary_bytes).unwrap(),
+            BridgeIncoming::ReportExplainerSummary {
+                request_id: String::new(),
+                available: true,
+                count: 4,
+                has_unread: true,
+            }
+        );
+
+        // Invalid: unread=true when available=false must fail closed.
+        let invalid_summary = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportExplainerSummary(
+                sigo_protocol::desktop_bridge::v1::ReportExplainerSummary {
+                    available: false,
+                    count: 0,
+                    has_unread: true,
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert!(decode_bridge_incoming(&invalid_summary).is_err());
+
+        // Valid PaletteSearchResponse.
+        let resp_bytes = WebToNative {
+            request_id: "ps-1".into(),
+            payload: Some(web_to_native::Payload::PaletteSearchResponse(
+                sigo_protocol::desktop_bridge::v1::PaletteSearchResponse {
+                    query: "auth".into(),
+                    items: vec![
+                        sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
+                            kind: PaletteSearchItemKind::Task as i32,
+                            id: "task-1".into(),
+                            title: "Fix OAuth".into(),
+                            subtitle: "Payments".into(),
+                            route: "/?workspaces=ws-1&task=task-1".into(),
+                            workspace_id: "ws-1".into(),
+                            workspace_name: "Payments".into(),
+                            unread: false,
+                        },
+                        sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
+                            kind: PaletteSearchItemKind::Explainer as i32,
+                            id: "exp-1".into(),
+                            title: "How auth works".into(),
+                            subtitle: "Explainer".into(),
+                            route: "/?explainers=exp-1".into(),
+                            workspace_id: String::new(),
+                            workspace_name: String::new(),
+                            unread: true,
+                        },
+                    ],
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&resp_bytes).unwrap(),
+            BridgeIncoming::PaletteSearchResponse {
+                request_id: "ps-1".into(),
+                query: "auth".into(),
+                items: vec![
+                    BridgePaletteSearchResultItem {
+                        kind: BridgePaletteSearchItemKind::Task,
+                        id: "task-1".into(),
+                        title: "Fix OAuth".into(),
+                        subtitle: "Payments".into(),
+                        route: "/?workspaces=ws-1&task=task-1".into(),
+                        workspace_id: "ws-1".into(),
+                        workspace_name: "Payments".into(),
+                        unread: false,
+                    },
+                    BridgePaletteSearchResultItem {
+                        kind: BridgePaletteSearchItemKind::Explainer,
+                        id: "exp-1".into(),
+                        title: "How auth works".into(),
+                        subtitle: "Explainer".into(),
+                        route: "/?explainers=exp-1".into(),
+                        workspace_id: String::new(),
+                        workspace_name: String::new(),
+                        unread: true,
+                    },
+                ],
+            }
+        );
+
+        // Invalid route (external URL or protocol-relative) must fail closed.
+        let bad_route = WebToNative {
+            request_id: "ps-2".into(),
+            payload: Some(web_to_native::Payload::PaletteSearchResponse(
+                sigo_protocol::desktop_bridge::v1::PaletteSearchResponse {
+                    query: "auth".into(),
+                    items: vec![sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
+                        kind: PaletteSearchItemKind::Document as i32,
+                        id: "doc-1".into(),
+                        title: "Evil".into(),
+                        subtitle: String::new(),
+                        route: "https://evil.example".into(),
+                        workspace_id: String::new(),
+                        workspace_name: String::new(),
+                        unread: false,
+                    }],
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert!(decode_bridge_incoming(&bad_route).is_err());
+
+        // Encode outgoing PaletteSearchRequest.
+        let req_bytes = encode_bridge_outgoing(&BridgeOutgoing::PaletteSearchRequest {
+            request_id: "ps-1".into(),
+            query: "auth".into(),
+            limit: 20,
+        });
+        let decoded_req = NativeToWeb::decode(req_bytes.as_slice()).unwrap();
+        assert_eq!(decoded_req.request_id, "ps-1");
+        assert!(matches!(
+            decoded_req.payload,
+            Some(native_to_web::Payload::PaletteSearchRequest(req))
+                if req.query == "auth" && req.limit == 20
         ));
     }
 }

@@ -3236,6 +3236,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "prost",
+ "serde",
  "serde_json",
  "sigo-channel",
  "sigo-environment-machine",

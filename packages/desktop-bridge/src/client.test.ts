@@ -12,6 +12,7 @@ import {
   ThemePreference,
   type DesktopBridgeFocusEvent,
   type DesktopBridgeNavigateEvent,
+  type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePreferences,
   type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTransport,
@@ -326,6 +327,81 @@ describe("createDesktopBridgeClient", () => {
       { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
     ]);
     expect(focused).toEqual([{ tabId: "tab-1", restoreCaret: true }]);
+
+    client.dispose();
+  });
+
+  test("pushes Explainer summary and handles PaletteSearch request/response round-trip", () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+
+    const searchRequests: DesktopBridgePaletteSearchRequestEvent[] = [];
+    client.onPaletteSearchRequest((req) => {
+      searchRequests.push(req);
+      client.respondPaletteSearch({
+        requestId: req.requestId,
+        query: req.query,
+        items: [
+          {
+            kind: "explainer",
+            id: "exp-1",
+            title: "How auth works",
+            subtitle: "Explainer",
+            route: "/?explainers=exp-1",
+            unread: true,
+          },
+          {
+            kind: "task",
+            id: "task-9",
+            title: "Ship SIGO-1106",
+            subtitle: "Payments",
+            route: "/?workspaces=ws-1&task=task-9",
+            workspaceId: "ws-1",
+            workspaceName: "Payments",
+          },
+        ],
+      });
+    });
+
+    client.reportExplainerSummary({ available: true, count: 3, hasUnread: true });
+    client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
+
+    deliver({
+      requestId: "ps-42",
+      payload: {
+        case: "paletteSearchRequest",
+        value: { query: "auth", limit: 10 },
+      },
+    });
+
+    expect(searchRequests).toEqual([{ requestId: "ps-42", query: "auth", limit: 10 }]);
+    expect(sent.map((m) => m.payload.case)).toEqual([
+      "reportExplainerSummary",
+      "reportExplainerSummary",
+      "paletteSearchResponse",
+    ]);
+    expect(sent[0]?.payload).toMatchObject({
+      case: "reportExplainerSummary",
+      value: { available: true, count: 3, hasUnread: true },
+    });
+    // Unavailable summary coerces hasUnread to false.
+    expect(sent[1]?.payload).toMatchObject({
+      case: "reportExplainerSummary",
+      value: { available: false, count: 0, hasUnread: false },
+    });
+    expect(sent[2]).toMatchObject({
+      requestId: "ps-42",
+      payload: {
+        case: "paletteSearchResponse",
+        value: {
+          query: "auth",
+          items: [
+            expect.objectContaining({ id: "exp-1", route: "/?explainers=exp-1" }),
+            expect.objectContaining({ id: "task-9", workspaceId: "ws-1" }),
+          ],
+        },
+      },
+    });
 
     client.dispose();
   });

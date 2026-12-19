@@ -111,6 +111,38 @@ pub enum BridgeOwnerAccessAction {
     },
 }
 
+/// Kind of Web-owned entity returned by `PaletteSearchResponse`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgePaletteSearchItemKind {
+    Task,
+    Document,
+    Explainer,
+}
+
+impl BridgePaletteSearchItemKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Document => "document",
+            Self::Explainer => "explainer",
+        }
+    }
+}
+
+/// Validated search result item from the embedded Web SPA for Command palette.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgePaletteSearchResultItem {
+    pub kind: BridgePaletteSearchItemKind,
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub route: String,
+    pub workspace_id: String,
+    pub workspace_name: String,
+    pub unread: bool,
+}
+
 /// Decoded incoming `WebToNative` frame routed at the composition root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeIncoming {
@@ -180,6 +212,17 @@ pub enum BridgeIncoming {
         request_id: String,
         environment_id: String,
         action: Option<BridgeOwnerAccessAction>,
+    },
+    ReportExplainerSummary {
+        request_id: String,
+        available: bool,
+        count: u32,
+        has_unread: bool,
+    },
+    PaletteSearchResponse {
+        request_id: String,
+        query: String,
+        items: Vec<BridgePaletteSearchResultItem>,
     },
     Empty {
         request_id: String,
@@ -254,5 +297,10 @@ pub enum BridgeOutgoing {
         code: BridgeSensitiveErrorCode,
         message: String,
         http_status: u32,
+    },
+    PaletteSearchRequest {
+        request_id: String,
+        query: String,
+        limit: u32,
     },
 }

@@ -56,8 +56,8 @@ Manifest records (`docs/design/manifest.json`):
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 0 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
-| workspaces=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
-| bots=signedOut, platform=desktop | desktop | implemented | 0 |
+| workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
+| bots=signedOut, platform=desktop | desktop | partial | 0 |
 | platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):

@@ -79,10 +79,11 @@ pub use crate::projection::{
     ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
     InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
     InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, OperationApprovalSliceVm,
-    PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
-    PaletteTerminalItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController,
-    SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm, TabBarSliceVm, TabItemSliceVm,
-    WindowChromeSliceVm,
+    PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm,
+    PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm,
+    PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
+    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
+    SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -215,6 +216,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             layout.clone(),
             computers.clone(),
         );
+        web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
 
         #[cfg(feature = "automation")]
@@ -1399,6 +1401,13 @@ impl SigoWebSurface {
         }
     }
 
+    /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when
+    /// the SPA is not yet ready.
+    pub fn request_palette_search(query: String, limit: u32) -> Result<bool, ShellError> {
+        let active = root()?;
+        Ok(active.web_surface.request_palette_search(&query, limit))
+    }
+
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
     pub fn open_tab(
         tab_id: String,
@@ -1600,6 +1609,31 @@ impl SigoProjection {
             }));
         }
         sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the sidebar Bots, Explainers, and Footer slice.
+    pub fn sidebar_bots(_cx: &mut ModuleCx) -> Signal<SidebarBotsSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_bots())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_bots();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarBotsSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Hides a Bot from the native sidebar (local UI preference; never mutates daemon state).
+    pub fn hide_bot_from_sidebar(bot_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.projection.hide_bot_from_sidebar(&bot_id);
+        Ok(())
     }
 
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.

@@ -4015,17 +4015,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
+        "component": "apps/desktop/src/sidebar-bots/SidebarBotsSection.tsx#SidebarBotsSection"
       },
-      "fixture": "e2e:tooling/tests/bots.spec.ts#Bots vertical slice: create Bot with simplified dialog, chat with starters and Materials editing, sidebar folding/hide, and delete",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Sidebar Bots section lands empty, populated, paused folding ('Paused N'), 'Hide from sidebar', and multi-device unread bold sync; localOffline and quotaExhausted visual states await Cloud environments and quota tracking",
-          "reason": "Stage 2 (SIGO-370) delivers the local/online Bot vertical slice; Cloud environment offline/quota states land in SIGO-371+",
-          "ticket": "SIGO-370"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -4035,15 +4028,11 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started",
-      "legacyDeviations": [
-        {
-          "what": "Footer Workspaces entry (decision 0069) and Workspace Task rows (including delegation requests) in Inbox (decision 0067, ADR-0033) are not implemented",
-          "reason": "Workspace collaboration (ADR-0033) is in design; the SIGO-391 child tickets are being rescoped",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "target": {
+        "component": "apps/desktop/src/sidebar-bots/SidebarFooter.tsx#SidebarFooter"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -8051,10 +8040,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/bots-sidebar.tsx#BotsSidebarContent"
+        "component": "apps/desktop/src/sidebar-bots/SidebarBotsSection.tsx#SidebarBotsSection"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented"
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskStateEmptyWork",

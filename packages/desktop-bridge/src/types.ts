@@ -128,6 +128,37 @@ export interface DesktopBridgeReportWebRouteInput {
   readonly peek?: boolean | undefined;
 }
 
+export interface DesktopBridgeExplainerSummaryInput {
+  readonly available: boolean;
+  readonly count: number;
+  readonly hasUnread: boolean;
+}
+
+export type DesktopBridgePaletteSearchItemKind = "task" | "document" | "explainer";
+
+export interface DesktopBridgePaletteSearchRequestEvent {
+  readonly requestId: string;
+  readonly query: string;
+  readonly limit: number;
+}
+
+export interface DesktopBridgePaletteSearchResultItemInput {
+  readonly kind: DesktopBridgePaletteSearchItemKind;
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string | undefined;
+  readonly route: string;
+  readonly workspaceId?: string | undefined;
+  readonly workspaceName?: string | undefined;
+  readonly unread?: boolean | undefined;
+}
+
+export interface DesktopBridgePaletteSearchResponseInput {
+  readonly requestId: string;
+  readonly query: string;
+  readonly items: readonly DesktopBridgePaletteSearchResultItemInput[];
+}
+
 export interface DesktopBridgeClient {
   readonly serviceOrigin: string | undefined;
   getSnapshot(): DesktopBridgeAccountSnapshot;
@@ -163,10 +194,15 @@ export interface DesktopBridgeClient {
   }): void;
   updateShortcuts(preferencesJson: string): void;
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onPaletteSearchRequest(
+    listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
+  ): () => void;
   dispose(): void;
 }

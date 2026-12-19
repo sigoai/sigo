@@ -18,6 +18,7 @@ import { DesktopShell } from "./src/DesktopShell.tsx";
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
+const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
 const tabBar = await SigoProjection.tabBar();
 const layout = await SigoLayout.snapshot();
@@ -73,6 +74,7 @@ mount(() => (
         snapshot={snapshot}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
+        sidebarBots={sidebarBots}
         sidebarInbox={sidebarInbox}
         tabBar={tabBar}
         layout={layout}
