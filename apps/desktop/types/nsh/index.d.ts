@@ -17,6 +17,7 @@ export interface ViewStyle {
   readonly width?: number | string;
   readonly height?: number | string;
   readonly backgroundColor?: string;
+  readonly borderColor?: string;
   readonly visibility?: "visible" | "hidden";
   readonly pointerEvents?: "auto" | "none";
 }
@@ -56,6 +57,7 @@ export interface TextProps {
   id?: string;
   testID?: string;
   class?: string;
+  role?: string;
   children?: JSX.Children;
 }
 

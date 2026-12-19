@@ -12,7 +12,8 @@ pub fn register(components: &Components) {
     pane::register(components);
 }
 
-/// Gracefully joins background GPU submitter threads owned by AppKit pane surfaces.
+/// Gracefully joins background GPU submitter threads and disables Secure Keyboard Entry on shutdown.
 pub fn shutdown() {
+    pane::secure_input::disable_if_active();
     pane::GpuContext::shutdown_global();
 }

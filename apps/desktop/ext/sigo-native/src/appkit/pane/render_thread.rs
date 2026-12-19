@@ -18,22 +18,21 @@ use std::time::{Duration, Instant};
 use sigo_terminal_client::{TerminalPane, WakeSink};
 use sigo_terminal_renderer::atlas::{Bitmap, GlyphStyle, Rasterizer};
 use sigo_terminal_renderer::color::Theme;
-use sigo_terminal_renderer::font::{FaceId, FontStack};
 use sigo_terminal_renderer::gpu::GpuRenderer;
+use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
-use sigo_terminal_renderer::overlay::Overlay;
+use sigo_terminal_renderer::overlay::{LinkSpan, Overlay, Scrollbar, Span};
 use sigo_terminal_renderer::packed;
 use sigo_terminal_renderer::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
-use sigo_terminal_renderer::shared_atlas::{GlyphAtlasKey, SharedGlyphEntry};
+use sigo_terminal_renderer::shared_atlas::{GlyphAtlasKey, SharedGlyphEntry, measure_cell_metrics};
 use sigo_terminal_renderer::wgpu;
 
+use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
 use crate::workbench::PaneRenderMetrics;
 
-const DEFAULT_FONT_FAMILY: &str = "JetBrains Mono";
-const DEFAULT_FONT_SIZE_PT: f32 = 13.0;
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
 const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
@@ -65,6 +64,8 @@ pub(crate) struct PaneRenderShared {
     height: AtomicU32,
     scale_bits: AtomicU32,
     period_us: AtomicU32,
+    cell_width_css_bits: AtomicU32,
+    cell_height_css_bits: AtomicU32,
 }
 
 impl PaneRenderShared {
@@ -79,6 +80,22 @@ impl PaneRenderShared {
             height: AtomicU32::new(0),
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
             period_us: AtomicU32::new(8_333),
+            cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
+            cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
+        }
+    }
+
+    pub(crate) fn set_cell_metrics(&self, width_css: f32, height_css: f32) {
+        self.cell_width_css_bits
+            .store(width_css.max(1.0).to_bits(), Ordering::Release);
+        self.cell_height_css_bits
+            .store(height_css.max(1.0).to_bits(), Ordering::Release);
+    }
+
+    pub(crate) fn cell_metrics_css(&self) -> CellMetricsCss {
+        CellMetricsCss {
+            width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
+            height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
         }
     }
 
@@ -207,29 +224,6 @@ fn present_mode() -> wgpu::PresentMode {
     }
 }
 
-fn measure_cell_metrics(font_pt: f32, dpr: f32) -> Metrics {
-    let dpr = if dpr.is_finite() && dpr >= 1.0 {
-        dpr
-    } else {
-        2.0
-    };
-    let mut fonts = FontStack::new();
-    fonts.set_families(DEFAULT_FONT_FAMILY);
-    fonts.set_size(font_pt * dpr);
-    let mut shaped = Vec::new();
-    let adv_px = fonts.shape_line(FaceId(0), "M", &mut shaped);
-    let (ascent_px, descent_px) = fonts.line_metrics(FaceId(0));
-    let cell_width = (adv_px / dpr).max(6.0);
-    let cell_height = ((ascent_px + descent_px) * 1.18 / dpr).ceil().max(12.0);
-    let baseline = (ascent_px / dpr).max(8.0);
-    Metrics {
-        cell_width,
-        cell_height,
-        baseline,
-        dpr,
-    }
-}
-
 fn effective_period_us(focused: bool, display_period_us: u32) -> u32 {
     if focused {
         display_period_us.max(1_000)
@@ -304,15 +298,17 @@ fn render_loop(
     let mode = present_mode();
     let epoch = *PACE_EPOCH;
     let theme = Theme::default();
-    let overlay = Overlay::default();
+    let mut overlay = Overlay::default();
     let mut rasterizer = NoopPlatformRasterizer;
     let mut grid = Grid::new(80, 24);
     let mut scene = Scene::default();
     let mut gpu_pane: Option<(GlyphAtlasKey, GpuRenderer, Arc<Mutex<SharedGlyphEntry>>)> = None;
     let ack = Arc::new(FrameAck::default());
     let mut submitted_frames = 0_u64;
+    let mut kitty_frame = 0_u32;
     let mut configured = (0_u32, 0_u32);
     let mut last_grid_sent = (0_u16, 0_u16, 0_u16, 0_u16);
+    let mut last_metrics: Option<Metrics> = None;
     let mut last_present: Option<Instant> = None;
     let mut last_rendered_gen = 0_u64;
     let mut was_hidden = true;
@@ -409,7 +405,12 @@ fn render_loop(
             continue;
         }
         let dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
-        let cell_metrics = measure_cell_metrics(DEFAULT_FONT_SIZE_PT, dpr);
+        let live_font = pane.font();
+        let cell_metrics = measure_cell_metrics(&live_font.family, live_font.size_px, dpr);
+        shared.set_cell_metrics(cell_metrics.cell_width, cell_metrics.cell_height);
+        let metrics_changed = last_metrics != Some(cell_metrics);
+        last_metrics = Some(cell_metrics);
+
         let (cell_w_px, cell_h_px) = cell_metrics.slot();
         let target_cols =
             (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
@@ -423,13 +424,22 @@ fn render_loop(
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
         ack.wait_for(submitted_frames);
 
-        let force_full = was_hidden;
+        let force_full = was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
         let mut sync_active = false;
-        let capture_ok = pane.with_render_state(force_full, |state| {
+        let mut captured_kitty_placements: Vec<u32> = Vec::new();
+        let mut captured_kitty_uploads = Vec::new();
+        let mut captured_kitty_cleared = false;
+        let mut captured_kitty_offset = 0_i32;
+        let mut captured_sub_row_px = 0.0_f32;
+        let mut captured_password_input = false;
+        let prev_overlay = overlay.clone();
+        let capture_ok = pane.with_render_frame(force_full, |state, extras| {
             sync_active = state.modes.synchronized_output();
+            captured_password_input = extras.password_input;
+            let visible_cursor = state.cursor.visible && state.cursor.in_viewport;
             let cursor_flags =
-                (u32::from(state.cursor.in_viewport)) | (u32::from(state.cursor.visible) << 1);
+                (u32::from(state.cursor.in_viewport)) | (u32::from(visible_cursor) << 1);
             let raw_cursor_style = match state.cursor.style {
                 sigo_terminal_client::CursorStyle::Bar => 0,
                 sigo_terminal_client::CursorStyle::Block => 1,
@@ -450,21 +460,102 @@ fn render_loop(
             if force_full || state.full || grid_resized {
                 for row in 0..state.rows {
                     if let Some(cells) = state.row_cells(row) {
-                        let extras = state.row_extras(row).unwrap_or(&[]);
-                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras);
+                        let extras_row = state.row_extras(row).unwrap_or(&[]);
+                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras_row);
                     }
                 }
             } else {
                 for &row in &state.dirty_rows {
                     if let Some(cells) = state.row_cells(row) {
-                        let extras = state.row_extras(row).unwrap_or(&[]);
-                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras);
+                        let extras_row = state.row_extras(row).unwrap_or(&[]);
+                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras_row);
                     }
                 }
             }
+
+            // Populate interactive overlay (selection, hovered link, search matches, scrollbar,
+            // and native fractional sub-row scrollback).
+            overlay.selection = extras.selection.map(|s| Span {
+                start_row: s.start_row,
+                start_col: s.start_col,
+                end_row: s.end_row,
+                end_col: s.end_col,
+                rectangle: s.rectangle,
+            });
+            overlay.link = extras.hovered_link.as_ref().map(|link| LinkSpan {
+                row: link.row,
+                start_col: link.start_col,
+                end_col: link.end_col,
+            });
+            overlay.set_match_spans(
+                extras
+                    .search_matches
+                    .iter()
+                    .map(|m| Span {
+                        start_row: m.start_row,
+                        start_col: m.start_col,
+                        end_row: m.end_row,
+                        end_col: m.end_col,
+                        rectangle: false,
+                    })
+                    .collect(),
+                extras.active_search_match,
+            );
+            let viewport_w_css = width as f32 / dpr;
+            let viewport_h_css = height as f32 / dpr;
+            let total = extras.scrollback.total_rows;
+            let len = extras.scrollback.visible_rows;
+            overlay.scrollbar = if total > len && len > 0 {
+                let max_offset = total - len;
+                let track_top = 4.0_f32;
+                let track_height = (viewport_h_css - 8.0).max(16.0);
+                let ratio = (len as f32 / total as f32).clamp(0.05, 1.0);
+                let thumb_height = (track_height * ratio).max(24.0).min(track_height);
+                let progress =
+                    (extras.scrollback.viewport_offset as f32 / max_offset as f32).clamp(0.0, 1.0);
+                let thumb_top = track_top + progress * (track_height - thumb_height);
+                Some(Scrollbar {
+                    left: (viewport_w_css - 10.0).max(0.0),
+                    track_top,
+                    track_height,
+                    thumb_top,
+                    thumb_height,
+                    opacity: if extras.scrollback.at_bottom {
+                        0.35
+                    } else {
+                        1.0
+                    },
+                    scrolled: !extras.scrollback.at_bottom,
+                })
+            } else {
+                None
+            };
+            let decoded_above = extras.above_row.as_ref().and_then(|above| {
+                packed::decode_packed_cells(&mut grid, above.cols, &above.cells, &above.extras).ok()
+            });
+            overlay.set_native_above_row(
+                state.cols,
+                decoded_above,
+                extras.scrollback.sub_row_px,
+                cell_metrics.cell_height,
+            );
+            captured_sub_row_px = overlay.scroll();
+            if !overlay.same_cells(&prev_overlay) {
+                grid.invalidate();
+            }
+
+            captured_kitty_placements = state.raw_placements.to_vec();
+            captured_kitty_uploads = extras.kitty_uploads.clone();
+            captured_kitty_cleared = extras.kitty_cleared;
+            captured_kitty_offset = extras.kitty_scroll_offset;
         });
         if capture_ok.is_err() {
             continue;
+        }
+        if focused && let Ok((_, wb)) = crate::workbench_handles() {
+            let _ = wb
+                .interactions()
+                .sync_pane_security(true, captured_password_input);
         }
 
         // DEC mode 2026 synchronized-output gating (Gate 8): hold partial synchronized updates
@@ -478,17 +569,40 @@ fn render_loop(
             sync_hold_since = None;
         }
 
-        let atlas_key = GlyphAtlasKey::new(DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PT, cell_metrics);
+        let atlas_key = GlyphAtlasKey::new(&live_font.family, live_font.size_px, cell_metrics);
         let mut atlas_switched = false;
         if gpu_pane.as_ref().is_none_or(|(k, _, _)| k != &atlas_key) {
             let (renderer, entry) = gpu.pool().create_pane(atlas_key.clone());
             gpu_pane = Some((atlas_key, renderer, entry));
             atlas_switched = true;
             scene = Scene::default();
+            grid.invalidate();
         }
         let Some((_, renderer, shared_entry)) = gpu_pane.as_mut() else {
             continue;
         };
+
+        // Update Kitty graphics textures & placements (`NT-07`).
+        kitty_frame = kitty_frame.wrapping_add(1);
+        if captured_kitty_cleared {
+            renderer.clear_kitty();
+        }
+        for upload in &captured_kitty_uploads {
+            renderer.set_kitty_image(
+                upload.image_id,
+                ImageStamp {
+                    generation: upload.generation,
+                    frame: kitty_frame,
+                },
+                upload.data.width,
+                upload.data.height,
+                &upload.data.rgba,
+            );
+        }
+        renderer.set_kitty_placements(&captured_kitty_placements, kitty_frame);
+        renderer.set_kitty_offset(captured_kitty_offset);
+        renderer.upload_kitty(&cell_metrics, metrics_changed || atlas_switched);
+        renderer.set_scroll(captured_sub_row_px);
 
         if (width, height) != configured {
             surface.configure(

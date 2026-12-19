@@ -72,6 +72,32 @@ pub struct PaneSummarySnapshot {
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
     pub control_state: String,
+    /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
+    pub scrollback_rows_from_bottom: u64,
+    /// True when the viewport is pinned to the live bottom.
+    pub at_bottom: bool,
+    /// Whether the in-pane search bar is open.
+    pub search_open: bool,
+    /// Current search query string.
+    pub search_query: String,
+    /// Whether terminal search is case sensitive.
+    pub search_case_sensitive: bool,
+    /// Total search matches found across scrollback + screen.
+    pub search_match_total: u32,
+    /// 1-based active search match index (`0` when no matches).
+    pub search_active_index: u32,
+    /// Current terminal font family.
+    pub font_family: String,
+    /// Current terminal font size in CSS pixels (`10..=20`).
+    pub font_size_px: u16,
+    /// Whether the VT currently reports password/no-echo input (`NT-10`).
+    pub password_input: bool,
+    /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
+    pub keyboard_access: String,
+    /// Whether this pane targets a Remote machine (`hc machine` alias).
+    pub is_remote_machine: bool,
+    /// Active Kitty graphics placements currently tracked in `sigo-vt`.
+    pub kitty_placement_count: u32,
 }
 
 /// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
@@ -104,6 +130,20 @@ pub struct ShellSnapshot {
     pub environment_id: String,
     /// Connected Host daemon PID, or `0` while disconnected.
     pub daemon_pid: u64,
+    /// Global terminal font family (`NT-08`, `DP-080`).
+    pub terminal_font_family: String,
+    /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
+    pub terminal_font_size_px: u16,
+    /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
+    pub terminal_option_as_alt: String,
+    /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
+    pub secure_keyboard_entry: bool,
+    /// Whether File Peek is open (`DP-083`, `DP-084`).
+    pub file_peek_open: bool,
+    /// Resolved path currently shown in File Peek (empty when closed).
+    pub file_peek_path: String,
+    /// Whether File Peek permits "Open externally" (true only for local files, `DP-083`).
+    pub file_peek_can_open_externally: bool,
     /// Mounted terminal panes rendered by `sigo.pane` components.
     pub panes: Vec<PaneSummarySnapshot>,
 }
@@ -126,6 +166,13 @@ impl Default for ShellSnapshot {
             connection_state: String::from("disconnected"),
             environment_id: String::new(),
             daemon_pid: 0,
+            terminal_font_family: String::from("JetBrains Mono"),
+            terminal_font_size_px: 14,
+            terminal_option_as_alt: String::from("true"),
+            secure_keyboard_entry: false,
+            file_peek_open: false,
+            file_peek_path: String::new(),
+            file_peek_can_open_externally: false,
             panes: Vec::new(),
         }
     }
@@ -193,6 +240,8 @@ pub enum ShellIntent {
         rows: Option<u16>,
         visible: Option<bool>,
         focused: Option<bool>,
+        #[serde(rename = "autoTake", default)]
+        auto_take: Option<bool>,
     },
     /// Unmount a terminal pane and join its render thread.
     UnmountPane {
@@ -236,6 +285,58 @@ pub enum ShellIntent {
         command: Option<String>,
         name: Option<String>,
     },
+    /// Open or close in-pane terminal search (`Cmd+F` / `Esc`, `NT-04`, `DP-103`).
+    SetPaneSearchOpen {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        open: bool,
+    },
+    /// Update search query and case sensitivity for a pane (`NT-04`).
+    UpdatePaneSearch {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        query: String,
+        #[serde(rename = "caseSensitive")]
+        case_sensitive: bool,
+    },
+    /// Navigate to next or previous search match (`direction > 0` next, `direction < 0` prev).
+    NavigatePaneSearch {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        direction: i8,
+    },
+    /// Snap a pane's scrollback viewport back to live bottom ("Back to latest", `NT-01`).
+    ScrollPaneToBottom {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
+    SetTerminalFont {
+        family: Option<String>,
+        #[serde(rename = "sizePx")]
+        size_px: Option<u16>,
+    },
+    /// Zoom terminal font (`direction`: `1` = increase, `-1` = decrease, `0` = reset to 14 px).
+    StepTerminalFontSize { direction: i8 },
+    /// Update macOS Option-as-Alt mode (`"false" | "left" | "right" | "true"`, `DP-102`).
+    SetTerminalOptionAsAlt { mode: String },
+    /// Toggle manual macOS Secure Keyboard Entry (`NT-10`).
+    SetSecureKeyboardEntry { enabled: bool },
+    /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
+    RedrawPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    /// Set keyboard access mode (`"input"` or `"output"`, `DP-101`).
+    SetPaneKeyboardAccess {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        mode: String,
+    },
+    /// Close active File Peek (`DP-083`).
+    CloseFilePeek,
+    /// Open the active local File Peek target externally (`DP-083`).
+    OpenFilePeekExternally,
     /// Reset mutable shell and test-capability state to initial defaults.
     Reset,
 }
@@ -414,6 +515,19 @@ impl ShellStore {
         let _ = self.quit_tx.send_replace(true);
     }
 
+    /// Seeds initial snapshot fields at boot without bumping `revision` from `0`.
+    pub fn seed_initial_workbench(
+        &self,
+        f: impl FnOnce(&mut ShellSnapshot),
+    ) -> Result<(), ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        f(&mut guard.snapshot);
+        let updated = guard.snapshot.clone();
+        drop(guard);
+        let _ = self.snapshot_tx.send_replace(updated);
+        Ok(())
+    }
+
     /// Updates workbench projection fields (connection state, environment id, daemon pid, panes)
     /// atomically and broadcasts the new snapshot to NSH subscribers.
     pub fn update_workbench(
@@ -486,7 +600,19 @@ impl ShellStore {
             | ShellIntent::SendPaneInput { .. }
             | ShellIntent::SendPaneKey { .. }
             | ShellIntent::ResizePane { .. }
-            | ShellIntent::CreateLocalTerminal { .. } => {
+            | ShellIntent::CreateLocalTerminal { .. }
+            | ShellIntent::SetPaneSearchOpen { .. }
+            | ShellIntent::UpdatePaneSearch { .. }
+            | ShellIntent::NavigatePaneSearch { .. }
+            | ShellIntent::ScrollPaneToBottom { .. }
+            | ShellIntent::SetTerminalFont { .. }
+            | ShellIntent::StepTerminalFontSize { .. }
+            | ShellIntent::SetTerminalOptionAsAlt { .. }
+            | ShellIntent::SetSecureKeyboardEntry { .. }
+            | ShellIntent::RedrawPane { .. }
+            | ShellIntent::SetPaneKeyboardAccess { .. }
+            | ShellIntent::CloseFilePeek
+            | ShellIntent::OpenFilePeekExternally => {
                 return Err(ShellError::InvalidIntent(String::from(
                     "workbench intent must be dispatched through WorkbenchManager",
                 )));

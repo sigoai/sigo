@@ -9,6 +9,19 @@ export interface PaneSummarySnapshot {
   readonly visible: boolean;
   readonly focused: boolean;
   readonly controlState: string;
+  readonly scrollbackRowsFromBottom: number;
+  readonly atBottom: boolean;
+  readonly searchOpen: boolean;
+  readonly searchQuery: string;
+  readonly searchCaseSensitive: boolean;
+  readonly searchMatchTotal: number;
+  readonly searchActiveIndex: number;
+  readonly fontFamily: string;
+  readonly fontSizePx: number;
+  readonly passwordInput: boolean;
+  readonly keyboardAccess: string;
+  readonly isRemoteMachine: boolean;
+  readonly kittyPlacementCount: number;
 }
 
 export interface ShellSnapshot {
@@ -25,6 +38,13 @@ export interface ShellSnapshot {
   readonly connectionState: string;
   readonly environmentId: string;
   readonly daemonPid: number;
+  readonly terminalFontFamily: string;
+  readonly terminalFontSizePx: number;
+  readonly terminalOptionAsAlt: string;
+  readonly secureKeyboardEntry: boolean;
+  readonly filePeekOpen: boolean;
+  readonly filePeekPath: string;
+  readonly filePeekCanOpenExternally: boolean;
   readonly panes: readonly PaneSummarySnapshot[];
 }
 

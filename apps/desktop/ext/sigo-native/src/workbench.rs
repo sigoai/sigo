@@ -18,14 +18,17 @@ use sigo_environment_client::{
     default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_terminal_client::{
-    KeyAction, KeyInput, KeyMods, OptionAsAlt, TerminalAddress, TerminalPane, TerminalPaneConfig,
-    TerminalSession, keys,
+    KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TerminalAddress, TerminalPane,
+    TerminalPaneConfig, TerminalSession, keys,
 };
 
 use crate::runtime::ShellRuntime;
 use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
     ShellSnapshot, ShellStore,
+};
+use crate::terminal_interactions::{
+    DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -74,6 +77,16 @@ impl Drop for ManagedDaemon {
     }
 }
 
+struct MountPaneArgs {
+    pane_id: String,
+    requested_terminal: Option<String>,
+    cols: u16,
+    rows: u16,
+    visible: bool,
+    focused: bool,
+    auto_take: bool,
+}
+
 struct ActiveCatalog {
     environment_id: String,
     core_id: String,
@@ -90,6 +103,7 @@ struct WorkbenchInner {
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     managed_daemon: Mutex<Option<ManagedDaemon>>,
+    interactions: TerminalInteractionController,
 }
 
 /// Process-wide workbench controller coordinating local environment access and mounted panes.
@@ -102,18 +116,120 @@ impl WorkbenchManager {
     /// Creates a new workbench controller bound to `store`.
     #[must_use]
     pub fn new(store: ShellStore) -> Self {
-        Self {
+        let initial_dir = default_local_state_dir();
+        let interactions = TerminalInteractionController::new(Some(&initial_dir));
+        let wb = Self {
             inner: Arc::new(WorkbenchInner {
                 store,
-                state_dir: RwLock::new(default_local_state_dir()),
+                state_dir: RwLock::new(initial_dir),
                 environment: RwLock::new(None),
                 session: RwLock::new(None),
                 catalog: RwLock::new(None),
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
                 managed_daemon: Mutex::new(None),
+                interactions,
             }),
+        };
+        let settings = wb.inner.interactions.settings();
+        let _ = wb.inner.store.seed_initial_workbench(|snap| {
+            snap.terminal_font_family = settings.font_family;
+            snap.terminal_font_size_px = settings.font_size_px.round().clamp(10.0, 20.0) as u16;
+            snap.terminal_option_as_alt = settings.option_as_alt;
+        });
+        wb
+    }
+
+    /// Returns the terminal interaction controller (clipboard, settings, File Peek, Secure Input).
+    #[must_use]
+    pub fn interactions(&self) -> &TerminalInteractionController {
+        &self.inner.interactions
+    }
+
+    /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
+    pub fn paste_into_pane(&self, pane: &TerminalPane) -> Result<PasteOutcome, ShellError> {
+        let outcome = self.inner.interactions.paste_into_pane(pane)?;
+        let _ = self.sync_store_snapshot();
+        Ok(outcome)
+    }
+
+    /// Handles dropped/pasted local files onto `pane` and refreshes the shell snapshot.
+    pub fn drop_files_onto_pane(
+        &self,
+        pane: &TerminalPane,
+        paths: &[PathBuf],
+    ) -> Result<DropOutcome, ShellError> {
+        let outcome = self.inner.interactions.handle_file_drop(pane, paths)?;
+        let _ = self.sync_store_snapshot();
+        Ok(outcome)
+    }
+
+    /// Activates a detected link on `pane` (opens validated `http`/`https` URL or File Peek).
+    pub fn activate_pane_link(
+        &self,
+        pane: &TerminalPane,
+        target: LinkTarget,
+    ) -> Result<LinkActivationOutcome, ShellError> {
+        let outcome = self
+            .inner
+            .interactions
+            .activate_link(pane, target, &self.inner.store)?;
+        let _ = self.sync_store_snapshot();
+        Ok(outcome)
+    }
+
+    /// Applies terminal font family and/or size across every mounted pane immediately (`NT-08`, `DP-080`).
+    pub fn set_terminal_font(
+        &self,
+        family: Option<String>,
+        size_px: Option<f32>,
+    ) -> Result<ShellSnapshot, ShellError> {
+        let font = self.inner.interactions.set_font(family, size_px);
+        if let Some(session) = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            session.set_font_all(font);
         }
+        self.sync_store_snapshot()
+    }
+
+    /// Steps terminal font size across every mounted pane (`+1` zoom in, `-1` zoom out, `0` reset).
+    pub fn step_terminal_font_size(&self, direction: i8) -> Result<ShellSnapshot, ShellError> {
+        let font = self.inner.interactions.step_font_size(direction);
+        if let Some(session) = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            session.set_font_all(font);
+        }
+        self.sync_store_snapshot()
+    }
+
+    /// Updates macOS Option-as-Alt mode across every mounted pane (`DP-102`).
+    pub fn set_terminal_option_as_alt(&self, raw_mode: &str) -> Result<ShellSnapshot, ShellError> {
+        let mode = self.inner.interactions.set_option_as_alt(raw_mode);
+        if let Some(session) = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            session.set_option_as_alt_all(mode);
+        }
+        self.sync_store_snapshot()
+    }
+
+    /// Syncs the shell snapshot (alias used by native AppKit callbacks).
+    pub fn sync_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
+        self.sync_store_snapshot()
     }
 
     /// Starts automatic background local workbench discovery when a local Host daemon socket
@@ -199,15 +315,17 @@ impl WorkbenchManager {
                 rows,
                 visible,
                 focused,
+                auto_take,
             } => {
-                self.mount_pane_async(
+                self.mount_pane_async(MountPaneArgs {
                     pane_id,
-                    terminal_id,
-                    cols.unwrap_or(80),
-                    rows.unwrap_or(24),
-                    visible.unwrap_or(true),
-                    focused.unwrap_or(true),
-                )
+                    requested_terminal: terminal_id,
+                    cols: cols.unwrap_or(80),
+                    rows: rows.unwrap_or(24),
+                    visible: visible.unwrap_or(true),
+                    focused: focused.unwrap_or(true),
+                    auto_take: auto_take.unwrap_or(true),
+                })
                 .await?;
                 self.sync_store_snapshot()
             }
@@ -242,18 +360,15 @@ impl WorkbenchManager {
                 let (key, unshifted) = keys::from_w3c_code(&code);
                 let text_ref = text.as_deref().unwrap_or("");
                 let key_mods = KeyMods::from_bits(mods.unwrap_or(0));
-                let _ = pane.send_key(
-                    &KeyInput {
-                        action: KeyAction::Press,
-                        key,
-                        mods: key_mods,
-                        consumed_mods: KeyMods::NONE,
-                        composing: false,
-                        text: text_ref,
-                        unshifted_codepoint: unshifted,
-                    },
-                    OptionAsAlt::True,
-                );
+                let _ = pane.send_key_with_pane_option(&KeyInput {
+                    action: KeyAction::Press,
+                    key,
+                    mods: key_mods,
+                    consumed_mods: KeyMods::NONE,
+                    composing: false,
+                    text: text_ref,
+                    unshifted_codepoint: unshifted,
+                });
                 self.sync_store_snapshot()
             }
             ShellIntent::ResizePane {
@@ -269,6 +384,91 @@ impl WorkbenchManager {
             }
             ShellIntent::CreateLocalTerminal { command, name } => {
                 self.create_local_terminal_async(command, name).await?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SetPaneSearchOpen { pane_id, open } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                if open {
+                    let _ = pane.open_search();
+                } else {
+                    let _ = pane
+                        .close_search()
+                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                }
+                self.sync_store_snapshot()
+            }
+            ShellIntent::UpdatePaneSearch {
+                pane_id,
+                query,
+                case_sensitive,
+            } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let _ = pane
+                    .set_search_query(&query, case_sensitive)
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::NavigatePaneSearch { pane_id, direction } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                if direction < 0 {
+                    let _ = pane.search_prev();
+                } else {
+                    let _ = pane.search_next();
+                }
+                self.sync_store_snapshot()
+            }
+            ShellIntent::ScrollPaneToBottom { pane_id } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let _ = pane.scroll_to_bottom();
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SetTerminalFont { family, size_px } => {
+                self.set_terminal_font(family, size_px.map(f32::from))
+            }
+            ShellIntent::StepTerminalFontSize { direction } => {
+                self.step_terminal_font_size(direction)
+            }
+            ShellIntent::SetTerminalOptionAsAlt { mode } => self.set_terminal_option_as_alt(&mode),
+            ShellIntent::SetSecureKeyboardEntry { enabled } => {
+                let _ = self
+                    .inner
+                    .interactions
+                    .set_secure_keyboard_entry_manual(enabled);
+                self.sync_store_snapshot()
+            }
+            ShellIntent::RedrawPane { pane_id } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let _ = pane.trigger_redraw();
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SetPaneKeyboardAccess { pane_id, mode } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let parsed = if mode.eq_ignore_ascii_case("output") {
+                    KeyboardAccessMode::Output
+                } else {
+                    KeyboardAccessMode::Input
+                };
+                pane.set_keyboard_access(parsed);
+                self.sync_store_snapshot()
+            }
+            ShellIntent::CloseFilePeek => {
+                self.inner.interactions.close_file_peek();
+                self.sync_store_snapshot()
+            }
+            ShellIntent::OpenFilePeekExternally => {
+                let _ = self.inner.interactions.open_file_peek_externally()?;
                 self.sync_store_snapshot()
             }
             other => self.inner.store.dispatch(other),
@@ -478,6 +678,7 @@ impl WorkbenchManager {
 
     /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
     pub fn shutdown(&self, runtime: &ShellRuntime) {
+        self.inner.interactions.shutdown();
         let session = self
             .inner
             .session
@@ -521,6 +722,7 @@ impl WorkbenchManager {
             }
             None => self.state_dir(),
         };
+        let _ = self.inner.interactions.bind_state_dir(&state_dir);
 
         // Shut down any previous session before replacing it.
         let prev_session = self
@@ -617,7 +819,15 @@ impl WorkbenchManager {
                         let pane_id = format!("pane-{idx}");
                         let is_primary = idx == 0;
                         let _ = self
-                            .mount_pane_async(pane_id, Some(tid), 80, 24, true, is_primary)
+                            .mount_pane_async(MountPaneArgs {
+                                pane_id,
+                                requested_terminal: Some(tid),
+                                cols: 80,
+                                rows: 24,
+                                visible: true,
+                                focused: is_primary,
+                                auto_take: true,
+                            })
                             .await;
                     }
                 }
@@ -717,15 +927,16 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    async fn mount_pane_async(
-        &self,
-        pane_id: String,
-        requested_terminal: Option<String>,
-        cols: u16,
-        rows: u16,
-        visible: bool,
-        focused: bool,
-    ) -> Result<(), ShellError> {
+    async fn mount_pane_async(&self, args: MountPaneArgs) -> Result<(), ShellError> {
+        let MountPaneArgs {
+            pane_id,
+            requested_terminal,
+            cols,
+            rows,
+            visible,
+            focused,
+            auto_take,
+        } = args;
         let env = self.require_env()?;
         let session = {
             let existing = self
@@ -754,6 +965,7 @@ impl WorkbenchManager {
             .resolve_terminal_target(&env, requested_terminal.as_deref())
             .await?;
 
+        let persisted = self.inner.interactions.settings();
         let mut config = TerminalPaneConfig::new(
             pane_id.clone(),
             TerminalAddress {
@@ -766,16 +978,18 @@ impl WorkbenchManager {
         );
         config.visible = visible;
         config.focused = focused;
-        config.auto_take = true;
+        config.auto_take = auto_take;
+        config.font = persisted.font_settings();
 
         let lane = if focused {
             TerminalStreamPriority::Interactive
         } else {
             TerminalStreamPriority::Background
         };
-        let _ = session
+        let mounted = session
             .mount_pane(config, lane)
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        mounted.set_option_as_alt(persisted.option_as_alt_mode());
         let _ = self.render_metrics(&pane_id);
         let mut order = self
             .inner
@@ -917,14 +1131,15 @@ impl WorkbenchManager {
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .len();
                     let pane_id = format!("pane-{pane_idx}");
-                    self.mount_pane_async(
+                    self.mount_pane_async(MountPaneArgs {
                         pane_id,
-                        Some(newest.terminal_id.clone()),
-                        80,
-                        24,
-                        true,
-                        true,
-                    )
+                        requested_terminal: Some(newest.terminal_id.clone()),
+                        cols: 80,
+                        rows: 24,
+                        visible: true,
+                        focused: true,
+                        auto_take: true,
+                    })
                     .await?;
                 }
                 Ok(())
@@ -969,7 +1184,14 @@ impl WorkbenchManager {
             return Err(ShellError::PaneNotFound(pane_id.to_owned()));
         }
         for pane in session.panes() {
-            pane.set_focused(pane.pane_id() == pane_id);
+            let is_target = pane.pane_id() == pane_id;
+            pane.set_focused(is_target);
+            if is_target {
+                let _ = self
+                    .inner
+                    .interactions
+                    .sync_pane_security(true, pane.is_password_input());
+            }
         }
         Ok(())
     }
@@ -1027,10 +1249,30 @@ impl WorkbenchManager {
                         visible: vm.visible,
                         focused: vm.focused,
                         control_state: vm.control_state.to_owned(),
+                        scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
+                        at_bottom: vm.at_bottom,
+                        search_open: vm.search.open,
+                        search_query: vm.search.query,
+                        search_case_sensitive: vm.search.case_sensitive,
+                        search_match_total: u32::try_from(vm.search.total_matches)
+                            .unwrap_or(u32::MAX),
+                        search_active_index: u32::try_from(vm.search.active_index_1based)
+                            .unwrap_or(u32::MAX),
+                        font_family: vm.font_family,
+                        font_size_px: vm.font_size_px,
+                        password_input: vm.password_input,
+                        keyboard_access: vm.keyboard_access.to_owned(),
+                        is_remote_machine: vm.is_remote_machine,
+                        kitty_placement_count: u32::try_from(vm.kitty_placement_count)
+                            .unwrap_or(u32::MAX),
                     });
                 }
             }
         }
+
+        let settings = self.inner.interactions.settings();
+        let secure = self.inner.interactions.secure_input_snapshot();
+        let file_peek = self.inner.interactions.file_peek();
 
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
@@ -1038,6 +1280,13 @@ impl WorkbenchManager {
                 snap.environment_id = env_snap.environment_id;
                 snap.daemon_pid = env_snap.daemon_pid;
             }
+            snap.terminal_font_family = settings.font_family;
+            snap.terminal_font_size_px = settings.font_size_px.round() as u16;
+            snap.terminal_option_as_alt = settings.option_as_alt;
+            snap.secure_keyboard_entry = secure.os_active;
+            snap.file_peek_open = file_peek.open;
+            snap.file_peek_path = file_peek.resolved_path;
+            snap.file_peek_can_open_externally = file_peek.can_open_externally;
             snap.panes = pane_summaries;
         })
     }

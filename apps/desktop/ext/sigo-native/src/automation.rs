@@ -52,6 +52,8 @@ const CAPABILITIES: &[&str] = &[
     "workbench.dispatchIntent",
     "pane.gridText",
     "pane.metrics",
+    "pane.interactions",
+    "test.clipboard",
     "daemon.hello",
     "daemon.status",
     "daemon.diagnostics",
@@ -488,7 +490,17 @@ async fn dispatch_method(
             store.request_app_quit();
             RpcResponse::ok(id, json!({ "ok": true }))
         }
-        other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
+        other => match crate::automation_terminal::dispatch(other, &params, workbench) {
+            crate::automation_terminal::DispatchResult::Handled(Ok(result)) => {
+                RpcResponse::ok(id, result)
+            }
+            crate::automation_terminal::DispatchResult::Handled(Err((code, msg))) => {
+                RpcResponse::err(id, code, msg, None)
+            }
+            crate::automation_terminal::DispatchResult::NotTerminalMethod => {
+                RpcResponse::err(id, -32601, format!("unknown method: {other}"), None)
+            }
+        },
     }
 }
 

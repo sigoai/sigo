@@ -236,20 +236,37 @@ pub struct MouseInput {
     pub track_last_cell: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CachedMouseOptions {
+    tracking: MouseTracking,
+    format: MouseFormat,
+    screen_width: u32,
+    screen_height: u32,
+    cell_width: u32,
+    cell_height: u32,
+    any_button_pressed: bool,
+    track_last_cell: bool,
+}
+
 /// Safe native `libghostty-vt` mouse encoder.
 pub struct MouseEncoder {
     raw: RawMouseEncoder,
+    last_options: Option<CachedMouseOptions>,
 }
 
 impl MouseEncoder {
     pub fn new() -> Result<Self, VtError> {
         let raw = RawMouseEncoder::new().ok_or(VtError::MouseEncoderInitFailed)?;
-        Ok(Self { raw })
+        Ok(Self {
+            raw,
+            last_options: None,
+        })
     }
 
     /// Clear motion deduplication state (last tracked cell).
     pub fn reset(&mut self) {
         self.raw.reset();
+        self.last_options = None;
     }
 
     /// Encode a mouse event into a terminal escape sequence.
@@ -261,23 +278,39 @@ impl MouseEncoder {
         let cell_h = round_cell(input.cell_height);
         let cols = u32::from(modes.cols.max(1));
         let rows = u32::from(modes.rows.max(1));
-        self.raw.set_options(&RawMouseOptions {
-            tracking: modes.tracking as i32,
-            format: modes.format as i32,
-            size: ffi::GhosttyMouseEncoderSize {
-                size: 0,
-                screen_width: cell_w.saturating_mul(cols),
-                screen_height: cell_h.saturating_mul(rows),
-                cell_width: cell_w,
-                cell_height: cell_h,
-                padding_top: 0,
-                padding_bottom: 0,
-                padding_right: 0,
-                padding_left: 0,
-            },
-            any_button_pressed: input.button.is_some() && input.action != MouseAction::Release,
+        let screen_width = cell_w.saturating_mul(cols);
+        let screen_height = cell_h.saturating_mul(rows);
+        let any_button_pressed = input.button.is_some() && input.action != MouseAction::Release;
+        let opts_key = CachedMouseOptions {
+            tracking: modes.tracking,
+            format: modes.format,
+            screen_width,
+            screen_height,
+            cell_width: cell_w,
+            cell_height: cell_h,
+            any_button_pressed,
             track_last_cell: input.track_last_cell,
-        });
+        };
+        if self.last_options != Some(opts_key) {
+            self.raw.set_options(&RawMouseOptions {
+                tracking: modes.tracking as i32,
+                format: modes.format as i32,
+                size: ffi::GhosttyMouseEncoderSize {
+                    size: 0,
+                    screen_width,
+                    screen_height,
+                    cell_width: cell_w,
+                    cell_height: cell_h,
+                    padding_top: 0,
+                    padding_bottom: 0,
+                    padding_right: 0,
+                    padding_left: 0,
+                },
+                any_button_pressed,
+                track_last_cell: input.track_last_cell,
+            });
+            self.last_options = Some(opts_key);
+        }
         self.raw.encode(&RawMouseEvent {
             action: input.action as i32,
             button: input.button.map(|b| b as i32),

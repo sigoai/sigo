@@ -9,10 +9,44 @@ use std::sync::{Arc, Mutex, Weak};
 use rustc_hash::FxHashMap;
 
 use crate::atlas::Atlas;
-use crate::font::FontStack;
+use crate::font::{FaceId, FontStack};
 use crate::gpu::{GpuRenderer, GpuShared};
 use crate::gpu_glyphs::GlyphPages;
 use crate::scene::Metrics;
+
+/// Computes canonical CSS-pixel cell metrics and DPR for a terminal font family and point/CSS size.
+pub fn measure_cell_metrics(font_family: &str, font_size_px: f32, dpr: f32) -> Metrics {
+    let dpr = if dpr.is_finite() && dpr >= 1.0 {
+        dpr
+    } else {
+        2.0
+    };
+    let size = if font_size_px.is_finite() {
+        font_size_px.clamp(8.0, 48.0)
+    } else {
+        14.0
+    };
+    let mut fonts = FontStack::new();
+    let family = if font_family.trim().is_empty() {
+        "JetBrains Mono"
+    } else {
+        font_family.trim()
+    };
+    fonts.set_families(family);
+    fonts.set_size(size * dpr);
+    let mut shaped = Vec::new();
+    let adv_px = fonts.shape_line(FaceId(0), "M", &mut shaped);
+    let (ascent_px, descent_px) = fonts.line_metrics(FaceId(0));
+    let cell_width = (adv_px / dpr).max(5.0);
+    let cell_height = ((ascent_px + descent_px) * 1.18 / dpr).ceil().max(10.0);
+    let baseline = (ascent_px / dpr).max(7.0);
+    Metrics {
+        cell_width,
+        cell_height,
+        baseline,
+        dpr,
+    }
+}
 
 fn canonical_f32_bits(value: f32) -> u32 {
     if value == 0.0 {
@@ -160,6 +194,17 @@ mod tests {
             },
         );
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn measure_cell_metrics_scales_monotonically_with_font_size() {
+        let small = measure_cell_metrics("JetBrains Mono", 10.0, 2.0);
+        let medium = measure_cell_metrics("JetBrains Mono", 14.0, 2.0);
+        let large = measure_cell_metrics("JetBrains Mono", 20.0, 2.0);
+        assert!(small.cell_width < medium.cell_width);
+        assert!(medium.cell_width < large.cell_width);
+        assert!(small.cell_height < medium.cell_height);
+        assert!(medium.cell_height < large.cell_height);
     }
 
     struct AsyncPlaceholderRasterizer {
