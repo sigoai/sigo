@@ -156,7 +156,7 @@ export function StatusDropColumn({
 }) {
   const { ref } = useDropTarget(id);
   return (
-    <section ref={ref} aria-label={name} className={className}>
+    <section ref={ref} data-board-cell={id} aria-label={name} className={className}>
       {children}
     </section>
   );

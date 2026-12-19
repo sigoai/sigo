@@ -71,6 +71,20 @@ export type TaskBoardGrouping =
   | "project"
   | "label"
   | `label-group:${string}`;
+export type TaskBoardDimension = Exclude<TaskBoardGrouping, `label-group:${string}`>;
+
+export function taskBoardDimension(grouping: TaskBoardGrouping): TaskBoardDimension {
+  switch (grouping) {
+    case "status":
+    case "priority":
+    case "owner":
+    case "project":
+    case "label":
+      return grouping;
+    default:
+      return "label";
+  }
+}
 export interface TaskBoardGroup {
   readonly dimension: TaskBoardGrouping;
   readonly value: string | null;
@@ -122,6 +136,12 @@ export const TASK_ORDERING_LABELS: Readonly<Record<TaskOrdering, string>> = {
 export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMovePlan {
   const { tasks, destination, destinationTasks, ordering, canMutate } = request;
   if (!canMutate) return { allowed: false, reason: "Guests can't edit" };
+  if (
+    destination.lane &&
+    taskBoardDimension(destination.column.dimension) ===
+      taskBoardDimension(destination.lane.dimension)
+  )
+    return { allowed: false, reason: "Columns and Swimlanes must use different properties" };
   if (!tasks.length || tasks.some((task) => task.deletedAt !== null))
     return { allowed: false, reason: "Task is no longer available" };
   const ids = new Set(tasks.map(({ id }) => id));

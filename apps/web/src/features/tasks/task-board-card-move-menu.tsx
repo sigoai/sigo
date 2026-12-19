@@ -59,6 +59,9 @@ export function TaskMoveMenuItems({
                   statuses={statuses}
                   memberNameById={memberNameById}
                 />
+                {target.laneName && (
+                  <span className="text-label text-fg-muted">{target.laneName}</span>
+                )}
                 {current && <span className="ml-auto text-label text-fg-muted">Current</span>}
               </DropdownMenuItem>
             );

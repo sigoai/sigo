@@ -1,3 +1,4 @@
+import type { TaskBoardColumn, TaskBoardLane } from "./task-board-projection.ts";
 import type { BoardPlacement } from "./task-board-selection.ts";
 
 export interface LogicalTaskCell {
@@ -11,6 +12,29 @@ export interface LogicalTaskCell {
 export interface KeyboardMovePosition {
   readonly cellId: string;
   readonly index: number;
+}
+
+export function logicalTaskCells(
+  columns: readonly TaskBoardColumn[],
+  lanes?: readonly TaskBoardLane[],
+): LogicalTaskCell[] {
+  if (!lanes)
+    return columns.map(({ id, name, tasks }, columnIndex) => ({
+      id,
+      name,
+      tasks,
+      columnIndex,
+      laneIndex: 0,
+    }));
+  const indexes = new Map(columns.map(({ id }, index) => [id, index]));
+  return lanes.flatMap(({ header, cells }, laneIndex) =>
+    cells.flatMap(({ id, name, tasks, baseColumnId }) => {
+      const columnIndex = indexes.get(baseColumnId ?? id);
+      return columnIndex === undefined
+        ? []
+        : [{ id, name: header.name + ", " + name, tasks, columnIndex, laneIndex }];
+    }),
+  );
 }
 
 export function remainingTasks(cell: LogicalTaskCell, moving: ReadonlySet<string>) {

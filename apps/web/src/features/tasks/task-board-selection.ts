@@ -66,7 +66,7 @@ export function planBoardOccurrenceMove({
     const column = columnsById.get(occurrence.columnId);
     if (!task || !column) return { allowed: false as const, reason: "Task is no longer available" };
     tasks.push(task);
-    sourceGroups.set(task.id, { column: column.group });
+    sourceGroups.set(task.id, { column: column.group, ...(column.lane && { lane: column.lane }) });
   }
   return planTaskBoardMove({
     ...request,
@@ -74,6 +74,7 @@ export function planBoardOccurrenceMove({
     sourceGroups,
     destination: {
       column: destination.group,
+      ...(destination.lane && { lane: destination.lane }),
       ...(target.beforeTaskId && { beforeTaskId: target.beforeTaskId }),
     },
     destinationTasks: destination.tasks,

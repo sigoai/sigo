@@ -10,7 +10,7 @@ import type {
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
-import type { TaskBoardColumn } from "./task-board-projection.ts";
+import type { TaskBoardColumn, TaskBoardLane } from "./task-board-projection.ts";
 import type { TaskBoardSelection } from "./task-board-selection.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { MoveTaskToEdge } from "./task-manual-order.ts";
@@ -34,6 +34,7 @@ export interface ProjectTaskKanbanProps {
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly columns?: readonly TaskBoardColumn[] | undefined;
   readonly menuColumns?: readonly TaskBoardColumn[] | undefined;
+  readonly lanes?: readonly TaskBoardLane[] | undefined;
   readonly grouping?: TaskBoardGrouping | undefined;
   readonly members?: readonly TaskBoardMember[] | undefined;
   readonly projects?: ReadonlyMap<string, WorkspaceProject> | undefined;

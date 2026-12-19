@@ -1,4 +1,10 @@
-import type { SubTaskDisplayMode, TaskLabelGroupRow, TaskOrdering } from "@sigo/tasks/contract";
+import {
+  taskBoardDimension,
+  type TaskBoardDimension,
+  type SubTaskDisplayMode,
+  type TaskLabelGroupRow,
+  type TaskOrdering,
+} from "@sigo/tasks/contract";
 import { SlidersHorizontal } from "lucide-react";
 
 import {
@@ -32,6 +38,15 @@ const ORDERING_OPTIONS = [
   { value: "created", label: "Created", description: undefined },
 ] as const;
 
+const SWIMLANE_OPTIONS = [
+  { value: null, label: "None" },
+  { value: "status", label: "Status" },
+  { value: "priority", label: "Priority" },
+  { value: "owner", label: "Owner" },
+  { value: "label", label: "Label" },
+  { value: "project", label: "Project" },
+] as const;
+
 export function TaskDisplayMenu({
   grouping,
   ordering,
@@ -39,6 +54,8 @@ export function TaskDisplayMenu({
   groups,
   showProject,
   layout,
+  swimlanes,
+  onSwimlanesChange,
   showEmptyColumns,
   onShowEmptyColumnsChange,
   showCompleted,
@@ -53,6 +70,8 @@ export function TaskDisplayMenu({
   readonly groups?: readonly TaskLabelGroupRow[] | undefined;
   readonly showProject?: boolean | undefined;
   readonly layout?: "list" | "kanban" | undefined;
+  readonly swimlanes?: TaskBoardDimension | null | undefined;
+  readonly onSwimlanesChange?: ((next: TaskBoardDimension | null) => void) | undefined;
   readonly showEmptyColumns?: boolean | undefined;
   readonly onShowEmptyColumnsChange?: ((next: boolean) => void) | undefined;
   readonly showCompleted?: boolean | undefined;
@@ -61,6 +80,7 @@ export function TaskDisplayMenu({
   readonly subTasks: SubTaskDisplayMode;
   readonly onSubTasksChange: (mode: SubTaskDisplayMode) => void;
 }) {
+  const disabledDimension = layout === "kanban" ? swimlanes : undefined;
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -77,21 +97,41 @@ export function TaskDisplayMenu({
           <>
             <DropdownMenuLabel>{layout === "kanban" ? "Columns" : "Grouping"}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={grouping}>
-              <DropdownMenuRadioItem value="status" onSelect={() => onGroupingChange("status")}>
+              <DropdownMenuRadioItem
+                value="status"
+                disabled={disabledDimension === "status"}
+                onSelect={() => onGroupingChange("status")}
+              >
                 Status
               </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="priority" onSelect={() => onGroupingChange("priority")}>
+              <DropdownMenuRadioItem
+                value="priority"
+                disabled={disabledDimension === "priority"}
+                onSelect={() => onGroupingChange("priority")}
+              >
                 Priority
               </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="owner" onSelect={() => onGroupingChange("owner")}>
+              <DropdownMenuRadioItem
+                value="owner"
+                disabled={disabledDimension === "owner"}
+                onSelect={() => onGroupingChange("owner")}
+              >
                 Owner
               </DropdownMenuRadioItem>
               {showProject && (
-                <DropdownMenuRadioItem value="project" onSelect={() => onGroupingChange("project")}>
+                <DropdownMenuRadioItem
+                  value="project"
+                  disabled={disabledDimension === "project"}
+                  onSelect={() => onGroupingChange("project")}
+                >
                   Project
                 </DropdownMenuRadioItem>
               )}
-              <DropdownMenuRadioItem value="label" onSelect={() => onGroupingChange("label")}>
+              <DropdownMenuRadioItem
+                value="label"
+                disabled={disabledDimension === "label"}
+                onSelect={() => onGroupingChange("label")}
+              >
                 Label
               </DropdownMenuRadioItem>
               {!!groups?.length && <DropdownMenuLabel>One label group</DropdownMenuLabel>}
@@ -99,6 +139,7 @@ export function TaskDisplayMenu({
                 <DropdownMenuRadioItem
                   key={group.id}
                   value={labelGroupingValue(group)}
+                  disabled={disabledDimension === "label"}
                   onSelect={() => onGroupingChange(labelGroupingValue(group))}
                 >
                   {group.name}
@@ -106,6 +147,32 @@ export function TaskDisplayMenu({
               ))}
             </DropdownMenuRadioGroup>
           </>
+        )}
+        {layout === "kanban" && grouping && onSwimlanesChange && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <span>Swimlanes</span>
+              <span className="ml-auto text-fg-subtle">
+                {SWIMLANE_OPTIONS.find(({ value }) => value === (swimlanes ?? null))?.label}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent aria-label="Swimlanes">
+                <DropdownMenuRadioGroup value={swimlanes ?? "none"}>
+                  {SWIMLANE_OPTIONS.map(({ value, label }) => (
+                    <DropdownMenuRadioItem
+                      key={label}
+                      value={value ?? "none"}
+                      disabled={value === taskBoardDimension(grouping)}
+                      onSelect={() => onSwimlanesChange(value)}
+                    >
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>
         )}
         {layout === "kanban" && showEmptyColumns !== undefined && (
           <DropdownMenuCheckboxItem

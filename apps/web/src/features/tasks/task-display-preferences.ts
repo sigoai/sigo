@@ -2,10 +2,12 @@ import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import {
   EMPTY_TASK_LABEL_FILTER,
+  taskBoardDimension,
   type SubTaskDisplayMode,
   type TaskLabelFilter,
   type TaskLabelGroupRow,
   type TaskOrdering,
+  type TaskBoardDimension,
 } from "@sigo/tasks/contract";
 import { useCallback, useMemo } from "react";
 import { z } from "zod";
@@ -29,6 +31,7 @@ const groupingSchema = z.union([
 
 const defaultGrouping = {
   grouping: "status" as const,
+  swimlanes: null as TaskBoardDimension | null,
   showCompleted: false,
   showEmptyColumns: true,
 };
@@ -43,6 +46,10 @@ const taskDisplay = createPersistedStore({
         z.string(),
         z.object({
           grouping: groupingSchema,
+          swimlanes: z
+            .enum(["status", "priority", "owner", "project", "label"])
+            .nullable()
+            .default(null),
           showCompleted: z.boolean(),
           showEmptyColumns: z.boolean().default(true),
         }),
@@ -142,13 +149,14 @@ export function useTaskGrouping(
   const key = JSON.stringify([accountId, workspaceId, projectId]);
   const value = useStore(taskDisplay, (state) => state.groupingByView[key] ?? defaultGrouping);
   function save(change: Partial<typeof value>) {
-    taskDisplay.update((current) => ({
-      ...current,
-      groupingByView: {
-        ...current.groupingByView,
-        [key]: { ...(current.groupingByView[key] ?? defaultGrouping), ...change },
-      },
-    }));
+    taskDisplay.update((current) => {
+      const next = { ...(current.groupingByView[key] ?? defaultGrouping), ...change };
+      if (next.swimlanes === taskBoardDimension(next.grouping)) next.swimlanes = null;
+      return {
+        ...current,
+        groupingByView: { ...current.groupingByView, [key]: next },
+      };
+    });
   }
   const storedGrouping = value.grouping;
   const groupId = storedGrouping.startsWith("label-group:")
@@ -161,6 +169,7 @@ export function useTaskGrouping(
   );
   return {
     grouping,
+    swimlanes: value.swimlanes === taskBoardDimension(grouping) ? null : value.swimlanes,
     labelGroup,
     groupByLabel: grouping === "label" || labelGroup !== undefined,
     availableLabelGroups,

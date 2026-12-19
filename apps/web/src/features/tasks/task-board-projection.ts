@@ -24,12 +24,21 @@ import { groupTasksByLabel } from "./task-label-grouping.ts";
 export interface TaskBoardColumn {
   readonly id: string;
   readonly group: TaskBoardGroup;
+  readonly lane?: TaskBoardGroup;
+  readonly laneName?: string;
+  readonly baseColumnId?: string;
   readonly name: string;
   readonly tasks: readonly TaskRow[];
   readonly status?: TaskStatusRow;
   readonly label?: TaskLabelRow;
   readonly project?: WorkspaceProject;
   readonly note?: string;
+}
+
+export interface TaskBoardLane {
+  readonly header: TaskBoardColumn;
+  readonly cells: readonly TaskBoardColumn[];
+  readonly menuCells: readonly TaskBoardColumn[];
 }
 
 export interface TaskBoardProjectionRequest {
@@ -56,21 +65,23 @@ export function useTaskBoardColumns({
   showCompleted,
   showEmptyColumns,
   ordering,
-}: TaskBoardProjectionRequest) {
+}: Omit<TaskBoardProjectionRequest, "grouping"> & { grouping: TaskBoardGrouping | null }) {
   return useMemo(
     () =>
-      projectTaskBoardColumns({
-        groups,
-        grouping,
-        statuses,
-        members,
-        currentAccountId,
-        projects,
-        labels,
-        showCompleted,
-        showEmptyColumns,
-        ordering,
-      }),
+      grouping === null
+        ? []
+        : projectTaskBoardColumns({
+            groups,
+            grouping,
+            statuses,
+            members,
+            currentAccountId,
+            projects,
+            labels,
+            showCompleted,
+            showEmptyColumns,
+            ordering,
+          }),
     [
       groups,
       grouping,
@@ -109,7 +120,28 @@ export function taskBoardColumnId(group: TaskBoardGroup): string {
 }
 
 export function taskBoardOccurrenceId(taskId: string, column: TaskBoardColumn): string {
-  return column.group.dimension.startsWith("label") ? JSON.stringify([column.id, taskId]) : taskId;
+  return column.group.dimension.startsWith("label") || column.lane?.dimension.startsWith("label")
+    ? JSON.stringify([column.id, taskId])
+    : taskId;
+}
+
+export function projectTaskBoardLanes(
+  columns: readonly TaskBoardColumn[],
+  lanes: readonly TaskBoardColumn[],
+  menuColumns: readonly TaskBoardColumn[],
+): TaskBoardLane[] {
+  return lanes.map((lane) => {
+    const taskIds = new Set(lane.tasks.map(({ id }) => id));
+    const cell = (column: TaskBoardColumn): TaskBoardColumn => ({
+      ...column,
+      id: JSON.stringify([column.id, lane.id]),
+      baseColumnId: column.id,
+      lane: lane.group,
+      laneName: lane.name,
+      tasks: column.tasks.filter(({ id }) => taskIds.has(id)),
+    });
+    return { header: lane, cells: columns.map(cell), menuCells: menuColumns.map(cell) };
+  });
 }
 
 export function projectTaskBoardColumns(request: TaskBoardProjectionRequest): TaskBoardColumn[] {

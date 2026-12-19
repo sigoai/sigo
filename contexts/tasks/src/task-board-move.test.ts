@@ -109,9 +109,66 @@ describe("Task board moves", () => {
     });
   });
 
+  it("rejects two dimensions that both modify the same property", () => {
+    expect(
+      planTaskBoardMove({
+        tasks: [moving],
+        destination: {
+          column: { dimension: "priority", value: "urgent" },
+          lane: { dimension: "priority", value: "high" },
+        },
+        destinationTasks: [],
+        statuses: DEFAULT_TASK_STATUSES,
+        ordering: "manual",
+        canMutate: true,
+      }),
+    ).toEqual({ allowed: false, reason: "Columns and Swimlanes must use different properties" });
+  });
+
   const bug = makeLabel("bug", "Bug");
   const copy = makeLabel("copy", "Copy");
   const existing = makeLabel("existing", "Existing");
+  it("moves to a new status and swaps only the source label lane", () => {
+    const row = { ...moving, labelIds: [bug.id, existing.id] };
+    const result = planTaskBoardMove({
+      tasks: [row],
+      sourceGroups: new Map([
+        [
+          row.id,
+          {
+            column: { dimension: "status", value: source.id },
+            lane: { dimension: "label", value: bug.id },
+          },
+        ],
+      ]),
+      destination: {
+        column: { dimension: "status", value: target.id },
+        lane: { dimension: "label", value: copy.id },
+      },
+      destinationTasks: [],
+      statuses: DEFAULT_TASK_STATUSES,
+      labels: new Map([
+        [bug.id, bug],
+        [copy.id, copy],
+        [existing.id, existing],
+      ]),
+      ordering: "manual",
+      canMutate: true,
+    });
+    expect(result).toMatchObject({
+      allowed: true,
+      positions: [
+        {
+          id: row.id,
+          statusId: target.id,
+          addLabelIds: [copy.id],
+          removeLabelIds: [bug.id],
+          manualOrderKey: expect.any(String),
+        },
+      ],
+      lines: ["Status \u2192 Planned", "Swap Bug for Copy"],
+    });
+  });
   const assigned = {
     ...moving,
     ownerId: "ada",

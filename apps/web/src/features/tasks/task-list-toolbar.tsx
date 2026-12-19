@@ -25,10 +25,10 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
+import type { useTaskGrouping } from "./task-display-preferences.ts";
 import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
 import { TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
-import { type TaskGrouping } from "./task-label-grouping.ts";
 import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
 import { TaskStatusFilterButton } from "./task-status-filter.tsx";
@@ -48,15 +48,9 @@ export interface TaskListToolbarProps {
   readonly members: readonly WorkspaceMember[];
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
-  readonly grouping: TaskGrouping;
+  readonly groupingPreferences: ReturnType<typeof useTaskGrouping>;
   readonly ordering: TaskOrdering;
   readonly onOrderingChange: (ordering: TaskOrdering) => void;
-  readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
-  readonly showCompleted?: boolean | undefined;
-  readonly showEmptyColumns?: boolean | undefined;
-  readonly onShowEmptyColumnsChange?: ((next: boolean) => void) | undefined;
-  readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
-  readonly onGroupingChange: (grouping: TaskGrouping) => void;
   readonly isProjectList: boolean;
   readonly layout: TaskLayout;
   readonly subTasks: SubTaskDisplayMode;
@@ -76,15 +70,9 @@ export function TaskListToolbar({
   members,
   openCount,
   projects,
-  grouping,
+  groupingPreferences,
   ordering,
   onOrderingChange,
-  labelGroups,
-  showCompleted,
-  showEmptyColumns,
-  onShowEmptyColumnsChange,
-  onShowCompletedChange,
-  onGroupingChange,
   isProjectList,
   layout,
   subTasks,
@@ -92,6 +80,15 @@ export function TaskListToolbar({
   onLayoutChange,
   labelFilter,
 }: TaskListToolbarProps) {
+  const {
+    grouping,
+    swimlanes,
+    groupByLabel,
+    availableLabelGroups,
+    showCompleted,
+    showEmptyColumns,
+    saveGrouping,
+  } = groupingPreferences;
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -360,14 +357,20 @@ export function TaskListToolbar({
           ordering={ordering}
           onOrderingChange={onOrderingChange}
           grouping={grouping}
+          swimlanes={swimlanes}
+          onSwimlanesChange={(next) => saveGrouping({ swimlanes: next })}
           layout={layout}
           showEmptyColumns={showEmptyColumns}
-          onShowEmptyColumnsChange={onShowEmptyColumnsChange}
-          groups={labelGroups}
+          onShowEmptyColumnsChange={(next) => saveGrouping({ showEmptyColumns: next })}
+          groups={availableLabelGroups}
           showProject={!isProjectList || layout === "kanban"}
-          showCompleted={showCompleted}
-          onShowCompletedChange={onShowCompletedChange}
-          onGroupingChange={onGroupingChange}
+          showCompleted={
+            groupByLabel || (layout === "kanban" && swimlanes === "label")
+              ? showCompleted
+              : undefined
+          }
+          onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
+          onGroupingChange={(next) => saveGrouping({ grouping: next })}
           subTasks={subTasks}
           onSubTasksChange={onSubTasksChange}
         />

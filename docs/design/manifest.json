@@ -12045,7 +12045,15 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-swimlanes.spec.ts#Kanban swimlanes move across two dimensions and undo atomically in Electron @desktop",
+      "exceptions": [
+        {
+          "state": { "state": "swimlanes" },
+          "what": "Collapsed closed statuses are shown once per expanded swimlane.",
+          "reason": "Each closed status needs its own drop target for the second grouping property."
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -12161,7 +12169,15 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-swimlanes.spec.ts#Kanban swimlanes move across two dimensions and undo atomically",
+      "exceptions": [
+        {
+          "state": { "state": "swimlanes" },
+          "what": "Collapsed closed statuses are shown once per expanded swimlane.",
+          "reason": "Each closed status needs its own drop target for the second grouping property."
+        }
+      ]
     },
     {
       "board": "DeskTaskList",

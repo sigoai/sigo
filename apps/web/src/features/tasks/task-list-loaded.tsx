@@ -86,14 +86,7 @@ export function TaskListLoaded({
     fixedProjectId,
     labels.groups,
   );
-  const {
-    grouping,
-    groupByLabel,
-    availableLabelGroups,
-    showCompleted,
-    showEmptyColumns,
-    saveGrouping,
-  } = groupingPreferences;
+  const { grouping, swimlanes, groupByLabel, showCompleted, saveGrouping } = groupingPreferences;
   const display = useTaskDisplayPreferences();
   const { ordering, setOrdering } = useTaskOrdering(currentAccountId, workspace.id);
   const { projects, projectsById, filterId } = useTaskListProjects(
@@ -154,7 +147,7 @@ export function TaskListLoaded({
   const hasFilters = hasActiveTaskFilters(displayFilters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
   const closedCount = filtered.totalCount - filtered.openCount;
-  const { columns, menuColumns, rows } = useTaskListProjection({
+  const { columns, menuColumns, lanes, rows } = useTaskListProjection({
     filtered,
     preferences: groupingPreferences,
     ordering,
@@ -259,15 +252,9 @@ export function TaskListLoaded({
         filters={displayFilters}
         onFiltersChange={changeFilters}
         projects={projects}
-        grouping={grouping}
+        groupingPreferences={groupingPreferences}
         ordering={ordering}
         onOrderingChange={setOrdering}
-        onGroupingChange={(next) => saveGrouping({ grouping: next })}
-        labelGroups={availableLabelGroups}
-        showCompleted={groupByLabel ? showCompleted : undefined}
-        showEmptyColumns={showEmptyColumns}
-        onShowEmptyColumnsChange={(next) => saveGrouping({ showEmptyColumns: next })}
-        onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
         isProjectList={isProjectList}
         layout={layout}
         subTasks={display.subTasks}
@@ -301,10 +288,11 @@ export function TaskListLoaded({
       {layout === "kanban" && filtered.totalCount > 0 ? (
         <TaskListKanban
           viewKey={JSON.stringify([effectiveScope, projectId, displayFilters])}
-          groupKey={grouping}
+          groupKey={JSON.stringify([grouping, swimlanes])}
           groups={filtered.groups}
           columns={columns}
           menuColumns={menuColumns}
+          lanes={lanes}
           grouping={grouping}
           members={members}
           projects={projectsById}

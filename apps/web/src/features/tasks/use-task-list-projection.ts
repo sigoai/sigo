@@ -1,7 +1,12 @@
 import type { TaskOrdering } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
+import { useMemo } from "react";
 
-import { useExpandedClosedTaskGroups, useTaskBoardColumns } from "./task-board-projection.ts";
+import {
+  projectTaskBoardLanes,
+  useExpandedClosedTaskGroups,
+  useTaskBoardColumns,
+} from "./task-board-projection.ts";
 import type { useTaskGrouping } from "./task-display-preferences.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useTaskLabelSections } from "./task-label-grouping.ts";
@@ -38,7 +43,8 @@ export function useTaskListProjection({
   hasFilters: boolean;
   selectedTaskId: string | null;
 }) {
-  const { grouping, labelGroup, groupByLabel, showCompleted, showEmptyColumns } = preferences;
+  const { grouping, swimlanes, labelGroup, groupByLabel, showCompleted, showEmptyColumns } =
+    preferences;
   const expandedClosed = useExpandedClosedTaskGroups(filtered.groups, closedOverrides, onlyClosed);
   const labelSections = useTaskLabelSections(
     filtered.groups,
@@ -73,6 +79,25 @@ export function useTaskListProjection({
     showEmptyColumns: true,
     ordering,
   });
+  const laneGroups = useTaskBoardColumns({
+    groups: filtered.groups,
+    grouping: layout === "kanban" ? swimlanes : null,
+    statuses: filtered.statuses,
+    members,
+    currentAccountId,
+    projects: projectsById,
+    labels,
+    showCompleted,
+    showEmptyColumns: true,
+    ordering,
+  });
+  const lanes = useMemo(
+    () =>
+      layout === "kanban" && swimlanes
+        ? projectTaskBoardLanes(columns, laneGroups, menuColumns)
+        : undefined,
+    [layout, swimlanes, columns, laneGroups, menuColumns],
+  );
   const rows = useTaskListRows({
     groups: filtered.groups,
     grouping,
@@ -86,5 +111,5 @@ export function useTaskListProjection({
     selectedTaskId,
     members,
   });
-  return { columns, menuColumns, rows };
+  return { columns, menuColumns, lanes, rows };
 }
