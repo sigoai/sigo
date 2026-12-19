@@ -12,7 +12,7 @@ use sigo_records::records::{
     UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
-    CellSize, GridSize, LeaseOwner, TakeOutcome, TerminalAction, TerminalEvent, TerminalMachine,
+    CellSize, GridSize, TerminalAction, TerminalEvent, TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
     KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
@@ -22,6 +22,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::control::{
+    PaneControlSnapshot, map_control_owner, map_take_result, project_control_snapshot,
+};
 use crate::file_drop::{
     DEFAULT_FILE_UPLOAD_CHUNK_BYTES, build_file_upload_records, shell_escape_posix_path,
 };
@@ -31,6 +34,7 @@ use crate::paste::{
     CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
     encode_text_paste,
 };
+use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::scrollback::{ScrollbackSnapshot, ScrollbackState, WheelScrollAction};
 use crate::search::{SearchController, TerminalSearchSnapshot};
@@ -158,6 +162,8 @@ impl TerminalPane {
             focused: config.focused,
             control_state: machine.state().label(),
             other_holder: None,
+            viewers: Vec::new(),
+            viewer_presence_label: None,
             synchronized_output: false,
             bell_count: 0,
             output_bytes: 0,
@@ -386,6 +392,37 @@ impl TerminalPane {
         let actions = {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::TakeRequested);
+            self.publish_view_model_locked(&core);
+            actions
+        };
+        self.dispatch_actions(actions);
+    }
+
+    /// Alias for [`Self::request_take`]: explicitly takes write control from `Observing`.
+    pub fn take_control(&self) {
+        self.request_take();
+    }
+
+    /// Returns the pure control-lease and `Observing` banner snapshot for this pane.
+    #[must_use]
+    pub fn control_snapshot(&self) -> PaneControlSnapshot {
+        let core = self.lock_core();
+        project_control_snapshot(&core.machine)
+    }
+
+    /// Returns other viewers currently observing this terminal (never includes self).
+    #[must_use]
+    pub fn viewers(&self) -> Vec<ViewerPresence> {
+        self.lock_core().machine.viewers().to_vec()
+    }
+
+    /// Releases this pane's mount and viewer presence immediately upon leaving the terminal view
+    /// (`DP-075`).
+    pub fn leave_view(&self) {
+        self.visible.store(false, Ordering::Release);
+        let actions = {
+            let mut core = self.lock_core();
+            let actions = core.machine.transition(TerminalEvent::LeaveView);
             self.publish_view_model_locked(&core);
             actions
         };
@@ -1688,26 +1725,14 @@ impl TerminalPane {
         take_id: u32,
         take: TakeResult,
         owner: ControlOwner,
+        viewers: &[ControlHolder],
     ) {
         if !matches!(owner, ControlOwner::SelfOwned) {
             self.pending_redraw_token.store(0, Ordering::Release);
         }
-        let take_outcome = match take {
-            TakeResult::None => TakeOutcome::None,
-            TakeResult::Taken => TakeOutcome::Taken,
-            TakeResult::Conflict => TakeOutcome::Conflict,
-            TakeResult::Unavailable => TakeOutcome::Unavailable,
-        };
-        let lease_owner = match owner {
-            ControlOwner::None => LeaseOwner::None,
-            ControlOwner::SelfOwned => LeaseOwner::SelfOwned,
-            ControlOwner::Other(ControlHolder::Computer) => LeaseOwner::Other {
-                holder: Some(String::from("This computer")),
-            },
-            ControlOwner::Other(ControlHolder::Device { name }) => {
-                LeaseOwner::Other { holder: name }
-            }
-        };
+        let take_outcome = map_take_result(take);
+        let lease_owner = map_control_owner(owner);
+        let mapped_viewers = map_control_holders(viewers);
         let actions = {
             let mut core = self.lock_core();
             let actions = core.machine.transition(TerminalEvent::ControlUpdate {
@@ -1715,6 +1740,9 @@ impl TerminalPane {
                 take_id,
                 take: take_outcome,
                 owner: lease_owner,
+            });
+            let _ = core.machine.transition(TerminalEvent::ViewersUpdated {
+                viewers: mapped_viewers,
             });
             self.publish_view_model_locked(&core);
             actions
@@ -1902,6 +1930,8 @@ impl TerminalPane {
             focused: self.focused.load(Ordering::Acquire),
             control_state: core.machine.state().label(),
             other_holder,
+            viewers: core.machine.viewers().to_vec(),
+            viewer_presence_label: core.machine.viewer_presence_label(),
             synchronized_output: core.synchronized_output,
             bell_count: core.bell_count,
             output_bytes: self.output_bytes.load(Ordering::Relaxed),

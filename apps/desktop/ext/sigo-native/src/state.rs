@@ -72,6 +72,12 @@ pub struct PaneSummarySnapshot {
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
     pub control_state: String,
+    /// Display name of the other holder when `Observing` (empty when none or controlled).
+    pub other_holder: String,
+    /// Display names of other viewers currently observing this terminal (`DP-075`).
+    pub viewers: Vec<String>,
+    /// Canonical observer presence label (e.g. `"iPhone is observing"`), or empty when alone.
+    pub viewer_presence_label: String,
     /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
     pub scrollback_rows_from_bottom: u64,
     /// True when the viewport is pinned to the live bottom.
@@ -337,6 +343,13 @@ pub enum ShellIntent {
     CloseFilePeek,
     /// Open the active local File Peek target externally (`DP-083`).
     OpenFilePeekExternally,
+    /// Explicitly take write control of an `Observing` pane (`SIGO-1056`).
+    TakeControl {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    /// Leave the terminal workbench view, releasing all mounts and viewer presence immediately (`DP-075`).
+    LeaveTerminalView,
     /// Reset mutable shell and test-capability state to initial defaults.
     Reset,
 }
@@ -612,7 +625,9 @@ impl ShellStore {
             | ShellIntent::RedrawPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }
             | ShellIntent::CloseFilePeek
-            | ShellIntent::OpenFilePeekExternally => {
+            | ShellIntent::OpenFilePeekExternally
+            | ShellIntent::TakeControl { .. }
+            | ShellIntent::LeaveTerminalView => {
                 return Err(ShellError::InvalidIntent(String::from(
                     "workbench intent must be dispatched through WorkbenchManager",
                 )));

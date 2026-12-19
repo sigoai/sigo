@@ -5,6 +5,7 @@
 
 use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
+use sigo_terminal_machine::ViewerPresence;
 use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
@@ -221,6 +222,8 @@ pub struct TerminalViewModel {
     pub focused: bool,
     pub control_state: &'static str,
     pub other_holder: Option<String>,
+    pub viewers: Vec<ViewerPresence>,
+    pub viewer_presence_label: Option<String>,
     pub synchronized_output: bool,
     pub bell_count: u64,
     pub output_bytes: u64,

@@ -18,6 +18,8 @@ use tokio_util::sync::CancellationToken;
 use crate::account::{AccountController, SensitiveActionRequest};
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
 use crate::daemon_supervisor::ComputerController;
+use crate::handoff::HandoffController;
+use crate::inbox::InboxController;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
@@ -25,6 +27,7 @@ use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
 use crate::workbench::WorkbenchManager;
 use sigo_environment_client::{CoreDisconnectCause, CoreHealthEvent, CorePowerEvent};
+use sigo_terminal_client::HandoffTarget;
 
 /// Protocol identifier embedded only in automation-enabled builds.
 pub const AUTOMATION_PROTOCOL: &str = "sigo.automation.v1";
@@ -93,6 +96,9 @@ const CAPABILITIES: &[&str] = &[
     "test.tray",
     "test.motion",
     "updater",
+    "inbox",
+    "handoff",
+    "presence",
     "app.quit",
 ];
 
@@ -159,9 +165,12 @@ struct AutomationDeps {
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    inbox: InboxController,
+    handoff: HandoffController,
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
+#[allow(clippy::too_many_arguments)]
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
@@ -171,6 +180,8 @@ pub fn start_from_env(
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    inbox: InboxController,
+    handoff: HandoffController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -191,6 +202,8 @@ pub fn start_from_env(
         computers,
         updater,
         computer,
+        inbox,
+        handoff,
         path.clone(),
         token,
     )?;
@@ -209,6 +222,8 @@ pub fn start_on_socket(
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    inbox: InboxController,
+    handoff: HandoffController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -248,6 +263,8 @@ pub fn start_on_socket(
         computers,
         updater,
         computer,
+        inbox,
+        handoff,
     };
     runtime.spawn_tracked(async move {
         accept_loop(listener, deps, expected_token, shutdown).await;
@@ -267,6 +284,8 @@ pub fn start_on_socket(
     _computers: ComputersManager,
     _updater: UpdaterStore,
     _computer: ComputerController,
+    _inbox: InboxController,
+    _handoff: HandoffController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -298,13 +317,13 @@ async fn accept_loop(
                         let shutdown_clone = shutdown.clone();
                         let conn_tracker_clone = conn_tracker.clone();
                         drop(conn_tracker.spawn(async move {
-                            handle_connection(
+                            Box::pin(handle_connection(
                                 stream,
                                 deps_clone,
                                 conn_tracker_clone,
                                 token_clone,
                                 shutdown_clone,
-                            )
+                            ))
                             .await;
                         }));
                     }
@@ -391,13 +410,131 @@ async fn dispatch_method(
     let computers = &deps.computers;
     let updater = &deps.updater;
     let computer = &deps.computer;
+    let inbox = &deps.inbox;
+    let handoff = &deps.handoff;
     match method {
         "automation.health" => handle_health(id, store),
-        "workbench.snapshot" => match store.snapshot() {
+        "workbench.snapshot" => {
+            if workbench.local_environment().is_some() {
+                let _ = workbench.sync_store_snapshot();
+            }
+            match store.snapshot() {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
+        "workbench.leaveTerminalView" => match workbench.leave_terminal_view() {
+            Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "pane.takeControl" => {
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            match workbench.take_control_pane(pane_id) {
+                Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "inbox.snapshot" => RpcResponse::ok(id, json!(inbox.snapshot())),
+        "inbox.refresh" => match inbox.refresh_async().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
+        "inbox.nextNeedsYou" => match inbox.next_needs_you_async().await {
+            Ok(result) => RpcResponse::ok(
+                id,
+                json!({
+                    "result": result,
+                    "inbox": inbox.snapshot(),
+                    "layout": layout.snapshot(),
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "inbox.openEntry" => {
+            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
+            let Some(terminal_id) = params.get("terminalId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: terminalId", None);
+            };
+            match inbox.open_entry_async(core_id, terminal_id).await {
+                Ok(result) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "result": result,
+                        "inbox": inbox.snapshot(),
+                        "layout": layout.snapshot(),
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "inbox.markEntry" => {
+            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
+            let Some(terminal_id) = params.get("terminalId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: terminalId", None);
+            };
+            let Some(action) = params.get("action").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: action", None);
+            };
+            match inbox.mark_entry_async(core_id, terminal_id, action).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "inbox.toggleCollapsed" => RpcResponse::ok(id, json!(inbox.toggle_collapsed())),
+        "inbox.toggleGroup" => {
+            let Some(group) = params.get("group").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: group", None);
+            };
+            RpcResponse::ok(id, json!(inbox.toggle_group(group)))
+        }
+        "handoff.state" => RpcResponse::ok(id, json!(handoff.snapshot())),
+        "handoff.reportFocus" => {
+            let at_ms = params.get("atMs").and_then(Value::as_u64);
+            let target = match (
+                params.get("coreId").and_then(Value::as_str),
+                params.get("terminalId").and_then(Value::as_str),
+            ) {
+                (Some(core_id), Some(terminal_id))
+                    if !core_id.is_empty() && !terminal_id.is_empty() =>
+                {
+                    let title = params
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or(terminal_id)
+                        .to_owned();
+                    Some(HandoffTarget {
+                        core_id: core_id.to_owned(),
+                        terminal_id: terminal_id.to_owned(),
+                        title,
+                    })
+                }
+                _ => None,
+            };
+            let state = handoff.report_focus_async(target, at_ms).await;
+            RpcResponse::ok(id, json!(state))
+        }
+        "handoff.lockScreen" => {
+            let at_ms = params.get("atMs").and_then(Value::as_u64);
+            let state = handoff.lock_screen_async(at_ms).await;
+            RpcResponse::ok(id, json!(state))
+        }
+        "handoff.unlockScreen" => {
+            let at_ms = params.get("atMs").and_then(Value::as_u64);
+            let state = handoff.unlock_screen_async(at_ms).await;
+            RpcResponse::ok(id, json!(state))
+        }
+        "handoff.reportRemoteOpened" => {
+            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
+            let terminal_id = params
+                .get("terminalId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let state = handoff.report_remote_opened(core_id, terminal_id);
+            RpcResponse::ok(id, json!(state))
+        }
         "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
         "layout.dispatchIntent" => handle_layout_dispatch_intent(id, params, layout).await,
         "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
@@ -1688,6 +1825,8 @@ mod tests {
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
         start_on_socket(
             &runtime,
             store.clone(),
@@ -1697,6 +1836,8 @@ mod tests {
             computers,
             updater,
             computer,
+            inbox,
+            handoff,
             socket.clone(),
             Some(String::from("test-secret")),
         )

@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::pane::TerminalPane;
+use crate::presence::{SessionPresenceTracker, map_control_holders};
 use crate::types::{TerminalClientError, TerminalPaneConfig};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -34,6 +35,7 @@ struct SessionInner {
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
     panes_by_name: Mutex<HashMap<String, Arc<TerminalPane>>>,
     pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
+    presence: Arc<SessionPresenceTracker>,
     next_mount_id: AtomicU32,
     tracker: TaskTracker,
     shutdown: CancellationToken,
@@ -65,6 +67,7 @@ impl TerminalSession {
     ) -> Result<Self, TerminalClientError> {
         let mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>> =
             Arc::new(Mutex::new(HashMap::new()));
+        let presence = Arc::new(SessionPresenceTracker::new());
         let tracker = TaskTracker::new();
         let shutdown = CancellationToken::new();
 
@@ -72,6 +75,7 @@ impl TerminalSession {
             Arc::from(interactive),
             "interactive",
             Arc::clone(&mounts_by_id),
+            Arc::clone(&presence),
             &tracker,
             shutdown.child_token(),
         )
@@ -83,6 +87,7 @@ impl TerminalSession {
                     Arc::from(stream),
                     "background",
                     Arc::clone(&mounts_by_id),
+                    Arc::clone(&presence),
                     &tracker,
                     shutdown.child_token(),
                 )
@@ -100,6 +105,7 @@ impl TerminalSession {
                 mounts_by_id,
                 panes_by_name: Mutex::new(HashMap::new()),
                 pane_priorities: Mutex::new(HashMap::new()),
+                presence,
                 next_mount_id: AtomicU32::new(1),
                 tracker,
                 shutdown,
@@ -135,6 +141,7 @@ impl TerminalSession {
             Arc::from(interactive),
             "interactive",
             Arc::clone(&self.inner.mounts_by_id),
+            Arc::clone(&self.inner.presence),
             &self.inner.tracker,
             self.inner.shutdown.child_token(),
         )
@@ -145,6 +152,7 @@ impl TerminalSession {
                     Arc::from(stream),
                     "background",
                     Arc::clone(&self.inner.mounts_by_id),
+                    Arc::clone(&self.inner.presence),
                     &self.inner.tracker,
                     self.inner.shutdown.child_token(),
                 )
@@ -335,8 +343,51 @@ impl TerminalSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(pane_id);
+        self.inner.presence.remove_pane(pane_id);
         pane.send_unmount();
         Ok(())
+    }
+
+    /// Releases every mounted pane on leaving the terminal view (`DP-075`), sending
+    /// `UpstreamRecord::Unmount` for each mount and clearing session viewer presence immediately.
+    pub fn release_all_mounts(&self) -> usize {
+        let panes: Vec<Arc<TerminalPane>> = {
+            let mut by_name = self
+                .inner
+                .panes_by_name
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let list: Vec<_> = by_name.drain().map(|(_, p)| p).collect();
+            self.inner
+                .mounts_by_id
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            self.inner
+                .pane_priorities
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            list
+        };
+        self.inner.presence.clear();
+        let count = panes.len();
+        for pane in panes {
+            pane.leave_view();
+        }
+        count
+    }
+
+    /// Returns the aggregated canonical observer presence label across active panes (decision 0063).
+    #[must_use]
+    pub fn active_viewers_label(&self) -> Option<String> {
+        self.inner.presence.label()
+    }
+
+    /// Returns the aggregated canonical observer presence label for a specific subset of panes.
+    #[must_use]
+    pub fn viewers_label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
+        self.inner.presence.label_for_panes(pane_ids)
     }
 
     /// Gracefully closes all streams and joins tracked reader/writer tasks.
@@ -364,6 +415,7 @@ impl TerminalSession {
         for pane in panes {
             pane.on_stream_reset();
         }
+        self.inner.presence.clear();
         {
             let lanes = self
                 .inner
@@ -386,6 +438,7 @@ async fn spawn_lane(
     stream: Arc<dyn RecordsStreamPort>,
     label: &'static str,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
+    presence: Arc<SessionPresenceTracker>,
     tracker: &TaskTracker,
     cancel: CancellationToken,
 ) -> Result<StreamLane, TerminalClientError> {
@@ -447,10 +500,11 @@ async fn spawn_lane(
                         take_id,
                         take,
                         owner,
-                        ..
+                        viewers,
                     } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_control(epoch, take_id, take, owner);
+                            presence.update_pane(pane.pane_id(), map_control_holders(&viewers));
+                            pane.on_control(epoch, take_id, take, owner, &viewers);
                         }
                     }
                     DownstreamRecord::Output { mount_id, data } => {
@@ -460,6 +514,7 @@ async fn spawn_lane(
                     }
                     DownstreamRecord::Unmounted { mount_id, reason } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            presence.remove_pane(pane.pane_id());
                             pane.on_unmounted(reason);
                         }
                     }

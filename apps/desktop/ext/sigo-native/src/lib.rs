@@ -17,6 +17,8 @@ mod automation_terminal;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
+pub mod handoff;
+pub mod inbox;
 pub mod keychain;
 pub mod layout;
 pub mod login_item;
@@ -40,6 +42,11 @@ pub use crate::computers::{
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
+pub use crate::handoff::{HandoffController, HandoffStateVm};
+pub use crate::inbox::{
+    InboxController, InboxEntryVm, InboxFallbackVm, InboxGroupVm, InboxJumpResultVm,
+    InboxSnapshotVm,
+};
 pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
@@ -68,6 +75,8 @@ struct CompositionRoot {
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    inbox: InboxController,
+    handoff: HandoffController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -76,6 +85,7 @@ static LAYOUT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static INBOX_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
@@ -92,6 +102,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         computer.start(&runtime);
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        inbox.start_auto_attach(&runtime);
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_auto_watch(&runtime);
         #[cfg(feature = "automation")]
         if let Err(err) = automation::start_from_env(
             &runtime,
@@ -102,6 +116,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
             updater.clone(),
             computer.clone(),
+            inbox.clone(),
+            handoff.clone(),
         ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
@@ -114,6 +130,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers,
             updater,
             computer,
+            inbox,
+            handoff,
         })
     });
     match entry {
@@ -161,6 +179,22 @@ fn ensure_computer_signal_bridge(computer: &ComputerController) {
         while snapshots.changed().await.is_ok() {
             let next = snapshots.borrow_and_update().clone();
             global::<ComputerSnapshot>().set(next);
+        }
+    }));
+}
+
+/// Ensures the NSH engine-thread bridge forwards Inbox snapshot changes on an independent signal
+/// so Inbox & agent attention updates never re-render terminal panes (SIGO-1056).
+fn ensure_inbox_signal_bridge(inbox: &InboxController) {
+    if INBOX_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<InboxSnapshotVm>().set(inbox.snapshot());
+    let mut snapshots = inbox.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<InboxSnapshotVm>().set(next);
         }
     }));
 }
@@ -258,6 +292,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
     registry.module::<SigoComputer>();
+    registry.module::<SigoInbox>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -708,6 +743,100 @@ impl SigoComputer {
             let _ = computer.select_core(&socket).await;
         });
         Ok(active.computer.snapshot())
+    }
+}
+
+/// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.
+///
+/// Uses an isolated reactive signal (`InboxSnapshotVm`) so Inbox & attention updates never
+/// re-render terminal panes (ADR-0087, SIGO-1056).
+#[module]
+pub struct SigoInbox;
+
+#[module]
+impl SigoInbox {
+    /// Returns a read-only reactive signal of the Inbox view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<InboxSnapshotVm> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_inbox_signal_bridge(&active.inbox);
+        }
+        global::<InboxSnapshotVm>()
+    }
+
+    /// Triggers an asynchronous Inbox snapshot refresh from the local Host daemon.
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        let inbox = active.inbox.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = inbox.refresh_async().await;
+        });
+        Ok(active.inbox.snapshot())
+    }
+
+    /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
+    pub fn next_needs_you(_cx: &mut ModuleCx) -> Result<InboxJumpResultVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        ensure_layout_signal_bridge(&active.layout);
+        active.inbox.next_needs_you(&active.runtime)
+    }
+
+    /// Jumps to and focuses an Inbox entry's pane (or opens Terminal Peek if unplaced) and marks read.
+    pub fn open_entry(
+        core_id: String,
+        terminal_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<InboxJumpResultVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        ensure_layout_signal_bridge(&active.layout);
+        active
+            .inbox
+            .open_entry(&active.runtime, &core_id, &terminal_id)
+    }
+
+    /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    pub fn mark_entry(
+        core_id: String,
+        terminal_id: String,
+        action: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        let inbox = active.inbox.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = inbox
+                .mark_entry_async(&core_id, &terminal_id, &action)
+                .await;
+        });
+        Ok(active.inbox.snapshot())
+    }
+
+    /// Toggles the top-level Inbox section collapse state (revealing the `Needs you` badge).
+    pub fn toggle_collapsed(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        let updated = active.inbox.toggle_collapsed();
+        global::<InboxSnapshotVm>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Toggles collapse state for one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
+    pub fn toggle_group(group: String, _cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        ensure_inbox_signal_bridge(&active.inbox);
+        let updated = active.inbox.toggle_group(&group);
+        global::<InboxSnapshotVm>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Returns the current Desktop handoff controller snapshot (`DP-051`).
+    pub fn handoff_state(_cx: &mut ModuleCx) -> Result<HandoffStateVm, ShellError> {
+        let active = root()?;
+        Ok(active.handoff.snapshot())
     }
 }
 

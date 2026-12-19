@@ -4,11 +4,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod control;
 pub mod file_drop;
 pub mod links;
 pub mod mouse;
 mod pane;
 pub mod paste;
+pub mod presence;
 pub mod resume;
 pub mod scrollback;
 pub mod search;
@@ -16,6 +18,7 @@ pub mod selection;
 mod session;
 mod types;
 
+pub use control::PaneControlSnapshot;
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
 };
@@ -23,6 +26,7 @@ pub use links::{DetectedLink, LinkTarget, is_allowed_external_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::TerminalPane;
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
+pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};
 pub use scrollback::{ScrollbackSnapshot, ScrollbarGeometry, WheelScrollAction};
 pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
@@ -31,6 +35,10 @@ pub use session::TerminalSession;
 pub use sigo_environment_client::TerminalStreamPriority;
 pub use sigo_records::records::{
     FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
+};
+pub use sigo_terminal_machine::{
+    HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent, HandoffMachine,
+    HandoffPhase, HandoffTarget, ObservingBanner, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

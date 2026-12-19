@@ -22,7 +22,10 @@ use sigo_protocol::environment::v1::{
     StreamEnvironmentResponse,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
-use sigo_protocol::terminals::v1::{GetInboxRequest, InboxServiceClient};
+use sigo_protocol::notifications::v1::NotificationsServiceClient;
+use sigo_protocol::terminals::v1::{
+    GetInboxRequest, InboxServiceClient, StreamInboxRequest, StreamInboxResponse,
+};
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -30,6 +33,12 @@ use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamEvent,
     EnvironmentStreamPort, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
+};
+use crate::inbox_handoff::{
+    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
+    InboxStreamEvent, InboxStreamPort, build_mark_inbox_request,
+    build_report_handoff_focus_request, build_report_handoff_presence_request,
+    map_get_inbox_response, map_stream_inbox_response, to_proto_inbox_cursor,
 };
 use crate::proto_edge::{
     build_create_terminal_request, build_rename_space_request, map_account_link_status,
@@ -571,6 +580,97 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn get_inbox_snapshot(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<InboxSnapshotInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = InboxServiceClient::new(rpc)
+                .get_inbox(&GetInboxRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_get_inbox_response(resp))
+        })
+    }
+
+    fn stream_inbox(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = StreamInboxRequest {
+            enable_resume: resume_cursor.is_some(),
+            resume_cursor: to_proto_inbox_cursor(resume_cursor),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let stream = InboxServiceClient::new(rpc)
+                .stream_inbox(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(Box::new(LocalInboxStream {
+                stream: Some(stream),
+            }) as Box<dyn InboxStreamPort>)
+        })
+    }
+
+    fn mark_inbox(
+        &self,
+        action: InboxMarkActionKind,
+        target: InboxMarkTarget,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_mark_inbox_request(action, target);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = InboxServiceClient::new(rpc)
+                .mark_inbox(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.marked)
+        })
+    }
+
+    fn report_handoff_focus(
+        &self,
+        target: Option<HandoffFocusTarget>,
+        since_ms: u64,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_report_handoff_focus_request(target, since_ms);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = NotificationsServiceClient::new(rpc)
+                .report_handoff_focus(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.reported)
+        })
+    }
+
+    fn report_handoff_presence(
+        &self,
+        away: bool,
+        at_ms: u64,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_report_handoff_presence_request(away, at_ms);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = NotificationsServiceClient::new(rpc)
+                .report_handoff_presence(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.reported)
+        })
+    }
+
     fn close(&self) {
         let client = self
             .client
@@ -656,5 +756,36 @@ impl EnvironmentStreamPort for LocalEnvironmentStream {
         if let Ok(mut guard) = self.stream.try_lock() {
             let _ = guard.take();
         }
+    }
+}
+
+struct LocalInboxStream {
+    stream: Option<ServerResponseStream<StreamInboxResponse>>,
+}
+
+impl InboxStreamPort for LocalInboxStream {
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<InboxStreamEvent>, EnvironmentClientError>> {
+        Box::pin(async move {
+            let Some(stream) = self.stream.as_mut() else {
+                return Ok(None);
+            };
+            loop {
+                match stream.recv().await {
+                    Ok(Some(resp)) => {
+                        if let Some(event) = map_stream_inbox_response(resp) {
+                            return Ok(Some(event));
+                        }
+                    }
+                    Ok(None) => return Ok(None),
+                    Err(err) => return Err(map_rpc_error(err)),
+                }
+            }
+        })
+    }
+
+    fn close(&mut self) {
+        let _ = self.stream.take();
     }
 }

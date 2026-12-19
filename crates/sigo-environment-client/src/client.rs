@@ -16,6 +16,10 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
+use crate::inbox_handoff::{
+    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
+    InboxStreamPort,
+};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
@@ -236,6 +240,81 @@ impl EnvironmentClient {
     pub async fn get_inbox(&self) -> Result<EnvironmentInbox, EnvironmentClientError> {
         self.call_idempotent(|conn, options| {
             Box::pin(async move { conn.get_inbox(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `InboxService/GetInbox` returning the full snapshot (marks, parent refs, fallback, handoff).
+    pub async fn get_inbox_snapshot(&self) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.get_inbox_snapshot(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Opens an `InboxService/StreamInbox` server stream (retries once after silent reconnect).
+    pub async fn stream_inbox(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+    ) -> Result<Box<dyn InboxStreamPort>, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let timeout = self.inner.options.rpc_timeout;
+        match conn.stream_inbox(resume_cursor.clone(), timeout).await {
+            Ok(stream) => Ok(stream),
+            Err(err) => {
+                if let Some(reason) = err.as_disconnect_reason() {
+                    self.record_transport_lost(reason).await;
+                    if self.attempt_connect_once().await.is_ok()
+                        && let Some(fresh) = self.current_connection().await
+                    {
+                        return fresh.stream_inbox(resume_cursor, timeout).await;
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Executes `InboxService/MarkInbox` (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    pub async fn mark_inbox(
+        &self,
+        action: InboxMarkActionKind,
+        target: InboxMarkTarget,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call_idempotent(move |conn, options| {
+            let target = target.clone();
+            Box::pin(async move { conn.mark_inbox(action, target, options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
+    pub async fn report_handoff_focus(
+        &self,
+        target: Option<HandoffFocusTarget>,
+        since_ms: u64,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call_idempotent(move |conn, options| {
+            let target = target.clone();
+            Box::pin(async move {
+                conn.report_handoff_focus(target, since_ms, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `NotificationsService/ReportHandoffPresence` (Local owner only, `DP-051`).
+    pub async fn report_handoff_presence(
+        &self,
+        away: bool,
+        at_ms: u64,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call_idempotent(move |conn, options| {
+            Box::pin(async move {
+                conn.report_handoff_presence(away, at_ms, options.rpc_timeout)
+                    .await
+            })
         })
         .await
     }

@@ -11,6 +11,7 @@
 mod client;
 pub mod core_mgmt;
 pub mod daemon_host;
+pub mod inbox_handoff;
 mod proto_edge;
 pub mod reconnect;
 pub mod transport;
@@ -27,6 +28,11 @@ pub use core_mgmt::{
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
+};
+pub use inbox_handoff::{
+    HandoffFocusTarget, InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo,
+    InboxHandoffInfo, InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxSnapshotInfo,
+    InboxStreamEvent, InboxStreamPort,
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
