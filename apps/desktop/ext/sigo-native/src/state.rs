@@ -384,6 +384,12 @@ pub struct PaneMetricsSnapshot {
     pub render_count: u64,
     pub render_thread_alive: bool,
     pub last_present_us: u32,
+    /// Number of times `sigo.pane` mounted/attached for this `pane_id` (SIGO-1117 zero-rebuild).
+    #[serde(default)]
+    pub mount_count: u64,
+    /// Number of times a dedicated render thread spawned for this `pane_id` (SIGO-1117 zero-rebuild).
+    #[serde(default)]
+    pub render_thread_spawn_count: u64,
     pub output_bytes: u64,
     pub input_bytes: u64,
 }

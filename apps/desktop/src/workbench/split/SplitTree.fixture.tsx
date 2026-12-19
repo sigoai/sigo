@@ -1,0 +1,183 @@
+import { mount, signal, Text, View } from "nsh";
+import type {
+  LayoutShellSnapshot,
+  PaneChromeVm,
+  StageDividerRectVm,
+  StagePaneRectVm,
+} from "sigo-native";
+
+import { SplitTree } from "./SplitTree.tsx";
+
+function makePane(id: string, visible: boolean, zoomed: boolean, solo: boolean): PaneChromeVm {
+  return {
+    paneId: id,
+    terminalId: `term-${id}`,
+    title: `Pane ${id}`,
+    agentState: "Idle",
+    controlState: "Controlled",
+    cols: 80,
+    rows: 24,
+    visible,
+    focused: id === "p1",
+    zoomed,
+    solo,
+    exited: false,
+    fitLocked: false,
+  };
+}
+
+function makeLayout(
+  panes: readonly PaneChromeVm[],
+  stagePanes: readonly StagePaneRectVm[],
+  stageDividers: readonly StageDividerRectVm[],
+  zoomedPaneId = "",
+): LayoutShellSnapshot {
+  return {
+    connected: true,
+    coreId: "core-fixture",
+    version: 1,
+    revision: 1,
+    windowTitle: "Sigo",
+    theme: "dark",
+    fullScreen: false,
+    sidebarCollapsed: false,
+    sidebarToggleX: 84,
+    searchIconX: 12,
+    sidebarToggleAlignedWithSearch: false,
+    activeSpaceId: "sp-1",
+    activeTabId: "tb-1",
+    focusedPaneId: "p1",
+    zoomedPaneId,
+    spaces: [{ id: "sp-1", name: "Main", folder: "/tmp", tabCount: 1, active: true }],
+    tabs: [{ id: "tb-1", name: "Tab 1", paneCount: panes.length, available: true, active: true }],
+    panes: [...panes],
+    activeTreeJson: "",
+    stagePanes: [...stagePanes],
+    stageDividers: [...stageDividers],
+    stageGap: 6,
+    peek: {
+      open: false,
+      paneId: "",
+      terminalId: "",
+      title: "",
+      parentTerminalId: "",
+      parentTitle: "",
+      agentState: "Idle",
+      controlMode: "Observing",
+      fitMode: "fitted",
+      boardState: "observing",
+      loading: false,
+      exited: false,
+      exitCode: 0,
+      hasExitCode: false,
+      cols: 80,
+      rows: 24,
+      menuOpen: false,
+      depth: 0,
+      helpers: [],
+    },
+    undoToast: { visible: false, variant: "info", text: "", detail: "", canUndo: false },
+    worktreePicker: {
+      open: false,
+      loading: false,
+      query: "",
+      error: "",
+      sourceCommonDir: "",
+      sourceCheckout: "",
+      entries: [],
+    },
+    closedHistoryLen: 0,
+    editWriteCount: 0,
+    liveResizePresentCount: 0,
+    lastCopiedTerminalId: "",
+  };
+}
+
+const SINGLE_PANE = makeLayout(
+  [makePane("p1", true, false, true)],
+  [{ paneId: "p1", x: 0, y: 0, width: 360, height: 300, visible: true, zoomed: false }],
+  [],
+);
+
+const SPLIT_PANES = makeLayout(
+  [makePane("p1", true, false, false), makePane("p2", true, false, false)],
+  [
+    { paneId: "p1", x: 0, y: 0, width: 177, height: 300, visible: true, zoomed: false },
+    { paneId: "p2", x: 183, y: 0, width: 177, height: 300, visible: true, zoomed: false },
+  ],
+  [
+    {
+      splitId: "row-1",
+      axis: "row",
+      dividerIndex: 0,
+      x: 177,
+      y: 0,
+      width: 6,
+      height: 300,
+      containerExtent: 354,
+    },
+  ],
+);
+
+const ZOOMED_P1 = makeLayout(
+  [makePane("p1", true, true, false), makePane("p2", false, false, false)],
+  [
+    { paneId: "p1", x: 0, y: 0, width: 360, height: 300, visible: true, zoomed: true },
+    { paneId: "p2", x: 183, y: 0, width: 177, height: 300, visible: false, zoomed: false },
+  ],
+  [],
+  "p1",
+);
+
+const RESIZED_SPLIT = makeLayout(
+  [makePane("p1", true, false, false), makePane("p2", true, false, false)],
+  [
+    { paneId: "p1", x: 0, y: 0, width: 220, height: 300, visible: true, zoomed: false },
+    { paneId: "p2", x: 226, y: 0, width: 134, height: 300, visible: true, zoomed: false },
+  ],
+  [
+    {
+      splitId: "row-1",
+      axis: "row",
+      dividerIndex: 0,
+      x: 220,
+      y: 0,
+      width: 6,
+      height: 300,
+      containerExtent: 354,
+    },
+  ],
+);
+
+function SplitTreeFixture() {
+  const layout = signal<LayoutShellSnapshot>(SINGLE_PANE);
+  const stageHidden = signal(false);
+
+  return (
+    <View testID="split-tree-fixture" class="flex-1 gap-2 p-2">
+      <View class="flex-row gap-2">
+        <View testID="btn-split" role="button" onPress={() => layout.set(SPLIT_PANES)}>
+          <Text>Split</Text>
+        </View>
+        <View testID="btn-zoom" role="button" onPress={() => layout.set(ZOOMED_P1)}>
+          <Text>Zoom</Text>
+        </View>
+        <View testID="btn-unzoom" role="button" onPress={() => layout.set(SPLIT_PANES)}>
+          <Text>Unzoom</Text>
+        </View>
+        <View testID="btn-close-sibling" role="button" onPress={() => layout.set(SINGLE_PANE)}>
+          <Text>Close Sibling</Text>
+        </View>
+        <View testID="btn-toggle-web" role="button" onPress={() => stageHidden.set(!stageHidden())}>
+          <Text>Toggle Web</Text>
+        </View>
+        <View testID="btn-divider-release" role="button" onPress={() => layout.set(RESIZED_SPLIT)}>
+          <Text>Divider Release</Text>
+        </View>
+      </View>
+      <SplitTree layout={layout} stageHidden={stageHidden} />
+    </View>
+  );
+}
+
+mount(() => <SplitTreeFixture />);

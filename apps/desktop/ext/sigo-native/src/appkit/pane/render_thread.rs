@@ -331,6 +331,7 @@ fn render_loop(
     layer: LayerHandle,
     rt_handle: tokio::runtime::Handle,
 ) {
+    metrics_sink.record_thread_spawn();
     metrics_sink.set_thread_alive(true);
     let _alive = AliveGuard(Arc::clone(&metrics_sink));
 

@@ -214,6 +214,10 @@ pub(crate) fn handle_mouse_moved(
     event: &NSEvent,
     cell: CellMetricsCss,
 ) {
+    // Suppress adjacent pane hover while a native `sigo.divider` drag is active (SIGO-1117).
+    if crate::appkit::divider::is_drag_active() {
+        return;
+    }
     let mods = mods_from_flags(event.modifierFlags());
     let (x, y, col, row) = event_cell(view, event, cell);
 

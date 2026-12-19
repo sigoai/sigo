@@ -178,16 +178,43 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     expect(renamed.panes.find((p) => p.paneId === "p-left")?.title).toBe("API Review");
     expect((await session.client.snapshot()).windowTitle).toBe("Sigo");
 
+    // SIGO-1117: Record initial sigo.pane mount and render-thread spawn counts for p-left.
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("p-left")).renderThreadSpawnCount ?? 0, {
+        timeout: 15_000,
+      })
+      .toBe(1);
+    const leftBeforeZoom = await session.client.paneMetrics("p-left");
+    expect(leftBeforeZoom.mountCount).toBe(1);
+    expect(leftBeforeZoom.renderThreadSpawnCount).toBe(1);
+
     // DP-076: Pane zoom toggle hides sibling visually while preserving split tree & running process.
     const zoomed = await session.client.layoutDispatchIntent({ type: "toggleZoomPane" });
     expect(zoomed.zoomedPaneId).toBe("p-left");
     expect(zoomed.panes.find((p) => p.paneId === "p-left")?.visible).toBe(true);
     expect(zoomed.panes.find((p) => p.paneId === "p-right")?.visible).toBe(false);
+    expect(zoomed.stagePanes?.length).toBe(2);
+    expect(zoomed.stageDividers?.length).toBe(0);
     expect((await core.probe()).pid).toBe(initialProbePid);
 
     const unzoomed = await session.client.layoutDispatchIntent({ type: "toggleZoomPane" });
     expect(unzoomed.zoomedPaneId).toBe("");
     expect(unzoomed.panes.find((p) => p.paneId === "p-right")?.visible).toBe(true);
+    expect(unzoomed.stageDividers?.length).toBe(1);
+
+    // SIGO-1117: Zero sigo.pane / render-thread rebuild across Zoom & restore.
+    const leftAfterZoom = await session.client.paneMetrics("p-left");
+    expect(leftAfterZoom.mountCount).toBe(1);
+    expect(leftAfterZoom.renderThreadSpawnCount).toBe(1);
+
+    // SIGO-1117: Zero sigo.pane / render-thread rebuild across Web tab switch & return.
+    await session.client.webviewOpenTab({ route: "/workspaces", title: "Workspaces" });
+    await new Promise((r) => setTimeout(r, 150));
+    await session.client.webviewHide();
+    await new Promise((r) => setTimeout(r, 150));
+    const leftAfterWeb = await session.client.paneMetrics("p-left");
+    expect(leftAfterWeb.mountCount).toBe(1);
+    expect(leftAfterWeb.renderThreadSpawnCount).toBe(1);
 
     // DP-077: Tab navigation skips unavailable tab (`tb-empty`) and restores keyboard focus to active pane.
     const stepped = await session.client.layoutDispatchIntent({ type: "stepTab", delta: 1 });
@@ -208,8 +235,16 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     const back = await session.client.layoutDispatchIntent({ type: "stepTab", delta: -1 });
     expect(back.activeTabId).toBe("tb-split");
     expect(back.focusedPaneId).toBe("p-left");
+    // Wait for tab switch back to tb-split to finish mounting p-left before measuring split stability.
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("p-left")).renderThreadAlive, {
+        timeout: 10_000,
+      })
+      .toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
 
-    // DP-061: Splitting left and up works against real daemon.
+    // DP-061: Splitting left and up works against real daemon without rebuilding p-left.
+    const leftBeforeSplit = await session.client.paneMetrics("p-left");
     const splitLeft = await session.client.layoutDispatchIntent({
       type: "createSplit",
       direction: "left",
@@ -217,6 +252,10 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       name: "SplitLeft",
     });
     expect(splitLeft.panes.length).toBe(3);
+    const splitLeftPaneId = splitLeft.panes.find(
+      (p) => p.paneId !== "p-left" && p.paneId !== "p-right",
+    )?.paneId;
+    expect(splitLeftPaneId).toBeDefined();
 
     const splitUp = await session.client.layoutDispatchIntent({
       type: "createSplit",
@@ -225,6 +264,23 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       name: "SplitUp",
     });
     expect(splitUp.panes.length).toBe(4);
+    await new Promise((r) => setTimeout(r, 150));
+    const leftAfterSplit = await session.client.paneMetrics("p-left");
+    expect(leftAfterSplit.mountCount).toBe(leftBeforeSplit.mountCount);
+    expect(leftAfterSplit.renderThreadSpawnCount).toBe(leftBeforeSplit.renderThreadSpawnCount);
+
+    // SIGO-1117: Closing a sibling pane keeps p-left mounted with zero rebuild.
+    await session.client.layoutDispatchIntent({
+      type: "closePane",
+      paneId: splitLeftPaneId,
+      disposition: "keep",
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    const leftAfterCloseSibling = await session.client.paneMetrics("p-left");
+    expect(leftAfterCloseSibling.mountCount).toBe(leftBeforeSplit.mountCount);
+    expect(leftAfterCloseSibling.renderThreadSpawnCount).toBe(
+      leftBeforeSplit.renderThreadSpawnCount,
+    );
 
     // DP-063: Create menu starts an agent terminal preset through local Host daemon.
     const tabCountBefore = splitUp.tabs.length;

@@ -146,6 +146,7 @@ impl PaneComponent {
             return;
         };
         let metrics = workbench.render_metrics(&pane_id);
+        metrics.record_mount();
         self.input_view.set_pane(Some(Arc::clone(&pane)));
         self.ime_view.set_pane(Some(Arc::clone(&pane)));
         #[cfg(feature = "automation")]

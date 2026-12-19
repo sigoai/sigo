@@ -15,8 +15,8 @@ use sigo_environment_client::{WorktreeCatalogKindInfo, WorktreeSourceInfo};
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
-    PeekStackFrame, SplitAxis, SplitChildSize, SplitDirection, SplitNode, TerminalLaunch,
-    ThemeMode,
+    PeekStackFrame, SolvedLayoutGeometry, SplitChildSize, SplitDirection, SplitNode, StageSize,
+    TerminalLaunch, ThemeMode, presize_grid_from_rect, solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -185,8 +185,35 @@ pub struct UndoToastVm {
     pub can_undo: bool,
 }
 
+/// Solved flat-stage rectangle for one leaf pane (`sigo-layout-machine`, SIGO-1117).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct StagePaneRectVm {
+    pub pane_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub visible: bool,
+    pub zoomed: bool,
+}
+
+/// Solved flat-stage rectangle for one split divider handle (`sigo-layout-machine`, SIGO-1117).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct StageDividerRectVm {
+    pub split_id: String,
+    pub axis: String,
+    pub divider_index: u32,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub container_extent: f64,
+}
+
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
@@ -211,6 +238,15 @@ pub struct LayoutShellSnapshot {
     pub panes: Vec<PaneChromeVm>,
     /// Compact JSON representation of the active Tab's recursive split tree (including live divider weights).
     pub active_tree_json: String,
+    /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
+    #[serde(default)]
+    pub stage_panes: Vec<StagePaneRectVm>,
+    /// Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`).
+    #[serde(default)]
+    pub stage_dividers: Vec<StageDividerRectVm>,
+    /// Inter-pane gap in points (`6.0` for `<= 4` panes, `4.0` for `> 4` panes).
+    #[serde(default)]
+    pub stage_gap: f64,
     pub peek: PeekSnapshotVm,
     pub undo_toast: UndoToastVm,
     pub worktree_picker: WorktreePickerVm,
@@ -242,6 +278,9 @@ impl Default for LayoutShellSnapshot {
             tabs: Vec::new(),
             panes: Vec::new(),
             active_tree_json: String::new(),
+            stage_panes: Vec::new(),
+            stage_dividers: Vec::new(),
+            stage_gap: 6.0,
             peek: PeekSnapshotVm::default(),
             undo_toast: UndoToastVm::default(),
             worktree_picker: WorktreePickerVm::default(),
@@ -357,6 +396,16 @@ pub enum LayoutShellIntent {
         #[serde(rename = "targetPaneId")]
         target_pane_id: String,
         zone: MovePaneZone,
+    },
+    /// Updates the measured flat pane stage dimensions in points (`SIGO-1117`).
+    SetStageSize {
+        width: f64,
+        height: f64,
+    },
+    /// Resets all children of `split_id` to equal weight (`1.0`, double-click divider).
+    EqualizeSplit {
+        #[serde(rename = "splitId")]
+        split_id: String,
     },
     ResizeSplit {
         #[serde(rename = "spaceId")]
@@ -506,6 +555,8 @@ struct LayoutControllerInner {
     preferred_theme: RwLock<ThemeMode>,
     /// Active Worktree picker dialog state (`DP-078`).
     worktree_picker: Mutex<WorktreePickerState>,
+    /// Latest measured flat pane stage dimensions in points (`SIGO-1117`).
+    stage_size: RwLock<StageSize>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -578,6 +629,7 @@ impl LayoutController {
                 agent_states: RwLock::new(BTreeMap::new()),
                 preferred_theme: RwLock::new(ThemeMode::Dark),
                 worktree_picker: Mutex::new(WorktreePickerState::default()),
+                stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
             }),
         }
     }
@@ -615,7 +667,9 @@ impl LayoutController {
     /// Returns the latest acyclic layout snapshot.
     #[must_use]
     pub fn snapshot(&self) -> LayoutShellSnapshot {
-        self.inner.snapshot_tx.borrow().clone()
+        let mut snap = self.inner.snapshot_tx.borrow().clone();
+        snap.live_resize_present_count = self.inner.live_resize_presents.load(Ordering::Acquire);
+        snap
     }
 
     /// Subscribes to layout snapshot updates.
@@ -634,17 +688,13 @@ impl LayoutController {
             .clone()
     }
 
-    /// Records a synchronized `CATransaction` live-resize presentation (`DP-052`, Gate 8).
+    /// Records a synchronized `CATransaction` live-resize presentation (`DP-052`, Gate 8) without
+    /// publishing a snapshot to QuickJS (0 JS commits during live resize / divider drag).
     pub fn record_live_resize_present(&self) -> u64 {
-        let count = self
-            .inner
+        self.inner
             .live_resize_presents
             .fetch_add(1, Ordering::AcqRel)
-            + 1;
-        if let Some(client) = self.current_client() {
-            self.publish_from_view(&client.snapshot());
-        }
-        count
+            + 1
     }
 
     /// Updates macOS native full-screen alignment state from `NSWindow` notifications (`DP-050`).
@@ -655,38 +705,114 @@ impl LayoutController {
         }
     }
 
-    /// Called directly from native AppKit `sigo.divider` on `mouseDown:` (zero JS).
-    pub fn handle_native_divider_drag_start(&self, split_id: &str, divider_index: usize) -> bool {
-        let Some(client) = self.current_client() else {
+    fn current_stage_size(&self) -> StageSize {
+        *self
+            .inner
+            .stage_size
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn set_stage_size_internal(&self, width: f64, height: f64) -> bool {
+        let next = StageSize::new(width, height);
+        if !next.is_valid() {
             return false;
+        }
+        let mut guard = self
+            .inner
+            .stage_size
+            .write()
+            .unwrap_or_else(|p| p.into_inner());
+        if (guard.width - next.width).abs() < 0.5 && (guard.height - next.height).abs() < 0.5 {
+            return false;
+        }
+        *guard = next;
+        true
+    }
+
+    fn solve_active_geometry(&self, view: &LayoutSceneView) -> SolvedLayoutGeometry {
+        let active_tab = view
+            .active_space_id
+            .as_deref()
+            .and_then(|id| view.model.space(id))
+            .and_then(|space| {
+                view.active_tab_id
+                    .as_deref()
+                    .and_then(|tid| space.tabs.iter().find(|t| t.id == tid))
+            });
+        let Some(tab) = active_tab else {
+            return SolvedLayoutGeometry::default();
         };
-        let writer_mode = self.infer_writer_mode(&client.snapshot());
+        let preview_override: Option<(&str, &[(String, f64)])> = view
+            .divider_drag
+            .as_ref()
+            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
+        solve_layout_geometry_with_overrides(
+            &tab.root,
+            self.current_stage_size(),
+            view.zoomed_pane_id.as_deref(),
+            preview_override,
+        )
+    }
+
+    /// Called directly from native AppKit `sigo.divider` on `mouseDown:` (0 JS commits).
+    ///
+    /// Returns the parent split container's usable extent along the divider axis when drag starts.
+    pub fn handle_native_divider_drag_start(
+        &self,
+        split_id: &str,
+        divider_index: usize,
+        stage_width: f64,
+        stage_height: f64,
+    ) -> Option<f64> {
+        let _ = self.set_stage_size_internal(stage_width, stage_height);
+        let client = self.current_client()?;
+        let view = client.snapshot();
+        let writer_mode = self.infer_writer_mode(&view);
         self.inner.workbench.set_viewer_fit_locked(!writer_mode);
         let ok = client.begin_divider_drag(split_id, divider_index, writer_mode);
-        if ok {
-            self.publish_from_view(&client.snapshot());
+        if !ok {
+            return None;
         }
-        ok
+        let solved = self.solve_active_geometry(&client.snapshot());
+        Some(
+            solved
+                .divider(split_id, divider_index)
+                .map_or(stage_width.max(1.0), |d| d.container_extent.max(1.0)),
+        )
     }
 
-    /// Called directly from native AppKit `sigo.divider` on `mouseDragged:` (zero JS per frame).
-    pub fn handle_native_divider_drag_update(&self, delta_fraction: f64) {
-        let Some(client) = self.current_client() else {
-            return;
-        };
-        if let Some(drag) = client.update_divider_drag(delta_fraction) {
-            if drag.should_resize_pty() {
-                self.apply_drag_presize(&client.snapshot(), None, None);
-            }
-            self.publish_from_view(&client.snapshot());
-        }
+    /// Called directly from native AppKit `sigo.divider` on `mouseDragged:` (0 JS commits per frame).
+    ///
+    /// Solves the updated flat pane & divider rectangles in Rust so `sigo.divider` can apply them
+    /// directly to AppKit `NSView` frames inside a single main-thread `CATransaction`.
+    pub fn handle_native_divider_drag_update(
+        &self,
+        delta_fraction: f64,
+    ) -> Option<SolvedLayoutGeometry> {
+        let client = self.current_client()?;
+        let _ = client.update_divider_drag(delta_fraction)?;
+        Some(self.solve_active_geometry(&client.snapshot()))
     }
 
-    /// Called directly from native AppKit `sigo.divider` on `mouseUp:` — persists layout ONCE (`DP-074`).
+    /// Called directly from native AppKit `sigo.divider` on `mouseUp:` — persists layout ONCE
+    /// and triggers PTY presize ONCE (`DP-074`, SIGO-1117).
     pub fn handle_native_divider_drag_end(&self, spawner: &crate::runtime::RuntimeSpawner) {
         let controller = self.clone();
         spawner.spawn_tracked(async move {
             let _ = controller.finish_divider_drag_async().await;
+        });
+    }
+
+    /// Called directly from native AppKit `sigo.divider` on double-click — equalizes split weights.
+    pub fn handle_native_divider_double_click(
+        &self,
+        split_id: String,
+        spawner: &crate::runtime::RuntimeSpawner,
+    ) {
+        let controller = self.clone();
+        spawner.spawn_tracked(async move {
+            let _ = controller.equalize_split_async(&split_id).await;
         });
     }
 
@@ -695,6 +821,13 @@ impl LayoutController {
         &self,
         intent: LayoutShellIntent,
     ) -> Result<LayoutShellSnapshot, ShellError> {
+        if let LayoutShellIntent::SetStageSize { width, height } = intent {
+            let changed = self.set_stage_size_internal(width, height);
+            if changed && let Some(client) = self.current_client() {
+                return Ok(self.publish_from_view(&client.snapshot()));
+            }
+            return Ok(self.snapshot());
+        }
         if let LayoutShellIntent::SetTheme { theme } = intent {
             *self
                 .inner
@@ -1014,6 +1147,10 @@ impl LayoutController {
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::SetStageSize { .. } => Ok(self.snapshot()),
+            LayoutShellIntent::EqualizeSplit { split_id } => {
+                self.equalize_split_async(&split_id).await
             }
             LayoutShellIntent::BeginDividerDrag {
                 split_id,
@@ -1416,12 +1553,58 @@ impl LayoutController {
 
     async fn finish_divider_drag_async(&self) -> Result<LayoutShellSnapshot, ShellError> {
         let client = self.ensure_client().await?;
+        let should_resize_pty = client
+            .snapshot()
+            .divider_drag
+            .as_ref()
+            .is_some_and(|d| d.should_resize_pty() && d.dirty);
         let _ = client
             .finish_divider_drag()
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         let view = client.snapshot();
+        if should_resize_pty {
+            self.apply_solved_presize(&view, None, None);
+        }
         self.reconcile_mounted_panes(&view).await;
+        Ok(self.publish_from_view(&view))
+    }
+
+    async fn equalize_split_async(
+        &self,
+        split_id: &str,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        let client = self.ensure_client().await?;
+        let snap = client.snapshot();
+        let sp = snap
+            .active_space_id
+            .clone()
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+        let tb = snap
+            .active_tab_id
+            .clone()
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+        let child_ids = snap
+            .model
+            .space(&sp)
+            .and_then(|space| space.tabs.iter().find(|t| t.id == tb))
+            .and_then(|tab| find_split_child_ids(&tab.root, split_id))
+            .unwrap_or_default();
+        if child_ids.is_empty() {
+            return Ok(self.snapshot());
+        }
+        let sizes: Vec<SplitChildSize> = child_ids
+            .into_iter()
+            .map(|id| SplitChildSize { id, weight: 1.0 })
+            .collect();
+        let _ = client
+            .resize_split(sp, tb, split_id.to_owned(), sizes)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let view = client.snapshot();
+        if self.infer_writer_mode(&view) {
+            self.apply_solved_presize(&view, None, None);
+        }
         Ok(self.publish_from_view(&view))
     }
 
@@ -1669,35 +1852,37 @@ impl LayoutController {
         total_cols: Option<u16>,
         total_rows: Option<u16>,
     ) {
-        let Some(drag) = &view.divider_drag else {
+        if view.divider_drag.is_none() {
             return;
-        };
-        let sum: f64 = drag
-            .preview_weights
-            .iter()
-            .map(|(_, w)| if w.is_finite() && *w > 0.0 { *w } else { 1.0 })
-            .sum::<f64>()
-            .max(f64::EPSILON);
+        }
+        self.apply_solved_presize(view, total_cols, total_rows);
+    }
 
+    fn apply_solved_presize(
+        &self,
+        view: &LayoutSceneView,
+        total_cols: Option<u16>,
+        total_rows: Option<u16>,
+    ) {
+        let solved = self.solve_active_geometry(view);
+        if solved.panes.is_empty() || !solved.stage.is_valid() {
+            return;
+        }
         let fallback_cols = total_cols.unwrap_or(120).max(20);
         let fallback_rows = total_rows.unwrap_or(36).max(8);
 
-        for (child_id, weight) in &drag.preview_weights {
-            let frac = (*weight / sum).clamp(0.1, 0.9);
-            if let Some(pane) = self.inner.workbench.terminal_pane(child_id) {
+        for pane_rect in &solved.panes {
+            if !pane_rect.visible {
+                continue;
+            }
+            if let Some(pane) = self.inner.workbench.terminal_pane(&pane_rect.pane_id) {
                 let vm = pane.view_model();
-                let (next_cols, next_rows) = match drag.axis {
-                    SplitAxis::Row => {
-                        let cols = ((f64::from(fallback_cols) * frac).round() as u16).max(10);
-                        let rows = total_rows.unwrap_or(vm.rows.max(12));
-                        (cols, rows)
-                    }
-                    SplitAxis::Column => {
-                        let cols = total_cols.unwrap_or(vm.cols.max(20));
-                        let rows = ((f64::from(fallback_rows) * frac).round() as u16).max(4);
-                        (cols, rows)
-                    }
-                };
+                let (next_cols, next_rows) = presize_grid_from_rect(
+                    pane_rect.rect,
+                    solved.stage,
+                    fallback_cols,
+                    fallback_rows,
+                );
                 if next_cols != vm.cols || next_rows != vm.rows {
                     pane.resize(next_cols, next_rows, 0, 0);
                 }
@@ -1835,6 +2020,48 @@ impl LayoutController {
             .as_ref()
             .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
 
+        let solved = active_tab
+            .map(|tab| {
+                solve_layout_geometry_with_overrides(
+                    &tab.root,
+                    self.current_stage_size(),
+                    view.zoomed_pane_id.as_deref(),
+                    preview_override,
+                )
+            })
+            .unwrap_or_default();
+
+        let stage_panes: Vec<StagePaneRectVm> = solved
+            .panes
+            .iter()
+            .map(|p| StagePaneRectVm {
+                pane_id: p.pane_id.clone(),
+                x: p.rect.x,
+                y: p.rect.y,
+                width: p.rect.width,
+                height: p.rect.height,
+                visible: p.visible,
+                zoomed: p.zoomed,
+            })
+            .collect();
+
+        let stage_dividers: Vec<StageDividerRectVm> = solved
+            .dividers
+            .iter()
+            .map(|d| StageDividerRectVm {
+                split_id: d.split_id.clone(),
+                axis: d.axis.as_doc_type().to_owned(),
+                divider_index: d.divider_index as u32,
+                x: d.rect.x,
+                y: d.rect.y,
+                width: d.rect.width,
+                height: d.rect.height,
+                container_extent: d.container_extent,
+            })
+            .collect();
+
+        let stage_gap = solved.gap;
+
         let active_tree_json = active_tab
             .and_then(|tab| {
                 let tree = if let Some(zoomed) = view.zoomed_pane_id.as_deref()
@@ -1939,6 +2166,9 @@ impl LayoutController {
             tabs,
             panes,
             active_tree_json,
+            stage_panes,
+            stage_dividers,
+            stage_gap,
             peek,
             undo_toast,
             worktree_picker,
@@ -2012,6 +2242,20 @@ fn encode_active_tree(
             pane_id: id.clone(),
             weight: *weight,
         },
+    }
+}
+
+fn find_split_child_ids(node: &SplitNode, target_split_id: &str) -> Option<Vec<String>> {
+    match node {
+        SplitNode::Split { id, children, .. } => {
+            if id == target_split_id {
+                return Some(children.iter().map(|c| c.id().to_owned()).collect());
+            }
+            children
+                .iter()
+                .find_map(|c| find_split_child_ids(c, target_split_id))
+        }
+        SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
     }
 }
 

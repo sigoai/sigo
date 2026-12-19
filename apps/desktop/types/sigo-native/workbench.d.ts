@@ -146,6 +146,27 @@ export interface UndoToastVm {
   readonly canUndo: boolean;
 }
 
+export interface StagePaneRectVm {
+  readonly paneId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly visible: boolean;
+  readonly zoomed: boolean;
+}
+
+export interface StageDividerRectVm {
+  readonly splitId: string;
+  readonly axis: string;
+  readonly dividerIndex: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly containerExtent: number;
+}
+
 export interface LayoutShellSnapshot {
   readonly connected: boolean;
   readonly coreId: string;
@@ -166,6 +187,9 @@ export interface LayoutShellSnapshot {
   readonly tabs: readonly TabSummaryVm[];
   readonly panes: readonly PaneChromeVm[];
   readonly activeTreeJson: string;
+  readonly stagePanes?: readonly StagePaneRectVm[];
+  readonly stageDividers?: readonly StageDividerRectVm[];
+  readonly stageGap?: number;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
   readonly worktreePicker: WorktreePickerVm;
