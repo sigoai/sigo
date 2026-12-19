@@ -10,16 +10,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import { waitForProcessesExit } from "./core-fixture.ts";
-import {
-  layoutSnapshotSchema,
-  paneChromeSchema,
-  peekHelperSchema,
-  peekSnapshotSchema,
-  spaceSummarySchema,
-  tabSummarySchema,
-  undoToastSchema,
-  type LayoutShellSnapshot,
-} from "./desktop-native-layout-schemas.ts";
+import { layoutSnapshotSchema, type LayoutShellSnapshot } from "./desktop-native-layout-schemas.ts";
 import {
   accountJwtSummarySchema,
   accountSnapshotSchema,
@@ -33,15 +24,15 @@ import {
   guardedPasteOutcomeSchema,
   paneImeSnapshotSchema,
   paneMetricsSchema,
-  paneSummarySchema,
   scratchSnapshotSchema,
   shellSnapshotSchema,
   traySnapshotSchema,
   updateHandoffSchema,
   updaterSnapshotSchema,
   webSurfaceSnapshotSchema,
-  webTabSchema,
   windowPlacementSnapshotSchema,
+  windowScreenshotResultSchema,
+  windowSizeSnapshotSchema,
   type AccountJwtSummary,
   type AccountSnapshot,
   type AutomationHealth,
@@ -50,7 +41,6 @@ import {
   type GuardedPasteOutcome,
   type PaneImeSnapshot,
   type PaneMetrics,
-  type PaneSummary,
   type ScratchSnapshot,
   type ShellSnapshot,
   type TraySnapshot,
@@ -58,55 +48,12 @@ import {
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
   type WindowPlacementSnapshot,
+  type WindowScreenshotResult,
+  type WindowSizeSnapshot,
 } from "./desktop-native-schemas.ts";
 
-export {
-  accountJwtSummarySchema,
-  accountSnapshotSchema,
-  automationHealthSchema,
-  confirmationRecordSchema,
-  daemonDiagnosticsSchema,
-  daemonHelloSchema,
-  daemonSocketInfoSchema,
-  daemonStatusSchema,
-  glyphCacheStatsSchema,
-  guardedPasteOutcomeSchema,
-  layoutSnapshotSchema,
-  paneChromeSchema,
-  paneImeSnapshotSchema,
-  paneMetricsSchema,
-  paneSummarySchema,
-  peekHelperSchema,
-  peekSnapshotSchema,
-  scratchSnapshotSchema,
-  shellSnapshotSchema,
-  spaceSummarySchema,
-  tabSummarySchema,
-  traySnapshotSchema,
-  undoToastSchema,
-  updateHandoffSchema,
-  updaterSnapshotSchema,
-  webSurfaceSnapshotSchema,
-  webTabSchema,
-  windowPlacementSnapshotSchema,
-  type AccountJwtSummary,
-  type AccountSnapshot,
-  type AutomationHealth,
-  type ConfirmationRecord,
-  type GlyphCacheStats,
-  type GuardedPasteOutcome,
-  type LayoutShellSnapshot,
-  type PaneImeSnapshot,
-  type PaneMetrics,
-  type PaneSummary,
-  type ScratchSnapshot,
-  type ShellSnapshot,
-  type TraySnapshot,
-  type UpdateHandoff,
-  type UpdaterSnapshot,
-  type WebSurfaceSnapshot,
-  type WindowPlacementSnapshot,
-};
+export * from "./desktop-native-layout-schemas.ts";
+export * from "./desktop-native-schemas.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const AUTOMATION_APP_BINARY = join(
@@ -517,6 +464,34 @@ export class NativeDesktopClient {
 
   async windowActivate(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.activate"));
+  }
+
+  async windowSetSize(options?: {
+    width?: number;
+    height?: number;
+    scale?: number;
+  }): Promise<WindowSizeSnapshot> {
+    return windowSizeSnapshotSchema.parse(
+      await this.call("window.setSize", {
+        ...(options?.width !== undefined && { width: options.width }),
+        ...(options?.height !== undefined && { height: options.height }),
+        ...(options?.scale !== undefined && { scale: options.scale }),
+      }),
+    );
+  }
+
+  async windowScreenshot(options?: {
+    path?: string;
+    region?: { x: number; y: number; width: number; height: number };
+    scale?: number;
+  }): Promise<WindowScreenshotResult> {
+    return windowScreenshotResultSchema.parse(
+      await this.call("window.screenshot", {
+        ...(options?.path !== undefined && { path: options.path }),
+        ...(options?.region !== undefined && { region: options.region }),
+        ...(options?.scale !== undefined && { scale: options.scale }),
+      }),
+    );
   }
 
   async confirmDialogs(): Promise<ConfirmationRecord[]> {

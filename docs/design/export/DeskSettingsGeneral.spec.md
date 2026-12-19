@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=default / updateReady / attention / degraded / removeConfirm | desktop | implemented | 0 |
+| platform=desktop, view=default / updateReady / attention / degraded / removeConfirm | desktop | partial | 0 |
 | platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):

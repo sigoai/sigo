@@ -213,7 +213,7 @@ const fixturesExist: DesignCheck = {
       }
       if (entry.fixture === undefined) {
         problems.push(
-          `${at}: status is ${entry.status}, fixture must point to an implementation screenshot source (gallery: / mobile-gallery: / e2e: / manual:)`,
+          `${at}: status is ${entry.status}, fixture must point to an implementation screenshot source (gallery: / mobile-gallery: / desktop-native: / e2e: / manual:)`,
         );
         return;
       }

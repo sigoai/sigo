@@ -279,6 +279,30 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noCore.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noCore.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noTerminals.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noTerminals.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskTaskDetail",
       "file": "platform-web__state-sub-task__width-narrow.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",

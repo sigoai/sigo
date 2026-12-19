@@ -23,11 +23,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=file / markdown / loading / gone / image / binary / oversized | desktop | implemented | 0 |
+| peek=file / markdown / loading / gone / image / binary / oversized | desktop | not-started | 0 |
 | peek=diff | desktop | implemented | 0 |
-| peek=selection | desktop | implemented | 0 |
-| peek=pane | desktop | implemented | 0 |
-| peek=fromTerminal | desktop | implemented | 0 |
+| peek=selection | desktop | not-started | 0 |
+| peek=pane | desktop | not-started | 0 |
+| peek=fromTerminal | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render FilePeek` into `docs/design/export/FilePeek/`, 2×, not committed):
 

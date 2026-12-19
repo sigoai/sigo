@@ -113,6 +113,8 @@ const CAPABILITIES: &[&str] = &[
     "shortcuts",
     "scratch",
     "window.placement",
+    "window.setSize",
+    "window.screenshot",
     "chat",
     "inbox",
     "handoff",
@@ -1609,6 +1611,127 @@ async fn dispatch_method(
                     id,
                     -32005,
                     "window.activate is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.setSize" => {
+            #[cfg(target_os = "macos")]
+            {
+                let width = params
+                    .get("width")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(crate::appkit::screenshot::DEFAULT_CAPTURE_WIDTH);
+                let height = params
+                    .get("height")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(crate::appkit::screenshot::DEFAULT_CAPTURE_HEIGHT);
+                let scale = params.get("scale").and_then(Value::as_f64);
+                match crate::appkit::screenshot::set_main_window_size(width, height, scale).await {
+                    Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                    Err(err) => RpcResponse::err(id, -32602, err, None),
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.setSize is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.screenshot" => {
+            #[cfg(target_os = "macos")]
+            {
+                let path = params
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let scale = params.get("scale").and_then(Value::as_f64);
+                let region = match params.get("region") {
+                    None | Some(Value::Null) => None,
+                    Some(raw) => match serde_json::from_value::<
+                        crate::appkit::screenshot::CaptureRegion,
+                    >(raw.clone())
+                    {
+                        Ok(r) => Some(r),
+                        Err(err) => {
+                            return RpcResponse::err(
+                                id,
+                                -32602,
+                                format!("invalid region param: {err}"),
+                                None,
+                            );
+                        }
+                    },
+                };
+                match crate::appkit::screenshot::capture_main_window_png(region, scale).await {
+                    Ok(shot) => {
+                        let byte_len = shot.png_bytes.len();
+                        if let Some(out_path) = path {
+                            let target = std::path::Path::new(&out_path);
+                            if let Some(parent) = target.parent()
+                                && !parent.as_os_str().is_empty()
+                                && let Err(err) = std::fs::create_dir_all(parent)
+                            {
+                                return RpcResponse::err(
+                                    id,
+                                    -32005,
+                                    format!("failed to create screenshot directory: {err}"),
+                                    None,
+                                );
+                            }
+                            if let Err(err) = std::fs::write(target, &shot.png_bytes) {
+                                return RpcResponse::err(
+                                    id,
+                                    -32005,
+                                    format!("failed to write screenshot PNG: {err}"),
+                                    None,
+                                );
+                            }
+                            RpcResponse::ok(
+                                id,
+                                json!({
+                                    "path": out_path,
+                                    "bytes": byte_len,
+                                    "pixelWidth": shot.pixel_width,
+                                    "pixelHeight": shot.pixel_height,
+                                    "scale": shot.scale,
+                                    "method": shot.method,
+                                    "region": region,
+                                }),
+                            )
+                        } else {
+                            use base64::Engine as _;
+                            let encoded =
+                                base64::engine::general_purpose::STANDARD.encode(&shot.png_bytes);
+                            RpcResponse::ok(
+                                id,
+                                json!({
+                                    "pngBase64": encoded,
+                                    "bytes": byte_len,
+                                    "pixelWidth": shot.pixel_width,
+                                    "pixelHeight": shot.pixel_height,
+                                    "scale": shot.scale,
+                                    "method": shot.method,
+                                    "region": region,
+                                }),
+                            )
+                        }
+                    }
+                    Err(err) => RpcResponse::err(id, -32005, err, None),
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.screenshot is only available on macOS",
                     None,
                 )
             }

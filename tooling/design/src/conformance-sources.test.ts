@@ -27,6 +27,18 @@ describe("implementation screenshot source registry", () => {
     expect(sources[web!]).toMatchObject({ kind: "manual" });
   });
 
+  test("sends desktop-native fixtures (both *.fixture.tsx and automation specs) to the desktop-native source", () => {
+    const fixtureIdx = sourceFor(
+      "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+    );
+    const automationIdx = sourceFor(
+      "desktop-native:tooling/tests/desktop-native-core-recovery.spec.ts#first launch",
+    );
+    expect(fixtureIdx).toBeDefined();
+    expect(automationIdx).toBe(fixtureIdx);
+    expect(sources[fixtureIdx!]).toMatchObject({ kind: "desktop-native" });
+  });
+
   test("sends mobile Gallery fixtures to the iOS simulator and leaves manual mobile checks without a source", () => {
     const mobile = sourceFor("mobile-gallery:ChatComposer");
     expect(mobile).toBeDefined();

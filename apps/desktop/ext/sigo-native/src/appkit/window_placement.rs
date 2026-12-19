@@ -156,7 +156,7 @@ fn is_primary_workbench_window(level: isize, style_mask: usize, can_become_key: 
 ///
 /// # Safety
 /// Must be called on the AppKit main thread.
-unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
+pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
     // SAFETY: `+[NSApplication sharedApplication]` returns the process singleton.
     let app: Option<Retained<AnyObject>> =
         unsafe { msg_send![class!(NSApplication), sharedApplication] };

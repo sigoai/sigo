@@ -50,6 +50,7 @@ libc = { workspace = true }
 nsh-platform-macos = { workspace = true }
 objc2-core-foundation = { workspace = true, features = [
   "std",
+  "CFArray",
   "CFAttributedString",
   "CFCGTypes",
   "CFString",

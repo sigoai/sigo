@@ -94,7 +94,7 @@ function recordingFor(store: Stored[], request: ConformanceRequest): Stored | un
   );
 }
 
-function storeSource(
+export function storeSource(
   dir: string,
   source: Pick<ImplementationSource, "kind" | "accepts">,
   missingReason: (request: ConformanceRequest) => string,
