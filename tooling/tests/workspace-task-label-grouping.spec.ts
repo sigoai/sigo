@@ -157,25 +157,51 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     await column("Bug").scrollIntoViewIfNeeded();
 
     async function drag(from: string, title: string, to: string, preview: string, state: string) {
+      for (const width of process.env.SIGO_DESIGN_SHOTS ? groupingStates : (["wide"] as const)) {
+        await page.setViewportSize({ width: width === "wide" ? 1440 : 1100, height: 900 });
+        await dragAndUndo(from, title, to, preview, state, width);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+
+    async function dragAndUndo(
+      from: string,
+      title: string,
+      to: string,
+      preview: string,
+      state: string,
+      width: "wide" | "narrow",
+    ) {
       const source = card(from, title);
       const destination = column(to);
-      // The explicit drag events hold the target preview open for visual capture.
-      const dragData = await page.evaluateHandle(() => new DataTransfer());
+      await source.scrollIntoViewIfNeeded();
+      const start = await source.getByRole("link").boundingBox();
+      if (!start) throw new Error("Missing label card");
+      const x = start.x + start.width / 2;
+      const y = start.y + start.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y, { steps: 4 });
+      await destination.scrollIntoViewIfNeeded();
+      const end = await destination.boundingBox();
+      if (!end) throw new Error("Missing label drop target");
+      await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 15 });
       try {
-        await source.dispatchEvent("dragstart", { dataTransfer: dragData });
+        await expect(
+          destination.getByRole("status").getByText(preview, { exact: true }),
+        ).toBeVisible();
+        await captureProjectDesign(page, platform, "DeskTaskList", { tab: "tasks", state, width });
         await destination.scrollIntoViewIfNeeded();
-        await destination.dispatchEvent("dragover", { dataTransfer: dragData });
-        await expect(destination.getByRole("status")).toHaveText(preview);
-        await captureProjectDesign(
-          page,
-          platform,
-          "DeskTaskList",
-          { tab: "tasks", state },
-          groupingStates,
-        );
-        await destination.dispatchEvent("drop", { dataTransfer: dragData });
+        const restored = await destination.boundingBox();
+        if (!restored) throw new Error("Missing label drop target after capture");
+        await page.mouse.move(restored.x + restored.width / 2, restored.y + restored.height / 2, {
+          steps: 8,
+        });
+        await expect(
+          destination.getByRole("status").getByText(preview, { exact: true }),
+        ).toBeVisible();
       } finally {
-        await dragData.dispose();
+        await page.mouse.up();
       }
       await expect(card(to, title)).toBeVisible();
       await expect(card(from, title)).toHaveCount(0);
@@ -205,15 +231,6 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     ).toBeVisible();
     const refundCard = card("Checkout", "Refund flow for partial captures");
     await expect(refundCard.getByText("Checkout", { exact: true })).toHaveCount(0);
-
-    if (platform === "web") {
-      await card("Bug", "Reconcile failed payouts").dragTo(
-        column("Improvement").getByRole("heading"),
-      );
-      await expect(card("Improvement", "Reconcile failed payouts")).toBeVisible();
-      await page.locator('[data-slot="task-toast"]').getByRole("button", { name: /^Undo/ }).click();
-      await expect(card("Bug", "Reconcile failed payouts")).toBeVisible();
-    }
 
     await chooseGrouping(page, "Status");
     const statusCard = card("In progress", "Refund flow for partial captures");
