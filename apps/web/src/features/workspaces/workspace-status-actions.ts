@@ -20,7 +20,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
-import { useState, type DragEvent } from "react";
+import { useState } from "react";
 
 import { useWorkspaceStatusNotice } from "./use-workspace-status-notice.ts";
 import { labelColorName } from "./workspace-label-editor.tsx";
@@ -55,20 +55,16 @@ export function useWorkspaceStatusActions({
   session,
   currentAccountId,
   rawStatuses,
-  canonical,
   categoryRows,
 }: {
   readonly session: WorkspaceSyncSession;
   readonly currentAccountId: string | null | undefined;
   readonly rawStatuses: readonly TaskStatusRow[];
-  readonly canonical: readonly TaskStatusRow[];
   readonly categoryRows: (category: TaskStatusCategory) => TaskStatusRow[];
 }) {
   const [editor, setEditor] = useState<StatusEditorState | null>(null);
   const [colorOpenId, setColorOpenId] = useState<string | null>(null);
   const [deleteOpenId, setDeleteOpenId] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const { notice, announce, clearNotice, dismissNotice, undoNotice } =
     useWorkspaceStatusNotice(session);
   const actor = currentAccountId ?? null;
@@ -278,40 +274,6 @@ export function useWorkspaceStatusActions({
     );
   }
 
-  function handleDragStart(status: TaskStatusRow, event: DragEvent<HTMLElement>) {
-    setDraggingId(status.id);
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", status.id);
-  }
-
-  function handleDragOver(target: TaskStatusRow, event: DragEvent<HTMLElement>) {
-    if (!draggingId) return;
-    const source = canonical.find((status) => status.id === draggingId);
-    if (!source || source.id === target.id || source.category !== target.category) {
-      if (dropTargetId === target.id) setDropTargetId(null);
-      return;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    if (dropTargetId !== target.id) setDropTargetId(target.id);
-  }
-
-  function handleDrop(target: TaskStatusRow, event: DragEvent<HTMLElement>) {
-    const source = canonical.find((status) => status.id === draggingId);
-    setDraggingId(null);
-    setDropTargetId(null);
-    if (!source || source.id === target.id || source.category !== target.category) return;
-    event.preventDefault();
-    const rows = categoryRows(source.category);
-    const targetIndex = rows.findIndex((status) => status.id === target.id);
-    moveStatus(source, targetIndex, `${source.name} moved`);
-  }
-
-  function handleDragEnd() {
-    setDraggingId(null);
-    setDropTargetId(null);
-  }
-
   return {
     editor,
     cancelEditor: () => setEditor(null),
@@ -322,8 +284,6 @@ export function useWorkspaceStatusActions({
     closeDelete,
     deleteStatusDirect,
     deleteStatusInto,
-    draggingId,
-    dropTargetId,
     notice,
     dismissNotice,
     undoNotice,
@@ -333,9 +293,5 @@ export function useWorkspaceStatusActions({
     changeColor,
     moveStatus,
     moveRole,
-    handleDragStart,
-    handleDragOver,
-    handleDrop,
-    handleDragEnd,
   };
 }

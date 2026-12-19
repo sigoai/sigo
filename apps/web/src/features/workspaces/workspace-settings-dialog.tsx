@@ -82,7 +82,10 @@ export function WorkspaceSettingsDialog({
         aria-describedby={undefined}
         onEscapeKeyDown={(event) => {
           const target = event.target;
-          if (target instanceof Element && target.closest('[data-slot="status-picker"]')) {
+          if (
+            target instanceof Element &&
+            target.closest('[data-slot="status-picker"], [data-keyboard-dragging="true"]')
+          ) {
             event.preventDefault();
           }
         }}

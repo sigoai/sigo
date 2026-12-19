@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=drag-order / drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=drag-order / drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -49,7 +49,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=web | web | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=web | web | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
-| state=drag-order / drag-nest, width=wide / narrow, platform=web | web | partial | 0 |
+| state=drag-order / drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=web | web | partial | 0 |
 | state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
