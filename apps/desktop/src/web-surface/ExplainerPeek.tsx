@@ -40,7 +40,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
     if (reduceMotion()) {
       opacityAnim.set(target);
     } else {
-      opacityAnim.spring(target, WORKBENCH_SPRING);
+      void opacityAnim.spring(target, WORKBENCH_SPRING);
     }
   });
 
