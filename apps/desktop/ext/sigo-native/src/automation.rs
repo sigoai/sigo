@@ -16,6 +16,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::account::{AccountController, SensitiveActionRequest};
+use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
@@ -50,6 +51,9 @@ pub enum AutomationError {
 const CAPABILITIES: &[&str] = &[
     "workbench.snapshot",
     "workbench.dispatchIntent",
+    "layout.snapshot",
+    "layout.dispatchIntent",
+    "layout.clipboard",
     "pane.gridText",
     "pane.metrics",
     "daemon.hello",
@@ -134,6 +138,7 @@ impl RpcResponse {
 struct AutomationDeps {
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     updater: UpdaterStore,
 }
@@ -143,6 +148,7 @@ pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     updater: UpdaterStore,
 ) -> Result<Option<PathBuf>, AutomationError> {
@@ -160,6 +166,7 @@ pub fn start_from_env(
         runtime,
         store,
         workbench,
+        layout,
         account,
         updater,
         path.clone(),
@@ -170,10 +177,12 @@ pub fn start_from_env(
 
 /// Starts the automation JSON-RPC server on `socket_path` using the owned Tokio runtime.
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    layout: LayoutController,
     account: AccountController,
     updater: UpdaterStore,
     socket_path: PathBuf,
@@ -210,6 +219,7 @@ pub fn start_on_socket(
     let deps = AutomationDeps {
         store,
         workbench,
+        layout,
         account,
         updater,
     };
@@ -221,10 +231,12 @@ pub fn start_on_socket(
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::too_many_arguments)]
 pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
     _workbench: WorkbenchManager,
+    _layout: LayoutController,
     _account: AccountController,
     _updater: UpdaterStore,
     socket_path: PathBuf,
@@ -346,6 +358,7 @@ async fn dispatch_method(
 ) -> RpcResponse {
     let store = &deps.store;
     let workbench = &deps.workbench;
+    let layout = &deps.layout;
     let account = &deps.account;
     let updater = &deps.updater;
     match method {
@@ -355,6 +368,9 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
+        "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
+        "layout.dispatchIntent" => handle_layout_dispatch_intent(id, params, layout).await,
+        "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
         "pane.gridText" => handle_pane_grid_text(id, params, workbench),
         "pane.metrics" => handle_pane_metrics(id, params, workbench),
         "daemon.hello" => match workbench.daemon_hello().await {
@@ -522,6 +538,24 @@ async fn handle_dispatch_intent(
         }
     };
     match workbench.dispatch_intent_async(intent).await {
+        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+async fn handle_layout_dispatch_intent(
+    id: Value,
+    params: Value,
+    layout: &LayoutController,
+) -> RpcResponse {
+    let intent_value = params.get("intent").cloned().unwrap_or(params);
+    let intent: LayoutShellIntent = match serde_json::from_value(intent_value) {
+        Ok(intent) => intent,
+        Err(err) => {
+            return RpcResponse::err(id, -32602, format!("invalid layout intent: {err}"), None);
+        }
+    };
+    match layout.dispatch_intent_async(intent).await {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, err),
     }
@@ -1036,10 +1070,12 @@ mod tests {
             store.clone(),
         );
         let socket = dir.join("automation.sock");
+        let layout = LayoutController::new(workbench.clone());
         start_on_socket(
             &runtime,
             store.clone(),
             workbench,
+            layout,
             account,
             updater,
             socket.clone(),

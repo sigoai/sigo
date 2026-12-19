@@ -10,6 +10,27 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import { waitForProcessesExit } from "./core-fixture.ts";
+import {
+  layoutSnapshotSchema,
+  paneChromeSchema,
+  peekHelperSchema,
+  peekSnapshotSchema,
+  spaceSummarySchema,
+  tabSummarySchema,
+  undoToastSchema,
+  type LayoutShellSnapshot,
+} from "./desktop-native-layout-schemas.ts";
+
+export {
+  layoutSnapshotSchema,
+  paneChromeSchema,
+  peekHelperSchema,
+  peekSnapshotSchema,
+  spaceSummarySchema,
+  tabSummarySchema,
+  undoToastSchema,
+  type LayoutShellSnapshot,
+};
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const AUTOMATION_APP_BINARY = join(
@@ -363,6 +384,22 @@ export class NativeDesktopClient {
       .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
       .parse(await this.call("workbench.dispatchIntent", { intent }));
     return result.snapshot;
+  }
+
+  async layoutSnapshot(): Promise<LayoutShellSnapshot> {
+    return layoutSnapshotSchema.parse(await this.call("layout.snapshot"));
+  }
+
+  async layoutDispatchIntent(intent: Record<string, unknown>): Promise<LayoutShellSnapshot> {
+    const result = z
+      .object({ ok: z.literal(true), snapshot: layoutSnapshotSchema })
+      .parse(await this.call("layout.dispatchIntent", { intent }));
+    return result.snapshot;
+  }
+
+  async layoutClipboard(): Promise<string> {
+    const result = z.object({ text: z.string() }).parse(await this.call("layout.clipboard"));
+    return result.text;
   }
 
   async paneGridText(paneId: string) {
@@ -753,6 +790,24 @@ export async function launchNativeDesktop(
     child.kill("SIGKILL");
     await waitForProcessesExit([pid], "native desktop startup failure");
     throw error;
+  }
+
+  // On macOS, a spawned `.app` binary launched behind a full-screen-sized opaque window is marked
+  // occluded by WindowServer and receives zero CAMetalLayer drawables; gently bring the automation
+  // window forward when permitted so Metal rendering specs run deterministically on active desktops.
+  if (process.platform === "darwin" && options.env?.SIGO_AUTOMATION_NO_FRONT !== "1") {
+    try {
+      execFileSync(
+        "osascript",
+        [
+          "-e",
+          `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`,
+        ],
+        { stdio: "ignore", timeout: 2_000 },
+      );
+    } catch {
+      // Best-effort only: headless or permission-restricted environments continue cleanly.
+    }
   }
 
   let closed = false;

@@ -25,6 +25,8 @@ sha2 = { workspace = true }
 sigo-account-client = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-host-core = { workspace = true }
+sigo-layout-client = { workspace = true }
+sigo-layout-machine = { workspace = true }
 sigo-platform = { workspace = true, features = ["keychain"] }
 sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
@@ -47,4 +49,5 @@ objc2-quartz-core = { workspace = true, features = [
   "objc2-metal",
   "CALayer",
   "CAMetalLayer",
+  "CATransaction",
 ] }

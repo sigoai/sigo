@@ -1,6 +1,7 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import {
   type AccountSnapshot,
+  type LayoutShellSnapshot,
   type ShellSnapshot,
   SigoShell,
   type UpdaterSnapshot,
@@ -15,18 +16,26 @@ const metadata = desktopShellMetadata();
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
+  readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
-  const hasPanes = computed(() => props.snapshot().panes.length > 0);
+  const hasWorkbench = computed(
+    () =>
+      props.snapshot().panes.length > 0 ||
+      Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
+  );
 
   return (
     <View testID="desktop-shell-root" class="flex-1">
       {() =>
-        hasPanes() ? (
-          <WorkbenchView snapshot={props.snapshot} />
+        hasWorkbench() ? (
+          <WorkbenchView
+            snapshot={props.snapshot}
+            {...(props.layout ? { layout: props.layout } : {})}
+          />
         ) : (
           <View class="flex-1 items-center justify-center gap-3 p-6">
             <Text testID="desktop-shell-title" class="font-semibold">

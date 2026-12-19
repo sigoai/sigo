@@ -10,7 +10,7 @@
 //! - Dropping [`PaneRenderHandle`] signals shutdown and joins the render thread cleanly.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -65,6 +65,8 @@ pub(crate) struct PaneRenderShared {
     height: AtomicU32,
     scale_bits: AtomicU32,
     period_us: AtomicU32,
+    /// Incremented after each submitted frame for `CATransaction` live-resize handshakes (`SIGO-1053`).
+    pub(crate) presented_seq: AtomicU64,
 }
 
 impl PaneRenderShared {
@@ -79,6 +81,7 @@ impl PaneRenderShared {
             height: AtomicU32::new(0),
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
             period_us: AtomicU32::new(8_333),
+            presented_seq: AtomicU64::new(0),
         }
     }
 
@@ -415,7 +418,11 @@ fn render_loop(
             (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
         let target_rows =
             (height / u32::from(cell_h_px.max(1))).clamp(1, u32::from(u16::MAX)) as u16;
-        if (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
+        let fit_locked = crate::workbench_handles()
+            .map(|(_, wb)| wb.is_viewer_fit_locked())
+            .unwrap_or(false)
+            || pane.view_model().control_state == "Observing";
+        if !fit_locked && (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
             pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
             last_grid_sent = (target_cols, target_rows, cell_w_px, cell_h_px);
         }
@@ -614,6 +621,7 @@ fn render_loop(
             submitted_frames = submitted_frames.saturating_sub(1);
             break;
         }
+        shared.presented_seq.fetch_add(1, Ordering::Release);
         last_present = Some(Instant::now());
         last_rendered_gen = captured_gen;
         was_hidden = false;

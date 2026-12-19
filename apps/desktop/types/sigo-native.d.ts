@@ -105,6 +105,108 @@ export interface SigoUpdaterModule {
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
 }
 
+export interface SpaceSummaryVm {
+  readonly id: string;
+  readonly name: string;
+  readonly folder: string;
+  readonly tabCount: number;
+  readonly active: boolean;
+}
+
+export interface TabSummaryVm {
+  readonly id: string;
+  readonly name: string;
+  readonly paneCount: number;
+  readonly available: boolean;
+  readonly active: boolean;
+}
+
+export interface PaneChromeVm {
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agentState: string;
+  readonly controlState: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly visible: boolean;
+  readonly focused: boolean;
+  readonly zoomed: boolean;
+  readonly solo: boolean;
+  readonly exited: boolean;
+  readonly fitLocked: boolean;
+}
+
+export interface PeekHelperVm {
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agentState: string;
+}
+
+export interface PeekSnapshotVm {
+  readonly open: boolean;
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly parentTerminalId: string;
+  readonly parentTitle: string;
+  readonly agentState: string;
+  readonly controlMode: string;
+  readonly fitMode: string;
+  readonly boardState: string;
+  readonly loading: boolean;
+  readonly exited: boolean;
+  readonly exitCode: number;
+  readonly hasExitCode: boolean;
+  readonly cols: number;
+  readonly rows: number;
+  readonly menuOpen: boolean;
+  readonly depth: number;
+  readonly helpers: readonly PeekHelperVm[];
+}
+
+export interface UndoToastVm {
+  readonly visible: boolean;
+  readonly variant: string;
+  readonly text: string;
+  readonly detail: string;
+  readonly canUndo: boolean;
+}
+
+export interface LayoutShellSnapshot {
+  readonly connected: boolean;
+  readonly coreId: string;
+  readonly version: number;
+  readonly revision: number;
+  readonly windowTitle: string;
+  readonly theme: string;
+  readonly fullScreen: boolean;
+  readonly sidebarCollapsed: boolean;
+  readonly sidebarToggleX: number;
+  readonly searchIconX: number;
+  readonly sidebarToggleAlignedWithSearch: boolean;
+  readonly activeSpaceId: string;
+  readonly activeTabId: string;
+  readonly focusedPaneId: string;
+  readonly zoomedPaneId: string;
+  readonly spaces: readonly SpaceSummaryVm[];
+  readonly tabs: readonly TabSummaryVm[];
+  readonly panes: readonly PaneChromeVm[];
+  readonly activeTreeJson: string;
+  readonly peek: PeekSnapshotVm;
+  readonly undoToast: UndoToastVm;
+  readonly closedHistoryLen: number;
+  readonly editWriteCount: number;
+  readonly liveResizePresentCount: number;
+  readonly lastCopiedTerminalId: string;
+}
+
+export interface SigoLayoutModule {
+  snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
+  dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
+}
+
 export const SigoShell: SigoShellModule;
+export const SigoLayout: SigoLayoutModule;
 export const SigoAccount: SigoAccountModule;
 export const SigoUpdater: SigoUpdaterModule;
