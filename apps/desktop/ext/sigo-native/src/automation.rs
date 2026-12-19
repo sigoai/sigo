@@ -53,6 +53,8 @@ const CAPABILITIES: &[&str] = &[
     "workbench.dispatchIntent",
     "pane.gridText",
     "pane.metrics",
+    "pane.ime",
+    "glyphCache.stats",
     "daemon.hello",
     "daemon.status",
     "daemon.diagnostics",
@@ -368,6 +370,8 @@ async fn dispatch_method(
         "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
         "pane.gridText" => handle_pane_grid_text(id, params, workbench),
         "pane.metrics" => handle_pane_metrics(id, params, workbench),
+        "pane.ime" => handle_pane_ime(id, params),
+        "glyphCache.stats" => handle_glyph_cache_stats(id),
         "daemon.hello" => match workbench.daemon_hello().await {
             Ok(info) => RpcResponse::ok(id, WorkbenchManager::hello_to_json(&info)),
             Err(err) => rpc_shell_error(id, err),
@@ -837,6 +841,66 @@ fn handle_pane_metrics(id: Value, params: Value, workbench: &WorkbenchManager) -
         Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
         Err(err) => rpc_shell_error(id, err),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn handle_pane_ime(id: Value, params: Value) -> RpcResponse {
+    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+    };
+    let command: crate::appkit::pane::ime::automation_bridge::ImeAutomationCommand =
+        match serde_json::from_value(params.clone()) {
+            Ok(cmd) => cmd,
+            Err(err) => {
+                return RpcResponse::err(id, -32602, format!("invalid IME command: {err}"), None);
+            }
+        };
+    match crate::appkit::pane::ime::automation_bridge::dispatch(pane_id.to_owned(), command) {
+        Some(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        None => rpc_shell_error(id, ShellError::PaneNotFound(pane_id.to_owned())),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn handle_pane_ime(id: Value, _params: Value) -> RpcResponse {
+    RpcResponse::err(id, -32005, "pane.ime is only available on macOS", None)
+}
+
+#[cfg(target_os = "macos")]
+fn handle_glyph_cache_stats(id: Value) -> RpcResponse {
+    let stats = crate::appkit::glyph_cache::AsyncGlyphCache::global_stats();
+    RpcResponse::ok(
+        id,
+        json!({
+            "hits": stats.hits,
+            "misses": stats.misses,
+            "placeholderFramesMax": stats.placeholder_frames_max,
+            "placeholderFramesTotal": stats.placeholder_frames_total,
+            "glyphsResolved": stats.glyphs_resolved,
+            "cachedEntries": stats.cached_entries,
+            "prewarmDone": stats.prewarm_done,
+            "prewarmMs": stats.prewarm_ms,
+            "readyUsMax": stats.ready_us_max,
+        }),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn handle_glyph_cache_stats(id: Value) -> RpcResponse {
+    RpcResponse::ok(
+        id,
+        json!({
+            "hits": 0,
+            "misses": 0,
+            "placeholderFramesMax": 0,
+            "placeholderFramesTotal": 0,
+            "glyphsResolved": 0,
+            "cachedEntries": 0,
+            "prewarmDone": 0,
+            "prewarmMs": null,
+            "readyUsMax": 0,
+        }),
+    )
 }
 
 fn handle_webview_eval(id: Value, params: Value, store: &ShellStore) -> RpcResponse {

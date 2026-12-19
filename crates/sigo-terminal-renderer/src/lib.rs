@@ -23,6 +23,7 @@ pub mod gpu_kitty;
 pub mod grid;
 pub mod overlay;
 pub mod packed;
+pub mod preedit;
 pub mod scene;
 pub mod shared_atlas;
 pub use wgpu;
