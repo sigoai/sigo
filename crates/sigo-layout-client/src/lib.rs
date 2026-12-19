@@ -21,15 +21,18 @@ pub use naming::{
 pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
 pub use sigo_layout_machine::{
-    AgentPreset, AgentState, COMPACT_GAP_PANE_THRESHOLD, COMPACT_PANE_GAP, CloseDisposition,
-    ClosedEntry, CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel,
-    MIN_PANE_SIZE, MovePaneTarget, MovePaneZone, NewWorktreeSpec, PaneContent, PaneNode,
-    PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, STANDARD_PANE_GAP,
+    AgentPreset, AgentState, COMPACT_GAP_PANE_THRESHOLD, COMPACT_PANE_GAP, CachedTabRect,
+    CloseDisposition, ClosedEntry, CreateTerminalPlacement, DROP_OVERLAY_INSET,
+    DROP_ZONE_HYSTERESIS_PX, DividerDragSession, LayoutIntent, LayoutModel, MIN_PANE_SIZE,
+    MovePaneTarget, MovePaneZone, NewWorktreeSpec, OUTER_DROP_EDGE_BAND, PANE_DRAG_START_THRESHOLD,
+    PANE_EDGE_DROP_FRACTION, PaneContent, PaneDropQuery, PaneDropTarget, PaneNode, PeekControlMode,
+    PeekFitMode, PeekSession, PeekStackFrame, ResolvedDropZone, STANDARD_PANE_GAP,
     SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, SpaceModel, SplitAxis, SplitChildSize,
-    SplitDirection, SplitNode, StageRect, StageSize, TabModel, TerminalLaunch, ThemeMode,
-    UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, hit_test_divider, hit_test_pane,
-    minimum_stage_size, pane_gap_for_count, presize_grid_from_rect, solve_layout_geometry,
-    solve_layout_geometry_with_overrides,
+    SplitDirection, SplitNode, StageRect, StageSize, TabBarDropRects, TabModel, TerminalLaunch,
+    ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics,
+    compute_drop_highlight_rect, drag_exceeds_threshold, hit_test_divider, hit_test_pane,
+    minimum_stage_size, pane_gap_for_count, presize_grid_from_rect, resolve_pane_drop_zone,
+    resolve_tab_bar_drop_target, solve_layout_geometry, solve_layout_geometry_with_overrides,
 };
 pub use types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,

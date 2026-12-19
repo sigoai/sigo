@@ -65,8 +65,8 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `transfer`      | `PaneChromeProps.transfer` -> `PaneUploadBar`              | Shows file upload progress, retry, cancel, and dismiss actions               |
 | `marks`         | Native `sigo.pane`                                         | Command position marks rendered on terminal surface                          |
 | `interrupted`   | `PaneBottomBar`                                            | Handled via exit/offline recovery strips                                     |
-| `drag`          | SIGO-1110 (`PaneCard` drag states)                         | Hover grip shown here; drag-to-split/swap implemented in SIGO-1110           |
-| `dragLabel`     | SIGO-1110 (`PaneCard` drag states)                         | Implemented in SIGO-1110                                                     |
+| `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 10 drag-to-rearrange states (Decision 0082, `SIGO-1110`)                 |
+| `dragLabel`     | `PaneDragGhost` (`title`, `agentKey`, `isAgent`)                           | 28px follow-the-pointer capsule (`bg-surface-popover`, `SIGO-1110`)          |
 | `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`               | Focuses pane and `sigo.pane` first responder                                 |
 | `onView`        | `SigoChat.setViewMode(...)`                                | Switches between `terminal` and `chat` without unmounting `sigo.pane`        |
 

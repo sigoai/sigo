@@ -15,6 +15,7 @@ import {
 import { ChatPane, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
 import { TerminalSearchBar, ViewportScrollPill } from "../../terminal/index.ts";
 import { confirmAlert, popupMenu } from "../../ui/index.ts";
+import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import {
   buildPaneMenuItems,
   type ChatDetailMode,
@@ -63,6 +64,10 @@ export interface PaneChromeProps {
   readonly skipNativeMenuPopup?: boolean;
   /** Optional callback fired when hover state changes on the pane card. */
   readonly onHoverChange?: (hovered: boolean) => void;
+  /** Optional override forcing the 55% source dim wash visible (for design fixtures). */
+  readonly dragSourceOverride?: Accessor<boolean>;
+  /** Optional override forcing the centered hover grip visible (for design fixtures). */
+  readonly showGripOverride?: Accessor<boolean>;
 }
 
 function dispatchLayout(intent: Record<string, unknown>): void {
@@ -200,7 +205,28 @@ export function PaneChrome(props: PaneChromeProps) {
   const cardClass = computed(() => {
     const bg = paneFocusSurfaceClass(focusSurface());
     const ring = attentionRing() ? "border-status-attention-ring" : "";
-    return `flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle ${bg} ${ring}`.trim();
+    return `relative flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle ${bg} ${ring}`.trim();
+  });
+
+  const isDragSource = computed(
+    () =>
+      Boolean(props.dragSourceOverride?.()) || activePaneDrag()?.paneId === props.paneId,
+  );
+
+  const paneDragPayload = computed<PaneDragPayload | undefined>(() => {
+    if (solo() || zoomed() || offline()) return undefined;
+    const layoutSnap = props.layout();
+    return {
+      kind: "sigo-pane",
+      spaceId: layoutSnap.activeSpaceId,
+      tabId: layoutSnap.activeTabId,
+      paneId: props.paneId,
+      terminalId: terminalId(),
+      title: title(),
+      agentKey: agentKey(),
+      isAgent: isAgent(),
+      layoutVersion: layoutSnap.version,
+    };
   });
 
   const focusTerminalSurface = () => {
@@ -347,6 +373,8 @@ export function PaneChrome(props: PaneChromeProps) {
         hovered={hovered}
         renaming={renaming}
         renameDraft={renameDraft}
+        dragPayload={paneDragPayload}
+        {...(props.showGripOverride ? { showGripOverride: props.showGripOverride } : {})}
         onRenameDraftChange={(value) => renameDraft.set(value)}
         onStartRename={startRename}
         onCommitRename={commitRename}
@@ -423,6 +451,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onClosePane={handleClosePane}
         onNextNeedsYou={handleNextNeedsYou}
       />
+
+      <PaneDragSourceDim paneId={props.paneId} active={isDragSource} />
     </View>
   );
 }

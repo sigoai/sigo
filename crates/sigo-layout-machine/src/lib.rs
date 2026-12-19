@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod drag;
 pub mod edit;
 pub mod geometry;
 pub mod model;
@@ -14,6 +15,13 @@ pub mod scene;
 mod proptest_convergence;
 #[cfg(test)]
 mod proptest_geometry;
+
+pub use drag::{
+    CachedTabRect, DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, OUTER_DROP_EDGE_BAND,
+    PANE_DRAG_START_THRESHOLD, PANE_EDGE_DROP_FRACTION, PaneDropQuery, PaneDropTarget,
+    ResolvedDropZone, TabBarDropRects, compute_drop_highlight_rect, drag_exceeds_threshold,
+    resolve_pane_drop_zone, resolve_tab_bar_drop_target,
+};
 
 pub use edit::{
     AgentPreset, CloseCoalescer, CloseDisposition, ClosedEntry, CreateTerminalPlacement,

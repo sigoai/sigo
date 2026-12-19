@@ -3,6 +3,7 @@ import type { ImageAsset } from "nsh";
 import alertCircleSvg from "./assets/icons/alert-circle.svg";
 import alertTriangleSvg from "./assets/icons/alert-triangle.svg";
 import arrowDownSvg from "./assets/icons/arrow-down.svg";
+import arrowLeftRightSvg from "./assets/icons/arrow-left-right.svg";
 import arrowRightSvg from "./assets/icons/arrow-right.svg";
 import arrowUpSvg from "./assets/icons/arrow-up.svg";
 import bellOffSvg from "./assets/icons/bell-off.svg";
@@ -83,6 +84,7 @@ export const ICON_ASSETS = {
   "alert-circle": alertCircleSvg,
   "alert-triangle": alertTriangleSvg,
   "arrow-down": arrowDownSvg,
+  "arrow-left-right": arrowLeftRightSvg,
   "arrow-right": arrowRightSvg,
   "arrow-up": arrowUpSvg,
   bell: bellSvg,

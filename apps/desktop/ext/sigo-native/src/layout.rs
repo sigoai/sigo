@@ -441,6 +441,32 @@ pub enum LayoutShellIntent {
         #[serde(rename = "targetPaneId")]
         target_pane_id: String,
         zone: MovePaneZone,
+        #[serde(rename = "expectedVersion")]
+        expected_version: Option<u64>,
+    },
+    /// Moves a pane into another existing Tab inside the active Space (`SIGO-1110`).
+    MovePaneToTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "sourceTabId")]
+        source_tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        #[serde(rename = "targetTabId")]
+        target_tab_id: String,
+        #[serde(rename = "expectedVersion")]
+        expected_version: Option<u64>,
+    },
+    /// Detaches a pane from a multi-pane Tab into a new Tab in the active Space (`SIGO-1110`).
+    DetachPaneToNewTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
+        #[serde(rename = "sourceTabId")]
+        source_tab_id: Option<String>,
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        #[serde(rename = "expectedVersion")]
+        expected_version: Option<u64>,
     },
     /// Updates the measured flat pane stage dimensions in points (`SIGO-1117`).
     SetStageSize {
@@ -1203,8 +1229,17 @@ impl LayoutController {
                 pane_id,
                 target_pane_id,
                 zone,
+                expected_version,
             } => {
                 let snap = client.snapshot();
+                if let Some(expected) = expected_version
+                    && snap.version != expected
+                {
+                    return Err(ShellError::Workbench(format!(
+                        "layout version conflict: expected {expected}, current {}",
+                        snap.version
+                    )));
+                }
                 let sp = space_id
                     .or(snap.active_space_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
@@ -1224,8 +1259,43 @@ impl LayoutController {
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 let view = client.snapshot();
+                if self.infer_writer_mode(&view) {
+                    self.apply_solved_presize(&view, None, None);
+                }
                 self.reconcile_mounted_panes(&view).await;
                 Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::MovePaneToTab {
+                space_id,
+                source_tab_id,
+                pane_id,
+                target_tab_id,
+                expected_version,
+            } => {
+                Box::pin(self.move_pane_to_tab_async(
+                    client,
+                    space_id,
+                    source_tab_id,
+                    pane_id,
+                    target_tab_id,
+                    expected_version,
+                ))
+                .await
+            }
+            LayoutShellIntent::DetachPaneToNewTab {
+                space_id,
+                source_tab_id,
+                pane_id,
+                expected_version,
+            } => {
+                Box::pin(self.detach_pane_to_new_tab_async(
+                    client,
+                    space_id,
+                    source_tab_id,
+                    pane_id,
+                    expected_version,
+                ))
+                .await
             }
             LayoutShellIntent::ResizeSplit {
                 space_id,
@@ -1746,6 +1816,77 @@ impl LayoutController {
         if let Some(client) = client {
             client.shutdown().await;
         }
+    }
+
+    async fn move_pane_to_tab_async(
+        &self,
+        client: LayoutClient,
+        space_id: Option<String>,
+        source_tab_id: Option<String>,
+        pane_id: String,
+        target_tab_id: String,
+        expected_version: Option<u64>,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        let snap = client.snapshot();
+        if let Some(expected) = expected_version
+            && snap.version != expected
+        {
+            return Err(ShellError::Workbench(format!(
+                "layout version conflict: expected {expected}, current {}",
+                snap.version
+            )));
+        }
+        let sp = space_id
+            .or(snap.active_space_id)
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+        let src_tb = source_tab_id
+            .or(snap.active_tab_id)
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+        let _ = client
+            .move_pane_to_tab(sp, src_tb, pane_id, target_tab_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let view = client.snapshot();
+        if self.infer_writer_mode(&view) {
+            self.apply_solved_presize(&view, None, None);
+        }
+        self.reconcile_mounted_panes(&view).await;
+        Ok(self.publish_from_view(&view))
+    }
+
+    async fn detach_pane_to_new_tab_async(
+        &self,
+        client: LayoutClient,
+        space_id: Option<String>,
+        source_tab_id: Option<String>,
+        pane_id: String,
+        expected_version: Option<u64>,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        let snap = client.snapshot();
+        if let Some(expected) = expected_version
+            && snap.version != expected
+        {
+            return Err(ShellError::Workbench(format!(
+                "layout version conflict: expected {expected}, current {}",
+                snap.version
+            )));
+        }
+        let sp = space_id
+            .or(snap.active_space_id)
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
+        let src_tb = source_tab_id
+            .or(snap.active_tab_id)
+            .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
+        let _ = client
+            .detach_pane_to_new_tab(sp, src_tb, pane_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let view = client.snapshot();
+        if self.infer_writer_mode(&view) {
+            self.apply_solved_presize(&view, None, None);
+        }
+        self.reconcile_mounted_panes(&view).await;
+        Ok(self.publish_from_view(&view))
     }
 
     async fn finish_divider_drag_async(&self) -> Result<LayoutShellSnapshot, ShellError> {

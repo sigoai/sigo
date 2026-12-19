@@ -1,4 +1,4 @@
-import { type Accessor, computed, nativeComponent, Text, View } from "nsh";
+import { type Accessor, computed, effect, nativeComponent, signal, Text, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type ShellSnapshot,
@@ -7,7 +7,19 @@ import {
   type StagePaneRectVm,
 } from "sigo-native";
 
+import { toast } from "../../ui/index.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
+import {
+  activeStageDropZone,
+  beginPaneDragSession,
+  cancelPaneDragIfVersionChanged,
+  clearPaneDragSession,
+  estimateRootChildCount,
+  isPaneDragPayload,
+  isRemoteVersionConflictError,
+  PaneDragHighlightOverlay,
+  resolveStageDropZone,
+} from "../drag/index.ts";
 import { workbenchTokens } from "../tokens.ts";
 
 const SplitDivider = nativeComponent<{
@@ -123,7 +135,9 @@ function DividerStageSlot(props: {
   );
 }
 
-function createStageSizeReporter(): (event: {
+function createStageSizeReporter(
+  onMeasured: (width: number, height: number) => void,
+): (event: {
   readonly bounds: { readonly size: { readonly width: number; readonly height: number } };
 }) => void {
   let lastWidth = 0;
@@ -136,6 +150,7 @@ function createStageSizeReporter(): (event: {
     }
     lastWidth = width;
     lastHeight = height;
+    onMeasured(width, height);
     void SigoLayout.dispatch(JSON.stringify({ type: "setStageSize", width, height }));
   };
 }
@@ -166,6 +181,15 @@ function createStableKeySelector<T>(
   });
 }
 
+function handleStageDragEnter(event: { readonly value: unknown }): void {
+  if (!isPaneDragPayload(event.value)) return;
+  beginPaneDragSession(event.value);
+}
+
+function handleStageDragLeave(): void {
+  activeStageDropZone.set(null);
+}
+
 /**
  * Flat absolutely-positioned pane stage driven by Rust-solved geometry from `sigo-layout-machine`
  * (ADR-0087 section 4, SIGO-1117, `DP-052`, `DP-073`, `DP-074`, `DP-076`).
@@ -179,7 +203,10 @@ function createStableKeySelector<T>(
  */
 export function SplitTree(props: SplitTreeProps) {
   const tokens = computed(() => workbenchTokens(props.layout().theme));
-  const handleStageLayout = createStageSizeReporter();
+  const stageSize = signal({ width: 0, height: 0 });
+  const handleStageLayout = createStageSizeReporter((width, height) => {
+    stageSize.set({ width, height });
+  });
   const paneIds = createStableKeySelector(
     () => props.layout().stagePanes ?? [],
     (entry) => entry.paneId,
@@ -190,12 +217,126 @@ export function SplitTree(props: SplitTreeProps) {
     (entry) => dividerKey(entry),
   );
   const isEmpty = computed(() => paneIds().length === 0);
+  const reducedMotion = computed(() => Boolean(props.snapshot?.().reducedMotion));
+
+  // Cancel any active pane drag immediately if a remote edit changes layout version mid-drag.
+  effect(() => {
+    cancelPaneDragIfVersionChanged(props.layout().version);
+  });
+
+  const handleDragOver = (event: {
+    readonly value: unknown;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }) => {
+    if (!isPaneDragPayload(event.value)) return;
+    beginPaneDragSession(event.value);
+    const currentLayout = props.layout();
+    if (cancelPaneDragIfVersionChanged(currentLayout.version)) return;
+
+    const width = event.width > 0 ? event.width : stageSize().width;
+    const height = event.height > 0 ? event.height : stageSize().height;
+    const resolved = resolveStageDropZone({
+      stageWidth: width,
+      stageHeight: height,
+      stagePanes: currentLayout.stagePanes ?? [],
+      sourcePaneId: event.value.paneId,
+      rootChildCount: estimateRootChildCount(currentLayout),
+      x: event.x,
+      y: event.y,
+      previous: activeStageDropZone()?.target ?? null,
+    });
+    activeStageDropZone.set(resolved);
+  };
+
+  const handleDrop = (event: {
+    readonly value: unknown;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }) => {
+    if (!isPaneDragPayload(event.value)) {
+      clearPaneDragSession();
+      return;
+    }
+    const payload = event.value;
+    const currentLayout = props.layout();
+    if (cancelPaneDragIfVersionChanged(currentLayout.version)) {
+      return;
+    }
+    if (payload.layoutVersion !== currentLayout.version) {
+      clearPaneDragSession();
+      toast({
+        tone: "attention",
+        title: "Pane move cancelled",
+        description: "The layout changed remotely while dragging. Try again.",
+      });
+      return;
+    }
+
+    const width = event.width > 0 ? event.width : stageSize().width;
+    const height = event.height > 0 ? event.height : stageSize().height;
+    const resolved =
+      activeStageDropZone() ??
+      resolveStageDropZone({
+        stageWidth: width,
+        stageHeight: height,
+        stagePanes: currentLayout.stagePanes ?? [],
+        sourcePaneId: payload.paneId,
+        rootChildCount: estimateRootChildCount(currentLayout),
+        x: event.x,
+        y: event.y,
+        previous: null,
+      });
+
+    clearPaneDragSession();
+    if (!resolved) return;
+
+    if (resolved.target.kind === "outer" || resolved.target.kind === "pane") {
+      const targetPaneId = resolved.target.kind === "outer" ? "root" : resolved.target.paneId;
+      void SigoLayout.dispatch(
+        JSON.stringify({
+          type: "movePane",
+          spaceId: payload.spaceId || undefined,
+          tabId: payload.tabId || undefined,
+          paneId: payload.paneId,
+          targetPaneId,
+          zone: resolved.target.zone,
+          expectedVersion: payload.layoutVersion,
+        }),
+      ).catch((error: unknown) => {
+        if (isRemoteVersionConflictError(error)) {
+          toast({
+            tone: "attention",
+            title: "Pane move cancelled",
+            description: "The layout changed remotely while dragging. Try again.",
+          });
+        }
+      });
+    }
+  };
 
   return (
     <View
       testID="workbench-split-tree"
       class="relative flex-1 overflow-hidden"
       onLayout={handleStageLayout}
+      canDrop={isPaneDragPayload}
+      onDragEnter={handleStageDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleStageDragLeave}
+      onDrop={handleDrop}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          clearPaneDragSession();
+        }
+      }}
+      onBlur={() => {
+        clearPaneDragSession();
+      }}
     >
       <Each of={paneIds()} key={(id) => id}>
         {(paneId) => (
@@ -216,6 +357,7 @@ export function SplitTree(props: SplitTreeProps) {
           />
         )}
       </Each>
+      <PaneDragHighlightOverlay dropZone={activeStageDropZone} reducedMotion={reducedMotion} />
       {() =>
         isEmpty() ? (
           <View

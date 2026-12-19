@@ -1420,98 +1420,122 @@
     },
     {
       "board": "PaneCard",
-      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dragSource.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dragSource.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropBottom.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropBottom.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropLeft.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropLeft.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropOuter.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropOuter.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropRight.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropRight.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropSwap.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropSwap.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropTop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-dropTop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-ghost.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "PaneCard",
-      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "file": "drag-ghost.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-grip.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-grip.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
       "status": "over-threshold"
     },
     {

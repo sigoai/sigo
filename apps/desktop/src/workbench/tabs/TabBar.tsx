@@ -1,4 +1,4 @@
-import { type Accessor, computed, signal, View, type ViewRef } from "nsh";
+import { type Accessor, cleanup, computed, signal, View, type ViewRef } from "nsh";
 import {
   type AgentAvailabilityVm,
   type LayoutShellSnapshot,
@@ -9,6 +9,7 @@ import {
 } from "sigo-native";
 
 import { IconButton, popupMenu, Scroll, Tabs, toast } from "../../ui/index.ts";
+import { type PaneDragPayload, registerTabBarDropMeasurer } from "../drag/index.ts";
 import {
   adaptLayoutToTabBarSlice,
   type AgentPresetId,
@@ -20,6 +21,12 @@ import {
   isRemoteVersionConflict,
   TAB_FADING_EDGE_LENGTH,
 } from "./tab-bar-model.ts";
+import {
+  dispatchDetachPaneToNewTab,
+  dispatchMovePaneToTab,
+  measureTabBarDropRects,
+} from "./tab-bar-pane-drop.ts";
+import { TabBarEmptyDropZone } from "./TabBarEmptyDropZone.tsx";
 import { TabCapsule } from "./TabCapsule.tsx";
 
 export interface TabBarActionOverrides {
@@ -33,6 +40,8 @@ export interface TabBarActionOverrides {
   readonly onCreateSpace?: () => void;
   readonly onNewWorktree?: () => void;
   readonly onOpenWorktree?: () => void;
+  readonly onDropPaneToTab?: (payload: PaneDragPayload, targetTabId: string) => void;
+  readonly onDetachPaneToNewTab?: (payload: PaneDragPayload) => void;
   readonly getAgentAvailability?: () => Promise<AgentAvailabilityVm>;
 }
 
@@ -69,6 +78,13 @@ export function TabBar(props: TabBarProps) {
   const renamingTabId = signal<string | null>(null);
   const cachedAvailability = signal<AgentAvailabilityVm>(DEFAULT_AGENT_AVAILABILITY);
   const createBtnRef = signal<ViewRef | null>(null);
+  const barRootRef = signal<ViewRef | null>(null);
+  const tabCapsuleRefs = new Map<string, ViewRef>();
+
+  const unregisterMeasurer = registerTabBarDropMeasurer(() =>
+    measureTabBarDropRects(barRootRef(), tabCapsuleRefs),
+  );
+  cleanup(unregisterMeasurer);
 
   const slice = computed<TabBarSliceVm>(() => {
     if (props.tabBar) return props.tabBar();
@@ -202,6 +218,22 @@ export function TabBar(props: TabBarProps) {
     }
   };
 
+  const handleDropPaneToTab = (payload: PaneDragPayload, targetTabId: string) => {
+    if (props.actions?.onDropPaneToTab) {
+      props.actions.onDropPaneToTab(payload, targetTabId);
+      return;
+    }
+    dispatchMovePaneToTab(payload, spaceId(), targetTabId);
+  };
+
+  const handleDetachPaneToNewTab = (payload: PaneDragPayload) => {
+    if (props.actions?.onDetachPaneToNewTab) {
+      props.actions.onDetachPaneToNewTab(payload);
+      return;
+    }
+    dispatchDetachPaneToNewTab(payload, spaceId());
+  };
+
   const handleTabContextMenu = (tabId: string, at?: { x: number; y: number }) => {
     const currentTabs = tabs();
     const tabIndex = currentTabs.findIndex((item) => item.id === tabId);
@@ -330,6 +362,9 @@ export function TabBar(props: TabBarProps) {
 
   return (
     <View
+      ref={(el) => {
+        barRootRef.set(el);
+      }}
       testID="workbench-tabbar-root"
       class="flex-1 h-[32px] flex-row items-center gap-0.5 min-w-0 overflow-hidden"
       onLayout={(event) => {
@@ -370,6 +405,14 @@ export function TabBar(props: TabBarProps) {
                 }}
                 onContextMenu={handleTabContextMenu}
                 onDropReorder={handleDropReorder}
+                onDropPaneToTab={handleDropPaneToTab}
+                onRegisterCapsuleRef={(tabId, ref) => {
+                  if (ref) {
+                    tabCapsuleRefs.set(tabId, ref);
+                  } else {
+                    tabCapsuleRefs.delete(tabId);
+                  }
+                }}
               />
             )}
           </Each>
@@ -394,6 +437,8 @@ export function TabBar(props: TabBarProps) {
           }}
         />
       </View>
+
+      <TabBarEmptyDropZone spaceId={spaceId} onDetachPane={handleDetachPaneToNewTab} />
     </View>
   );
 }
