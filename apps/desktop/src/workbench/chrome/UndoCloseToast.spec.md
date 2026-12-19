@@ -23,9 +23,9 @@ Bottom-centered floating toast for single-step Reopen Closed (`MainUndoClose.dc.
 
 ## Props mapping
 
-| Board prop | Component prop | Notes |
-| --- | --- | --- |
-| `undo` | `layout().undoToast.variant`, `text`, `detail`, `canUndo` | Drives copy, alert tone, and Undo button visibility |
+| Board prop | Component prop                                            | Notes                                               |
+| ---------- | --------------------------------------------------------- | --------------------------------------------------- |
+| `undo`     | `layout().undoToast.variant`, `text`, `detail`, `canUndo` | Drives copy, alert tone, and Undo button visibility |
 
 ## Tokens
 

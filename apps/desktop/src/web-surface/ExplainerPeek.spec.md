@@ -22,9 +22,9 @@ Detached floating Explainer Peek overlay positioned above the pane stage without
 
 ## Props mapping
 
-| Board prop | Component prop | Notes |
-| --- | --- | --- |
-| `peek` | `webSurface().peekOpen`, `peekTitle`, `peekRoute` | Drives visibility, title, route, pin, and close |
+| Board prop | Component prop                                    | Notes                                           |
+| ---------- | ------------------------------------------------- | ----------------------------------------------- |
+| `peek`     | `webSurface().peekOpen`, `peekTitle`, `peekRoute` | Drives visibility, title, route, pin, and close |
 
 ## Tokens
 
