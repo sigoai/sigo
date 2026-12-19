@@ -679,7 +679,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await page.getByRole("menuitem", { name: "Leen", exact: true }).click();
     await title.fill("结账测试");
     await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
-    await expect(page.getByRole("button", { name: "结账测试" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "结账测试", exact: true })).toHaveCount(0);
     await expect(title).toHaveValue("结账测试");
     await title.fill("Checkout test matrix");
     await title.press("Enter");
@@ -710,16 +710,20 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       "narrow",
     ]);
     await dialog.getByRole("button", { name: /^Create sub-task/ }).click();
-    await expect(page.getByRole("button", { name: "Explain pop-up blocking" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Explain pop-up blocking", exact: true }),
+    ).toBeVisible();
 
-    await page.getByRole("button", { name: "Checkout test matrix" }).click();
+    await page.getByRole("button", { name: "Checkout test matrix", exact: true }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Checkout test matrix" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Add sub-tasks" }).click();
     await title.fill("Check declined payment");
     await title.press(`${MOD}+Enter`);
-    await expect(page.getByRole("button", { name: "Check declined payment" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Check declined payment", exact: true }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "0/3 sub-tasks completed. Show siblings" }).click();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, [
       "wide",
@@ -796,7 +800,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await openParent(guestPage);
     const guestSection = guestPage.getByRole("region", { name: "Sub-tasks" });
     await expect(
-      guestSection.getByRole("button", { name: "Explain pop-up blocking" }),
+      guestSection.getByRole("button", { name: "Explain pop-up blocking", exact: true }),
     ).toBeVisible();
     await expect(guestSection.getByRole("button", { name: "Add sub-tasks" })).toHaveCount(0);
     await guestPage.keyboard.press(`${MOD}+Shift+O`);

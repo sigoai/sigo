@@ -286,7 +286,11 @@ for (const platform of ["web", "desktop"] as const) {
       await column
         .getByRole("button", { name: "Move Review checkout to another label column" })
         .press("Enter");
-      await page.getByRole("menuitem", { name: "Remove 结算 Pay", exact: true }).press("Enter");
+      await page.getByRole("menuitem", { name: "Move to…", exact: true }).press("ArrowRight");
+      await page
+        .getByRole("menu", { name: "Move to" })
+        .getByRole("menuitem", { name: "No labels", exact: true })
+        .press("Enter");
       await expect(column.getByText("Review checkout")).toHaveCount(0);
       await expect(
         board.getByRole("region", { name: "待审核", exact: true }).getByText("Review checkout"),
