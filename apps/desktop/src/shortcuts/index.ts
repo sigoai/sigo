@@ -1,0 +1,34 @@
+export {
+  DesktopShortcutsBootstrap,
+  runDesktopCommand,
+  type DesktopShortcutsBootstrapProps,
+} from "./DesktopShortcutsBootstrap.tsx";
+export { KeyboardSettingsView, type KeyboardSettingsViewProps } from "./KeyboardSettingsView.tsx";
+export {
+  buildDesktopMenuItems,
+  buildNshKeymapSpecs,
+  buildTerminalPassKeystrokes,
+  DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  isEditorProtectedKeystroke,
+  isMacosReservedKeystroke,
+  MACOS_DESKTOP_ENVIRONMENT,
+  nshWhenForBinding,
+  parseDesktopKeyboardPreferences,
+  resolveDesktopBindings,
+  shortcutTriggerToNshKeystroke,
+  toRegisteredBindingVm,
+  type DesktopMenuContext,
+  type NshKeymapSpec,
+} from "./nsh-keymap.ts";
+export {
+  evaluateShortcutDiagnostic,
+  previewKeyboardBackupImport,
+  type BackupImportPreview,
+  type DiagnosticEvaluation,
+  type DiagnosticPreviewContext,
+} from "./shortcut-diagnostics.ts";
+export {
+  ShortcutDiagnosticCard,
+  type ShortcutDiagnosticCardProps,
+} from "./ShortcutDiagnosticCard.tsx";
+export { shortcutSurfaceTokens, type ShortcutSurfaceTokens } from "./tokens.ts";

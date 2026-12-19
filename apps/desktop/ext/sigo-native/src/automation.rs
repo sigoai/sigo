@@ -21,6 +21,10 @@ use crate::daemon_supervisor::ComputerController;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
+use crate::shortcuts::{
+    DiagnosticStateUpdate, PaletteStateUpdate, RuntimeSyncPayload, ShortcutError, ShortcutKeyEvent,
+    ShortcutsController,
+};
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
 use crate::workbench::WorkbenchManager;
@@ -93,6 +97,7 @@ const CAPABILITIES: &[&str] = &[
     "test.tray",
     "test.motion",
     "updater",
+    "shortcuts",
     "app.quit",
 ];
 
@@ -159,9 +164,11 @@ struct AutomationDeps {
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    shortcuts: ShortcutsController,
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
+#[allow(clippy::too_many_arguments)]
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
@@ -171,6 +178,7 @@ pub fn start_from_env(
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    shortcuts: ShortcutsController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -191,6 +199,7 @@ pub fn start_from_env(
         computers,
         updater,
         computer,
+        shortcuts,
         path.clone(),
         token,
     )?;
@@ -209,6 +218,7 @@ pub fn start_on_socket(
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    shortcuts: ShortcutsController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -248,6 +258,7 @@ pub fn start_on_socket(
         computers,
         updater,
         computer,
+        shortcuts,
     };
     runtime.spawn_tracked(async move {
         accept_loop(listener, deps, expected_token, shutdown).await;
@@ -267,6 +278,7 @@ pub fn start_on_socket(
     _computers: ComputersManager,
     _updater: UpdaterStore,
     _computer: ComputerController,
+    _shortcuts: ShortcutsController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -298,13 +310,13 @@ async fn accept_loop(
                         let shutdown_clone = shutdown.clone();
                         let conn_tracker_clone = conn_tracker.clone();
                         drop(conn_tracker.spawn(async move {
-                            handle_connection(
+                            Box::pin(handle_connection(
                                 stream,
                                 deps_clone,
                                 conn_tracker_clone,
                                 token_clone,
                                 shutdown_clone,
-                            )
+                            ))
                             .await;
                         }));
                     }
@@ -340,7 +352,13 @@ async fn handle_connection(
         if line.trim().is_empty() {
             continue;
         }
-        let response = dispatch_rpc_line(&line, &deps, &tracker, expected_token.as_deref()).await;
+        let response = Box::pin(dispatch_rpc_line(
+            &line,
+            &deps,
+            &tracker,
+            expected_token.as_deref(),
+        ))
+        .await;
         let Ok(mut payload) = serde_json::to_string(&response) else {
             break;
         };
@@ -374,7 +392,14 @@ async fn dispatch_rpc_line(
     {
         return RpcResponse::err(request.id, -32001, "unauthorized automation request", None);
     }
-    dispatch_method(request.id, &request.method, request.params, deps, tracker).await
+    Box::pin(dispatch_method(
+        request.id,
+        &request.method,
+        request.params,
+        deps,
+        tracker,
+    ))
+    .await
 }
 
 async fn dispatch_method(
@@ -391,6 +416,7 @@ async fn dispatch_method(
     let computers = &deps.computers;
     let updater = &deps.updater;
     let computer = &deps.computer;
+    let shortcuts = &deps.shortcuts;
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => match store.snapshot() {
@@ -1008,6 +1034,175 @@ async fn dispatch_method(
             Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
             Err(err) => rpc_updater_error(id, err),
         },
+        "shortcuts.snapshot" => RpcResponse::ok(id, json!(shortcuts.snapshot())),
+        "shortcuts.savePreferences" => {
+            let raw = match params.get("preferencesJson").and_then(Value::as_str) {
+                Some(s) => s.to_owned(),
+                None => match params.get("preferences") {
+                    Some(v) => v.to_string(),
+                    None => {
+                        return RpcResponse::err(
+                            id,
+                            -32602,
+                            "missing preferencesJson or preferences param",
+                            None,
+                        );
+                    }
+                },
+            };
+            match shortcuts.save_preferences(raw) {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "shortcuts.resetAll" => match shortcuts.reset_all_preferences() {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shortcut_error(id, err),
+        },
+        "shortcuts.savePaletteMemory" => {
+            let raw = params
+                .get("memoryJson")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| params.get("memory").map(Value::to_string));
+            let Some(raw) = raw else {
+                return RpcResponse::err(id, -32602, "missing memoryJson param", None);
+            };
+            match shortcuts.save_palette_memory(raw) {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "shortcuts.savePaletteFavorites" => {
+            let raw = params
+                .get("favoritesJson")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| params.get("favorites").map(Value::to_string));
+            let Some(raw) = raw else {
+                return RpcResponse::err(id, -32602, "missing favoritesJson param", None);
+            };
+            match shortcuts.save_palette_favorites(raw) {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "shortcuts.syncRuntimeBindings" => {
+            let payload: RuntimeSyncPayload = match serde_json::from_value(params) {
+                Ok(p) => p,
+                Err(err) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        format!("invalid runtime bindings payload: {err}"),
+                        None,
+                    );
+                }
+            };
+            match shortcuts.sync_runtime_bindings(payload) {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "shortcuts.syncPaletteState" => {
+            let update: PaletteStateUpdate = match serde_json::from_value(params) {
+                Ok(u) => u,
+                Err(err) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        format!("invalid palette state update: {err}"),
+                        None,
+                    );
+                }
+            };
+            RpcResponse::ok(id, json!(shortcuts.sync_palette_state(update)))
+        }
+        "shortcuts.openPalette" => {
+            let scope = params
+                .get("scope")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let restore_pane_id = params
+                .get("restorePaneId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| layout.snapshot().focused_pane_id);
+            RpcResponse::ok(id, json!(shortcuts.open_palette(scope, restore_pane_id)))
+        }
+        "shortcuts.closePalette" => RpcResponse::ok(id, json!(shortcuts.close_palette())),
+        "shortcuts.setSettingsState" => {
+            let open = params.get("open").and_then(Value::as_bool).unwrap_or(false);
+            let section = params
+                .get("section")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            RpcResponse::ok(id, json!(shortcuts.set_settings_state(open, section)))
+        }
+        "shortcuts.syncDiagnosticState" => {
+            let update: DiagnosticStateUpdate = match serde_json::from_value(params) {
+                Ok(u) => u,
+                Err(err) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        format!("invalid diagnostic state update: {err}"),
+                        None,
+                    );
+                }
+            };
+            RpcResponse::ok(id, json!(shortcuts.sync_diagnostic_state(update)))
+        }
+        "shortcuts.recordSpaceVisit" => {
+            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
+            };
+            shortcuts.record_space_visit(space_id);
+            RpcResponse::ok(id, json!({ "ok": true }))
+        }
+        "shortcuts.windowBlur" => RpcResponse::ok(id, json!(shortcuts.handle_window_blur())),
+        "shortcuts.closeNewTerminalDialog" => {
+            RpcResponse::ok(id, json!(shortcuts.close_new_terminal_dialog()))
+        }
+        "shortcuts.invokeMenuItem" => {
+            let Some(item_id) = params.get("id").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: id", None);
+            };
+            let expected_generation = params.get("expectedGeneration").and_then(Value::as_u64);
+            let expected_space_id = params.get("expectedSpaceId").and_then(Value::as_str);
+            match shortcuts
+                .invoke_menu_item(
+                    item_id,
+                    expected_generation,
+                    expected_space_id,
+                    layout,
+                    workbench,
+                )
+                .await
+            {
+                Ok(result) => RpcResponse::ok(id, json!(result)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "shortcuts.dispatchKey" => {
+            let event: ShortcutKeyEvent = match serde_json::from_value(params) {
+                Ok(e) => e,
+                Err(err) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        format!("invalid shortcut key event: {err}"),
+                        None,
+                    );
+                }
+            };
+            match shortcuts.dispatch_key_event(event, layout, workbench).await {
+                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+                Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
         "app.quit" => {
             let force = params.get("force").and_then(Value::as_bool).unwrap_or(true);
             match computer.request_quit(force).await {
@@ -1588,6 +1783,18 @@ fn handle_updater_set_install_behavior(
     }
 }
 
+fn rpc_shortcut_error(id: Value, err: ShortcutError) -> RpcResponse {
+    let (code, kind) = match &err {
+        ShortcutError::InvalidPreferences(_) | ShortcutError::InvalidPaletteData(_) => {
+            (-32602, "invalid_params")
+        }
+        ShortcutError::ForbiddenBinding(_) => (-32010, "forbidden_binding"),
+        ShortcutError::Persistence(_) => (-32011, "persistence_error"),
+        ShortcutError::Dispatch(_) => (-32012, "dispatch_error"),
+    };
+    RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
+}
+
 fn rpc_updater_error(id: Value, err: UpdaterError) -> RpcResponse {
     let (code, kind) = match &err {
         UpdaterError::InvalidSetting => (-32602, "invalid_setting"),
@@ -1688,6 +1895,7 @@ mod tests {
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
+        let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
         start_on_socket(
             &runtime,
             store.clone(),
@@ -1697,6 +1905,7 @@ mod tests {
             computers,
             updater,
             computer,
+            shortcuts,
             socket.clone(),
             Some(String::from("test-secret")),
         )

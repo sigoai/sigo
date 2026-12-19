@@ -53,10 +53,16 @@ export function reservedByHost(
         /^p$/i.test(press.key))
     );
   }
+  const macDesktopReserved =
+    platform === "macos" &&
+    press.metaKey &&
+    ((!press.ctrlKey && /^[hqcv]$/i.test(press.key)) ||
+      (!press.ctrlKey && !press.altKey && !press.shiftKey && key === "m") ||
+      (press.ctrlKey && !press.altKey && !press.shiftKey && key === "f"));
   return (
     ((environment.terminalExit ?? DESKTOP_TERMINAL_EXIT) === DESKTOP_TERMINAL_EXIT &&
       matchesTerminalExit(press, DESKTOP_TERMINAL_EXIT)) ||
-    (platform === "macos" && press.metaKey && !press.ctrlKey && /^[hqcv]$/i.test(press.key)) ||
+    macDesktopReserved ||
     (platform !== "macos" && press.altKey && press.key === "F4")
   );
 }

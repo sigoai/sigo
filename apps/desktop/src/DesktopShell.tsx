@@ -5,6 +5,7 @@ import {
   type ComputersSnapshot,
   type LayoutShellSnapshot,
   type ShellSnapshot,
+  type ShortcutsSnapshot,
   SigoShell,
   type UpdaterSnapshot,
 } from "sigo-native";
@@ -12,7 +13,9 @@ import {
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
 import { ComputerServiceCard, CoreLostBanner } from "./computer/index.ts";
 import { ComputersPanel } from "./computers/index.ts";
+import { CommandPaletteOverlay } from "./palette/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
+import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
 import { TerminalSettingsControls } from "./terminal/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WorkbenchView } from "./workbench/WorkbenchView.tsx";
@@ -26,6 +29,7 @@ export interface DesktopShellProps {
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
+  readonly shortcuts?: Accessor<ShortcutsSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -79,6 +83,26 @@ export function DesktopShell(props: DesktopShellProps) {
       }
       {props.account ? <SensitiveActionDialog account={props.account} /> : null}
       {props.updaterSnapshot ? <UpdatePrompts snapshot={props.updaterSnapshot} /> : null}
+      {props.shortcuts ? (
+        <DesktopShortcutsBootstrap
+          shortcuts={props.shortcuts}
+          {...(props.layout ? { layout: props.layout } : {})}
+        />
+      ) : null}
+      {props.shortcuts ? (
+        <CommandPaletteOverlay
+          shortcuts={props.shortcuts}
+          {...(props.layout ? { layout: props.layout } : {})}
+        />
+      ) : null}
+      {() =>
+        props.shortcuts && props.shortcuts().settingsOpen ? (
+          <KeyboardSettingsView
+            shortcuts={props.shortcuts}
+            {...(props.layout ? { theme: props.layout().theme } : {})}
+          />
+        ) : null
+      }
     </View>
   );
 }

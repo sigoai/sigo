@@ -332,9 +332,86 @@ export interface SigoComputersModule {
   historyForward(): Promise<ComputersSnapshot>;
 }
 
+export interface NativeMenuItemVm {
+  readonly id: string;
+  readonly menu: string;
+  readonly title: string;
+  readonly shortcutLabel: string;
+  readonly displayLabel: string;
+  readonly accelerator: string;
+  readonly enabled: boolean;
+  readonly generation: number;
+  readonly targetSpaceId: string;
+}
+
+export interface RegisteredKeyBindingVm {
+  readonly action: string;
+  readonly keystroke: string;
+  readonly when: string;
+  readonly repeat: boolean;
+  readonly scope: string;
+  readonly label: string;
+}
+
+export interface ShortcutsSnapshot {
+  readonly preferencesJson: string;
+  readonly paletteMemoryJson: string;
+  readonly paletteFavoritesJson: string;
+  readonly paletteOpen: boolean;
+  readonly paletteInitialScope: string;
+  readonly paletteQuery: string;
+  readonly paletteScopeStack: readonly string[];
+  readonly paletteSelectedId: string;
+  readonly paletteActionsOpen: boolean;
+  readonly paletteQuickSwitchPhase: string;
+  readonly paletteRestorePaneId: string;
+  readonly settingsOpen: boolean;
+  readonly settingsSection: string;
+  readonly scratchOpen: boolean;
+  readonly newTerminalDialogOpen: boolean;
+  readonly newTerminalTargetSpaceId: string;
+  readonly pageZoomSteps: number;
+  readonly diagnosticOpen: boolean;
+  readonly diagnosticFocused: boolean;
+  readonly diagnosticContext: string;
+  readonly diagnosticLastChord: string;
+  readonly diagnosticLastOwner: string;
+  readonly diagnosticLastAction: string;
+  readonly diagnosticLastExecutable: boolean;
+  readonly menuGeneration: number;
+  readonly menuTargetSpaceId: string;
+  readonly menuTargetPaneId: string;
+  readonly menuItems: readonly NativeMenuItemVm[];
+  readonly keymapRevision: number;
+  readonly registeredBindings: readonly RegisteredKeyBindingVm[];
+  readonly terminalPassChords: readonly string[];
+  readonly lastCommandAction: string;
+  readonly lastCommandOutcome: string;
+  readonly commandDispatchCount: number;
+  readonly revision: number;
+}
+
+export interface SigoShortcutsModule {
+  snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
+  savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
+  resetAll(): Promise<ShortcutsSnapshot>;
+  savePaletteMemory(memoryJson: string): Promise<ShortcutsSnapshot>;
+  savePaletteFavorites(favoritesJson: string): Promise<ShortcutsSnapshot>;
+  syncRuntimeBindings(payloadJson: string): Promise<ShortcutsSnapshot>;
+  syncPaletteState(updateJson: string): Promise<ShortcutsSnapshot>;
+  setSettingsState(open: boolean, section: string): Promise<ShortcutsSnapshot>;
+  syncDiagnosticState(updateJson: string): Promise<ShortcutsSnapshot>;
+  openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
+  closePalette(): Promise<ShortcutsSnapshot>;
+  toggleScratch(): Promise<ShortcutsSnapshot>;
+  recordSpaceVisit(spaceId: string): Promise<void>;
+  focusTerminalPane(paneId: string): Promise<void>;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoLayout: SigoLayoutModule;
 export const SigoAccount: SigoAccountModule;
 export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;
 export const SigoComputer: SigoComputerModule;
+export const SigoShortcuts: SigoShortcutsModule;

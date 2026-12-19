@@ -1,0 +1,20 @@
+import { mount, View } from "nsh";
+import { Window } from "nsh/desktop";
+import { SigoShortcuts } from "sigo-native";
+
+import { DesktopShortcutsBootstrap } from "./DesktopShortcutsBootstrap.tsx";
+import { KeyboardSettingsView } from "./KeyboardSettingsView.tsx";
+
+const shortcuts = await SigoShortcuts.snapshot();
+await SigoShortcuts.setSettingsState(true, "keyboard");
+
+mount(() => (
+  <Window id="keyboard-settings-fixture" title="Keyboard Settings Fixture">
+    {() => (
+      <View class="flex-1">
+        <DesktopShortcutsBootstrap shortcuts={shortcuts} />
+        <KeyboardSettingsView shortcuts={shortcuts} />
+      </View>
+    )}
+  </Window>
+));

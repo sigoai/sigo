@@ -23,6 +23,49 @@ export function createAnimatedValue(initial: number): AnimatedValue;
 export function reduceMotion(): boolean;
 export function mount(root: () => JSX.Element): () => void;
 
+export interface KeyBindingOptions {
+  readonly when?: "always" | "notEditing";
+  readonly repeat?: boolean;
+  readonly passThrough?: boolean;
+  readonly forFocus?: boolean;
+  readonly overFocused?: boolean | "pointer";
+  readonly scope?: "app" | "window";
+}
+
+export interface Keymap {
+  bind(
+    keystroke: string,
+    handler: (event: { keystroke: string }) => void,
+    options?: KeyBindingOptions,
+  ): () => void;
+  bind(
+    bindings: Record<string, (event: { keystroke: string }) => void>,
+    options?: KeyBindingOptions,
+  ): () => void;
+  label(keystroke: string): string;
+}
+
+export declare const keymap: Keymap;
+
+export interface Modifiers {
+  readonly shift: boolean;
+  readonly control: boolean;
+  readonly alt: boolean;
+  readonly platform: boolean;
+  readonly altGraph?: boolean;
+}
+
+export interface KeyEvent {
+  readonly key: string;
+  readonly code: string;
+  readonly modifiers: Modifiers;
+  readonly repeat: boolean;
+  readonly defaultPrevented: boolean;
+  readonly timestamp: number;
+  readonly cancelled: boolean;
+  readonly isComposing: boolean;
+}
+
 export interface ViewStyle {
   readonly flex?: number;
   readonly flexDirection?: "row" | "column";
@@ -67,7 +110,13 @@ export interface ViewProps {
   class?: string;
   style?: ViewStyle;
   role?: string;
+  focusable?: boolean;
+  accessibilityLabel?: string;
   onPress?: () => void | Promise<void>;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  onKeyDown?: (event: KeyEvent) => void;
+  onKeyUp?: (event: KeyEvent) => void;
   children?: JSX.Children;
 }
 
