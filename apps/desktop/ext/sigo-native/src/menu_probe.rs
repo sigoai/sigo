@@ -125,8 +125,9 @@ impl MenuProbeController {
 
     /// Records a popup menu model from a JSON payload sent by TSX.
     pub fn record_popup_json(&self, payload_json: &str) -> Result<MenuProbeSnapshot, ShellError> {
-        let payload: RecordPopupPayload = serde_json::from_str(payload_json)
-            .map_err(|err| ShellError::InvalidIntent(format!("invalid menu probe payload: {err}")))?;
+        let payload: RecordPopupPayload = serde_json::from_str(payload_json).map_err(|err| {
+            ShellError::InvalidIntent(format!("invalid menu probe payload: {err}"))
+        })?;
         self.record_popup(payload.menu_id, payload.items)
     }
 
@@ -237,7 +238,9 @@ mod tests {
     fn records_popup_and_selects_nested_enabled_item() {
         let probe = MenuProbeController::new();
         let mut parent = sample_item("more", "More", false);
-        parent.submenu.push(sample_item("split-right", "Split right", false));
+        parent
+            .submenu
+            .push(sample_item("split-right", "Split right", false));
         let snap = probe
             .record_popup(
                 Some("pane-menu".into()),
@@ -251,7 +254,10 @@ mod tests {
         let req = probe.select("split-right").expect("select nested item");
         assert_eq!(req.revision, 1);
         assert_eq!(req.item_id.as_deref(), Some("split-right"));
-        assert_eq!(probe.pending_selection().item_id.as_deref(), Some("split-right"));
+        assert_eq!(
+            probe.pending_selection().item_id.as_deref(),
+            Some("split-right")
+        );
 
         let after = probe.snapshot().expect("snapshot");
         assert!(!after.open);
@@ -286,7 +292,10 @@ mod tests {
     fn mark_closed_preserves_recorded_items() {
         let probe = MenuProbeController::new();
         probe
-            .record_popup(Some("create".into()), vec![sample_item("term", "Terminal", false)])
+            .record_popup(
+                Some("create".into()),
+                vec![sample_item("term", "Terminal", false)],
+            )
             .expect("record");
         let closed = probe.mark_closed().expect("close");
         assert!(!closed.open);

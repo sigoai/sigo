@@ -63,9 +63,6 @@ pub use crate::inbox::{
     InboxSnapshotVm,
 };
 pub use crate::keychain::DesktopKeychain;
-pub use crate::menu_probe::{
-    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
-};
 pub use crate::layout::{
     LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
     PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm, WorktreeEntryVm,
@@ -73,6 +70,9 @@ pub use crate::layout::{
 };
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
+pub use crate::menu_probe::{
+    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
 pub use crate::power::PowerMonitor;
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -668,7 +668,9 @@ impl SigoMenuProbe {
     pub fn record_popup(payload_json: String) -> Result<u64, ShellError> {
         #[cfg(feature = "automation")]
         {
-            Ok(menu_probe::shared().record_popup_json(&payload_json)?.revision)
+            Ok(menu_probe::shared()
+                .record_popup_json(&payload_json)?
+                .revision)
         }
         #[cfg(not(feature = "automation"))]
         {
@@ -692,8 +694,7 @@ impl SigoMenuProbe {
     /// Returns the last recorded popup menu snapshot as JSON.
     pub fn snapshot_json() -> Result<String, ShellError> {
         let snapshot = menu_probe::shared().snapshot()?;
-        serde_json::to_string(&snapshot)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))
+        serde_json::to_string(&snapshot).map_err(|err| ShellError::InvalidIntent(err.to_string()))
     }
 
     /// Acknowledges that TSX processed the selection request for `revision`.
