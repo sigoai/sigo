@@ -62,12 +62,14 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=drag-manual / drag-sorted, width=wide, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=drag-denied, width=wide, platform=desktop | desktop | partial | 0 |
-| tab=tasks, state=drag-multi / swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=drag-multi, width=wide, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=display-board, width=wide, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=move-menu, width=wide, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=drag-manual / drag-sorted, width=wide, platform=web | web | partial | 0 |
 | tab=tasks, state=drag-denied, width=wide, platform=web | web | partial | 0 |
-| tab=tasks, state=drag-multi / swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=web | web | not-started | 0 |
+| tab=tasks, state=swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=web | web | not-started | 0 |
+| tab=tasks, state=drag-multi, width=wide, platform=web | web | partial | 0 |
 | tab=tasks, state=display-board, width=wide, platform=web | web | partial | 1 |
 | tab=tasks, state=move-menu, width=wide, platform=web | web | partial | 1 |
 
@@ -533,8 +535,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=drag-sorted, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-drag-sorted__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=drag-denied, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-drag-denied__width-wide.dark.png` |
 | platform=desktop, tab=tasks, state=drag-denied, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-drag-denied__width-wide.light.png` |
-| platform=desktop, tab=tasks, state=drag-multi, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-drag-multi__width-wide.dark.png` |
-| platform=desktop, tab=tasks, state=drag-multi, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-drag-multi__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=swimlanes, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-swimlanes__width-wide.dark.png` |
 | platform=desktop, tab=tasks, state=swimlanes, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-swimlanes__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=keyboard-lift, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-keyboard-lift__width-wide.dark.png` |
@@ -543,6 +543,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=keyboard-moved, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-keyboard-moved__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=list-drag, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-list-drag__width-wide.dark.png` |
 | platform=desktop, tab=tasks, state=list-drag, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-list-drag__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=drag-multi, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-drag-multi__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=drag-multi, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-drag-multi__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=display-board, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-display-board__width-wide.dark.png` |
 | platform=desktop, tab=tasks, state=display-board, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-display-board__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=move-menu, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-move-menu__width-wide.dark.png` |
@@ -553,8 +555,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=drag-sorted, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-drag-sorted__width-wide.light.png` |
 | platform=web, tab=tasks, state=drag-denied, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-drag-denied__width-wide.dark.png` |
 | platform=web, tab=tasks, state=drag-denied, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-drag-denied__width-wide.light.png` |
-| platform=web, tab=tasks, state=drag-multi, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-drag-multi__width-wide.dark.png` |
-| platform=web, tab=tasks, state=drag-multi, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-drag-multi__width-wide.light.png` |
 | platform=web, tab=tasks, state=swimlanes, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-swimlanes__width-wide.dark.png` |
 | platform=web, tab=tasks, state=swimlanes, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-swimlanes__width-wide.light.png` |
 | platform=web, tab=tasks, state=keyboard-lift, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-keyboard-lift__width-wide.dark.png` |
@@ -563,6 +563,8 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=keyboard-moved, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-keyboard-moved__width-wide.light.png` |
 | platform=web, tab=tasks, state=list-drag, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-list-drag__width-wide.dark.png` |
 | platform=web, tab=tasks, state=list-drag, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-list-drag__width-wide.light.png` |
+| platform=web, tab=tasks, state=drag-multi, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-drag-multi__width-wide.dark.png` |
+| platform=web, tab=tasks, state=drag-multi, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-drag-multi__width-wide.light.png` |
 | platform=web, tab=tasks, state=display-board, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-display-board__width-wide.dark.png` |
 | platform=web, tab=tasks, state=display-board, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-display-board__width-wide.light.png` |
 | platform=web, tab=tasks, state=move-menu, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-move-menu__width-wide.dark.png` |

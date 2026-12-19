@@ -12037,7 +12037,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-multi|swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12046,6 +12046,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together @desktop"
     },
     {
       "board": "DeskTaskList",
@@ -12124,7 +12132,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-multi|swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "web"
       },
@@ -12133,6 +12141,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together"
     },
     {
       "board": "DeskTaskList",

@@ -9,6 +9,8 @@ import {
 } from "@dnd-kit/react";
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
+import "./styles/drag-and-drop.css";
+
 const sensors = [
   PointerSensor.configure({
     activationConstraints: (event) =>
