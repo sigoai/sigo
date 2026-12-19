@@ -8,22 +8,27 @@
 #![forbid(unsafe_code)]
 
 mod client;
+mod naming;
 mod port;
 mod proto_edge;
 mod types;
 
 pub use client::{LayoutClient, LayoutSceneView};
+pub use naming::{
+    GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelTerminalInfo, TabTerminalProgramInfo,
+    group_spaces_by_worktree, is_default_branch, space_display_name, tab_display_title,
+};
 pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
 pub use sigo_layout_machine::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, CreateTerminalPlacement,
-    DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget, MovePaneZone, PaneContent,
-    PaneNode, PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, SpaceModel, SplitAxis,
-    SplitChildSize, SplitDirection, SplitNode, TabModel, TerminalLaunch, ThemeMode, UndoToastState,
-    VersionedLayoutDocument, WindowChromeMetrics,
+    DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget, MovePaneZone, NewWorktreeSpec,
+    PaneContent, PaneNode, PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, SpaceModel,
+    SplitAxis, SplitChildSize, SplitDirection, SplitNode, TabModel, TerminalLaunch, ThemeMode,
+    UndoToastState, VersionedLayoutDocument, WindowChromeMetrics,
 };
 pub use types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,
     LayoutTopicCursor, LayoutWatchFrame, MemoryClosedHistoryStore, ReleaseFailureInfo,
-    RestoredLocation,
+    RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation, SpaceRepositoryInfo,
 };

@@ -10,8 +10,9 @@ use sigo_protocol::environment::v1::{
     CoreSelectOutcome, DaemonDescriptor, DegradedCapability, DiagnosticsResponse,
     EnvironmentTopicCursor, GetAccountLinkStatusResponse, GetCoreLogResponse, GetCoreStateResponse,
     GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse, LinkAccountResponse,
-    PrepareRestartResponse, ReportCorePowerResponse, SelectCoreResponse, StatusResponse,
-    StreamEnvironmentResponse, stream_environment_response,
+    MachineTargetConnectionState, MachineTargetStatus, PrepareRestartResponse,
+    ReportCorePowerResponse, SelectCoreResponse, StatusResponse, StreamEnvironmentResponse,
+    stream_environment_response,
 };
 use sigo_protocol::layout::v1::{
     CommandLaunch, CreateTerminalIntent, EditLayoutRequest, EditLayoutResponse, ReadLayoutResponse,
@@ -23,7 +24,7 @@ use sigo_protocol::terminals::v1::{
     DirectoryFreshness, EnvironmentCatalog as ProtoCatalog,
     EnvironmentDirectory as ProtoEnvironmentDirectory, GetCatalogResponse, GetInboxResponse,
     InboxEntry, InboxGroup, LocalCoreConnectionState, LocalCoreStatus, ProjectedCoreDirectory,
-    ProjectedTerminal,
+    ProjectedMachineTarget, ProjectedTerminal, ProjectedTerminalProgram, ProjectedTerminalScratch,
 };
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_types::error::codes;
@@ -33,7 +34,9 @@ use crate::core_mgmt::{
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,
     DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamCursor,
     EnvironmentStreamEvent, HostDaemonStatusInfo, LinkedAccountSummary, LocalCoreStatusInfo,
-    LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo, ProjectedTerminalInfo,
+    LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
+    ProjectedTerminalScratchInfo,
 };
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
@@ -619,6 +622,66 @@ fn map_local_core_status(status: LocalCoreStatus) -> LocalCoreStatusInfo {
     }
 }
 
+fn map_projected_program(program: ProjectedTerminalProgram) -> ProjectedTerminalProgramInfo {
+    ProjectedTerminalProgramInfo {
+        key: program.key,
+        name: program.name,
+        agent: program.agent,
+    }
+}
+
+fn map_projected_scratch(scratch: ProjectedTerminalScratch) -> ProjectedTerminalScratchInfo {
+    ProjectedTerminalScratchInfo {
+        root: scratch.root,
+        foreground_busy: scratch.foreground_busy,
+    }
+}
+
+fn map_projected_machine(machine: ProjectedMachineTarget) -> ProjectedMachineTargetInfo {
+    ProjectedMachineTargetInfo {
+        id: machine.id,
+        name: machine.name,
+        source_core_id: None,
+        state: machine.state,
+        raw_state: machine.raw_state,
+        freshness: None,
+        since_ms: machine.since_ms,
+        why: machine.why,
+        host: machine.host,
+        version: machine.version,
+        generation: machine.generation,
+        last_synced_at_ms: machine.last_synced_at_ms,
+        expected_id: machine.expected_id,
+        actual_id: machine.actual_id,
+    }
+}
+
+fn map_machine_target_status(status: MachineTargetStatus) -> ProjectedMachineTargetInfo {
+    let state = match MachineTargetConnectionState::try_from(status.state) {
+        Ok(MachineTargetConnectionState::Connected) => String::from("connected"),
+        Ok(MachineTargetConnectionState::Reconnecting) => String::from("reconnecting"),
+        Ok(MachineTargetConnectionState::Unreachable) => String::from("unreachable"),
+        Ok(MachineTargetConnectionState::IdentityMismatch) => String::from("identity_mismatch"),
+        _ => String::from("unspecified"),
+    };
+    ProjectedMachineTargetInfo {
+        id: status.id,
+        name: status.name,
+        source_core_id: (!status.source_core_id.is_empty()).then_some(status.source_core_id),
+        state,
+        raw_state: status.raw_state,
+        freshness: Some(map_freshness(status.freshness)),
+        since_ms: status.since_ms,
+        why: status.why,
+        host: status.host,
+        version: status.version,
+        generation: status.generation,
+        last_synced_at_ms: status.last_synced_at_ms,
+        expected_id: status.expected_id,
+        actual_id: status.actual_id,
+    }
+}
+
 fn map_projected_terminal(term: ProjectedTerminal) -> ProjectedTerminalInfo {
     ProjectedTerminalInfo {
         terminal_id: term.terminal_id,
@@ -628,6 +691,9 @@ fn map_projected_terminal(term: ProjectedTerminal) -> ProjectedTerminalInfo {
         cwd: term.cwd,
         exit_code: term.exit_code,
         finished_at_ms: term.finished_at_ms,
+        program: term.program.map(map_projected_program),
+        chat_hook: term.chat_hook,
+        scratch: term.scratch.map(map_projected_scratch),
     }
 }
 
@@ -635,6 +701,7 @@ fn map_projected_core(core: ProjectedCoreDirectory) -> ProjectedCoreDirectoryInf
     ProjectedCoreDirectoryInfo {
         core_id: core.core_id,
         name: core.name,
+        machine: core.machine.map(map_projected_machine),
         freshness: map_freshness(core.freshness),
         terminals: core
             .terminals
@@ -664,6 +731,11 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                     .directory
                     .map(|d| Box::new(map_environment_directory(d))),
                 local_core: snap.local_core.map(map_local_core_status),
+                machines: snap
+                    .machines
+                    .into_iter()
+                    .map(map_machine_target_status)
+                    .collect(),
             })
         }
         stream_environment_response::Event::Delta(delta) => Some(EnvironmentStreamEvent::Delta {
@@ -676,6 +748,8 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                 .map(map_projected_terminal)
                 .collect(),
             removes: delta.removes,
+            core: delta.core.map(|c| Box::new(map_projected_core(c))),
+            remove_core: delta.remove_core,
             freshness: map_freshness(delta.freshness),
         }),
         stream_environment_response::Event::Status(status) => {
@@ -684,6 +758,12 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                 generation: status.generation,
                 local_core: status.local_core.map(map_local_core_status),
                 freshness: map_freshness(status.freshness),
+                machines: status
+                    .machines
+                    .into_iter()
+                    .map(map_machine_target_status)
+                    .collect(),
+                has_machines: status.has_machines,
             })
         }
         stream_environment_response::Event::Heartbeat(hb) => {
@@ -700,6 +780,161 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                     seq: c.seq,
                 }),
             })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_protocol::environment::v1::{
+        EnvironmentDelta, EnvironmentSnapshot, EnvironmentStatusUpdate,
+    };
+
+    use super::*;
+
+    #[test]
+    fn maps_terminal_directory_stream_program_chat_hook_scratch_and_machine() {
+        let snap_resp = StreamEnvironmentResponse {
+            event: Some(stream_environment_response::Event::Snapshot(
+                EnvironmentSnapshot {
+                    revision: 4,
+                    generation: 2,
+                    reason: 1,
+                    incarnation: None,
+                    directory: Some(ProtoEnvironmentDirectory {
+                        environment_id: String::from("env-1"),
+                        name: String::from("MacBook"),
+                        freshness: DirectoryFreshness::Fresh as i32,
+                        core_status: None,
+                        cores: vec![ProjectedCoreDirectory {
+                            core_id: String::from("remote-core-1"),
+                            name: String::from("gpu-box"),
+                            machine: Some(ProjectedMachineTarget {
+                                id: String::from("m-1"),
+                                name: String::from("gpu-box"),
+                                state: String::from("reconnecting"),
+                                raw_state: Some(String::from("dialing")),
+                                since_ms: Some(10_000),
+                                why: Some(String::from("ssh timeout")),
+                                host: Some(String::from("gpu.internal")),
+                                version: Some(String::from("0.9.0")),
+                                generation: Some(5),
+                                last_synced_at_ms: Some(9_500),
+                                expected_id: Some(String::from("exp-1")),
+                                actual_id: Some(String::from("act-1")),
+                            }),
+                            freshness: DirectoryFreshness::Stale as i32,
+                            terminals: vec![ProjectedTerminal {
+                                terminal_id: String::from("t1"),
+                                name: Some(String::from("claude")),
+                                title: String::from("Implementing feature"),
+                                state: String::from("live"),
+                                cwd: Some(String::from("/repo")),
+                                exit_code: None,
+                                finished_at_ms: None,
+                                program: Some(ProjectedTerminalProgram {
+                                    key: String::from("claude"),
+                                    name: String::from("Claude Code"),
+                                    agent: true,
+                                }),
+                                chat_hook: true,
+                                scratch: Some(ProjectedTerminalScratch {
+                                    root: String::from("/repo"),
+                                    foreground_busy: Some(false),
+                                }),
+                            }],
+                        }],
+                    }),
+                    local_core: None,
+                    machines: vec![MachineTargetStatus {
+                        id: String::from("m-1"),
+                        name: String::from("gpu-box"),
+                        source_core_id: String::from("local-core"),
+                        state: MachineTargetConnectionState::Unreachable as i32,
+                        raw_state: Some(String::from("offline")),
+                        freshness: DirectoryFreshness::Stale as i32,
+                        since_ms: Some(12_000),
+                        why: Some(String::from("connection refused")),
+                        host: Some(String::from("gpu.internal")),
+                        version: None,
+                        generation: Some(6),
+                        last_synced_at_ms: None,
+                        expected_id: None,
+                        actual_id: None,
+                    }],
+                },
+            )),
+        };
+
+        let event = map_stream_event(snap_resp).expect("snapshot mapped");
+        match event {
+            EnvironmentStreamEvent::Snapshot {
+                directory,
+                machines,
+                ..
+            } => {
+                let dir = directory.expect("directory present");
+                assert_eq!(dir.cores.len(), 1);
+                let core = &dir.cores[0];
+                let machine = core.machine.as_ref().expect("core machine mapped");
+                assert_eq!(machine.id, "m-1");
+                assert_eq!(machine.state, "reconnecting");
+                assert_eq!(machine.why.as_deref(), Some("ssh timeout"));
+                assert_eq!(machine.expected_id.as_deref(), Some("exp-1"));
+                assert_eq!(machine.actual_id.as_deref(), Some("act-1"));
+
+                let term = &core.terminals[0];
+                let prog = term.program.as_ref().expect("program mapped");
+                assert_eq!(prog.key, "claude");
+                assert_eq!(prog.name, "Claude Code");
+                assert!(prog.agent);
+                assert!(term.chat_hook);
+                let scratch = term.scratch.as_ref().expect("scratch mapped");
+                assert_eq!(scratch.root, "/repo");
+                assert_eq!(scratch.foreground_busy, Some(false));
+
+                assert_eq!(machines.len(), 1);
+                assert_eq!(machines[0].state, "unreachable");
+                assert_eq!(machines[0].why.as_deref(), Some("connection refused"));
+                assert_eq!(machines[0].source_core_id.as_deref(), Some("local-core"));
+            }
+            other => panic!("expected Snapshot, got {other:?}"),
+        }
+
+        let delta_resp = StreamEnvironmentResponse {
+            event: Some(stream_environment_response::Event::Delta(
+                EnvironmentDelta {
+                    revision: 5,
+                    generation: 2,
+                    core_id: String::from("remote-core-1"),
+                    upserts: vec![],
+                    removes: vec![String::from("t1")],
+                    core: None,
+                    remove_core: true,
+                    freshness: DirectoryFreshness::Fresh as i32,
+                },
+            )),
+        };
+        match map_stream_event(delta_resp).expect("delta mapped") {
+            EnvironmentStreamEvent::Delta { remove_core, .. } => assert!(remove_core),
+            other => panic!("expected Delta, got {other:?}"),
+        }
+
+        let status_resp = StreamEnvironmentResponse {
+            event: Some(stream_environment_response::Event::Status(
+                EnvironmentStatusUpdate {
+                    revision: 6,
+                    generation: 2,
+                    local_core: None,
+                    freshness: DirectoryFreshness::Fresh as i32,
+                    machines: vec![],
+                    has_machines: true,
+                },
+            )),
+        };
+        match map_stream_event(status_resp).expect("status mapped") {
+            EnvironmentStreamEvent::StatusUpdate { has_machines, .. } => assert!(has_machines),
+            other => panic!("expected StatusUpdate, got {other:?}"),
         }
     }
 }

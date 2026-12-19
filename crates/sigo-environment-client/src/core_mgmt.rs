@@ -187,6 +187,40 @@ pub struct LocalCoreStatusInfo {
     pub last_recovered_at_ms: Option<i64>,
 }
 
+/// Program metadata reported for a projected terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedTerminalProgramInfo {
+    pub key: String,
+    pub name: String,
+    pub agent: bool,
+}
+
+/// Scratch terminal metadata reported for a projected terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedTerminalScratchInfo {
+    pub root: String,
+    pub foreground_busy: Option<bool>,
+}
+
+/// Remote machine target (`hc machine`) status attached to a projected core or stream update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedMachineTargetInfo {
+    pub id: String,
+    pub name: String,
+    pub source_core_id: Option<String>,
+    pub state: String,
+    pub raw_state: Option<String>,
+    pub freshness: Option<DirectoryFreshnessKind>,
+    pub since_ms: Option<i64>,
+    pub why: Option<String>,
+    pub host: Option<String>,
+    pub version: Option<String>,
+    pub generation: Option<u64>,
+    pub last_synced_at_ms: Option<i64>,
+    pub expected_id: Option<String>,
+    pub actual_id: Option<String>,
+}
+
 /// Projected terminal summary from `EnvironmentStreamService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedTerminalInfo {
@@ -197,6 +231,9 @@ pub struct ProjectedTerminalInfo {
     pub cwd: Option<String>,
     pub exit_code: Option<i32>,
     pub finished_at_ms: Option<i64>,
+    pub program: Option<ProjectedTerminalProgramInfo>,
+    pub chat_hook: bool,
+    pub scratch: Option<ProjectedTerminalScratchInfo>,
 }
 
 /// Projected local or remote core directory.
@@ -204,6 +241,7 @@ pub struct ProjectedTerminalInfo {
 pub struct ProjectedCoreDirectoryInfo {
     pub core_id: String,
     pub name: String,
+    pub machine: Option<ProjectedMachineTargetInfo>,
     pub freshness: DirectoryFreshnessKind,
     pub terminals: Vec<ProjectedTerminalInfo>,
 }
@@ -226,6 +264,7 @@ pub enum EnvironmentStreamEvent {
         generation: u64,
         directory: Option<Box<EnvironmentDirectoryInfo>>,
         local_core: Option<LocalCoreStatusInfo>,
+        machines: Vec<ProjectedMachineTargetInfo>,
     },
     Delta {
         revision: u64,
@@ -233,6 +272,8 @@ pub enum EnvironmentStreamEvent {
         core_id: String,
         upserts: Vec<ProjectedTerminalInfo>,
         removes: Vec<String>,
+        core: Option<Box<ProjectedCoreDirectoryInfo>>,
+        remove_core: bool,
         freshness: DirectoryFreshnessKind,
     },
     StatusUpdate {
@@ -240,6 +281,8 @@ pub enum EnvironmentStreamEvent {
         generation: u64,
         local_core: Option<LocalCoreStatusInfo>,
         freshness: DirectoryFreshnessKind,
+        machines: Vec<ProjectedMachineTargetInfo>,
+        has_machines: bool,
     },
     Heartbeat {
         revision: u64,

@@ -116,6 +116,14 @@ pub struct ClosedEntry {
     pub shared_terminals: Vec<String>,
 }
 
+/// Parameters for creating a new Git worktree alongside a new terminal (`CreateTerminalIntent`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewWorktreeSpec {
+    pub name: String,
+    pub branch: String,
+}
+
 /// Pure domain layout edit intents mirrored 1:1 onto `LayoutService/EditLayout`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -125,6 +133,10 @@ pub enum LayoutIntent {
         id: String,
         placement: CreateTerminalPlacement,
         run: TerminalLaunch,
+        #[serde(default)]
+        worktree: Option<String>,
+        #[serde(default)]
+        new_worktree: Option<NewWorktreeSpec>,
         #[serde(default)]
         name: Option<String>,
     },

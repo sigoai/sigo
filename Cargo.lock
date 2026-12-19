@@ -3354,6 +3354,7 @@ dependencies = [
 name = "sigo-layout-client"
 version = "0.1.0"
 dependencies = [
+ "herdr-client",
  "prost",
  "serde",
  "serde_json",

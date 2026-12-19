@@ -204,6 +204,8 @@ fn build_intent_for_client(
                     space_id: space.id.clone(),
                 },
                 run: TerminalLaunch::Shell,
+                worktree: None,
+                new_worktree: None,
                 name: Some(name.clone()),
             },
             Some(StartedTerminal {

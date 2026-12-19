@@ -9,9 +9,13 @@ use sigo_protocol::notifications::v1::{
     HandoffTerminalTarget, ReportHandoffFocusRequest, ReportHandoffPresenceRequest,
 };
 use sigo_protocol::terminals::v1::{
-    AgentState, GetInboxResponse, InboxCursor, InboxEntry, InboxFallbackTerminal, InboxGroup,
-    InboxHandoff, InboxMark, InboxMarkAction, InboxSnapshot, MarkInboxRequest, StreamInboxResponse,
-    TerminalRef, stream_inbox_response,
+    AgentRequest, AgentState, DecideOperationApprovalRequest, DecideOperationApprovalResponse,
+    ExplainerOperationApproval, GetInboxResponse, InboxCursor, InboxDisplayEntry,
+    InboxDisplaySnapshot, InboxEntry, InboxFallbackTerminal, InboxGroup, InboxHandoff, InboxMark,
+    InboxMarkAction, InboxPermissionOption, InboxPermissionPrompt, InboxSnapshot, MarkInboxRequest,
+    OperationApproval, OperationApprovalDecision, OperationApprovalState,
+    StreamInboxDisplayRequest, StreamInboxDisplayResponse, StreamInboxResponse, TerminalRef,
+    stream_inbox_display_response, stream_inbox_response,
 };
 
 use crate::transport::BoxFuture;
@@ -25,6 +29,81 @@ pub struct InboxMarkInfo {
     pub reminded_at: Option<u64>,
     pub muted: bool,
     pub pinned: bool,
+}
+
+/// Pure domain representation of an active agent reply request (`AgentRequest`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxAgentRequestInfo {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub created_at: u64,
+    pub turn: u64,
+    pub blocked_at: u64,
+}
+
+/// One selectable option in an Inbox permission prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxPermissionOptionInfo {
+    pub key: String,
+    pub text: String,
+}
+
+/// Pure domain representation of an Inbox permission prompt (`InboxPermissionPrompt`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxPermissionPromptInfo {
+    pub question: String,
+    pub command: Option<String>,
+    pub options: Vec<InboxPermissionOptionInfo>,
+    pub escape: Option<String>,
+}
+
+/// Lifecycle state of an operation approval item in the Inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperationApprovalStateKind {
+    Unspecified,
+    Pending,
+    Executing,
+    Approved,
+    Declined,
+    Expired,
+    Unavailable,
+    OutcomeUnknown,
+}
+
+/// User decision for `InboxService/DecideOperationApproval`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperationApprovalDecisionKind {
+    Approve,
+    Decline,
+}
+
+/// Explainer metadata attached to an operation approval, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplainerOperationApprovalInfo {
+    pub id: String,
+    pub version: u32,
+    pub thumbnail: bool,
+    pub workspace_name: Option<String>,
+    pub member_count: Option<u32>,
+}
+
+/// Pure domain projection of an Inbox operation approval (`OperationApproval`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationApprovalInfo {
+    pub id: String,
+    pub origin: String,
+    pub agent: String,
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub action: String,
+    pub target: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub state: OperationApprovalStateKind,
+    pub decided_by: Option<String>,
+    pub explainer: Option<ExplainerOperationApprovalInfo>,
 }
 
 /// Pure domain projection of one Inbox agent entry from `InboxService`.
@@ -49,7 +128,9 @@ pub struct InboxEntryDetail {
     pub parent_terminal_id: Option<String>,
     pub detached: bool,
     pub cwd: String,
+    pub request: Option<InboxAgentRequestInfo>,
     pub mark: InboxMarkInfo,
+    pub permission: Option<InboxPermissionPromptInfo>,
 }
 
 /// Fallback terminal listed when no terminal on this computer has reported agent status yet.
@@ -79,6 +160,59 @@ pub struct InboxSnapshotInfo {
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackTerminalInfo>,
     pub handoff: Option<InboxHandoffInfo>,
+    pub approvals: Vec<OperationApprovalInfo>,
+}
+
+/// Pure domain entry delivered by `InboxService/StreamInboxDisplay`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxDisplayEntryInfo {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub created_at: Option<u64>,
+    pub group: String,
+    pub state: String,
+    pub title: String,
+    pub agent: String,
+    pub kind: String,
+    pub cwd: String,
+    pub progress: Option<u32>,
+    pub since: Option<u64>,
+    pub turn: u64,
+    pub parent_core_id: Option<String>,
+    pub parent_terminal_id: Option<String>,
+    pub detached: bool,
+    pub mark: InboxMarkInfo,
+}
+
+/// Pure domain display snapshot delivered by `InboxService/StreamInboxDisplay`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InboxDisplaySnapshotInfo {
+    pub saved_at: u64,
+    pub entries: Vec<InboxDisplayEntryInfo>,
+}
+
+/// Typed live event emitted by `InboxService/StreamInboxDisplay`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InboxDisplayStreamEvent {
+    Snapshot {
+        cursor: Option<InboxCursorInfo>,
+        snapshot: Box<InboxDisplaySnapshotInfo>,
+    },
+    Resumed {
+        cursor: Option<InboxCursorInfo>,
+    },
+}
+
+/// Server-streaming port for `InboxService/StreamInboxDisplay`.
+pub trait InboxDisplayStreamPort: Send {
+    /// Receives the next typed Inbox display event, or `None` on clean stream completion.
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>>;
+
+    /// Cancels the stream cleanly.
+    fn close(&mut self);
 }
 
 /// Resumable stream cursor for `InboxService/StreamInbox`.
@@ -197,6 +331,110 @@ fn map_mark(mark: Option<InboxMark>) -> InboxMarkInfo {
     }
 }
 
+fn map_agent_request(req: AgentRequest) -> InboxAgentRequestInfo {
+    let (environment_id, core_id, terminal_id) = match req.reference {
+        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
+        None => (String::new(), String::new(), String::new()),
+    };
+    InboxAgentRequestInfo {
+        environment_id,
+        core_id,
+        terminal_id,
+        created_at: req.created_at,
+        turn: req.turn,
+        blocked_at: req.blocked_at,
+    }
+}
+
+fn map_permission_option(opt: InboxPermissionOption) -> InboxPermissionOptionInfo {
+    InboxPermissionOptionInfo {
+        key: opt.key,
+        text: opt.text,
+    }
+}
+
+fn map_permission_prompt(prompt: InboxPermissionPrompt) -> InboxPermissionPromptInfo {
+    InboxPermissionPromptInfo {
+        question: prompt.question,
+        command: prompt.command,
+        options: prompt
+            .options
+            .into_iter()
+            .map(map_permission_option)
+            .collect(),
+        escape: prompt.escape,
+    }
+}
+
+fn map_operation_approval_state(raw: i32) -> OperationApprovalStateKind {
+    match OperationApprovalState::try_from(raw) {
+        Ok(OperationApprovalState::Pending) => OperationApprovalStateKind::Pending,
+        Ok(OperationApprovalState::Executing) => OperationApprovalStateKind::Executing,
+        Ok(OperationApprovalState::Approved) => OperationApprovalStateKind::Approved,
+        Ok(OperationApprovalState::Declined) => OperationApprovalStateKind::Declined,
+        Ok(OperationApprovalState::Expired) => OperationApprovalStateKind::Expired,
+        Ok(OperationApprovalState::Unavailable) => OperationApprovalStateKind::Unavailable,
+        Ok(OperationApprovalState::OutcomeUnknown) => OperationApprovalStateKind::OutcomeUnknown,
+        _ => OperationApprovalStateKind::Unspecified,
+    }
+}
+
+fn map_explainer_approval(exp: ExplainerOperationApproval) -> ExplainerOperationApprovalInfo {
+    ExplainerOperationApprovalInfo {
+        id: exp.id,
+        version: exp.version,
+        thumbnail: exp.thumbnail,
+        workspace_name: exp.workspace_name,
+        member_count: exp.member_count,
+    }
+}
+
+pub(crate) fn map_operation_approval(approval: OperationApproval) -> OperationApprovalInfo {
+    let (environment_id, core_id, terminal_id) = match approval.terminal {
+        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
+        None => (String::new(), String::new(), String::new()),
+    };
+    OperationApprovalInfo {
+        id: approval.id,
+        origin: approval.origin,
+        agent: approval.agent,
+        environment_id,
+        core_id,
+        terminal_id,
+        action: approval.action,
+        target: approval.target,
+        created_at: approval.created_at,
+        expires_at: approval.expires_at,
+        state: map_operation_approval_state(approval.state),
+        decided_by: approval.has_decided_by.then_some(approval.decided_by),
+        explainer: approval.explainer.map(map_explainer_approval),
+    }
+}
+
+pub(crate) fn build_decide_operation_approval_request(
+    request_id: &str,
+    decision: OperationApprovalDecisionKind,
+) -> DecideOperationApprovalRequest {
+    let proto_decision = match decision {
+        OperationApprovalDecisionKind::Approve => OperationApprovalDecision::Approve,
+        OperationApprovalDecisionKind::Decline => OperationApprovalDecision::Decline,
+    };
+    DecideOperationApprovalRequest {
+        request_id: request_id.to_owned(),
+        decision: proto_decision as i32,
+    }
+}
+
+pub(crate) fn map_decide_operation_approval_response(
+    resp: DecideOperationApprovalResponse,
+) -> Result<OperationApprovalInfo, EnvironmentClientError> {
+    resp.approval.map(map_operation_approval).ok_or_else(|| {
+        EnvironmentClientError::Transport(String::from(
+            "DecideOperationApproval returned empty approval",
+        ))
+    })
+}
+
 pub(crate) fn map_inbox_entry_detail(entry: InboxEntry) -> InboxEntryDetail {
     let (environment_id, core_id, terminal_id) = match entry.reference {
         Some(r) => (r.environment_id, r.core_id, r.terminal_id),
@@ -224,7 +462,9 @@ pub(crate) fn map_inbox_entry_detail(entry: InboxEntry) -> InboxEntryDetail {
         parent_terminal_id,
         detached: entry.detached,
         cwd: entry.cwd,
+        request: entry.request.map(map_agent_request),
         mark: map_mark(entry.mark),
+        permission: entry.permission.map(map_permission_prompt),
     }
 }
 
@@ -266,6 +506,80 @@ pub(crate) fn map_inbox_snapshot(snap: InboxSnapshot) -> InboxSnapshotInfo {
         has_fallback: snap.has_fallback,
         fallback: snap.fallback.into_iter().map(map_fallback).collect(),
         handoff: snap.handoff.map(map_handoff),
+        approvals: snap
+            .approvals
+            .into_iter()
+            .map(map_operation_approval)
+            .collect(),
+    }
+}
+
+fn map_inbox_display_entry(entry: InboxDisplayEntry) -> InboxDisplayEntryInfo {
+    let (environment_id, core_id, terminal_id) = match entry.reference {
+        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
+        None => (String::new(), String::new(), String::new()),
+    };
+    let (parent_core_id, parent_terminal_id) = match entry.parent {
+        Some(p) if !p.terminal_id.is_empty() => (Some(p.core_id), Some(p.terminal_id)),
+        _ => (None, None),
+    };
+    InboxDisplayEntryInfo {
+        environment_id,
+        core_id,
+        terminal_id,
+        created_at: entry.has_created_at.then_some(entry.created_at),
+        group: map_inbox_group_label(entry.group).to_owned(),
+        state: map_agent_state_label(entry.state).to_owned(),
+        title: entry.title,
+        agent: entry.agent,
+        kind: entry.kind,
+        cwd: entry.cwd,
+        progress: entry.has_progress.then_some(entry.progress),
+        since: entry.has_since.then_some(entry.since),
+        turn: entry.turn,
+        parent_core_id,
+        parent_terminal_id,
+        detached: entry.detached,
+        mark: map_mark(entry.mark),
+    }
+}
+
+fn map_inbox_display_snapshot(snap: InboxDisplaySnapshot) -> InboxDisplaySnapshotInfo {
+    InboxDisplaySnapshotInfo {
+        saved_at: snap.saved_at,
+        entries: snap
+            .entries
+            .into_iter()
+            .map(map_inbox_display_entry)
+            .collect(),
+    }
+}
+
+pub(crate) fn build_stream_inbox_display_request(
+    resume_cursor: Option<InboxCursorInfo>,
+) -> StreamInboxDisplayRequest {
+    StreamInboxDisplayRequest {
+        resume_cursor: to_proto_inbox_cursor(resume_cursor),
+    }
+}
+
+pub(crate) fn map_stream_inbox_display_response(
+    resp: StreamInboxDisplayResponse,
+) -> Option<InboxDisplayStreamEvent> {
+    let cursor = resp.cursor.map(|c| InboxCursorInfo {
+        id: c.id,
+        seq: c.seq,
+    });
+    match resp.event? {
+        stream_inbox_display_response::Event::Snapshot(snap) => {
+            Some(InboxDisplayStreamEvent::Snapshot {
+                cursor,
+                snapshot: Box::new(map_inbox_display_snapshot(snap)),
+            })
+        }
+        stream_inbox_display_response::Event::Resumed(_) => {
+            Some(InboxDisplayStreamEvent::Resumed { cursor })
+        }
     }
 }
 
@@ -452,5 +766,161 @@ mod tests {
         let presence_req = build_report_handoff_presence_request(true, 73_000);
         assert!(presence_req.away);
         assert_eq!(presence_req.at, 73_000);
+    }
+
+    #[test]
+    fn translates_request_permission_approvals_decide_and_display_stream() {
+        let proto = InboxSnapshot {
+            entries: vec![InboxEntry {
+                reference: Some(TerminalRef {
+                    environment_id: String::from("env-1"),
+                    core_id: String::from("core-1"),
+                    terminal_id: String::from("t2"),
+                }),
+                has_created_at: true,
+                created_at: 100,
+                group: InboxGroup::NeedsYou as i32,
+                state: AgentState::NeedsYou as i32,
+                title: String::from("Approve command"),
+                agent: String::from("claude"),
+                kind: String::from("permission"),
+                has_message: true,
+                message: String::from("Run cargo test?"),
+                has_progress: false,
+                progress: 0,
+                has_since: true,
+                since: 5_000,
+                turn: 4,
+                parent: None,
+                detached: false,
+                cwd: String::from("/repo"),
+                request: Some(AgentRequest {
+                    reference: Some(TerminalRef {
+                        environment_id: String::from("env-1"),
+                        core_id: String::from("core-1"),
+                        terminal_id: String::from("t2"),
+                    }),
+                    created_at: 100,
+                    turn: 4,
+                    blocked_at: 5_000,
+                }),
+                mark: None,
+                permission: Some(InboxPermissionPrompt {
+                    question: String::from("Allow bash command?"),
+                    command: Some(String::from("cargo test")),
+                    options: vec![
+                        InboxPermissionOption {
+                            key: String::from("1"),
+                            text: String::from("Yes"),
+                        },
+                        InboxPermissionOption {
+                            key: String::from("2"),
+                            text: String::from("No"),
+                        },
+                    ],
+                    escape: Some(String::from("Esc")),
+                }),
+            }],
+            has_fallback: false,
+            fallback: vec![],
+            handoff: None,
+            approvals: vec![OperationApproval {
+                id: String::from("op-1"),
+                origin: String::from("explainer"),
+                agent: String::from("claude"),
+                terminal: Some(TerminalRef {
+                    environment_id: String::from("env-1"),
+                    core_id: String::from("core-1"),
+                    terminal_id: String::from("t2"),
+                }),
+                action: String::from("share"),
+                target: String::from("exp-9"),
+                created_at: 1_000,
+                expires_at: 9_000,
+                state: OperationApprovalState::Pending as i32,
+                has_decided_by: false,
+                decided_by: String::new(),
+                explainer: Some(ExplainerOperationApproval {
+                    id: String::from("exp-9"),
+                    version: 2,
+                    thumbnail: true,
+                    workspace_name: Some(String::from("Team")),
+                    member_count: Some(5),
+                }),
+            }],
+        };
+
+        let mapped = map_inbox_snapshot(proto);
+        let entry = &mapped.entries[0];
+        let req = entry.request.as_ref().expect("request mapped");
+        assert_eq!(req.terminal_id, "t2");
+        assert_eq!(req.turn, 4);
+        assert_eq!(req.blocked_at, 5_000);
+
+        let perm = entry.permission.as_ref().expect("permission mapped");
+        assert_eq!(perm.question, "Allow bash command?");
+        assert_eq!(perm.command.as_deref(), Some("cargo test"));
+        assert_eq!(perm.options.len(), 2);
+        assert_eq!(perm.escape.as_deref(), Some("Esc"));
+
+        assert_eq!(mapped.approvals.len(), 1);
+        let appr = &mapped.approvals[0];
+        assert_eq!(appr.id, "op-1");
+        assert_eq!(appr.state, OperationApprovalStateKind::Pending);
+        let exp = appr.explainer.as_ref().expect("explainer mapped");
+        assert_eq!(exp.workspace_name.as_deref(), Some("Team"));
+        assert_eq!(exp.member_count, Some(5));
+
+        let decide_req =
+            build_decide_operation_approval_request("op-1", OperationApprovalDecisionKind::Decline);
+        assert_eq!(decide_req.request_id, "op-1");
+        assert_eq!(
+            decide_req.decision,
+            OperationApprovalDecision::Decline as i32
+        );
+
+        let display_resp = StreamInboxDisplayResponse {
+            cursor: Some(InboxCursor {
+                id: String::from("d1"),
+                seq: 3,
+            }),
+            event: Some(stream_inbox_display_response::Event::Snapshot(
+                InboxDisplaySnapshot {
+                    saved_at: 77_000,
+                    entries: vec![InboxDisplayEntry {
+                        reference: Some(TerminalRef {
+                            environment_id: String::from("env-1"),
+                            core_id: String::from("core-1"),
+                            terminal_id: String::from("t2"),
+                        }),
+                        has_created_at: true,
+                        created_at: 100,
+                        group: InboxGroup::InProgress as i32,
+                        state: AgentState::InProgress as i32,
+                        title: String::from("Running"),
+                        agent: String::from("codex"),
+                        kind: String::from("work"),
+                        cwd: String::from("/repo"),
+                        has_progress: true,
+                        progress: 50,
+                        has_since: true,
+                        since: 6_000,
+                        turn: 2,
+                        parent: None,
+                        detached: false,
+                        mark: None,
+                    }],
+                },
+            )),
+        };
+        match map_stream_inbox_display_response(display_resp).expect("display event mapped") {
+            InboxDisplayStreamEvent::Snapshot { cursor, snapshot } => {
+                assert_eq!(cursor.unwrap().seq, 3);
+                assert_eq!(snapshot.saved_at, 77_000);
+                assert_eq!(snapshot.entries[0].progress, Some(50));
+                assert_eq!(snapshot.entries[0].state, "In progress");
+            }
+            other => panic!("expected Snapshot, got {other:?}"),
+        }
     }
 }

@@ -8,6 +8,7 @@
 pub mod error;
 pub mod id;
 pub mod secret;
+pub mod space_name;
 pub mod sync;
 #[cfg(feature = "test-support")]
 pub mod test_support;

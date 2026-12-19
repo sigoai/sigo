@@ -2,10 +2,11 @@
 //!
 //! Zero generated `sigo_protocol` types appear anywhere in this module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sigo_environment_client::EnvironmentClientError;
 use sigo_layout_machine::{ClosedEntry, LayoutMachineError, VersionedLayoutDocument};
 use thiserror::Error;
@@ -79,12 +80,98 @@ pub struct LayoutTopicCursor {
     pub seq: u64,
 }
 
+/// One Git worktree entry in a Space's repository projection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryWorktreeInfo {
+    pub path: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub head: Option<String>,
+}
+
+/// Git checkout metadata for a Space's actual working directory.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryCheckoutInfo {
+    pub path: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
+    pub behind: Option<u64>,
+    #[serde(default)]
+    pub linked: bool,
+}
+
+/// Pure domain repository projection for a Space (decoded from `repositories_json`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceRepositoryInfo {
+    pub common_dir: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
+    pub behind: Option<u64>,
+    #[serde(default)]
+    pub worktrees: Vec<RepositoryWorktreeInfo>,
+    pub checkout: RepositoryCheckoutInfo,
+}
+
+impl SpaceRepositoryInfo {
+    fn is_valid(&self) -> bool {
+        !self.common_dir.trim().is_empty() && !self.checkout.path.trim().is_empty()
+    }
+}
+
+/// Tolerantly decodes `repositories_json` entries into domain [`SpaceRepositoryInfo`] values.
+///
+/// Malformed entries or entries missing `commonDir` / `checkout.path` are skipped so a single bad
+/// repository projection never fails a layout read or watch update.
+pub(crate) fn parse_repositories_json(
+    raw: HashMap<String, String>,
+) -> BTreeMap<String, SpaceRepositoryInfo> {
+    let mut out = BTreeMap::new();
+    for (space_id, json_str) in raw {
+        if let Ok(repo) = serde_json::from_str::<SpaceRepositoryInfo>(&json_str)
+            && repo.is_valid()
+        {
+            out.insert(space_id, repo);
+        }
+    }
+    out
+}
+
+/// Tolerantly decodes the `"repositories"` JSON object inside a patched layout topic view.
+pub(crate) fn parse_repositories_value(
+    value: Option<&Value>,
+) -> BTreeMap<String, SpaceRepositoryInfo> {
+    let mut out = BTreeMap::new();
+    let Some(obj) = value.and_then(Value::as_object) else {
+        return out;
+    };
+    for (space_id, entry) in obj {
+        if let Ok(repo) = serde_json::from_value::<SpaceRepositoryInfo>(entry.clone())
+            && repo.is_valid()
+        {
+            out.insert(space_id.clone(), repo);
+        }
+    }
+    out
+}
+
 /// Result of `LayoutService/ReadLayout`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutReadResult {
     pub document: VersionedLayoutDocument,
     pub places: BTreeMap<String, String>,
     pub home: Option<String>,
+    pub pending_repositories: Vec<String>,
+    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
 }
 
 /// Partial failure releasing a terminal after closing a pane or tab.
@@ -134,6 +221,8 @@ pub struct LayoutWatchFrame {
     pub document: Option<VersionedLayoutDocument>,
     pub places: BTreeMap<String, String>,
     pub home: Option<String>,
+    pub pending_repositories: Vec<String>,
+    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
     pub cursor: Option<LayoutTopicCursor>,
     pub caught_up: bool,
     pub patch_json: Option<String>,

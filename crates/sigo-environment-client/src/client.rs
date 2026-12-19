@@ -17,8 +17,9 @@ use tokio_util::task::TaskTracker;
 
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::inbox_handoff::{
-    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
-    InboxStreamPort,
+    HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamPort, InboxMarkActionKind,
+    InboxMarkTarget, InboxSnapshotInfo, InboxStreamPort, OperationApprovalDecisionKind,
+    OperationApprovalInfo,
 };
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
@@ -287,6 +288,48 @@ impl EnvironmentClient {
             Box::pin(async move { conn.mark_inbox(action, target, options.rpc_timeout).await })
         })
         .await
+    }
+
+    /// Executes `InboxService/DecideOperationApproval` (`approve` or `decline`).
+    pub async fn decide_operation_approval(
+        &self,
+        request_id: &str,
+        decision: OperationApprovalDecisionKind,
+    ) -> Result<OperationApprovalInfo, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .decide_operation_approval(request_id, decision, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Opens an `InboxService/StreamInboxDisplay` server stream.
+    pub async fn stream_inbox_display(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+    ) -> Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let timeout = self.inner.options.rpc_timeout;
+        match conn
+            .stream_inbox_display(resume_cursor.clone(), timeout)
+            .await
+        {
+            Ok(stream) => Ok(stream),
+            Err(err) => {
+                if let Some(reason) = err.as_disconnect_reason() {
+                    self.record_transport_lost(reason).await;
+                    if self.attempt_connect_once().await.is_ok()
+                        && let Some(fresh) = self.current_connection().await
+                    {
+                        return fresh.stream_inbox_display(resume_cursor, timeout).await;
+                    }
+                }
+                Err(err)
+            }
+        }
     }
 
     /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
@@ -618,6 +661,31 @@ impl EnvironmentClient {
         .await
     }
 
+    /// Executes `WorktreeService/EnterWorktree` with either an existing checkout (`Open`) or a
+    /// branch plan (`Branch`, including creating a new branch).
+    pub async fn enter_worktree(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: &crate::worktree::WorktreeSourceInfo,
+        choice: &crate::worktree::EnterWorktreeChoice,
+    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .enter_worktree(
+                core_id,
+                space_id,
+                source,
+                choice,
+                self.inner.options.rpc_timeout,
+            )
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
     /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
     pub async fn enter_worktree_open(
         &self,
@@ -626,20 +694,27 @@ impl EnvironmentClient {
         source: &crate::worktree::WorktreeSourceInfo,
         path: &str,
     ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .enter_worktree_open(
-                core_id,
-                space_id,
-                source,
-                path,
-                self.inner.options.rpc_timeout,
-            )
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
-        }
-        res
+        let choice = crate::worktree::EnterWorktreeChoice::Open {
+            path: path.to_owned(),
+        };
+        self.enter_worktree(core_id, space_id, source, &choice)
+            .await
+    }
+
+    /// Executes `WorktreeService/GetAgentAvailability`.
+    pub async fn get_agent_availability(
+        &self,
+        core_id: &str,
+    ) -> Result<crate::worktree::AgentAvailabilityInfo, EnvironmentClientError> {
+        let core_id = core_id.to_owned();
+        self.call_idempotent(move |conn, opts| {
+            let core_id = core_id.clone();
+            Box::pin(async move {
+                conn.get_agent_availability(&core_id, opts.rpc_timeout)
+                    .await
+            })
+        })
+        .await
     }
 
     /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
@@ -1559,6 +1634,375 @@ mod tests {
         assert_eq!(status.daemon.unwrap().pid, 1001);
         assert_eq!(client.snapshot().generation, 2);
         assert!(!client.snapshot().planned_restart);
+
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn fake_port_handles_operation_approval_inbox_display_new_branch_worktree_and_agent_availability()
+     {
+        use std::collections::VecDeque;
+
+        use crate::inbox_handoff::{
+            InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent,
+            InboxMarkInfo, OperationApprovalStateKind,
+        };
+        use crate::worktree::{
+            AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
+            EnterWorktreeInfo, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
+            WorktreeSourceInfo,
+        };
+
+        struct FakeDisplayStream {
+            events: VecDeque<InboxDisplayStreamEvent>,
+        }
+
+        impl InboxDisplayStreamPort for FakeDisplayStream {
+            fn next_event(
+                &mut self,
+            ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>>
+            {
+                let next = self.events.pop_front();
+                Box::pin(async move { Ok(next) })
+            }
+
+            fn close(&mut self) {
+                self.events.clear();
+            }
+        }
+
+        struct ExtendedFakeConn {
+            recorded_branch: Arc<std::sync::Mutex<Option<(String, WorktreeBranchPlanInfo)>>>,
+        }
+
+        impl EnvironmentConnectionPort for ExtendedFakeConn {
+            fn hello<'a>(
+                &'a self,
+                app_version: &'a str,
+                features: &'a [String],
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
+                let app_version = app_version.to_owned();
+                let features = features.to_vec();
+                Box::pin(async move {
+                    Ok(HelloInfo {
+                        protocol_version: 2,
+                        app_version,
+                        features,
+                        daemon: Some(DaemonDescriptorInfo {
+                            environment_id: String::from("env-ext"),
+                            app_version: String::from("0.1.0"),
+                            pid: 2026,
+                            started_at_ms: 1_000,
+                            host: String::from("fake-host"),
+                        }),
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn status(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(DaemonStatus {
+                        daemon: None,
+                        link_state: String::from("linked"),
+                        service_origin: String::new(),
+                        trusted_devices: 1,
+                        workbench_origin: String::new(),
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn diagnostics(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(DaemonDiagnostics {
+                        daemon: None,
+                        core_health: CoreHealth::Reachable,
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn get_catalog(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(EnvironmentCatalog {
+                        environment_id: String::from("env-ext"),
+                        name: String::from("Fake"),
+                        targets: vec![],
+                    })
+                })
+            }
+
+            fn read_layout<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(LayoutSnapshot {
+                        version: 1,
+                        value_json: None,
+                    })
+                })
+            }
+
+            fn create_terminal<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _version: u64,
+                _spec: CreateTerminalSpec,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(LayoutEditOutcome::Settled {
+                        version: 2,
+                        created_tab_id: None,
+                        created_pane_id: None,
+                        focused_pane_id: None,
+                    })
+                })
+            }
+
+            fn open_terminal_records_stream(
+                &self,
+                _priority: TerminalStreamPriority,
+            ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
+                Err(EnvironmentClientError::Transport(String::from("unused")))
+            }
+
+            fn decide_operation_approval<'a>(
+                &'a self,
+                request_id: &'a str,
+                decision: OperationApprovalDecisionKind,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
+                let request_id = request_id.to_owned();
+                Box::pin(async move {
+                    let state = match decision {
+                        OperationApprovalDecisionKind::Approve => {
+                            OperationApprovalStateKind::Approved
+                        }
+                        OperationApprovalDecisionKind::Decline => {
+                            OperationApprovalStateKind::Declined
+                        }
+                    };
+                    Ok(OperationApprovalInfo {
+                        id: request_id,
+                        origin: String::from("explainer"),
+                        agent: String::from("claude"),
+                        environment_id: String::from("env-ext"),
+                        core_id: String::from("core-1"),
+                        terminal_id: String::from("t1"),
+                        action: String::from("share"),
+                        target: String::from("exp-1"),
+                        created_at: 100,
+                        expires_at: 200,
+                        state,
+                        decided_by: Some(String::from("desktop")),
+                        explainer: None,
+                    })
+                })
+            }
+
+            fn stream_inbox_display(
+                &self,
+                resume_cursor: Option<InboxCursorInfo>,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>>
+            {
+                let mut events = VecDeque::new();
+                if let Some(cur) = resume_cursor {
+                    events.push_back(InboxDisplayStreamEvent::Resumed { cursor: Some(cur) });
+                }
+                events.push_back(InboxDisplayStreamEvent::Snapshot {
+                    cursor: Some(InboxCursorInfo {
+                        id: String::from("disp-1"),
+                        seq: 9,
+                    }),
+                    snapshot: Box::new(InboxDisplaySnapshotInfo {
+                        saved_at: 12_345,
+                        entries: vec![InboxDisplayEntryInfo {
+                            environment_id: String::from("env-ext"),
+                            core_id: String::from("core-1"),
+                            terminal_id: String::from("t1"),
+                            created_at: Some(10),
+                            group: String::from("Needs you"),
+                            state: String::from("Needs you"),
+                            title: String::from("Review diff"),
+                            agent: String::from("claude"),
+                            kind: String::from("question"),
+                            cwd: String::from("/repo"),
+                            progress: None,
+                            since: Some(9_000),
+                            turn: 2,
+                            parent_core_id: None,
+                            parent_terminal_id: None,
+                            detached: false,
+                            mark: InboxMarkInfo::default(),
+                        }],
+                    }),
+                });
+                Box::pin(async move {
+                    Ok(Box::new(FakeDisplayStream { events }) as Box<dyn InboxDisplayStreamPort>)
+                })
+            }
+
+            fn enter_worktree<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _space_id: &'a str,
+                _source: &'a WorktreeSourceInfo,
+                choice: &'a EnterWorktreeChoice,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
+                if let EnterWorktreeChoice::Branch { branch, expected } = choice {
+                    *self.recorded_branch.lock().unwrap() =
+                        Some((branch.clone(), expected.clone()));
+                }
+                let checkout = match choice {
+                    EnterWorktreeChoice::Open { path } => path.clone(),
+                    EnterWorktreeChoice::Branch { expected, .. } => expected.path.clone(),
+                };
+                Box::pin(async move {
+                    Ok(EnterWorktreeInfo {
+                        space_id: String::from("sp-new"),
+                        checkout,
+                        snapshot_version: 5,
+                        snapshot_value_json: Some(String::from("{}")),
+                    })
+                })
+            }
+
+            fn get_agent_availability<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(AgentAvailabilityInfo {
+                        claude: AgentPresetAvailabilityInfo::Available,
+                        codex: AgentPresetAvailabilityInfo::Available,
+                        opencode: AgentPresetAvailabilityInfo::Missing,
+                        antigravity: AgentPresetAvailabilityInfo::Missing,
+                    })
+                })
+            }
+
+            fn close(&self) {}
+        }
+
+        struct ExtendedFakeConnector {
+            recorded_branch: Arc<std::sync::Mutex<Option<(String, WorktreeBranchPlanInfo)>>>,
+        }
+
+        impl EnvironmentConnector for ExtendedFakeConnector {
+            fn connect<'a>(
+                &'a self,
+                _target: &'a TransportTarget,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
+            {
+                let recorded_branch = Arc::clone(&self.recorded_branch);
+                Box::pin(async move {
+                    Ok(Box::new(ExtendedFakeConn { recorded_branch })
+                        as Box<dyn EnvironmentConnectionPort>)
+                })
+            }
+        }
+
+        let recorded_branch = Arc::new(std::sync::Mutex::new(None));
+        let connector = Arc::new(ExtendedFakeConnector {
+            recorded_branch: Arc::clone(&recorded_branch),
+        });
+        let clock = Arc::new(FakeClock::new(UnixMs(30_000)));
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-ext"),
+            },
+            connector as Arc<dyn EnvironmentConnector>,
+            clock,
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap();
+
+        // 1. DecideOperationApproval
+        let decided = client
+            .decide_operation_approval("op-42", OperationApprovalDecisionKind::Approve)
+            .await
+            .unwrap();
+        assert_eq!(decided.id, "op-42");
+        assert_eq!(decided.state, OperationApprovalStateKind::Approved);
+        assert_eq!(decided.decided_by.as_deref(), Some("desktop"));
+
+        // 2. StreamInboxDisplay
+        let mut display_stream = client
+            .stream_inbox_display(Some(InboxCursorInfo {
+                id: String::from("disp-0"),
+                seq: 1,
+            }))
+            .await
+            .unwrap();
+        match display_stream.next_event().await.unwrap().unwrap() {
+            InboxDisplayStreamEvent::Resumed { cursor } => {
+                assert_eq!(cursor.unwrap().seq, 1);
+            }
+            other => panic!("expected Resumed, got {other:?}"),
+        }
+        match display_stream.next_event().await.unwrap().unwrap() {
+            InboxDisplayStreamEvent::Snapshot { cursor, snapshot } => {
+                assert_eq!(cursor.unwrap().seq, 9);
+                assert_eq!(snapshot.saved_at, 12_345);
+                assert_eq!(snapshot.entries.len(), 1);
+                assert_eq!(snapshot.entries[0].title, "Review diff");
+            }
+            other => panic!("expected Snapshot, got {other:?}"),
+        }
+        display_stream.close();
+
+        // 3. EnterWorktree with new branch
+        let source = WorktreeSourceInfo {
+            common_dir: String::from("/repo/.git"),
+            checkout: String::from("/repo"),
+        };
+        let expected_plan = WorktreeBranchPlanInfo {
+            kind: WorktreeBranchPlanKindInfo::NewBranch,
+            path: String::from("/repo/.worktrees/feat-1102"),
+        };
+        let entered = client
+            .enter_worktree(
+                "core-1",
+                "sp-1",
+                &source,
+                &EnterWorktreeChoice::Branch {
+                    branch: String::from("feat/sigo-1102"),
+                    expected: expected_plan.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(entered.space_id, "sp-new");
+        assert_eq!(entered.checkout, "/repo/.worktrees/feat-1102");
+        let recorded = recorded_branch.lock().unwrap().clone().unwrap();
+        assert_eq!(recorded.0, "feat/sigo-1102");
+        assert_eq!(recorded.1, expected_plan);
+
+        // 4. GetAgentAvailability
+        let avail = client.get_agent_availability("core-1").await.unwrap();
+        assert_eq!(avail.claude, AgentPresetAvailabilityInfo::Available);
+        assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Available);
+        assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Missing);
+        assert_eq!(avail.antigravity, AgentPresetAvailabilityInfo::Missing);
 
         client.shutdown().await;
     }

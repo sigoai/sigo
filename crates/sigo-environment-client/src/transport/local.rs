@@ -25,8 +25,8 @@ use sigo_protocol::environment::v1::{
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
 use sigo_protocol::terminals::v1::{
-    GetInboxRequest, InboxServiceClient, StreamInboxRequest, StreamInboxResponse,
-    WorktreeServiceClient,
+    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse, StreamInboxRequest,
+    StreamInboxResponse, WorktreeServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio_util::sync::CancellationToken;
@@ -38,10 +38,13 @@ use crate::core_mgmt::{
     EnvironmentStreamPort, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
 use crate::inbox_handoff::{
-    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
-    InboxStreamEvent, InboxStreamPort, build_mark_inbox_request,
-    build_report_handoff_focus_request, build_report_handoff_presence_request,
-    map_get_inbox_response, map_stream_inbox_response, to_proto_inbox_cursor,
+    HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
+    InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
+    OperationApprovalDecisionKind, OperationApprovalInfo, build_decide_operation_approval_request,
+    build_mark_inbox_request, build_report_handoff_focus_request,
+    build_report_handoff_presence_request, build_stream_inbox_display_request,
+    map_decide_operation_approval_response, map_get_inbox_response,
+    map_stream_inbox_display_response, map_stream_inbox_response, to_proto_inbox_cursor,
 };
 use crate::proto_edge::{
     build_create_terminal_request, build_rename_space_request, map_account_link_status,
@@ -60,10 +63,12 @@ use crate::types::{
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
-    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
-    WorktreeSourceInfo, build_enter_worktree_open_request, build_get_worktree_catalog_request,
+    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
+    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeSourceInfo, build_enter_worktree_request,
+    build_get_agent_availability_request, build_get_worktree_catalog_request,
     build_remove_scratch_request, build_summon_scratch_request, map_enter_worktree_response,
-    map_get_worktree_catalog_response, map_summon_scratch_response,
+    map_get_agent_availability_response, map_get_worktree_catalog_response,
+    map_summon_scratch_response,
 };
 
 /// Resolves the canonical local Host daemon state directory (`SIGO_STATE_DIR` or `~/.sigo-host`).
@@ -744,6 +749,43 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn decide_operation_approval<'a>(
+        &'a self,
+        request_id: &'a str,
+        decision: OperationApprovalDecisionKind,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_decide_operation_approval_request(request_id, decision);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = InboxServiceClient::new(rpc)
+                .decide_operation_approval(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            map_decide_operation_approval_response(resp)
+        })
+    }
+
+    fn stream_inbox_display(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_stream_inbox_display_request(resume_cursor);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let stream = InboxServiceClient::new(rpc)
+                .stream_inbox_display(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(Box::new(LocalInboxDisplayStream {
+                stream: Some(stream),
+            }) as Box<dyn InboxDisplayStreamPort>)
+        })
+    }
+
     fn report_handoff_focus(
         &self,
         target: Option<HandoffFocusTarget>,
@@ -800,16 +842,16 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
-    fn enter_worktree_open<'a>(
+    fn enter_worktree<'a>(
         &'a self,
         core_id: &'a str,
         space_id: &'a str,
         source: &'a WorktreeSourceInfo,
-        path: &'a str,
+        choice: &'a EnterWorktreeChoice,
         timeout: Duration,
     ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
-        let req = build_enter_worktree_open_request(core_id, space_id, source, path);
+        let req = build_enter_worktree_request(core_id, space_id, source, choice);
         Box::pin(async move {
             let rpc = rpc?;
             let resp = WorktreeServiceClient::new(rpc)
@@ -817,6 +859,23 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             Ok(map_enter_worktree_response(resp))
+        })
+    }
+
+    fn get_agent_availability<'a>(
+        &'a self,
+        core_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_get_agent_availability_request(core_id);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .get_agent_availability(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_get_agent_availability_response(resp))
         })
     }
 
@@ -1020,6 +1079,43 @@ impl<S: EnvResponseSource + 'static> EnvironmentStreamPort for LocalEnvironmentS
 
 struct LocalInboxStream {
     stream: Option<ServerResponseStream<StreamInboxResponse>>,
+}
+
+struct LocalInboxDisplayStream {
+    stream: Option<ServerResponseStream<StreamInboxDisplayResponse>>,
+}
+
+impl InboxDisplayStreamPort for LocalInboxDisplayStream {
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>> {
+        Box::pin(async move {
+            let Some(stream) = self.stream.as_mut() else {
+                return Ok(None);
+            };
+            loop {
+                match stream.recv().await {
+                    Ok(Some(resp)) => {
+                        if let Some(event) = map_stream_inbox_display_response(resp) {
+                            return Ok(Some(event));
+                        }
+                    }
+                    Ok(None) => {
+                        self.stream = None;
+                        return Ok(None);
+                    }
+                    Err(err) => {
+                        self.stream = None;
+                        return Err(map_rpc_error(err));
+                    }
+                }
+            }
+        })
+    }
+
+    fn close(&mut self) {
+        self.stream = None;
+    }
 }
 
 impl InboxStreamPort for LocalInboxStream {

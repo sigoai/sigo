@@ -402,12 +402,15 @@ async fn read_spaces_for_target(
             }
         }
 
+        let space_folder = sp
+            .get("folder")
+            .or_else(|| sp.get("cwd"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
         if first_cwd.is_none() {
-            first_cwd = sp
-                .get("cwd")
-                .and_then(serde_json::Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned);
+            first_cwd = space_folder.map(ToOwned::to_owned);
         }
 
         let checkout_directory = if resolve_local_git {
@@ -428,22 +431,18 @@ async fn read_spaces_for_target(
             None
         };
 
-        let space_name = sp
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| {
-                checkout_directory
-                    .as_deref()
-                    .or(first_cwd.as_deref())
-                    .and_then(|p| Path::new(p).file_name())
-                    .and_then(|n| n.to_str())
-                    .filter(|n| !n.is_empty())
-                    .map(ToOwned::to_owned)
-            })
-            .unwrap_or_else(|| format!("Space {}", idx + 1));
+        let local_home = if resolve_local_git {
+            resolve_local_home()
+        } else {
+            None
+        };
+        let space_name = derive_catalog_space_name(
+            sp,
+            idx,
+            checkout_directory.as_deref(),
+            first_cwd.as_deref(),
+            local_home.as_deref(),
+        );
 
         spaces.push(CatalogSpace {
             id: id.to_owned(),
@@ -515,4 +514,103 @@ async fn git_checkout_root(cwd: &str) -> Option<String> {
     let text = String::from_utf8(out.stdout).ok()?;
     let trimmed = text.trim_end_matches(&['\n', '\r'][..]);
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn resolve_local_home() -> Option<String> {
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        return Some(home);
+    }
+    #[cfg(unix)]
+    if let Ok(Some(user)) = sigo_platform::host::current_user()
+        && let Some(home) = user.home_dir.to_str()
+        && !home.is_empty()
+    {
+        return Some(home.to_owned());
+    }
+    None
+}
+
+fn derive_catalog_space_name(
+    sp: &serde_json::Value,
+    idx: usize,
+    checkout_directory: Option<&str>,
+    first_cwd: Option<&str>,
+    home: Option<&str>,
+) -> String {
+    let explicit_name = sp.get("name").and_then(serde_json::Value::as_str);
+    let space_folder = sp
+        .get("folder")
+        .or_else(|| sp.get("cwd"))
+        .and_then(serde_json::Value::as_str);
+    sigo_types::space_name::space_display_name(
+        explicit_name,
+        space_folder,
+        idx,
+        sigo_types::space_name::SpaceNameSources {
+            checkout_path: checkout_directory,
+            place: first_cwd,
+            home,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use sigo_types::space_name::{SpaceNameSources, space_display_name};
+
+    use super::derive_catalog_space_name;
+
+    #[test]
+    fn daemon_catalog_space_name_matches_shared_rule_including_home_tilde_and_fallback() {
+        let home = Some("/Users/dev");
+
+        // Home directory folds to "~" identically on daemon and client.
+        let home_space = json!({ "id": "s1", "folder": "/Users/dev" });
+        let daemon_home =
+            derive_catalog_space_name(&home_space, 0, None, Some("/Users/dev/"), home);
+        let client_home = space_display_name(
+            None,
+            Some("/Users/dev"),
+            0,
+            SpaceNameSources {
+                checkout_path: None,
+                place: Some("/Users/dev/"),
+                home,
+            },
+        );
+        assert_eq!(daemon_home, "~");
+        assert_eq!(daemon_home, client_home);
+
+        // Checkout root beats subdirectory place identically.
+        let repo_space = json!({ "id": "s2", "folder": "/Users/dev/other" });
+        let daemon_repo = derive_catalog_space_name(
+            &repo_space,
+            1,
+            Some("/Users/dev/repos/sigo-wt"),
+            Some("/Users/dev/repos/sigo-wt/crates"),
+            home,
+        );
+        let client_repo = space_display_name(
+            None,
+            Some("/Users/dev/other"),
+            1,
+            SpaceNameSources {
+                checkout_path: Some("/Users/dev/repos/sigo-wt"),
+                place: Some("/Users/dev/repos/sigo-wt/crates"),
+                home,
+            },
+        );
+        assert_eq!(daemon_repo, "sigo-wt");
+        assert_eq!(daemon_repo, client_repo);
+
+        // Empty unnamed space falls back to "Space N".
+        let empty_space = json!({ "id": "s3" });
+        assert_eq!(
+            derive_catalog_space_name(&empty_space, 2, None, None, home),
+            "Space 3"
+        );
+    }
 }
