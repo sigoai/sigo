@@ -4,8 +4,10 @@
 use std::sync::{Arc, RwLock as StdRwLock};
 
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
+use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::pat::{
     CreatePersonalAccessTokenRequest, PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
+    PersonalAccessTokenSummary,
 };
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -771,6 +773,103 @@ impl AccountClient {
                     "Personal access token limit reached.".into()
                 })))
             }
+            Err(err) => Err(AccountError::Service(err)),
+        }
+    }
+
+    /// Lists personal access tokens for the signed-in account.
+    ///
+    /// Metadata only; plaintext tokens are never returned after creation.
+    pub async fn list_personal_access_tokens(
+        &self,
+    ) -> Result<Vec<PersonalAccessTokenSummary>, AccountError> {
+        let (bearer, credential_source) = {
+            let guard = self.state.lock().await;
+            let source = match &guard.lifecycle {
+                AccountLifecycle::SignedIn {
+                    credential_source, ..
+                } => *credential_source,
+                _ => return Err(AccountError::Unauthenticated),
+            };
+            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
+            (bearer, source)
+        };
+        if credential_source == CredentialSource::PersonalAccessToken {
+            return Err(AccountError::Forbidden(
+                "personal_access_token_not_allowed".into(),
+            ));
+        }
+        let (_, _, service) = self.current_target();
+        match service
+            .list_personal_access_tokens(bearer.expose_secret())
+            .await
+        {
+            Ok(tokens) => Ok(tokens),
+            Err(ServiceError::Unauthorized) => {
+                self.wipe_local_session("session_expired").await?;
+                Err(AccountError::SessionExpired)
+            }
+            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
+                code.unwrap_or_else(|| "operation_forbidden".into()),
+            )),
+            Err(err) => Err(AccountError::Service(err)),
+        }
+    }
+
+    /// Revokes an active personal access token or deletes an expired one.
+    pub async fn revoke_personal_access_token(&self, id: &str) -> Result<(), AccountError> {
+        let (bearer, credential_source) = {
+            let guard = self.state.lock().await;
+            let source = match &guard.lifecycle {
+                AccountLifecycle::SignedIn {
+                    credential_source, ..
+                } => *credential_source,
+                _ => return Err(AccountError::Unauthenticated),
+            };
+            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
+            (bearer, source)
+        };
+        if credential_source == CredentialSource::PersonalAccessToken {
+            return Err(AccountError::Forbidden(
+                "personal_access_token_not_allowed".into(),
+            ));
+        }
+        let (_, _, service) = self.current_target();
+        match service
+            .revoke_personal_access_token(bearer.expose_secret(), id)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(ServiceError::Unauthorized) => {
+                self.wipe_local_session("session_expired").await?;
+                Err(AccountError::SessionExpired)
+            }
+            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
+                code.unwrap_or_else(|| "operation_forbidden".into()),
+            )),
+            Err(err) => Err(AccountError::Service(err)),
+        }
+    }
+
+    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
+    pub async fn fetch_cloud_usage(&self) -> Result<CloudUsageSummary, AccountError> {
+        let bearer = {
+            let guard = self.state.lock().await;
+            if !matches!(guard.lifecycle, AccountLifecycle::SignedIn { .. }) {
+                return Err(AccountError::Unauthenticated);
+            }
+            guard.bearer.clone().ok_or(AccountError::Unauthenticated)?
+        };
+        let (_, _, service) = self.current_target();
+        match service.fetch_cloud_usage(bearer.expose_secret()).await {
+            Ok(summary) => Ok(summary),
+            Err(ServiceError::Unauthorized) => {
+                self.wipe_local_session("session_expired").await?;
+                Err(AccountError::SessionExpired)
+            }
+            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
+                code.unwrap_or_else(|| "operation_forbidden".into()),
+            )),
             Err(err) => Err(AccountError::Service(err)),
         }
     }

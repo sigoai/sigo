@@ -24,13 +24,16 @@ use sigo_service_client::account::{
     AccountSession, AccountUser, AddDeviceLogin, BrowserTokenExchange, DESKTOP_CALLBACK_URL,
     DESKTOP_RETRY_URL, DeleteUserOutcome, SessionInfo,
 };
+use sigo_service_client::cloud::{
+    CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
+};
 use sigo_service_client::environments::{
     AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
 };
 use sigo_service_client::pat::{
     CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken,
-    PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE, generate_personal_access_token,
-    parse_personal_access_token,
+    PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE, PersonalAccessTokenSummary,
+    generate_personal_access_token, parse_personal_access_token,
 };
 use sigo_service_client::{ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
@@ -248,6 +251,76 @@ impl ServiceAccountPort for FakeService {
                     .map(|d| now_ms + i64::from(d) * 86_400_000),
                 created_at: now_ms,
                 token,
+            })
+        })
+    }
+
+    fn list_personal_access_tokens<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<PersonalAccessTokenSummary>, ServiceError>> {
+        self.record("list_pats");
+        let revoked = *self.bearer_revoked.lock().unwrap();
+        let now_ms = self.clock.now().0;
+        Box::pin(async move {
+            if revoked || bearer != TEST_BEARER {
+                return Err(ServiceError::Unauthorized);
+            }
+            Ok(vec![PersonalAccessTokenSummary {
+                id: "pat-001".into(),
+                name: "CI deploy".into(),
+                display_prefix: "sigo_pat_Ab3x".into(),
+                expires_at: Some(now_ms + 90 * 86_400_000),
+                last_used_at: Some(now_ms - 3_600_000),
+                created_at: now_ms - 86_400_000,
+            }])
+        })
+    }
+
+    fn revoke_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        self.record(&format!("revoke_pat:{id}"));
+        let revoked = *self.bearer_revoked.lock().unwrap();
+        Box::pin(async move {
+            if revoked || bearer != TEST_BEARER {
+                return Err(ServiceError::Unauthorized);
+            }
+            Ok(())
+        })
+    }
+
+    fn fetch_cloud_usage<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<CloudUsageSummary, ServiceError>> {
+        self.record("fetch_cloud_usage");
+        let revoked = *self.bearer_revoked.lock().unwrap();
+        let now_ms = self.clock.now().0;
+        Box::pin(async move {
+            if revoked || bearer != TEST_BEARER {
+                return Err(ServiceError::Unauthorized);
+            }
+            Ok(CloudUsageSummary {
+                account_id: "acc-ada".into(),
+                day: "2026-12-20".into(),
+                plan: "pro".into(),
+                limit_seconds: 14_400,
+                used_seconds: 3_600,
+                remaining_seconds: 10_800,
+                usage_ratio: 0.25,
+                warning80: false,
+                exhausted: false,
+                resets_at: "2026-12-21T00:00:00Z".into(),
+                environments: vec![CloudEnvironmentSummary {
+                    environment_id: "env-cloud-1".into(),
+                    name: "Cloud computer".into(),
+                    state: CloudEnvironmentState::Running,
+                    active_backup_key: None,
+                    updated_at: now_ms,
+                }],
             })
         })
     }

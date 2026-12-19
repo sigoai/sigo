@@ -15,6 +15,7 @@ pub mod conversations_port;
 pub mod core_mgmt;
 pub mod daemon_host;
 pub mod inbox_handoff;
+pub mod model_access;
 mod proto_edge;
 pub mod reconnect;
 pub mod transport;
@@ -53,6 +54,17 @@ pub use inbox_handoff::{
     InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxPermissionOptionInfo,
     InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
+};
+pub use model_access::{
+    CoalescedQuotaEventInfo, CodingPlanChoiceInfo, CodingPlanChoicesInfo,
+    CodingPlanModelChoiceInfo, CodingPlanReadinessInfo, CodingPlanSignInTerminalRefInfo,
+    ConnectCustomEndpointSpec, ConnectModelCredentialInfo, ConnectModelCredentialSpec,
+    DetectCliAgentsInfo, DetectedCliAgentInfo, DisconnectModelCredentialInfo,
+    DiscoverCustomModelsInfo, DiscoverCustomModelsSpec, ModelAccessOverviewInfo,
+    ModelCredentialBalanceInfo, ModelCredentialSummaryInfo, ModelQuotaInfo, ModelReadinessFixInfo,
+    ModelReadinessInfo, ModelSlotConfigInfo, ModelSlotTargetInfo, QuotaWindowStateInfo,
+    RecheckModelCredentialInfo, ReplaceModelCredentialInfo, ReplaceModelCredentialSpec,
+    StartCodingPlanSignInInfo, UpdateModelSlotsInfo, UpdateModelSlotsSpec,
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{

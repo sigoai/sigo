@@ -1,3 +1,4 @@
+import type { SigoModelsModule } from "./sigo-native/models.d.ts";
 import type {
   SigoAccountModule,
   SigoComputerModule,
@@ -16,6 +17,7 @@ import type {
   SigoShellModule,
 } from "./sigo-native/workbench.d.ts";
 
+export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/platform.d.ts";
 export type * from "./sigo-native/projection.d.ts";
 export type * from "./sigo-native/web-surface.d.ts";
@@ -34,3 +36,4 @@ export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoProjection: SigoProjectionModule;
 export const SigoWebSurface: SigoWebSurfaceModule;
+export const SigoModels: SigoModelsModule;

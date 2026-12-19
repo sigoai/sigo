@@ -122,7 +122,7 @@ pub enum CloudWakeOutcome {
 }
 
 /// Summary row for a Cloud environment returned inside `GET /v1/cloud/usage`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudEnvironmentSummary {
     pub environment_id: String,
@@ -133,7 +133,7 @@ pub struct CloudEnvironmentSummary {
 }
 
 /// Zero-wake account daily Cloud runtime usage summary (`GET /v1/cloud/usage`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudUsageSummary {
     pub account_id: String,

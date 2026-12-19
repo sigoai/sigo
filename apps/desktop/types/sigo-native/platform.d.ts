@@ -44,6 +44,10 @@ export interface SigoAccountModule {
   cancelAddDeviceLogin(token: string): Promise<string>;
   approveDeviceCode(userCode: string, approve: boolean): Promise<string>;
   deleteAccount(): Promise<string>;
+  fetchCloudUsage(): Promise<string>;
+  listPersonalAccessTokens(): Promise<string>;
+  createPersonalAccessToken(name: string, expiresInDays: number): Promise<string>;
+  revokePersonalAccessToken(id: string): Promise<string>;
 }
 
 export interface UpdaterSnapshot {

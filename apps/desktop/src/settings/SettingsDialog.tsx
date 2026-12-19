@@ -6,13 +6,15 @@ import {
   type LayoutShellSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
+  type SidebarBotsSliceVm,
   SigoShortcuts,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { Dialog, IconButton, Scroll } from "../ui/index.ts";
-import { AccountDevicesSettingsPage, AccountSectionPlaceholder } from "./AccountSettingsPage.tsx";
+import { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
+import { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
 import { DeskSettingsNav, type SettingsPlanTag } from "./DeskSettingsNav.tsx";
 import {
   AppearanceSettingsPage,
@@ -23,6 +25,8 @@ import {
   UpdatesSettingsPage,
   type ThemeChoice,
 } from "./LocalSettingsPages.tsx";
+import { ModelsSettingsPage } from "./ModelsSettingsPage.tsx";
+import { PlanAndUsageSettingsPage } from "./PlanAndUsageSettingsPage.tsx";
 import {
   DESKTOP_SETTINGS_SECTION_TITLES,
   type DesktopSettingsSection,
@@ -51,6 +55,7 @@ export interface SettingsDialogProps {
   readonly account?: Accessor<AccountSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
+  readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
@@ -240,36 +245,30 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     return props.pageSlots?.plan ? (
                       props.pageSlots.plan()
                     ) : (
-                      <AccountSectionPlaceholder
-                        section="plan"
-                        title="Plan and usage"
-                        description="Subscription tier and cloud usage details."
-                        signedIn={signedIn}
-                        onGoToAccount={() => selectSection("account")}
+                      <PlanAndUsageSettingsPage
+                        {...(props.account ? { account: props.account } : {})}
+                        {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+                        onNavigateSection={(target) => selectSection(target)}
                       />
                     );
                   case "models":
                     return props.pageSlots?.models ? (
                       props.pageSlots.models()
                     ) : (
-                      <AccountSectionPlaceholder
-                        section="models"
-                        title="Models"
-                        description="Sigo free model and user-supplied model providers."
-                        signedIn={signedIn}
-                        onGoToAccount={() => selectSection("account")}
+                      <ModelsSettingsPage
+                        {...(props.account ? { account: props.account } : {})}
+                        {...(props.computers ? { computers: props.computers } : {})}
+                        {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+                        onNavigateSection={(target) => selectSection(target)}
                       />
                     );
                   case "tokens":
                     return props.pageSlots?.tokens ? (
                       props.pageSlots.tokens()
                     ) : (
-                      <AccountSectionPlaceholder
-                        section="tokens"
-                        title="Personal access tokens"
-                        description="Create and revoke personal access tokens for CLI and automation."
-                        signedIn={signedIn}
-                        onGoToAccount={() => selectSection("account")}
+                      <AccessTokensSettingsPage
+                        {...(props.account ? { account: props.account } : {})}
+                        onNavigateSection={(target) => selectSection(target)}
                       />
                     );
                 }

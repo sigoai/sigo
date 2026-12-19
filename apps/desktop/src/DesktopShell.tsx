@@ -413,6 +413,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(props.account ? { account: props.account } : {})}
             {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
             {...(props.computers ? { computers: props.computers } : {})}
+            {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
             {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
             {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
             {...(props.webSurface ? { webSurface: props.webSurface } : {})}
