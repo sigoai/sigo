@@ -153,9 +153,8 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                 value: {
                   streamId,
                   data: encodeMessageFrame(ModelAccessService.method.getOverview.output, {
+                    environmentId: "",
                     credentials: [],
-                    subscriptions: [],
-                    defaultModelId: "",
                   }),
                 },
               },
