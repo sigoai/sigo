@@ -26,6 +26,7 @@ sigo-account-client = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-host-core = { workspace = true }
 sigo-platform = { workspace = true, features = ["keychain"] }
+sigo-relay-initiator = { workspace = true }
 sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
 sigo-terminal-client = { workspace = true }
@@ -41,6 +42,26 @@ webpki-roots = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { workspace = true }
+objc2-core-foundation = { workspace = true, features = [
+  "std",
+  "CFAttributedString",
+  "CFCGTypes",
+  "CFString",
+] }
+objc2-core-graphics = { workspace = true, features = [
+  "std",
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGImage",
+] }
+objc2-core-text = { workspace = true, features = [
+  "std",
+  "objc2-core-graphics",
+  "CTFont",
+  "CTLine",
+  "CTStringAttributes",
+] }
 objc2-quartz-core = { workspace = true, features = [
   "std",
   "objc2-core-foundation",

@@ -10,23 +10,24 @@
 //! - Dropping [`PaneRenderHandle`] signals shutdown and joins the render thread cleanly.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sigo_terminal_client::{TerminalPane, WakeSink};
-use sigo_terminal_renderer::atlas::{Bitmap, GlyphStyle, Rasterizer};
 use sigo_terminal_renderer::color::Theme;
 use sigo_terminal_renderer::gpu::GpuRenderer;
 use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
 use sigo_terminal_renderer::overlay::{LinkSpan, Overlay, Scrollbar, Span};
 use sigo_terminal_renderer::packed;
+use sigo_terminal_renderer::preedit::{PreeditComposition, apply_preedit};
 use sigo_terminal_renderer::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
 use sigo_terminal_renderer::shared_atlas::{GlyphAtlasKey, SharedGlyphEntry, measure_cell_metrics};
 use sigo_terminal_renderer::wgpu;
 
+use crate::appkit::glyph_cache::{AsyncGlyphCache, GlyphFontMetrics};
 use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
@@ -36,6 +37,7 @@ use crate::workbench::PaneRenderMetrics;
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
 const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
+const GLYPH_BATCH_MAX_WAIT: Duration = Duration::from_millis(32);
 
 static PACE_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -53,7 +55,32 @@ impl LayerHandle {
 // while `PaneComponent::drop` guarantees the render thread is joined before the owning view drops.
 unsafe impl Send for LayerHandle {}
 
-/// State shared between the main-thread `SigoPaneSurfaceView` and the pane's render thread.
+/// Snapshot of live VT cursor position and cell metrics (in Cocoa points) for IME candidate
+/// window placement (`firstRectForCharacterRange:actualRange:`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CursorMetricsSnapshot {
+    pub(crate) cursor_col: u16,
+    pub(crate) cursor_row: u16,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) cell_width_pt: f32,
+    pub(crate) cell_height_pt: f32,
+}
+
+impl Default for CursorMetricsSnapshot {
+    fn default() -> Self {
+        Self {
+            cursor_col: 0,
+            cursor_row: 0,
+            cols: 80,
+            rows: 24,
+            cell_width_pt: 8.0,
+            cell_height_pt: 17.0,
+        }
+    }
+}
+
+/// State shared between the main-thread `SigoPaneSurfaceView`/`SigoPaneImeView` and the pane's render thread.
 pub(crate) struct PaneRenderShared {
     wake: Mutex<bool>,
     cv: Condvar,
@@ -66,6 +93,11 @@ pub(crate) struct PaneRenderShared {
     period_us: AtomicU32,
     cell_width_css_bits: AtomicU32,
     cell_height_css_bits: AtomicU32,
+    glyphs_ready: Arc<AtomicBool>,
+    glyphs_pending: Arc<AtomicU64>,
+    preedit: Mutex<Option<PreeditComposition>>,
+    preedit_gen: AtomicU64,
+    cursor_metrics: Mutex<CursorMetricsSnapshot>,
 }
 
 impl PaneRenderShared {
@@ -82,6 +114,11 @@ impl PaneRenderShared {
             period_us: AtomicU32::new(8_333),
             cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
+            glyphs_ready: Arc::new(AtomicBool::new(false)),
+            glyphs_pending: Arc::new(AtomicU64::new(0)),
+            preedit: Mutex::new(None),
+            preedit_gen: AtomicU64::new(0),
+            cursor_metrics: Mutex::new(CursorMetricsSnapshot::default()),
         }
     }
 
@@ -97,6 +134,45 @@ impl PaneRenderShared {
             width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
             height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
         }
+    }
+
+    pub(crate) fn set_preedit(&self, preedit: Option<PreeditComposition>) {
+        let mut guard = self
+            .preedit
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *guard == preedit {
+            return;
+        }
+        *guard = preedit;
+        drop(guard);
+        self.preedit_gen.fetch_add(1, Ordering::AcqRel);
+        self.signal();
+    }
+
+    pub(crate) fn preedit(&self) -> Option<PreeditComposition> {
+        self.preedit
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn preedit_generation(&self) -> u64 {
+        self.preedit_gen.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_cursor_metrics(&self, metrics: CursorMetricsSnapshot) {
+        *self
+            .cursor_metrics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = metrics;
+    }
+
+    pub(crate) fn cursor_metrics(&self) -> CursorMetricsSnapshot {
+        *self
+            .cursor_metrics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn signal(&self) {
@@ -193,22 +269,6 @@ impl Drop for PaneRenderHandle {
     }
 }
 
-/// Placeholder platform rasterizer for SIGO-1049; SIGO-1052 plugs in the process-wide off-thread
-/// CoreText async CJK/emoji glyph cache here.
-struct NoopPlatformRasterizer;
-
-impl Rasterizer for NoopPlatformRasterizer {
-    fn rasterize(
-        &mut self,
-        _text: &str,
-        _style: GlyphStyle,
-        _width: u16,
-        _height: u16,
-    ) -> Option<Bitmap> {
-        None
-    }
-}
-
 struct AliveGuard(Arc<PaneRenderMetrics>);
 
 impl Drop for AliveGuard {
@@ -299,7 +359,23 @@ fn render_loop(
     let epoch = *PACE_EPOCH;
     let theme = Theme::default();
     let mut overlay = Overlay::default();
-    let mut rasterizer = NoopPlatformRasterizer;
+    let initial_dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
+    let initial_font = pane.font();
+    let initial_metrics =
+        measure_cell_metrics(&initial_font.family, initial_font.size_px, initial_dpr);
+    let (init_cell_w, init_cell_h) = initial_metrics.slot();
+    let wake_shared = Arc::clone(&shared);
+    let mut rasterizer = AsyncGlyphCache::global().pane_rasterizer(
+        GlyphFontMetrics {
+            size_px: initial_font.size_px * initial_metrics.dpr,
+            baseline_px: initial_metrics.baseline * initial_metrics.dpr,
+            cell_w_px: init_cell_w,
+            row_h_px: init_cell_h,
+        },
+        Arc::clone(&shared.glyphs_ready),
+        Arc::clone(&shared.glyphs_pending),
+        Arc::new(move || wake_shared.signal()),
+    );
     let mut grid = Grid::new(80, 24);
     let mut scene = Scene::default();
     let mut gpu_pane: Option<(GlyphAtlasKey, GpuRenderer, Arc<Mutex<SharedGlyphEntry>>)> = None;
@@ -311,6 +387,8 @@ fn render_loop(
     let mut last_metrics: Option<Metrics> = None;
     let mut last_present: Option<Instant> = None;
     let mut last_rendered_gen = 0_u64;
+    let mut last_preedit_gen = u64::MAX;
+    let mut last_preedit_cursor = (u16::MAX, u16::MAX, 0_u16, 0_u16);
     let mut was_hidden = true;
     let mut sync_hold_since: Option<Instant> = None;
 
@@ -323,7 +401,12 @@ fn render_loop(
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             while !shared.quit.load(Ordering::Acquire) {
                 let visible = shared.effective_visible(&pane);
-                let dirty = pane.dirty_generation() != last_rendered_gen || was_hidden;
+                let glyphs_batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
+                    && shared.glyphs_pending.load(Ordering::Acquire) == 0;
+                let dirty = pane.dirty_generation() != last_rendered_gen
+                    || shared.preedit_generation() != last_preedit_gen
+                    || glyphs_batch_ready
+                    || was_hidden;
                 if *wake && visible && dirty {
                     break;
                 }
@@ -354,7 +437,11 @@ fn render_loop(
 
         let display_us = shared.period_us.load(Ordering::Acquire);
         let period = Duration::from_micros(u64::from(effective_period_us(focused, display_us)));
-        let has_key = pane.has_pending_key_echo();
+        let batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
+            && shared.glyphs_pending.load(Ordering::Acquire) == 0;
+        let has_key = pane.has_pending_key_echo()
+            || shared.preedit_generation() != last_preedit_gen
+            || batch_ready;
         if !was_hidden
             && let Some(last) = last_present
             && let Some(deadline) =
@@ -366,11 +453,16 @@ fn render_loop(
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             loop {
                 let now = Instant::now();
+                let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
+                    && shared.glyphs_pending.load(Ordering::Acquire) == 0;
                 if now >= deadline
                     || shared.quit.load(Ordering::Acquire)
                     || !shared.effective_visible(&pane)
                     || (!focused && pane.is_focused())
-                    || (focused && pane.has_pending_key_echo())
+                    || (focused
+                        && (pane.has_pending_key_echo()
+                            || shared.preedit_generation() != last_preedit_gen
+                            || ready_now))
                 {
                     break;
                 }
@@ -412,6 +504,12 @@ fn render_loop(
         last_metrics = Some(cell_metrics);
 
         let (cell_w_px, cell_h_px) = cell_metrics.slot();
+        rasterizer.update_metrics(GlyphFontMetrics {
+            size_px: live_font.size_px * cell_metrics.dpr,
+            baseline_px: cell_metrics.baseline * cell_metrics.dpr,
+            cell_w_px,
+            row_h_px: cell_h_px,
+        });
         let target_cols =
             (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
         let target_rows =
@@ -424,9 +522,37 @@ fn render_loop(
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
         ack.wait_for(submitted_frames);
 
+        // If the previous frame drew placeholder(s) for urgent off-thread CoreText glyphs that are
+        // still finishing under heavy host load, allow a brief bounded wait until the batch clears
+        // so each missing glyph shows a placeholder for at most one frame (ADR-0087 section 4).
+        if shared.glyphs_pending.load(Ordering::Acquire) > 0 {
+            let deadline = Instant::now() + GLYPH_BATCH_MAX_WAIT;
+            let mut wake = shared
+                .wake
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            while !shared.quit.load(Ordering::Acquire)
+                && shared.glyphs_pending.load(Ordering::Acquire) > 0
+            {
+                let now = Instant::now();
+                if now >= deadline {
+                    break;
+                }
+                let (guard, timeout) = shared
+                    .cv
+                    .wait_timeout(wake, deadline - now)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                wake = guard;
+                if timeout.timed_out() {
+                    break;
+                }
+            }
+        }
+
         let force_full = was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
         let mut sync_active = false;
+        let mut captured_cursor = (0_u16, 0_u16, grid.cols(), grid.rows());
         let mut captured_kitty_placements: Vec<u32> = Vec::new();
         let mut captured_kitty_uploads = Vec::new();
         let mut captured_kitty_cleared = false;
@@ -436,6 +562,7 @@ fn render_loop(
         let prev_overlay = overlay.clone();
         let capture_ok = pane.with_render_frame(force_full, |state, extras| {
             sync_active = state.modes.synchronized_output();
+            captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
             captured_password_input = extras.password_input;
             let visible_cursor = state.cursor.visible && state.cursor.in_viewport;
             let cursor_flags =
@@ -558,6 +685,35 @@ fn render_loop(
                 .sync_pane_security(true, captured_password_input);
         }
 
+        shared.set_cursor_metrics(CursorMetricsSnapshot {
+            cursor_col: captured_cursor.0,
+            cursor_row: captured_cursor.1,
+            cols: captured_cursor.2.max(1),
+            rows: captured_cursor.3.max(1),
+            cell_width_pt: cell_metrics.cell_width,
+            cell_height_pt: cell_metrics.cell_height,
+        });
+
+        let preedit_gen = shared.preedit_generation();
+        if preedit_gen != last_preedit_gen
+            || (captured_cursor != last_preedit_cursor && !overlay.preedit().is_empty())
+        {
+            let preedit = shared.preedit();
+            apply_preedit(
+                &mut overlay,
+                &mut grid,
+                preedit.as_ref(),
+                (captured_cursor.0, captured_cursor.1),
+            );
+            last_preedit_gen = preedit_gen;
+            last_preedit_cursor = captured_cursor;
+        }
+
+        if shared.glyphs_ready.swap(false, Ordering::AcqRel) {
+            // An off-thread CoreText glyph completed: rebuild rows so placeholders resolve on this frame.
+            grid.invalidate();
+        }
+
         // DEC mode 2026 synchronized-output gating (Gate 8): hold partial synchronized updates
         // briefly until the application finishes its atomic frame.
         if sync_active {
@@ -657,6 +813,7 @@ fn render_loop(
                 pages,
                 fonts,
             } = &mut *entry;
+            rasterizer.begin_frame();
             let update = scene.update(
                 &mut grid,
                 &mut Inputs {

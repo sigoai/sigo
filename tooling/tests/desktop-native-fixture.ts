@@ -103,6 +103,46 @@ export const paneMetricsSchema = z.object({
 
 export type PaneMetrics = z.infer<typeof paneMetricsSchema>;
 
+export const glyphCacheStatsSchema = z.object({
+  hits: z.number(),
+  misses: z.number(),
+  placeholderFramesMax: z.number(),
+  placeholderFramesTotal: z.number(),
+  glyphsResolved: z.number(),
+  cachedEntries: z.number(),
+  prewarmDone: z.number(),
+  prewarmMs: z.number().nullable(),
+  readyUsMax: z.number(),
+});
+
+export type GlyphCacheStats = z.infer<typeof glyphCacheStatsSchema>;
+
+const imeRectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+export const paneImeSnapshotSchema = z.object({
+  hasMarkedText: z.boolean(),
+  markedRange: z.tuple([z.number(), z.number()]).nullable(),
+  selectedRange: z.tuple([z.number(), z.number()]).nullable(),
+  preeditText: z.string(),
+  cursorCol: z.number(),
+  cursorRow: z.number(),
+  cols: z.number(),
+  rows: z.number(),
+  cellWidthPt: z.number(),
+  cellHeightPt: z.number(),
+  firstRectScreen: imeRectSchema,
+  firstRectLocal: imeRectSchema,
+  actualRange: z.tuple([z.number(), z.number()]),
+  windowFrame: imeRectSchema.nullable(),
+});
+
+export type PaneImeSnapshot = z.infer<typeof paneImeSnapshotSchema>;
+
 const daemonDescriptorSchema = z.object({
   environmentId: z.string(),
   appVersion: z.string(),
@@ -399,6 +439,29 @@ export class NativeDesktopClient {
 
   async paneMetrics(paneId: string): Promise<PaneMetrics> {
     return paneMetricsSchema.parse(await this.call("pane.metrics", { paneId }));
+  }
+
+  async glyphCacheStats(): Promise<GlyphCacheStats> {
+    return glyphCacheStatsSchema.parse(await this.call("glyphCache.stats"));
+  }
+
+  async paneIme(
+    paneId: string,
+    command:
+      | { action: "state" }
+      | {
+          action: "setMarkedText";
+          text: string;
+          selection_location?: number;
+          selection_length?: number;
+        }
+      | { action: "unmarkText" }
+      | { action: "insertText"; text: string }
+      | { action: "commitWithStrayCommand"; text: string; unmark_first?: boolean }
+      | { action: "cancelPreeditKey" }
+      | { action: "firstRect"; location?: number; length?: number },
+  ): Promise<PaneImeSnapshot> {
+    return paneImeSnapshotSchema.parse(await this.call("pane.ime", { paneId, ...command }));
   }
 
   async daemonHello() {

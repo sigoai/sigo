@@ -1,6 +1,7 @@
-//! Transport ports for `sigo-environment-client` (local Unix mux now; Relay pluggable in SIGO-1055).
+//! Transport ports for `sigo-environment-client` (local Unix mux and Relay v2 + Noise NK).
 
 pub mod local;
+pub mod relay;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -8,8 +9,8 @@ use std::time::Duration;
 
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, HelloInfo, LayoutEditOutcome, LayoutSnapshot, TerminalStreamPriority,
-    TransportTarget,
+    EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
+    LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 
 /// Heap-allocated `Send` future alias used by object-safe async ports.
@@ -27,7 +28,7 @@ pub trait RecordsStreamPort: Send + Sync {
     fn close(&self);
 }
 
-/// Active Environment connection port backed by either local Unix mux or a future Relay channel.
+/// Active Environment connection port backed by either local Unix mux or a Relay v2 + Noise NK channel.
 pub trait EnvironmentConnectionPort: Send + Sync {
     /// Executes `EnvironmentService/Hello`.
     fn hello<'a>(
@@ -55,6 +56,14 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>>;
 
+    /// Executes `InboxService/GetInbox`.
+    fn get_inbox(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<EnvironmentInbox, EnvironmentClientError>> {
+        Box::pin(async { Ok(EnvironmentInbox::default()) })
+    }
+
     /// Executes `LayoutService/ReadLayout`.
     fn read_layout<'a>(
         &'a self,
@@ -71,6 +80,76 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>>;
 
+    /// Executes `LayoutService/EditLayout` with a `RenameIntent` for a Space.
+    fn rename_space<'a>(
+        &'a self,
+        _core_id: &'a str,
+        _version: u64,
+        _space_id: &'a str,
+        _name: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "unsupported".to_owned(),
+                message: "rename_space is not supported by this connection".to_owned(),
+            })
+        })
+    }
+
+    /// Executes `CoreManagementService/LinkAccount` (Local owner Unix socket only).
+    fn link_account<'a>(
+        &'a self,
+        _service_origin: &'a str,
+        _bearer: Option<&'a str>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "owner_only".to_owned(),
+                message: "link_account requires a local Host daemon connection".to_owned(),
+            })
+        })
+    }
+
+    /// Lists devices and pending approvals (`OwnerAccessService` locally, `DeviceAccessService` remotely).
+    fn list_devices(
+        &self,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<EnvironmentDevicesInfo, EnvironmentClientError>> {
+        Box::pin(async { Ok(EnvironmentDevicesInfo::default()) })
+    }
+
+    /// Approves a pending device request on this Environment.
+    fn approve_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _expected_code: Option<&'a str>,
+        _expected_expires_at_ms: Option<i64>,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "unsupported".to_owned(),
+                message: "approve_device is not supported by this connection".to_owned(),
+            })
+        })
+    }
+
+    /// Denies a pending device request on this Environment.
+    fn deny_device<'a>(
+        &'a self,
+        _device_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: "unsupported".to_owned(),
+                message: "deny_device is not supported by this connection".to_owned(),
+            })
+        })
+    }
+
     /// Opens a rev-7 binary `TerminalService/Records` stream on this Environment channel.
     fn open_terminal_records_stream(
         &self,
@@ -79,6 +158,14 @@ pub trait EnvironmentConnectionPort: Send + Sync {
 
     /// Closes the underlying transport session.
     fn close(&self);
+
+    /// Resolves with a close reason when the underlying transport session closes unexpectedly.
+    ///
+    /// Default implementation stays pending forever so fake ports that drive disconnects via RPC
+    /// errors do not close spuriously.
+    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(std::future::pending())
+    }
 }
 
 /// Connector port opening a new [`EnvironmentConnectionPort`] for a [`TransportTarget`].

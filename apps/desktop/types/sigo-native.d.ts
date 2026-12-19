@@ -125,6 +125,74 @@ export interface SigoUpdaterModule {
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
 }
 
+export interface ComputerSpaceSnapshot {
+  readonly id: string;
+  readonly name: string;
+  readonly coreId: string;
+  readonly checkoutDirectory: string;
+  readonly firstTerminalId: string;
+}
+
+export interface ComputerInboxEntrySnapshot {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly state: string;
+  readonly group: string;
+  readonly spaceName: string;
+}
+
+export interface ComputerEntrySnapshot {
+  readonly environmentId: string;
+  readonly name: string;
+  readonly isSelf: boolean;
+  readonly status: string;
+  readonly serviceOnline: boolean;
+  readonly generation: string;
+  readonly verificationCode: string;
+  readonly pendingExpiresAtMs: number;
+  readonly statusMessage: string;
+  readonly canCreate: boolean;
+  readonly canRemove: boolean;
+  readonly spaces: readonly ComputerSpaceSnapshot[];
+  readonly terminalCount: number;
+}
+
+export interface ComputersSnapshot {
+  readonly signedIn: boolean;
+  readonly quota: number;
+  readonly filter: string;
+  readonly activeEnvironmentId: string;
+  readonly activeSpaceId: string;
+  readonly activePaneId: string;
+  readonly activeTerminalId: string;
+  readonly opening: boolean;
+  readonly openingEnvironmentId: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly removeConfirmEnvironmentId: string;
+  readonly removeConfirmName: string;
+  readonly computers: readonly ComputerEntrySnapshot[];
+  readonly inbox: readonly ComputerInboxEntrySnapshot[];
+  readonly revision: number;
+}
+
+export interface SigoComputersModule {
+  snapshot(): Promise<Accessor<ComputersSnapshot>>;
+  refresh(): Promise<ComputersSnapshot>;
+  setFilter(filter: string): Promise<ComputersSnapshot>;
+  retryComputer(environmentId: string): Promise<ComputersSnapshot>;
+  requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  cancelRemoveComputer(): Promise<ComputersSnapshot>;
+  confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  historyBack(): Promise<ComputersSnapshot>;
+  historyForward(): Promise<ComputersSnapshot>;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoAccount: SigoAccountModule;
+export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;

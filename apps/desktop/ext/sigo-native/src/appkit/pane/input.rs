@@ -25,6 +25,7 @@ use crate::appkit::pane::drag_drop::{
     NS_DRAG_OPERATION_COPY, NS_DRAG_OPERATION_NONE, dropped_paths_from_dragging_info,
     register_file_drag_types,
 };
+use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::pointer::{
     CellMetricsCss, handle_mouse_down, handle_mouse_dragged, handle_mouse_moved, handle_mouse_up,
     handle_scroll_wheel, mods_from_flags,
@@ -34,6 +35,7 @@ use crate::appkit::pane::render_thread::PaneRenderShared;
 pub(crate) struct InputIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
     shared: Arc<PaneRenderShared>,
+    ime_view: RefCell<Option<Retained<SigoPaneImeView>>>,
 }
 
 define_class!(
@@ -85,7 +87,11 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             if let Some(window) = self.window() {
-                window.makeFirstResponder(Some(self));
+                if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
+                    window.makeFirstResponder(Some(ime_view));
+                } else {
+                    window.makeFirstResponder(Some(self));
+                }
             }
             let cell = self.cell_metrics();
             let mut activated_link = None;
@@ -267,6 +273,10 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
+            if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
+                ime_view.handle_key_down(event);
+                return;
+            }
             let mods = mods_from_flags(event.modifierFlags());
             let key_code = event.keyCode();
             let (key, unshifted) = keys::from_macos_keycode(key_code);
@@ -358,6 +368,7 @@ impl SigoPaneInputView {
         let this = Self::alloc(mtm).set_ivars(InputIvars {
             pane: RefCell::new(None),
             shared,
+            ime_view: RefCell::new(None),
         });
         // SAFETY: `NSView`'s designated initializer `init`.
         let view: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -367,6 +378,10 @@ impl SigoPaneInputView {
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {
         *self.ivars().pane.borrow_mut() = pane;
+    }
+
+    pub(crate) fn set_ime_view(&self, ime_view: Option<Retained<SigoPaneImeView>>) {
+        *self.ivars().ime_view.borrow_mut() = ime_view;
     }
 
     fn cell_metrics(&self) -> CellMetricsCss {

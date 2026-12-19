@@ -10,12 +10,9 @@ use std::sync::Arc;
 #[cfg(any(feature = "automation", test))]
 use std::sync::RwLock;
 
-#[cfg(any(feature = "automation", test))]
 use sigo_account_client::DESKTOP_KEYCHAIN_SERVICE;
 use sigo_account_client::{AccountError, KeychainPort, PlatformKeychainPort, StoredDesktopSession};
-#[cfg(any(feature = "automation", test))]
-use sigo_platform::keychain::{KeychainBackend, KeychainError};
-#[cfg(any(feature = "automation", test))]
+use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
 use sigo_types::secret::SecretString;
 
 /// Environment variable backing the isolated file keychain in automation/test builds (`DF-02`).
@@ -209,6 +206,33 @@ impl DesktopKeychain {
     #[cfg(any(feature = "automation", test))]
     pub fn test_backend(&self) -> Option<&FileTestKeychain> {
         self.test_backend.as_ref()
+    }
+
+    /// Reads a named secret from the active Desktop keychain backend.
+    pub fn get_secret(&self, name: &str) -> Result<Option<SecretString>, KeychainError> {
+        #[cfg(any(feature = "automation", test))]
+        if let Some(backend) = &self.test_backend {
+            return backend.get(DESKTOP_KEYCHAIN_SERVICE, name);
+        }
+        SystemKeychain.get(DESKTOP_KEYCHAIN_SERVICE, name)
+    }
+
+    /// Writes a named secret to the active Desktop keychain backend.
+    pub fn set_secret(&self, name: &str, value: &str) -> Result<(), KeychainError> {
+        #[cfg(any(feature = "automation", test))]
+        if let Some(backend) = &self.test_backend {
+            return backend.set(DESKTOP_KEYCHAIN_SERVICE, name, value);
+        }
+        SystemKeychain.set(DESKTOP_KEYCHAIN_SERVICE, name, value)
+    }
+
+    /// Deletes a named secret from the active Desktop keychain backend.
+    pub fn delete_secret(&self, name: &str) -> Result<bool, KeychainError> {
+        #[cfg(any(feature = "automation", test))]
+        if let Some(backend) = &self.test_backend {
+            return backend.delete(DESKTOP_KEYCHAIN_SERVICE, name);
+        }
+        SystemKeychain.delete(DESKTOP_KEYCHAIN_SERVICE, name)
     }
 }
 

@@ -267,6 +267,7 @@ pub struct Overlay {
     history_cols: u16,
     history: Vec<Cell>,
     preedit: Vec<PreeditCell>,
+    preedit_caret: Option<(u16, u16)>,
     prediction: Vec<PredictedCell>,
     predicted_cursor: Option<(u16, u16)>,
     /// Sub-row scroll offset (CSS pixels, less than one row; SIGO-192).
@@ -288,6 +289,7 @@ impl Default for Overlay {
             history_cols: 0,
             history: Vec::new(),
             preedit: Vec::new(),
+            preedit_caret: None,
             prediction: Vec::new(),
             predicted_cursor: None,
             scroll: 0.0,
@@ -305,6 +307,17 @@ impl Overlay {
 
     pub fn preedit(&self) -> &[PreeditCell] {
         &self.preedit
+    }
+
+    /// Optional caret cell `(col, row)` inside active IME preedit when the IME selection is collapsed.
+    pub fn preedit_caret(&self) -> Option<(u16, u16)> {
+        self.preedit_caret
+    }
+
+    /// Replaces the laid-out IME preedit cells and optional collapsed caret cell directly.
+    pub fn set_preedit_cells(&mut self, cells: Vec<PreeditCell>, caret: Option<(u16, u16)>) {
+        self.preedit = cells;
+        self.preedit_caret = caret;
     }
 
     /// Replaces scrollback history: `rows` rows of `cols` cells each, 3 words per cell
@@ -491,6 +504,7 @@ impl Overlay {
         }
         records.finish()?;
         self.preedit = cells;
+        self.preedit_caret = None;
         Ok(())
     }
 
@@ -627,7 +641,9 @@ impl Overlay {
 
     /// Number of slots needed for overlay instances.
     pub fn layer_len(&self) -> usize {
-        FIXED_LAYER_INSTANCES + (self.prediction.len() + self.preedit.len()) * 2
+        FIXED_LAYER_INSTANCES
+            + (self.prediction.len() + self.preedit.len()) * 2
+            + usize::from(self.preedit_caret.is_some())
     }
 
     /// Text colors for a preedit cell (selected clauses use inverted colors).
@@ -721,7 +737,8 @@ impl Overlay {
                 dpr,
             );
         }
-        let pairs = rest.as_chunks_mut::<2>().0;
+        let (preedit_slots, caret_slots) = rest.split_at_mut(self.preedit.len() * 2);
+        let pairs = preedit_slots.as_chunks_mut::<2>().0;
         for (cell, pair) in self.preedit.iter().zip(pairs) {
             if cell.row >= rows || cell.col >= cols {
                 continue;
@@ -742,6 +759,16 @@ impl Overlay {
                 text,
                 dpr,
             );
+        }
+        if let Some((col, row)) = self.preedit_caret
+            && row < rows
+            && col < cols
+            && let Some(slot) = caret_slots.first_mut()
+        {
+            let x = f32::from(col) * cell_width;
+            let y = f32::from(row) * cell_height;
+            let thickness = (cell_width * 0.15).floor().max(2.0);
+            *slot = solid([x, y, thickness, cell_height], theme.cursor, dpr);
         }
     }
 }

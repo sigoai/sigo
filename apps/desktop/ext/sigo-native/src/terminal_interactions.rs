@@ -420,7 +420,7 @@ impl TerminalInteractionController {
             }
             ClipboardPayload::Image { image_type, bytes } => {
                 let paste_id = pane
-                    .paste_image(image_type, &bytes)
+                    .paste_image_now(image_type, &bytes)
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(PasteOutcome {
                     kind: String::from("image"),

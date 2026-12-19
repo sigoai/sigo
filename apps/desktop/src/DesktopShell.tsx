@@ -1,12 +1,14 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import {
   type AccountSnapshot,
+  type ComputersSnapshot,
   type ShellSnapshot,
   SigoShell,
   type UpdaterSnapshot,
 } from "sigo-native";
 
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
+import { ComputersPanel } from "./computers/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
 import { TerminalSettingsControls } from "./terminal/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
@@ -17,6 +19,7 @@ const metadata = desktopShellMetadata();
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
+  readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
@@ -53,6 +56,7 @@ export function DesktopShell(props: DesktopShellProps) {
               <Text>Increment</Text>
             </View>
             {props.account ? <AccountPanel account={props.account} /> : null}
+            {props.computers ? <ComputersPanel computers={props.computers} /> : null}
             <TerminalSettingsControls snapshot={props.snapshot} />
           </View>
         )

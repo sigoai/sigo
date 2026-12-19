@@ -33,6 +33,7 @@ sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environmen
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-relay-initiator = { version = "0.1.0", path = "crates/sigo-relay-initiator" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
@@ -66,6 +67,9 @@ libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 nsh-core = "0.10.1"
 nsh-platform-macos = { version = "0.10.1", default-features = false }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-graphics = { version = "0.3.2", default-features = false }
+objc2-core-text = { version = "0.3.2", default-features = false }
 objc2-quartz-core = { version = "0.3.2", default-features = false }
 # Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
 proptest = { version = "1.12", default-features = false, features = ["std"] }

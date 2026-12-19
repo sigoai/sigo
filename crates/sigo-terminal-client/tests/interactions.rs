@@ -345,7 +345,7 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
 
     // Image paste emits UpstreamRecord::Image.
     let png = b"\x89PNG\r\n\x1a\n1234";
-    let paste_id = pane.paste_image(TerminalImageType::Png, png).unwrap();
+    let paste_id = pane.paste_image_now(TerminalImageType::Png, png).unwrap();
     let img_rec = next_upstream(&mut up_rx, &mut dec).await;
     assert!(matches!(
         img_rec,
