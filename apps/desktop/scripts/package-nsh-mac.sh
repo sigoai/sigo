@@ -14,6 +14,7 @@ REPO_ROOT=$(cd "$APP_DIR/../.." && pwd)
 VERSION=""
 OUT_DIR=""
 DAEMON_BIN=""
+WEB_DIST_DIR=""
 MODE="release"
 CREATE_DMG="false"
 SIGNED="${SIGO_DESKTOP_SIGNED:-false}"
@@ -24,6 +25,7 @@ usage() {
 Usage: bash apps/desktop/scripts/package-nsh-mac.sh \
   --version <X.Y.Z> \
   --daemon <path-to-arm64-sigo-binary> \
+  [--web-dist <path-to-apps-web-dist>] \
   [--out <output-dir>] \
   [--mode release|automation] \
   [--signed true|false] \
@@ -37,6 +39,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) VERSION=${2:-}; shift 2 ;;
     --daemon) DAEMON_BIN=${2:-}; shift 2 ;;
+    --web-dist) WEB_DIST_DIR=${2:-}; shift 2 ;;
     --out) OUT_DIR=${2:-}; shift 2 ;;
     --mode) MODE=${2:-}; shift 2 ;;
     --signed) SIGNED=${2:-}; shift 2 ;;
@@ -167,6 +170,21 @@ DAEMON_DEST="$DAEMON_DIR/sigo"
 mkdir -p "$DAEMON_DIR"
 cp "$DAEMON_BIN" "$DAEMON_DEST"
 chmod 0755 "$DAEMON_DEST"
+
+# 3b. Build apps/web (unless --web-dist was explicitly provided) and bundle into
+#     Contents/Resources/web-dist/ for offline sigo-app://web/ WKURLSchemeHandler serving (SIGO-1061).
+if [[ -z "$WEB_DIST_DIR" ]]; then
+  (cd "$REPO_ROOT" && pnpm --filter @sigo/web build)
+  WEB_DIST_DIR="$REPO_ROOT/apps/web/dist"
+fi
+if [[ ! -s "$WEB_DIST_DIR/index.html" ]]; then
+  echo "Missing built Web bundle index.html: $WEB_DIST_DIR/index.html" >&2
+  exit 1
+fi
+WEB_DIST_DEST="$APP_BUNDLE/Contents/Resources/web-dist"
+rm -rf -- "$WEB_DIST_DEST"
+mkdir -p "$WEB_DIST_DEST"
+ditto "$WEB_DIST_DIR" "$WEB_DIST_DEST"
 
 # Remove extended attributes / quarantine flags that break codesign or notarization.
 /usr/bin/xattr -cr "$APP_BUNDLE"

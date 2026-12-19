@@ -286,14 +286,18 @@ impl WebSurfaceController {
             let initial = account_rx.borrow().clone();
             let mut last_phase = initial.phase;
             let mut last_account_id = initial.account_id;
+            let mut last_service_origin = initial.service_origin;
             while account_rx.changed().await.is_ok() {
                 let next = account_rx.borrow_and_update().clone();
                 let became_signed_out = last_phase == "signedIn" && next.phase != "signedIn";
                 let became_signed_in = next.phase == "signedIn"
                     && (last_phase != "signedIn" || next.account_id != last_account_id);
+                let service_origin_changed =
+                    !next.service_origin.is_empty() && next.service_origin != last_service_origin;
                 let prev_account_id = last_account_id.clone();
                 last_phase = next.phase.clone();
                 last_account_id = next.account_id.clone();
+                last_service_origin = next.service_origin.clone();
 
                 if became_signed_out {
                     controller_acct.handle_account_signed_out(
@@ -309,6 +313,12 @@ impl WebSurfaceController {
                             &next.account_id,
                         )
                         .await;
+                } else if service_origin_changed {
+                    controller_acct.update_snapshot(|snap| {
+                        snap.service_origin = next.service_origin.clone();
+                    });
+                    #[cfg(target_os = "macos")]
+                    crate::appkit::webview::update_service_origin(next.service_origin.clone());
                 }
             }
         });
