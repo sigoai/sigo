@@ -29,11 +29,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| files=ready / loading, titlebar=mac | desktop | not-started | 0 |
-| files=changed, titlebar=mac | desktop | not-started | 0 |
-| files=filter, titlebar=mac | desktop | not-started | 0 |
-| files=offline, titlebar=mac | desktop | not-started | 0 |
-| files=drag / menu, titlebar=mac | desktop | not-started | 0 |
+| files=ready / loading, titlebar=mac | desktop | partial | 0 |
+| files=changed, titlebar=mac | desktop | partial | 0 |
+| files=filter, titlebar=mac | desktop | partial | 0 |
+| files=offline, titlebar=mac | desktop | partial | 0 |
+| files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):

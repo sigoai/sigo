@@ -1,5 +1,6 @@
 import type { Accessor } from "nsh";
 
+import type { FilePeekSliceVm, FilesRailSliceVm } from "./files.d.ts";
 import type { PaletteIndexSliceVm } from "./palette-index.d.ts";
 import type { PaneChromeSliceVm } from "./pane-chrome.d.ts";
 import type { SidebarBotsSliceVm } from "./sidebar-bots.d.ts";
@@ -26,4 +27,6 @@ export interface SigoProjectionModule {
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
   paneChrome(paneId: string): Promise<Accessor<PaneChromeSliceVm>>;
   paletteIndex(): Promise<Accessor<PaletteIndexSliceVm>>;
+  filesRail(): Promise<Accessor<FilesRailSliceVm>>;
+  filePeek(): Promise<Accessor<FilePeekSliceVm>>;
 }

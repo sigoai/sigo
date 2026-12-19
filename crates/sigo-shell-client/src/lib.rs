@@ -9,6 +9,7 @@
 
 mod coalesce;
 mod error;
+pub mod files;
 mod inbox;
 mod ports;
 mod projection;
@@ -19,6 +20,10 @@ pub use coalesce::{
     TerminalCoalescedMetadata,
 };
 pub use error::ShellClientError;
+pub use files::{
+    FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
+    ShellFilesPort,
+};
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
 };

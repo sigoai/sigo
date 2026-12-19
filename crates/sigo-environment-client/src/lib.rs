@@ -14,6 +14,7 @@ mod client;
 pub mod conversations_port;
 pub mod core_mgmt;
 pub mod daemon_host;
+pub mod files;
 pub mod inbox_handoff;
 mod proto_edge;
 pub mod reconnect;
@@ -45,6 +46,18 @@ pub use core_mgmt::{
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
+};
+pub use files::{
+    FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
+    FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo, FilesDiffMetaInfo,
+    FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo, FilesFileKindInfo, FilesHelloInfo,
+    FilesReadDiffResult, FilesReadFileMetaInfo, FilesReadFileResult, FilesReadPurpose,
+    FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo, FilesSearchEntryInfo,
+    FilesSearchMatchSpanInfo, FilesSearchStreamPort, FilesTerminalResolveModeInfo,
+    FilesTerminalTarget, FilesTerminalTargetKind, FilesWatchChangesEvent,
+    FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
+    FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
+    ResolveTerminalPathInfo,
 };
 pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,

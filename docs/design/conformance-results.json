@@ -663,6 +663,78 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskNewProject",
       "file": "platform-web__state-appearance-picker.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
@@ -1224,6 +1296,162 @@
       "board": "DeskTaskList",
       "file": "platform-web__tab-tasks__state-project-group.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-binary.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-binary.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-diff.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-diff.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-file.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-file.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-fromTerminal.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-fromTerminal.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-gone.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-gone.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-image.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-image.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-markdown.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-markdown.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-oversized.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-oversized.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-pane.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-pane.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-selection.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-selection.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-diff.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-diff.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-selection.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-selection.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
       "status": "over-threshold"
     },
     {

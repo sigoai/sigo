@@ -21,6 +21,7 @@ pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
 pub mod deep_link;
+pub mod files;
 pub mod handoff;
 pub mod inbox;
 pub mod keychain;
@@ -57,6 +58,10 @@ pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, Process
 pub use crate::deep_link::{
     IncomingDeepLinkOutcome, WorkbenchDeepLink, WorkbenchDeepLinkOutcome,
     dispatch_incoming_deep_link, handle_workbench_deep_link, parse_workbench_deep_link,
+};
+pub use crate::files::{
+    FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
+    FilesRailSliceVm,
 };
 pub use crate::handoff::{HandoffController, HandoffStateVm};
 pub use crate::inbox::{
@@ -121,6 +126,7 @@ struct CompositionRoot {
     handoff: HandoffController,
     web_surface: WebSurfaceController,
     projection: ShellProjectionController,
+    files: FilesController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -218,6 +224,18 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
+        let files = FilesController::new(
+            runtime.spawner(),
+            runtime.handle(),
+            computers.clone(),
+            workbench.clone(),
+        );
+        {
+            let files_for_peek = files.clone();
+            workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
+                files_for_peek.sync_from_terminal_peek(state);
+            }));
+        }
 
         #[cfg(feature = "automation")]
         {
@@ -315,6 +333,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             handoff,
             web_surface,
             projection,
+            files,
         })
     });
     match entry {
@@ -455,6 +474,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
+    registry.module::<SigoFiles>();
     registry.module::<SigoWebSurface>();
 }
 
@@ -1899,6 +1919,137 @@ impl SigoProjection {
             }));
         }
         sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.
+    pub fn files_rail(_cx: &mut ModuleCx) -> Signal<FilesRailSliceVm> {
+        let initial = root().map(|r| r.files.files_rail()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.subscribe_files_rail();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilesRailSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the `FilePeek` floating viewer slice.
+    pub fn file_peek(_cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let initial = root().map(|r| r.files.file_peek()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.subscribe_file_peek();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilePeekSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+}
+
+/// Native `FilesService` actions exposed to TSX via `import { SigoFiles } from "sigo-native"`
+/// (ADR-0087, SIGO-1112).
+#[module]
+pub struct SigoFiles;
+
+#[module]
+impl SigoFiles {
+    /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
+    pub fn set_rail_open(
+        open: bool,
+        environment_id: String,
+        space_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_rail_open(open, environment_id, space_id)
+    }
+
+    /// Switches the active right rail tab (`"files"` | `"changes"`).
+    pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_rail_tab(&tab);
+        Ok(())
+    }
+
+    /// Toggles whether the Files rail stays pinned to its current root.
+    pub fn toggle_pin() -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.toggle_pin();
+        Ok(())
+    }
+
+    /// Selects a path in the Files rail.
+    pub fn select_path(path: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.select_path(path.as_deref());
+        Ok(())
+    }
+
+    /// Opens/closes the inline filter bar and triggers `FilesService/Search`.
+    pub fn set_filter(open: bool, query: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_filter(open, query);
+        Ok(())
+    }
+
+    /// Lazily expands or collapses a directory via `FilesService/ListDir`.
+    pub fn toggle_dir(path: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.toggle_dir(path);
+        Ok(())
+    }
+
+    /// Opens `FilePeek` for a path in the active root.
+    pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.open_file_peek(path, mode);
+        Ok(())
+    }
+
+    /// Opens `FilePeek` from a `ChatThread` turn-change card.
+    pub fn open_file_from_chat(path: String, diff_patch: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.open_file_from_chat(path, diff_patch);
+        Ok(())
+    }
+
+    /// Switches `FilePeek` view mode (`"file"` | `"diff"` | `"preview"`).
+    pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_peek_view_mode(&mode);
+        Ok(())
+    }
+
+    /// Closes `FilePeek` and clears open-file watch hints.
+    pub fn close_file_peek() -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.close_file_peek();
+        Ok(())
+    }
+
+    /// Opens the currently peeked local file in the default macOS application (`DP-083`).
+    pub fn open_file_peek_externally() -> Result<String, ShellError> {
+        let active = root()?;
+        active.files.open_file_peek_externally()
+    }
+
+    /// Reveals a local file path in Finder.
+    pub fn reveal_in_finder(path: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.reveal_in_finder(&path)
+    }
+
+    /// Reads file content for a `PaneContent::File` pane.
+    pub fn read_file_for_pane(path: String) -> Result<FilePeekSliceVm, ShellError> {
+        let active = root()?;
+        Ok(active.files.read_file_for_pane(path))
     }
 }
 

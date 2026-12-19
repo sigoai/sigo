@@ -1,8 +1,10 @@
-import { type Accessor, computed, effect, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, keymap, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
   type ComputersSnapshot,
+  type FilePeekSliceVm,
+  type FilesRailSliceVm,
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShellSnapshot,
@@ -10,6 +12,7 @@ import {
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
+  SigoFiles,
   SigoLayout,
   SigoShortcuts,
   type TabBarSliceVm,
@@ -18,19 +21,17 @@ import {
   type WindowChromeSliceVm,
 } from "sigo-native";
 
-import { SensitiveActionDialog } from "./account/index.ts";
 import {
+  DeskOverlayRoot,
   resolveMainStageSlots,
+  resolveRightRailSlot,
   resolveSidebarSlots,
   resolveTitleBarSlots,
 } from "./desktop-shell-slots.tsx";
-import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
-  AddPhoneDialog,
   type DesktopSettingsPageSlots,
   type DesktopSettingsSection,
   normalizeDesktopSettingsSection,
-  SettingsDialog,
 } from "./settings/index.ts";
 import {
   type CoreLostPhase,
@@ -45,14 +46,6 @@ import {
   type MainStageMode,
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
-import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
-import { ToastViewport } from "./ui/index.ts";
-import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { ExplainerPeek } from "./web-surface/index.ts";
-import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
-import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
-import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
-import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -61,6 +54,8 @@ export interface DesktopShellProps {
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly tabBar?: Accessor<TabBarSliceVm>;
+  readonly filesRail?: Accessor<FilesRailSliceVm>;
+  readonly filePeek?: Accessor<FilePeekSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
@@ -220,9 +215,31 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
-  const handleToggleRightRail = () => {
-    rightRailOpen.set(!rightRailOpen());
+  const setRightRailOpenState = (next: boolean) => {
+    rightRailOpen.set(next);
+    if (props.filesRail) {
+      const envId = props.windowChrome?.().activeEnvironmentId || "local";
+      const spaceId =
+        props.windowChrome?.().activeSpaceId ||
+        props.tabBar?.().spaceId ||
+        props.layout?.().activeSpaceId ||
+        "";
+      try {
+        SigoFiles.setRailOpen(next, envId, spaceId);
+      } catch {
+        // Non-fatal in standalone fixtures.
+      }
+    }
   };
+
+  const handleToggleRightRail = () => {
+    setRightRailOpenState(!rightRailOpen());
+  };
+
+  const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
+    overFocused: true,
+  });
+  cleanup(unbindFilesShortcut);
 
   const handleOpenSettingsSection = (section?: DesktopSettingsSection) => {
     if (section) {
@@ -325,6 +342,13 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: handleOpenSettings,
   });
 
+  const resolvedRightRailSlot = resolveRightRailSlot({
+    customSlot: props.slots?.rightRail,
+    filesRail: props.filesRail,
+    width: rightRailWidth,
+    onWidthChange: (nextWidth) => rightRailWidth.set(nextWidth),
+  });
+
   return (
     <View
       testID="desktop-shell-root"
@@ -349,111 +373,33 @@ export function DesktopShell(props: DesktopShellProps) {
           mode={rightRailMode}
           inlineWidth={() => narrowLayout().rightRailInlineWidth}
           overlayWidth={() => narrowLayout().rightRailOverlayWidth}
-          onClose={() => rightRailOpen.set(false)}
-          {...(props.slots?.rightRail ? { slot: props.slots.rightRail } : {})}
+          onClose={() => setRightRailOpenState(false)}
+          {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
         />
       </View>
 
-      <View
-        testID="desk-overlay-root"
-        class="absolute inset-0 z-40"
-        style={{ pointerEvents: "box-none" }}
-      >
-        {props.slots?.overlays?.worktreePicker ? (
-          props.slots.overlays.worktreePicker()
-        ) : props.layout ? (
-          <WorktreePickerOverlay layout={props.layout} />
-        ) : null}
-
-        {props.slots?.overlays?.scratchSheet ? (
-          props.slots.overlays.scratchSheet()
-        ) : props.scratch ? (
-          <ScratchSheet scratch={props.scratch} snapshot={props.snapshot} theme={resolvedTheme()} />
-        ) : null}
-
-        {props.slots?.overlays?.peek ? (
-          props.slots.overlays.peek()
-        ) : (
-          <>
-            {props.layout ? <TerminalPeekOverlay layout={props.layout} /> : null}
-            {props.webSurface ? (
-              <ExplainerPeek
-                webSurface={props.webSurface}
-                {...(props.layout ? { theme: () => props.layout!().theme } : {})}
-              />
-            ) : null}
-          </>
-        )}
-
-        {props.slots?.overlays?.newTerminal ? props.slots.overlays.newTerminal() : null}
-
-        {props.slots?.overlays?.commandPalette ? (
-          props.slots.overlays.commandPalette()
-        ) : props.shortcuts ? (
-          <CommandPaletteOverlay
-            shortcuts={props.shortcuts}
-            {...(props.layout ? { layout: props.layout } : {})}
-          />
-        ) : null}
-
-        {props.slots?.overlays?.settingsDialog ? (
-          props.slots.overlays.settingsDialog({
-            open: settingsOpen,
-            onOpenChange: (next) => settingsOpen.set(next),
-          })
-        ) : (
-          <SettingsDialog
-            open={settingsOpen}
-            onOpenChange={(next) => settingsOpen.set(next)}
-            initialSection={settingsSection}
-            restorePaneId={settingsRestorePaneId}
-            theme={resolvedTheme}
-            snapshot={props.snapshot}
-            {...(props.layout ? { layout: props.layout } : {})}
-            {...(props.account ? { account: props.account } : {})}
-            {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
-            {...(props.computers ? { computers: props.computers } : {})}
-            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-            {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
-            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
-            {...(props.settingsPageSlots ? { pageSlots: props.settingsPageSlots } : {})}
-          />
-        )}
-
-        <AddPhoneDialog
-          open={addPhoneOpen}
-          onOpenChange={(next) => addPhoneOpen.set(next)}
-          {...(props.account ? { account: props.account } : {})}
-        />
-
-        {props.account ? (
-          <SensitiveActionDialog account={props.account} theme={resolvedTheme} />
-        ) : null}
-
-        {props.updaterSnapshot ? (
-          <UpdatePrompts
-            snapshot={props.updaterSnapshot}
-            theme={resolvedTheme}
-            showSettings={() => false}
-          />
-        ) : null}
-
-        {props.shortcuts ? (
-          <DesktopShortcutsBootstrap
-            shortcuts={props.shortcuts}
-            {...(props.layout ? { layout: props.layout } : {})}
-          />
-        ) : null}
-
-        {props.slots?.overlays?.toasts ? (
-          props.slots.overlays.toasts()
-        ) : (
-          <>
-            {props.layout ? <UndoCloseToast layout={props.layout} /> : null}
-            <ToastViewport />
-          </>
-        )}
-      </View>
+      <DeskOverlayRoot
+        overlays={props.slots?.overlays}
+        snapshot={props.snapshot}
+        layout={props.layout}
+        scratch={props.scratch}
+        webSurface={props.webSurface}
+        filePeek={props.filePeek}
+        shortcuts={props.shortcuts}
+        account={props.account}
+        computerSnapshot={props.computerSnapshot}
+        computers={props.computers}
+        updaterSnapshot={props.updaterSnapshot}
+        settingsOpen={settingsOpen}
+        onSettingsOpenChange={(next) => settingsOpen.set(next)}
+        settingsSection={settingsSection}
+        settingsRestorePaneId={settingsRestorePaneId}
+        addPhoneOpen={addPhoneOpen}
+        onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
+        resolvedTheme={resolvedTheme}
+        windowWidth={windowWidth}
+        settingsPageSlots={props.settingsPageSlots}
+      />
     </View>
   );
 }

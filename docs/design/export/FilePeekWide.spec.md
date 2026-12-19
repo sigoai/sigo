@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=diff | desktop | implemented | 0 |
-| peek=selection | desktop | not-started | 0 |
+| peek=diff | desktop | partial | 0 |
+| peek=selection | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render FilePeekWide` into `docs/design/export/FilePeekWide/`, 2×, not committed):
 
