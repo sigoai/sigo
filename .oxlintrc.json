@@ -34,6 +34,7 @@
     "apps/mobile/ios/**",
     "apps/mobile/android/**",
     "apps/desktop/.nsh/**",
+    "apps/desktop/types/nsh/**",
     ".claude/**"
   ],
   "rules": {
@@ -212,6 +213,12 @@
     },
     {
       "files": ["apps/desktop/**/*.{ts,tsx}"],
+      "globals": {
+        "Each": "readonly",
+        "Show": "readonly",
+        "Switch": "readonly",
+        "Match": "readonly"
+      },
       "rules": {
         "react/exhaustive-deps": "off",
         "react/jsx-key": "off",

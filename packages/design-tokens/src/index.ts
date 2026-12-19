@@ -70,7 +70,9 @@ export { TERMINAL_SCHEME_NAMES, terminalPalette, terminalPaletteName } from "./t
 export type { TerminalPaletteName, TerminalScheme } from "./terminal.ts";
 export type { AnsiPalette, TerminalPalette } from "./primitives.ts";
 export type { InitialTileTone } from "./tile.ts";
-export { FONT_SANS, renderWebThemeCss } from "./css.ts";
+export { FONT_MONO, FONT_SANS, renderWebThemeCss } from "./css.ts";
+export { renderDesktopThemeArtifact, renderDesktopThemeJson } from "./desktop.ts";
+export type { DesktopThemeArtifact } from "./desktop.ts";
 export { renderBoardStylesheets } from "./board.ts";
 export type { BoardStylesheet } from "./board.ts";
 export {

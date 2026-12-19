@@ -9,6 +9,8 @@
     "apps/web/src/routeTree.gen.ts",
     "packages/daemon-protocol/src/gen/**",
     "packages/design-tokens/src/theme.css",
+    "apps/desktop/theme.json",
+    "apps/desktop/types/nsh/**",
     "docs/design/sigo-desk.css",
     "docs/design/sigo-ios.css",
     "docs/design/sigo-android.css",

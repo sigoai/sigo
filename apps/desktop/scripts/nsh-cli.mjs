@@ -37,7 +37,7 @@ export function resolveNshBin(env = process.env) {
     return DEFAULT_CACHE_BIN;
   }
   throw new Error(
-    "Unable to locate the `nsh` (>= 0.10.0) CLI executable. Install `nsh` on PATH or set NSH_BIN.",
+    "Unable to locate the `nsh` (>= 0.10.1) CLI executable. Install `nsh` on PATH or set NSH_BIN.",
   );
 }
 
@@ -64,6 +64,7 @@ function stageAutomationApp(stageDir) {
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(stageDir, { recursive: true });
   cpSync(join(APP_DIR, "App.tsx"), join(stageDir, "App.tsx"));
+  cpSync(join(APP_DIR, "theme.json"), join(stageDir, "theme.json"));
   cpSync(join(APP_DIR, "src"), join(stageDir, "src"), { recursive: true });
   cpSync(join(APP_DIR, "types"), join(stageDir, "types"), { recursive: true });
 
