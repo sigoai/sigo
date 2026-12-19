@@ -96,6 +96,8 @@ export async function createDesktopHostDaemon(
   const managedHost = managed
     ? new ManagedHostDaemon({
         connection: unixConnection,
+        // Release gates keep the bundled runtime's version equal to Desktop's (ADR-0068).
+        ...(hasBundledRuntime && { runtimeVersion: app.getVersion() }),
         install: installManagedService,
         onChange: options.onHostDaemonChange,
         ...(controlExecutable &&

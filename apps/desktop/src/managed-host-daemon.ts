@@ -2,7 +2,9 @@ import type { HostDaemonHolder, HostDaemonState } from "@sigo/environment/contra
 
 import type { ComputerServiceAction, ComputerServiceIntent } from "./computer-service.ts";
 import { holderFromHello, servingHello } from "./daemon-connection-state.ts";
+import type { DesktopProtoHelloResult } from "./daemon-protocol.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
+import { compareSemver, semverSchema } from "./update-manifest.ts";
 
 const STARTING_GRACE_MS = 10_000;
 const INSTALL_RETRY_MS = 15_000;
@@ -10,6 +12,11 @@ const STOP_CHECK_MS = 1_500;
 
 interface ManagedHostOptions {
   readonly connection: DesktopUnixDaemonConnection;
+  /**
+   * Release of the runtime that `install` installs. A serving Host daemon on an older release is
+   * upgraded to it, so a Desktop release is a floor for the Computer's runtime (ADR-0068).
+   */
+  readonly runtimeVersion?: string;
   install(signal: AbortSignal): Promise<void>;
   onChange(): void;
   controls?: {
@@ -22,7 +29,8 @@ interface ManagedHostOptions {
 
 /**
  * Follow the system-managed Host daemon through Desktop's single connection, and request its native installation
- * (at most one success per attachment) when nothing answers while the computer should be online.
+ * (at most one success per attachment) when nothing answers while the computer should be online, or once per
+ * attachment when the serving daemon runs an older release than Desktop bundles.
  */
 export class ManagedHostDaemon {
   readonly #options: ManagedHostOptions;
@@ -34,6 +42,8 @@ export class ManagedHostDaemon {
   #state: HostDaemonState = { state: "stopped" };
   #launched = false;
   #installed = false;
+  /** An upgrade of an older serving daemon was requested; a failed one is not retried until relaunch. */
+  #upgradeRequested = false;
   #intent: ComputerServiceIntent;
   #action: ComputerServiceAction | undefined;
   #failed = false;
@@ -180,6 +190,10 @@ export class ManagedHostDaemon {
       }
       this.#clearStarting();
       this.#setState("running", holder);
+      if (this.#needsUpgrade()) {
+        this.#upgradeRequested = true;
+        void this.#install();
+      }
       return;
     }
     if (this.#action) return;
@@ -210,6 +224,17 @@ export class ManagedHostDaemon {
     if (state.status === "reconnecting" && holderFromHello(state.lastHello)?.host === "cli")
       return false;
     return this.#absent;
+  }
+
+  /** Whether the serving daemon runs an older release than the bundled runtime. */
+  #needsUpgrade(): boolean {
+    if (this.#upgradeRequested || this.#installing || this.#action) return false;
+    const { runtimeVersion } = this.#options;
+    const serving = servingVersion(servingHello(this.#connection.state));
+    if (runtimeVersion === undefined || serving === undefined) return false;
+    if (!semverSchema.safeParse(runtimeVersion).success) return false;
+    // A daemon that reports no strict release predates release versioning.
+    return !semverSchema.safeParse(serving).success || compareSemver(serving, runtimeVersion) < 0;
   }
 
   async #install(): Promise<void> {
@@ -253,6 +278,11 @@ export class ManagedHostDaemon {
     if (holder) for (const release of this.#waiting) release();
     this.#options.onChange();
   }
+}
+
+function servingVersion(hello: DesktopProtoHelloResult | undefined): string | undefined {
+  if (!hello) return undefined;
+  return hello.raw.daemon?.appVersion || hello.raw.appVersion;
 }
 
 function stopCheck(): AbortSignal {

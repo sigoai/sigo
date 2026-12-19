@@ -36,13 +36,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function openHost(intent: ComputerServiceIntent = "online") {
+function openHost(intent: ComputerServiceIntent = "online", runtimeVersion?: string) {
   const connection = new DesktopUnixDaemonConnection({
     stateDirectory: "/nonexistent/sigo-managed-test",
     openCarrier: daemon.openCarrier,
   });
   const host = new ManagedHostDaemon({
     connection,
+    ...(runtimeVersion !== undefined && { runtimeVersion }),
     install,
     onChange,
     controls: { intent, persist, command },
@@ -228,4 +229,41 @@ test("an incompatible service can be stopped", async () => {
   await vi.advanceTimersByTimeAsync(50);
   expect(await stopping).toBe(true);
   expect(host.computerService?.status).toBe("offline");
+});
+
+test("a serving daemon on an older release is upgraded to the bundled runtime once", async () => {
+  daemon.serve({ pid: 502, version: "0.1.20" });
+  install.mockImplementation(async () => daemon.serve({ pid: 503, version: "0.1.24" }));
+  const { host, connection } = openHost("online", "0.1.24");
+  host.launch();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(install).toHaveBeenCalledOnce();
+  expect(host.computerService?.status).toBe("running");
+  await vi.advanceTimersByTimeAsync(50);
+  expect(host.state).toEqual({ state: "running" });
+  expect(connection.state.status).toBe("connected");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test("a failed upgrade keeps the older daemon serving and is not retried until relaunch", async () => {
+  daemon.serve({ pid: 502, version: "0.1.20" });
+  install.mockRejectedValue(new Error("candidate unhealthy"));
+  const { host } = openHost("online", "0.1.24");
+  host.launch();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(install).toHaveBeenCalledOnce();
+  expect(host.serving).toBe(true);
+});
+
+test("a serving daemon on the bundled or a newer release is left alone", async () => {
+  for (const version of ["0.1.24", "0.2.0"]) {
+    daemon.serve({ pid: 502, version });
+    const { host } = openHost("online", "0.1.24");
+    host.launch();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.serving).toBe(true);
+    host.detach();
+  }
+  expect(install).not.toHaveBeenCalled();
 });
