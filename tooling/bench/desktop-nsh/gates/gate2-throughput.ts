@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { percentileRank } from "../lib/metrics-parse.ts";
+import { parseMacPsMainThreadCpu, percentileRank } from "../lib/metrics-parse.ts";
 import { runDriver } from "../lib/native-driver.ts";
 import {
   BENCH_ROOT,
@@ -44,19 +44,14 @@ const SCENARIOS: readonly ScenarioSpec[] = [
   { name: "p12-htop", panes: 12, cols: 4, rows: 3, workload: "htop" },
 ];
 
-/** Sample macOS main-thread CPU% of a process using `ps -M -p <pid> -o pcpu=`. */
+/** Sample macOS main-thread CPU% of a process using `ps -M -p <pid>`. */
 function sampleMainThreadCpuPct(pid: number): number {
   try {
-    const out = execFileSync("ps", ["-M", "-p", String(pid), "-o", "pcpu="], {
+    const out = execFileSync("ps", ["-M", "-p", String(pid)], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    const firstLine = out
-      .split("\n")
-      .map((l) => l.trim())
-      .find((l) => l.length > 0);
-    const parsed = Number(firstLine ?? "0");
-    return Number.isFinite(parsed) ? parsed : 0;
+    return parseMacPsMainThreadCpu(out);
   } catch {
     return 0;
   }
@@ -65,6 +60,7 @@ function sampleMainThreadCpuPct(pid: number): number {
 function buildWorkloadArgv(
   workload: ThroughputScenarioResult["workload"],
   cjkPayload: string,
+  stopFile: string,
   durationSec: number,
   index: number,
 ): string[] {
@@ -72,11 +68,23 @@ function buildWorkloadArgv(
     workload === "mixed" ? ((["cjk", "seq", "htop"] as const)[index % 3] ?? "cjk") : workload;
   switch (effective) {
     case "cjk":
-      return ["/bin/sh", "-c", `while :; do cat '${cjkPayload}'; done`];
+      return [
+        "/bin/sh",
+        "-c",
+        `while [ ! -f '${stopFile}' ]; do cat '${cjkPayload}'; done; exec /bin/zsh -f`,
+      ];
     case "seq":
-      return ["/bin/sh", "-c", "while :; do seq 1 2000000; done"];
+      return [
+        "/bin/sh",
+        "-c",
+        `while [ ! -f '${stopFile}' ]; do seq 1 500000; done; exec /bin/zsh -f`,
+      ];
     case "htop":
-      return ["python3", join(BENCH_ROOT, "helpers/htop-like.py"), String(durationSec + 20)];
+      return [
+        "/bin/sh",
+        "-c",
+        `python3 '${join(BENCH_ROOT, "helpers/htop-like.py")}' ${durationSec + 20} & hp=$!; while [ ! -f '${stopFile}' ]; do sleep 0.2; done; kill "$hp" 2>/dev/null || true; wait "$hp" 2>/dev/null || true; exec /bin/zsh -f`,
+      ];
   }
 }
 
@@ -86,7 +94,7 @@ async function runScenario(
   cjkPayload: string,
 ): Promise<ThroughputScenarioResult> {
   const durationMs = options.durationMs ?? 12_000;
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -99,12 +107,13 @@ async function runScenario(
   });
 
   try {
+    const stopFile = join(stack.root, "stop-flood");
     const addresses: string[] = [];
     for (let i = 0; i < spec.panes; i += 1) {
       addresses.push(
         await stack.spawnCommand(
           `g2-${spec.name}-${i}`,
-          buildWorkloadArgv(spec.workload, cjkPayload, Math.ceil(durationMs / 1000), i),
+          buildWorkloadArgv(spec.workload, cjkPayload, stopFile, Math.ceil(durationMs / 1000), i),
         ),
       );
     }
@@ -139,6 +148,7 @@ async function runScenario(
           corePids: [stack.corePid],
         },
         ruleMode: "flood-aware",
+        initialLoadBefore: preRunLoadBefore,
       });
 
       const presentSamplesMs: number[] = [];
@@ -185,15 +195,11 @@ async function runScenario(
 
       const quiet = await quietSampler.stop();
 
-      // Verify idle 0 FPS after stopping all flood commands cleanly via Ctrl+C.
+      // Verify idle 0 FPS after stopping all flood generators cleanly via stopFile.
       let idleFpsAfterStop = 0;
+      writeFileSync(stopFile, "stop\n");
       if (app.client) {
-        for (const paneId of paneIds) {
-          await app.client
-            .dispatchIntent({ type: "sendPaneInput", paneId, text: "\u0003" })
-            .catch(() => undefined);
-        }
-        await new Promise((r) => setTimeout(r, 1_500));
+        await new Promise((r) => setTimeout(r, 2_500));
         const beforeIdle = new Map<string, number>();
         for (const paneId of paneIds) {
           const m = await app.client.paneMetrics(paneId).catch(() => undefined);

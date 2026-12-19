@@ -4,6 +4,7 @@ import {
   collectDescendantPids,
   medianOf,
   parseLsAppInfoWebKitHelpers,
+  parseMacPsMainThreadCpu,
   parsePsCpuTimeSeconds,
   parsePsTimeTable,
   percentileRank,
@@ -54,6 +55,16 @@ describe("metrics-parse", () => {
       { pid: 1003, name: "Sigo Graphics and Media" },
       { pid: 1004, name: "Sigo Networking" },
     ]);
+  });
+
+  it("parses macOS ps -M main thread CPU percentage", () => {
+    const sample = [
+      "USER   PID   TT   %CPU STAT PRI     STIME     UTIME COMMAND",
+      "ziyi 43123 s002    3.4 S    31T   0:01.00   0:04.20 /Applications/Sigo.app/Contents/MacOS/Sigo",
+      "                   1.2 S    31T   0:00.20   0:00.50",
+    ].join("\n");
+    expect(parseMacPsMainThreadCpu(sample)).toBeCloseTo(3.4, 1);
+    expect(parseMacPsMainThreadCpu("USER PID TT %CPU\n")).toBe(0);
   });
 
   it("computes nearest-rank percentiles and medians accurately", () => {

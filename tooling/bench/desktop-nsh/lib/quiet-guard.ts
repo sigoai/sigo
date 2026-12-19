@@ -351,9 +351,10 @@ export function startQuietSampler(params: {
   readonly roles: ProcessTreeRoles;
   readonly ruleMode: QuietRuleMode;
   readonly intervalMs?: number;
+  readonly initialLoadBefore?: number;
   readonly options?: QuietEvaluationOptions;
 }): QuietSamplerHandle {
-  const loadBefore = readLoad1();
+  const loadBefore = params.initialLoadBefore ?? readLoad1();
   const startedAt = Date.now();
   const ticks: QuietSampleTick[] = [];
   let roles = params.roles;

@@ -33,14 +33,14 @@ describe("geometry", () => {
       2,
     );
     expect(pane11.width).toBeGreaterThan(200);
-    expect(pane11.height).toBeGreaterThan(150);
+    expect(pane11.height).toBeGreaterThan(100);
     expect(pane11.x + pane11.width).toBeLessThan(1200);
-    expect(pane11.y + pane11.height).toBeLessThan(800);
+    expect(pane11.y + pane11.height).toBeLessThan(640);
     expect(formatRoiArg(pane11)).toBe(`${pane11.x},${pane11.y},${pane11.width},${pane11.height}`);
 
     const center = screenCenterOf({ x: 200, y: 120 }, pane11);
     expect(center.x).toBeGreaterThan(1000);
-    expect(center.y).toBeGreaterThan(700);
+    expect(center.y).toBeGreaterThan(600);
   });
 
   it("computes valid sigo.divider drag endpoints clamped inside the split tree", () => {

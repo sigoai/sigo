@@ -123,6 +123,24 @@ export function parseLsAppInfoWebKitHelpers(
   return helpers;
 }
 
+/**
+ * Parse macOS `ps -M -p <pid>` output and return the main thread's `%CPU` (first thread row).
+ * On macOS, `ps -M` prints a fixed header (`USER PID TT %CPU STAT PRI STIME UTIME COMMAND`)
+ * followed by one line per Mach thread starting with the main thread.
+ */
+export function parseMacPsMainThreadCpu(raw: string): number {
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("USER ")) continue;
+    const parts = trimmed.split(/\s+/);
+    const cpuToken = parts[3];
+    if (!cpuToken) continue;
+    const value = Number(cpuToken);
+    if (Number.isFinite(value)) return value;
+  }
+  return 0;
+}
+
 /** Compute nearest-rank percentile (q in [0, 1]) over a non-empty numeric array. */
 export function percentileRank(values: readonly number[], q: number): number {
   if (values.length === 0) return 0;

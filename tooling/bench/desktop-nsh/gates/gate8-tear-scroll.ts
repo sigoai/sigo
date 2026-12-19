@@ -46,7 +46,7 @@ export async function runTearCase(params: {
   readonly presentMode: "immediate" | "fifo";
   readonly fullscreen: boolean;
 }): Promise<TearAudit> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(params.ctx.maxLoad !== undefined && { maxLoad: params.ctx.maxLoad }),
     ...(params.ctx.skipQuietWait !== undefined && { skipWait: params.ctx.skipQuietWait }),
   });
@@ -107,6 +107,7 @@ export async function runTearCase(params: {
       const quietSampler = startQuietSampler({
         roles: { appPids: [app.pid], daemonPids: [stack.daemonPid], corePids: [stack.corePid] },
         ruleMode: "strict",
+        initialLoadBefore: preRunLoadBefore,
       });
       const capture = spawnDriverCapture({
         pid: app.pid,
@@ -145,7 +146,7 @@ export async function runInertialScroll(
   ctx: Gate8SubcheckContext,
   gateDir: string,
 ): Promise<ScrollAudit> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(ctx.maxLoad !== undefined && { maxLoad: ctx.maxLoad }),
     ...(ctx.skipQuietWait !== undefined && { skipWait: ctx.skipQuietWait }),
   });
@@ -217,6 +218,7 @@ export async function runInertialScroll(
       const quietSampler = startQuietSampler({
         roles: { appPids: [app.pid], daemonPids: [stack.daemonPid], corePids: [stack.corePid] },
         ruleMode: "strict",
+        initialLoadBefore: preRunLoadBefore,
       });
       runDriver([
         "inertial-scroll",

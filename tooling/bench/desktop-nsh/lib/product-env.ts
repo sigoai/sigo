@@ -239,6 +239,7 @@ export async function launchPackagedNshApp(params: {
   readonly mode: AppBuildMode;
   readonly env?: Record<string, string | undefined>;
   readonly launchTimeoutMs?: number;
+  readonly waitForPanes?: boolean;
 }): Promise<LaunchedNshApp> {
   const executablePath = resolveAppExecutable(params.appBundlePath);
   if (!existsSync(executablePath)) {
@@ -315,6 +316,16 @@ export async function launchPackagedNshApp(params: {
       }
     }
     await client.health();
+    if (params.waitForPanes !== false) {
+      const paneDeadline = Date.now() + (params.launchTimeoutMs ?? 20_000);
+      while (Date.now() < paneDeadline) {
+        const snap = await client.snapshot().catch(() => undefined);
+        if (snap && snap.connectionState === "connected" && snap.panes.length > 0) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
   } else {
     await new Promise((r) => setTimeout(r, 1_500));
     if (child.exitCode !== null || child.signalCode !== null) {

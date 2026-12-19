@@ -31,7 +31,7 @@ export async function runShellStallCheck(
   options: ShellStallOptions,
   gateDir: string,
 ): Promise<ShellStallCheck> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -103,6 +103,7 @@ export async function runShellStallCheck(
       const quietSampler = startQuietSampler({
         roles: { appPids: [app.pid], daemonPids: [stack.daemonPid], corePids: [stack.corePid] },
         ruleMode: "strict",
+        initialLoadBefore: preRunLoadBefore,
       });
 
       const drag = twoPaneDividerDragPoints(
@@ -115,6 +116,7 @@ export async function runShellStallCheck(
         durationMs: 2_600,
         fps: 120,
         outDir: framesDir,
+        timestampsOnly: true,
       });
       await new Promise((r) => setTimeout(r, 200));
       runDriver([

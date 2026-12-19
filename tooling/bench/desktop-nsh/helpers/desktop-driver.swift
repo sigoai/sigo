@@ -23,7 +23,7 @@ func usage() -> Never {
       desktop-driver resize-sweep <pid> <x> <y> <w0> <h0> <w1> <h1 > <steps> <interval-ms>
       desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms>
       desktop-driver inertial-scroll <x> <y> <v0-pt-per-frame> <decay> <frames> <interval-ms>
-      desktop-driver capture-frames <pid> <duration-ms> <fps> <outdir> [--display]
+      desktop-driver capture-frames <pid> <duration-ms> <fps> <outdir> [--display] [--timestamps-only]
       desktop-driver audit-resize <frames-dir> [--out report.json]
       desktop-driver audit-tear <frames-dir> [--out report.json]
     """, stderr)
@@ -78,14 +78,18 @@ func cmdWinlist(_ args: [String]) {
     }
 }
 
-func firstAxWindow(pid: pid_t) -> AXUIElement? {
+func firstAxWindow(pid: pid_t, waitMs: Int = 5_000) -> AXUIElement? {
     let app = AXUIElementCreateApplication(pid)
-    var val: AnyObject?
-    let rc = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &val)
-    guard rc == .success, let wins = val as? [AXUIElement], let first = wins.first else {
-        return nil
+    let attempts = max(1, waitMs / 100)
+    for _ in 0..<attempts {
+        var val: AnyObject?
+        let rc = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &val)
+        if rc == .success, let wins = val as? [AXUIElement], let first = wins.first {
+            return first
+        }
+        usleep(100_000)
     }
-    return first
+    return nil
 }
 
 func setAxFrame(_ win: AXUIElement, x: Double, y: Double, w: Double, h: Double) {
@@ -309,10 +313,12 @@ final class FrameCollector: NSObject, SCStreamOutput, @unchecked Sendable {
     var count = 0
     var records: [[String: Any]] = []
     let maxFrames: Int
+    let writePng: Bool
 
-    init(outDir: URL, maxFrames: Int) {
+    init(outDir: URL, maxFrames: Int, writePng: Bool) {
         self.outDir = outDir
         self.maxFrames = maxFrames
+        self.writePng = writePng
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -331,13 +337,15 @@ final class FrameCollector: NSObject, SCStreamOutput, @unchecked Sendable {
         count += 1
         lock.unlock()
 
-        let ciImage = CIImage(cvPixelBuffer: pixelBuf)
-        guard let cgImage = ciContext.createCGImage(ciImage, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return }
         let filename = String(format: "frame-%04d.png", idx)
-        let url = outDir.appendingPathComponent(filename)
-        if let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
-            CGImageDestinationAddImage(dest, cgImage, nil)
-            CGImageDestinationFinalize(dest)
+        if writePng {
+            let ciImage = CIImage(cvPixelBuffer: pixelBuf)
+            guard let cgImage = ciContext.createCGImage(ciImage, from: CGRect(x: 0, y: 0, width: w, height: h)) else { return }
+            let url = outDir.appendingPathComponent(filename)
+            if let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, cgImage, nil)
+                CGImageDestinationFinalize(dest)
+            }
         }
         lock.lock()
         records.append(["index": idx, "file": filename, "pts": pts, "w": w, "h": h])
@@ -353,6 +361,7 @@ func cmdCaptureFrames(_ args: [String]) async {
     else { usage() }
     let outDir = URL(fileURLWithPath: args[3])
     let captureDisplay = args.contains("--display")
+    let timestampsOnly = args.contains("--timestamps-only")
     try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
     _ = CGMainDisplayID()
@@ -393,7 +402,7 @@ func cmdCaptureFrames(_ args: [String]) async {
         }
 
         let maxFrames = min(max((durationMs * fps) / 1000 + 30, 30), 600)
-        let collector = FrameCollector(outDir: outDir, maxFrames: maxFrames)
+        let collector = FrameCollector(outDir: outDir, maxFrames: maxFrames, writePng: !timestampsOnly)
         let queue = DispatchQueue(label: "sh.sigo.bench.capture", qos: .userInteractive)
         let stream = SCStream(filter: filter, configuration: cfg, delegate: nil)
         try stream.addStreamOutput(collector, type: .screen, sampleHandlerQueue: queue)
@@ -463,14 +472,15 @@ func cmdAuditResize(_ args: [String]) {
 
     for url in files {
         guard let (w, h, buf) = loadPngRGBA(url) else { continue }
-        // Track hairline vertical split divider column in the central band.
-        let divY0 = Int(Double(h) * 0.25)
-        let divY1 = Int(Double(h) * 0.85)
+        // Track vertical split gap / pane border column strictly inside the terminal viewport band
+        // (above the bottom Updates panel, y = 20%..72%, x = 3%..97%).
+        let divY0 = Int(Double(h) * 0.20)
+        let divY1 = Int(Double(h) * 0.72)
         let divStepY = max(1, (divY1 - divY0) / 30)
         var bestDivX: Int? = nil
         var bestDivScore = 0
-        let scanX0 = Int(Double(w) * 0.15)
-        let scanX1 = Int(Double(w) * 0.85)
+        let scanX0 = Int(Double(w) * 0.03)
+        let scanX1 = Int(Double(w) * 0.97)
         var sx = scanX0
         while sx < scanX1 {
             var hits = 0
@@ -479,8 +489,8 @@ func cmdAuditResize(_ args: [String]) {
                 let off = (sy * w + sx) * 4
                 let r = Int(buf[off]), g = Int(buf[off + 1]), b = Int(buf[off + 2])
                 let maxDiff = max(abs(r - g), max(abs(g - b), abs(r - b)))
-                // Match neutral hairline divider color across dark and light themes.
-                if maxDiff <= 12 && r >= 35 && r <= 210 {
+                // Match either the dark split gutter (RGB <= 12) or neutral hairline border (RGB 50..120).
+                if maxDiff <= 8 && (r <= 12 || (r >= 50 && r <= 120)) {
                     hits += 1
                 }
                 sy += divStepY
@@ -491,12 +501,12 @@ func cmdAuditResize(_ args: [String]) {
             }
             sx += 2
         }
-        if bestDivScore >= 20, let dx = bestDivX {
+        if bestDivScore >= 24, let dx = bestDivX {
             dividerXs.append(dx)
         }
 
         let y0 = min(Int(Double(h) * 0.16), max(h - 20, 0))
-        let y1 = max(y0 + 1, Int(Double(h) * 0.94))
+        let y1 = max(y0 + 1, Int(Double(h) * 0.74))
         let x0 = min(20, max(w / 10, 0))
         let x1 = max(x0 + 1, w - x0)
 
@@ -570,8 +580,9 @@ func cmdAuditTear(_ args: [String]) {
 
     for url in files {
         guard let (w, h, buf) = loadPngRGBA(url) else { continue }
+        // Stay strictly inside the terminal viewport (above the bottom Updates panel in windowed mode).
         let y0 = Int(Double(h) * 0.20)
-        let y1 = Int(Double(h) * 0.85)
+        let y1 = Int(Double(h) * 0.74)
         let x0 = Int(Double(w) * 0.03)
         let x1 = Int(Double(w) * 0.97)
         var bars: [(Int, Int)] = []

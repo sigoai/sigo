@@ -24,11 +24,12 @@ export interface WorkbenchGeometryOptions {
 const TITLEBAR_HEIGHT_PT = 28;
 const SIDEBAR_WIDTH_PT = 228;
 const SHELL_PADDING_PT = 8;
-const TABBAR_HEIGHT_PT = 42;
+const TABBAR_HEIGHT_PT = 48;
 const SHELL_GAP_PT = 8;
+const BOTTOM_CHROME_HEIGHT_PT = 178;
 const PANE_HEADER_HEIGHT_PT = 30;
 const DIVIDER_THICKNESS_PT = 6;
-const ROI_INSET_PT = 6;
+const ROI_INSET_PT = 4;
 
 /** Compute the SplitTree content rect inside the window (in window-local points). */
 export function splitTreeRect(options: WorkbenchGeometryOptions): Rect {
@@ -40,7 +41,7 @@ export function splitTreeRect(options: WorkbenchGeometryOptions): Rect {
   const x = sidebarW + SHELL_PADDING_PT;
   const y = topChrome;
   const width = options.windowWidth - x - SHELL_PADDING_PT;
-  const height = options.windowHeight - y - SHELL_PADDING_PT;
+  const height = options.windowHeight - y - BOTTOM_CHROME_HEIGHT_PT;
   if (width < 120 || height < 120) {
     throw new Error(
       `Window ${options.windowWidth}x${options.windowHeight} leaves insufficient split-tree area (${width}x${height}).`,

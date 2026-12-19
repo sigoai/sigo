@@ -94,7 +94,7 @@ async function runSingleWorkload(
   workload: "htop" | "mixed",
   cjkPayload: string,
 ): Promise<Gate7ScenarioResult> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -197,6 +197,7 @@ async function runSingleWorkload(
           corePids: [stack.corePid],
         },
         ruleMode: "flood-aware",
+        initialLoadBefore: preRunLoadBefore,
       });
 
       const t0 = Date.now();

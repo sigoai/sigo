@@ -104,6 +104,7 @@ export function spawnDriverCapture(params: {
   readonly fps: number;
   readonly outDir: string;
   readonly display?: boolean;
+  readonly timestampsOnly?: boolean;
 }): ChildProcess {
   const bin = ensureDesktopDriverBinary();
   const args = [
@@ -113,6 +114,7 @@ export function spawnDriverCapture(params: {
     String(params.fps),
     params.outDir,
     ...(params.display ? ["--display"] : []),
+    ...(params.timestampsOnly ? ["--timestamps-only"] : []),
   ];
   return spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
 }

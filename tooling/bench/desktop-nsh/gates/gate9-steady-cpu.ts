@@ -92,6 +92,7 @@ async function sampleSteadyWindow(params: {
   readonly daemonPid: number;
   readonly corePid: number;
   readonly unfocusedFpsCap?: number;
+  readonly initialLoadBefore?: number;
 }): Promise<SteadyCpuMeasurement> {
   const quietSampler = startQuietSampler({
     roles: {
@@ -100,6 +101,9 @@ async function sampleSteadyWindow(params: {
       corePids: [params.corePid],
     },
     ruleMode: "flood-aware",
+    ...(params.initialLoadBefore !== undefined && {
+      initialLoadBefore: params.initialLoadBefore,
+    }),
   });
 
   const t0 = Date.now();
@@ -152,7 +156,7 @@ async function runNshSteadyCpu(
   unfocusedFpsCap?: number,
 ): Promise<SteadyCpuMeasurement> {
   const durationSec = options.durationSec ?? 30;
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -220,6 +224,7 @@ async function runNshSteadyCpu(
         daemonPid: stack.daemonPid,
         corePid: stack.corePid,
         ...(unfocusedFpsCap !== undefined && { unfocusedFpsCap }),
+        initialLoadBefore: preRunLoadBefore,
       });
     } finally {
       await app.close();
@@ -234,7 +239,7 @@ async function runElectronSteadyCpu(
   gateDir: string,
 ): Promise<SteadyCpuMeasurement> {
   const durationSec = options.durationSec ?? 30;
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -318,6 +323,7 @@ async function runElectronSteadyCpu(
         resolveAppPids: resolveElectronPids,
         daemonPid: stack.daemonPid,
         corePid: stack.corePid,
+        initialLoadBefore: preRunLoadBefore,
       });
     } finally {
       await app.close();

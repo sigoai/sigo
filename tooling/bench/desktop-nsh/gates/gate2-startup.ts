@@ -58,6 +58,7 @@ async function measureSingleTrial(params: {
       stack,
       appBundlePath: options.appBundlePath,
       mode: options.appMode,
+      waitForPanes: false,
     });
     const tHealth = performance.now();
 
@@ -122,7 +123,7 @@ async function measureSingleTrial(params: {
 /** Measure cold launch (trial 0) and warm launches (trials 1..N) to interactive terminal prompt. */
 export async function runGate2Startup(options: Gate2StartupOptions): Promise<Gate2StartupResult> {
   mkdirSync(join(options.outDir, "gate2-startup"), { recursive: true });
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -130,6 +131,7 @@ export async function runGate2Startup(options: Gate2StartupOptions): Promise<Gat
   const quietSampler = startQuietSampler({
     roles: { appPids: [process.pid] },
     ruleMode: "strict",
+    initialLoadBefore: preRunLoadBefore,
     ...(options.maxLoad !== undefined && {
       options: { maxLoadBefore: options.maxLoad, maxLoadDuring: options.maxLoad },
     }),

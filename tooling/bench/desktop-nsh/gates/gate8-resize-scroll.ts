@@ -45,7 +45,7 @@ function waitForChild(child: ReturnType<typeof spawnDriverCapture>): Promise<voi
 }
 
 async function runWindowResize(options: Gate8Options, gateDir: string): Promise<ResizeAudit> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -109,6 +109,7 @@ async function runWindowResize(options: Gate8Options, gateDir: string): Promise<
       const quietSampler = startQuietSampler({
         roles: { appPids: [app.pid], daemonPids: [stack.daemonPid], corePids: [stack.corePid] },
         ruleMode: "strict",
+        initialLoadBefore: preRunLoadBefore,
       });
 
       const capture = spawnDriverCapture({
@@ -160,7 +161,7 @@ async function runWindowResize(options: Gate8Options, gateDir: string): Promise<
 }
 
 async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<ResizeAudit> {
-  await waitForQuietMachine({
+  const preRunLoadBefore = await waitForQuietMachine({
     ...(options.maxLoad !== undefined && { maxLoad: options.maxLoad }),
     ...(options.skipQuietWait !== undefined && { skipWait: options.skipQuietWait }),
   });
@@ -224,6 +225,7 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
       const quietSampler = startQuietSampler({
         roles: { appPids: [app.pid], daemonPids: [stack.daemonPid], corePids: [stack.corePid] },
         ruleMode: "strict",
+        initialLoadBefore: preRunLoadBefore,
       });
 
       const drag = twoPaneDividerDragPoints(
