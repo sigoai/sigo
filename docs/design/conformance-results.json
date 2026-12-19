@@ -3,6 +3,642 @@
   "version": 1,
   "results": [
     {
+      "board": "ChatBlocks",
+      "file": "block-attachments.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-attachments.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-detailed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-detailed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-markdown.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-markdown.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-notices.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-notices.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-subagent.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-subagent.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-turn.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-turn.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-command.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-command.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-idle.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-idle.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-image.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-image.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-mention.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-mention.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-plus.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-plus.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-skill.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-skill.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-typing.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-typing.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-usage.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-usage.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-agents.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-agents.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-collapsed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-collapsed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-folded.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-folded.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-terminal__status-open__activity-none__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-terminal__status-open__activity-none__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-notStarted.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-notStarted.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-done.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-done.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-open.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-open.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-unavailable.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-unavailable.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-interrupted__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-interrupted__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-running__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-running__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskNewProject",
       "file": "platform-web__state-appearance-picker.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
@@ -396,6 +1032,54 @@
       "board": "DeskTaskList",
       "file": "platform-web__tab-tasks__state-project-group.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-question__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-question__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-terminal__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-terminal__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
       "status": "over-threshold"
     }
   ]

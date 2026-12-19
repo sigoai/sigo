@@ -1,148 +1,163 @@
 import { type Accessor, Text, View } from "nsh";
-import { DiffView, TextView } from "nsh/base";
+import { TextView } from "nsh/base";
 
-import type { ChatFontMetrics, ChatVisualTokens } from "./tokens.ts";
-import type { ChatRowVm } from "./types.ts";
-
-function patchHeight(patch: string): number {
-  const lines = patch.split("\n").length;
-  return Math.min(280, Math.max(84, lines * 20 + 20));
-}
+import { Icon } from "../ui/index.ts";
+import { ChatToolGroup, ChatToolRow } from "./ChatToolRow.tsx";
+import { ChatTurnChangesCard } from "./ChatTurnBlocks.tsx";
+import type { ChatDetailMode, ChatRowVm } from "./types.ts";
 
 export interface ChatRowViewProps {
   readonly row: Accessor<ChatRowVm>;
-  readonly tokens: Accessor<ChatVisualTokens>;
-  readonly fonts: Accessor<ChatFontMetrics>;
   readonly expandedIds: Accessor<ReadonlySet<string>>;
+  readonly detailMode: Accessor<ChatDetailMode>;
+  readonly copiedRowId: Accessor<string | null>;
   readonly onToggleExpand: (rowId: string) => void;
-  readonly onCopyText: (text: string, label: string) => void;
+  readonly onCopyText: (text: string, label: string, rowId?: string) => void;
+  readonly onOpenFile?: (path: string, diffPatch?: string | null) => void;
 }
 
 /**
  * Virtualized `<List>` row renderer for native Chat (`ChatThread`, `ChatBlocks`, `ChatToolRow`,
- * `ChatToolGroup`). Keeps zero per-row signals so NSH cell recycling stays O(viewport).
+ * `ChatToolGroup`). Keeps ZERO per-row signals so NSH cell recycling stays O(viewport) with
+ * minimal QuickJS GC pressure.
  */
 export function ChatRowView(props: ChatRowViewProps) {
-  const isExpanded = () => props.expandedIds().has(props.row().id);
-
   return (
     <View
       testID={`chat-row-${props.row().id}`}
-      class="px-3 py-1.5"
-      style={{ backgroundColor: props.tokens().surfaceGround }}
+      class="w-full max-w-[720px] self-center px-5 py-1.5"
     >
       {() => {
         const current = props.row();
-        const t = props.tokens();
-        const f = props.fonts();
+        const isCopied = props.copiedRowId() === current.id;
 
         if (current.kind === "divider") {
           return (
             <View
               testID={`chat-divider-${current.id}`}
-              class="flex-row items-center justify-center py-2"
-              style={{ borderBottomWidth: 1, borderColor: t.lineHair }}
+              accessibilityLabel={current.title || "New conversation"}
+              class="flex-row items-center gap-2.5 py-2"
             >
-              <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>{current.title}</Text>
+              <View class="flex-1 h-[1px] bg-line-hair" />
+              <Text class="text-(--text-caption) text-fg-subtle">
+                {current.title || "New conversation"}
+              </Text>
+              <View class="flex-1 h-[1px] bg-line-hair" />
             </View>
           );
         }
 
-        if (current.kind === "thinking") {
-          const expanded = isExpanded();
+        if (
+          current.kind === "notice" ||
+          current.kind === "command" ||
+          current.kind === "command_output"
+        ) {
           return (
-            <View
-              testID={`chat-thinking-${current.id}`}
-              class="gap-1.5 rounded-md px-3 py-2"
-              style={{
-                backgroundColor: t.fillFaint,
-                borderWidth: 1,
-                borderColor: t.lineHair,
-                borderRadius: t.radiusRow,
-              }}
-            >
-              <View
-                role="button"
-                class="flex-row items-center justify-between"
-                onPress={() => props.onToggleExpand(current.id)}
-              >
-                <Text style={{ color: t.fgMuted, fontSize: f.secondaryPx }}>
-                  {current.streaming ? "Thinking..." : current.title || "Thought"}
+            <View testID={`chat-notice-${current.id}`} role="status" class="gap-1 py-1">
+              <View class="flex-row items-center gap-1.5">
+                <Text class="text-(--text-label) font-medium text-fg-muted">
+                  {current.title || current.noticeKind || "Note"}
                 </Text>
-                <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                  {expanded ? "Hide" : "Show"}
-                </Text>
+                {current.what.length > 0 ? (
+                  <Text class="text-(--text-label) text-fg-subtle">{`· ${current.what}`}</Text>
+                ) : null}
               </View>
-              {expanded ? (
-                <TextView
-                  markdown={current.text}
-                  options={{ streaming: current.streaming }}
-                  selectable
-                  codeBlockScrollbar={false}
-                  styles={{
-                    root: {
-                      fontSize: f.secondaryPx,
-                      lineHeight: Math.round(f.secondaryPx * 1.5),
-                      color: t.fgMuted,
-                    },
-                  }}
-                />
+              {current.text.length > 0 ? (
+                <View class="rounded-(--radius-row) bg-fill-faint px-3 py-1.5">
+                  <Text class="font-mono text-(--text-label) text-fg-muted">{current.text}</Text>
+                </View>
               ) : null}
             </View>
           );
         }
 
-        if (current.kind === "tool_group") {
-          const expanded = isExpanded();
+        if (current.kind === "subagent") {
+          const isExpanded =
+            props.detailMode() === "detailed" || props.expandedIds().has(current.id);
+          const isRunning = current.status === "running";
           return (
             <View
-              testID={`chat-tool-group-${current.id}`}
-              class="gap-1.5 rounded-md px-3 py-2"
-              style={{
-                backgroundColor: t.surfaceCard,
-                borderWidth: 1,
-                borderColor: current.failedCount > 0 ? t.danger : t.lineHair,
-                borderRadius: t.radiusRow,
-              }}
+              testID={`chat-subagent-${current.id}`}
+              class="rounded-(--radius-row) corner-squircle border border-line-hair bg-surface-card px-3 py-2 gap-1.5"
             >
               <View
-                testID={`chat-tool-group-toggle-${current.id}`}
                 role="button"
-                class="flex-row items-center justify-between gap-2"
+                accessibilityLabel={`Subagent ${current.subagentName ?? current.title}`}
+                class="flex-row items-center gap-2 cursor-default"
                 onPress={() => props.onToggleExpand(current.id)}
               >
-                <View class="flex-row items-center gap-2">
-                  <Text style={{ color: t.fg, fontSize: f.secondaryPx }}>{current.title}</Text>
-                  {current.failedCount > 0 ? (
-                    <Text style={{ color: t.danger, fontSize: f.captionPx }}>
-                      {`(${current.failedCount} failed)`}
-                    </Text>
-                  ) : null}
-                  {current.status === "running" && current.what.length > 0 ? (
-                    <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>{current.what}</Text>
-                  ) : null}
-                </View>
-                <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                  {expanded ? "Collapse" : "Expand"}
+                <Icon name="sparkles" size="xs" tone="muted" />
+                <Text class="text-(--text-body) font-medium text-fg">
+                  {current.subagentName ?? current.title}
                 </Text>
+                <Text class="text-(--text-body) text-fg-subtle flex-1 truncate">
+                  {current.subagentTask ?? current.what}
+                </Text>
+                {current.subagentMeta ? (
+                  <Text class="text-(--text-caption) text-fg-subtle">{current.subagentMeta}</Text>
+                ) : null}
+                {isRunning ? <Icon name="loader-2" size="xs" tone="subtle" /> : null}
+                <Icon
+                  name={isExpanded ? "chevron-down" : "chevron-right"}
+                  size="xs"
+                  tone="subtle"
+                />
               </View>
-              {expanded ? (
-                <View class="gap-1 pt-1" style={{ borderTopWidth: 1, borderColor: t.lineHair }}>
-                  {current.groupedTools.map((tool) => (
-                    <View class="flex-row items-center justify-between gap-2 py-0.5">
-                      <Text style={{ color: t.fgMuted, fontSize: f.secondaryPx }}>
-                        {tool.title}
-                      </Text>
-                      <Text
-                        style={{
-                          color: tool.status === "failed" ? t.danger : t.fgSubtle,
-                          fontSize: f.captionPx,
-                        }}
-                      >
-                        {tool.status === "failed" && tool.exitCode !== null
-                          ? `Exit ${tool.exitCode}`
-                          : tool.status}
-                      </Text>
+              {isExpanded && current.subagentResult ? (
+                <View class="border-t border-line-hair pt-1.5 gap-1">
+                  <Text class="text-(--text-caption) font-medium text-fg-subtle">Result</Text>
+                  <Text class="text-(--text-body) text-fg-muted">{current.subagentResult}</Text>
+                </View>
+              ) : null}
+            </View>
+          );
+        }
+
+        if (
+          current.kind === "turn_changes" &&
+          current.changedFiles &&
+          current.changedFiles.length > 0
+        ) {
+          return (
+            <ChatTurnChangesCard
+              files={() => current.changedFiles ?? []}
+              {...(props.onOpenFile !== undefined && { onOpenFile: props.onOpenFile })}
+            />
+          );
+        }
+
+        if (current.kind === "plan") {
+          const isExpanded = props.expandedIds().has(current.id);
+          const doneCount = current.planTasks.filter((t) => t.status === "completed").length;
+          const label =
+            current.title.length > 0
+              ? current.title
+              : `Completed ${doneCount} ${doneCount === 1 ? "task" : "tasks"}`;
+          return (
+            <View testID={`chat-plan-row-${current.id}`} class="gap-1">
+              <View
+                role="button"
+                accessibilityLabel={label}
+                class="flex-row items-center gap-1.5 py-0.5 cursor-default"
+                onPress={() => props.onToggleExpand(current.id)}
+              >
+                <Text class="text-(--text-body-lg) text-fg-subtle">{label}</Text>
+                <Icon
+                  name={isExpanded ? "chevron-down" : "chevron-right"}
+                  size="xs"
+                  tone="subtle"
+                />
+              </View>
+              {isExpanded && current.planTasks.length > 0 ? (
+                <View class="pl-3 gap-1">
+                  {current.planTasks.map((task) => (
+                    <View class="flex-row items-center gap-2">
+                      <Icon
+                        name={task.status === "completed" ? "check" : "clock"}
+                        size="xs"
+                        tone="subtle"
+                      />
+                      <Text class="text-(--text-body) text-fg-muted">{task.text}</Text>
                     </View>
                   ))}
                 </View>
@@ -151,150 +166,90 @@ export function ChatRowView(props: ChatRowViewProps) {
           );
         }
 
-        if (current.kind === "tool") {
-          const expanded = isExpanded();
+        if (current.kind === "tool_group") {
           return (
-            <View
-              testID={`chat-tool-row-${current.id}`}
-              class="gap-2 rounded-md px-3 py-2"
-              style={{
-                backgroundColor: t.surfaceCard,
-                borderWidth: 1,
-                borderColor: current.status === "failed" ? t.danger : t.lineHair,
-                borderRadius: t.radiusCard,
-              }}
-            >
-              <View class="flex-row items-center justify-between gap-2">
-                <View
-                  role="button"
-                  class="flex-1 flex-row items-center gap-2"
-                  onPress={() => props.onToggleExpand(current.id)}
-                >
-                  <Text style={{ color: t.fg, fontSize: f.secondaryPx }}>{current.title}</Text>
-                  {current.diffPatch !== null ? (
-                    <View class="flex-row items-center gap-1">
-                      <Text style={{ color: t.fgDiffAdded, fontSize: f.captionPx }}>
-                        {`+${current.diffAdded}`}
-                      </Text>
-                      <Text style={{ color: t.fgDiffRemoved, fontSize: f.captionPx }}>
-                        {`-${current.diffRemoved}`}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {current.status === "failed" ? (
-                    <Text style={{ color: t.danger, fontSize: f.captionPx }}>
-                      {current.exitCode !== null ? `Exit ${current.exitCode}` : "Failed"}
-                    </Text>
-                  ) : null}
-                </View>
-                {current.diffPatch !== null || current.output.length > 0 ? (
-                  <View
-                    role="button"
-                    class="rounded px-2 py-0.5"
-                    style={{ backgroundColor: t.fillRegular }}
-                    onPress={() =>
-                      props.onCopyText(
-                        current.diffPatch ?? current.output,
-                        current.file ?? current.title,
-                      )
-                    }
+            <ChatToolGroup
+              row={() => current}
+              expandedIds={props.expandedIds}
+              detailMode={props.detailMode}
+              onToggleExpand={props.onToggleExpand}
+              {...(props.onOpenFile !== undefined && { onOpenFile: props.onOpenFile })}
+            />
+          );
+        }
+
+        if (current.kind === "tool" || current.kind === "thinking") {
+          return (
+            <ChatToolRow
+              row={() => current}
+              expandedIds={props.expandedIds}
+              detailMode={props.detailMode}
+              onToggleExpand={props.onToggleExpand}
+              onCopyText={props.onCopyText}
+              {...(props.onOpenFile !== undefined && { onOpenFile: props.onOpenFile })}
+            />
+          );
+        }
+
+        // User message: right-aligned 24px bubble (`ChatThread.dc.html`, decision 0096 & 0117).
+        const isUser = current.role === "user";
+        if (isUser) {
+          return (
+            <View testID={`chat-message-${current.id}`} class="items-end gap-1">
+              <View
+                class={
+                  current.queued
+                    ? "max-w-[78%] rounded-(--radius-bubble) bg-fill-regular px-4 py-2.5 gap-1 opacity-55"
+                    : "max-w-[78%] rounded-(--radius-bubble) bg-fill-regular px-4 py-2.5 gap-1"
+                }
+              >
+                {current.queued ? (
+                  <Text
+                    testID={`chat-queued-label-${current.id}`}
+                    class="text-(--text-caption) text-fg-subtle"
                   >
-                    <Text style={{ color: t.fgMuted, fontSize: f.captionPx }}>Copy</Text>
+                    Queued
+                  </Text>
+                ) : null}
+                {current.imageLabels && current.imageLabels.length > 0 ? (
+                  <View class="flex-row flex-wrap gap-1.5 pb-1">
+                    {current.imageLabels.map((imgLabel) => (
+                      <View class="flex-row items-center gap-1 rounded-(--radius-inner) bg-fill-strong px-2 py-0.5">
+                        <Icon name="image" size="xs" tone="muted" />
+                        <Text class="text-(--text-caption) text-fg-muted">{imgLabel}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                <Text class="text-(--text-body-xl) text-fg">{current.text}</Text>
+              </View>
+              <View class="flex-row items-center gap-2 px-1">
+                {current.timestamp ? (
+                  <Text class="text-(--text-caption) text-fg-subtle">{current.timestamp}</Text>
+                ) : null}
+                {current.text.length > 0 ? (
+                  <View
+                    testID={`chat-copy-row-${current.id}`}
+                    role="button"
+                    accessibilityLabel={isCopied ? "Copied message" : "Copy message"}
+                    class="p-1 rounded-(--radius-inner) hover:bg-fill-hover cursor-default"
+                    onPress={() => props.onCopyText(current.text, "message", current.id)}
+                  >
+                    <Icon
+                      name={isCopied ? "check" : "copy"}
+                      size="xs"
+                      tone={isCopied ? "done" : "subtle"}
+                    />
                   </View>
                 ) : null}
               </View>
-
-              {current.diffPatch !== null ? (
-                <View
-                  testID={`chat-diff-${current.id}`}
-                  style={{
-                    height: patchHeight(current.diffPatch),
-                    borderRadius: t.radiusRow,
-                    borderWidth: 1,
-                    borderColor: t.lineHair,
-                    backgroundColor: t.surfaceGround,
-                  }}
-                >
-                  <DiffView
-                    patch={current.diffPatch}
-                    layout="unified"
-                    indicators="classic"
-                    style={{ flex: 1 }}
-                  />
-                </View>
-              ) : null}
-
-              {expanded && (current.text.length > 0 || current.output.length > 0) ? (
-                <View
-                  class="gap-1 rounded p-2"
-                  style={{ backgroundColor: t.fillFaint, borderRadius: t.radiusRow }}
-                >
-                  {current.text.length > 0 ? (
-                    <TextView
-                      markdown={`\`\`\`\n${current.text}\n\`\`\``}
-                      selectable
-                      codeBlockScrollbar={false}
-                      styles={{
-                        root: { fontSize: f.secondaryPx, color: t.fgMuted },
-                      }}
-                    />
-                  ) : null}
-                  {current.output.length > 0 ? (
-                    <TextView
-                      markdown={`\`\`\`\n${current.output}\n\`\`\``}
-                      selectable
-                      codeBlockScrollbar={false}
-                      styles={{
-                        root: { fontSize: f.secondaryPx, color: t.fg },
-                      }}
-                    />
-                  ) : null}
-                </View>
-              ) : null}
             </View>
           );
         }
 
-        const isUser = current.role === "user";
+        // Assistant message: clean 15/24 prose in reading column (no frame box).
         return (
-          <View
-            testID={`chat-message-${current.id}`}
-            class="gap-1.5 rounded-lg p-3"
-            style={{
-              backgroundColor: isUser ? t.fillSelected : t.surfaceCard,
-              borderWidth: 1,
-              borderColor: isUser ? t.line : t.lineHair,
-              borderRadius: isUser ? t.radiusBubble : t.radiusCard,
-            }}
-          >
-            <View class="flex-row items-center justify-between gap-2">
-              <View class="flex-row items-center gap-2">
-                <Text
-                  class="font-medium"
-                  style={{
-                    color: isUser ? t.fg : t.fgMuted,
-                    fontSize: f.captionPx,
-                  }}
-                >
-                  {current.title}
-                </Text>
-                {current.streaming ? (
-                  <Text style={{ color: t.statusAttention, fontSize: f.captionPx }}>Working</Text>
-                ) : null}
-              </View>
-              {current.text.length > 0 ? (
-                <View
-                  testID={`chat-copy-row-${current.id}`}
-                  role="button"
-                  class="rounded px-2 py-0.5"
-                  style={{ backgroundColor: t.fillRegular }}
-                  onPress={() => props.onCopyText(current.text, current.title || "message")}
-                >
-                  <Text style={{ color: t.fgMuted, fontSize: f.captionPx }}>Copy</Text>
-                </View>
-              ) : null}
-            </View>
-
+          <View testID={`chat-message-${current.id}`} class="gap-1.5">
             {current.text.length > 0 ? (
               <TextView
                 markdown={current.text}
@@ -302,17 +257,40 @@ export function ChatRowView(props: ChatRowViewProps) {
                 selectable
                 codeBlockScrollbar={false}
                 codeBlockActions={[{ id: "copy", label: "Copy code" }]}
-                styles={{
-                  root: {
-                    fontSize: f.bodyPx,
-                    lineHeight: f.bodyLineHeight,
-                    color: t.fg,
-                  },
-                  code: { color: t.accent },
-                  codeBlockCode: { color: t.fg },
-                  link: { color: t.accent },
-                }}
+                class="text-(--text-body-xl) text-fg"
               />
+            ) : null}
+
+            {/* Subtle footer actions: Copy button (check for 1.5s) + timestamp / worked duration */}
+            {!current.streaming && current.text.length > 0 ? (
+              <View class="flex-row items-center gap-2 pt-0.5">
+                <View
+                  testID={`chat-copy-row-${current.id}`}
+                  role="button"
+                  accessibilityLabel={isCopied ? "Copied message" : "Copy message"}
+                  class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-(--radius-inner) hover:bg-fill-hover cursor-default"
+                  onPress={() => props.onCopyText(current.text, "message", current.id)}
+                >
+                  <Icon
+                    name={isCopied ? "check" : "copy"}
+                    size="xs"
+                    tone={isCopied ? "done" : "subtle"}
+                  />
+                  {isCopied ? (
+                    <Text class="text-(--text-caption) text-status-done">Copied</Text>
+                  ) : null}
+                </View>
+                {current.timestamp || current.workedDuration ? (
+                  <Text class="text-(--text-caption) text-fg-subtle">
+                    {[
+                      current.timestamp,
+                      current.workedDuration ? `Worked ${current.workedDuration}` : null,
+                    ]
+                      .filter((part): part is string => Boolean(part))
+                      .join(" · ")}
+                  </Text>
+                ) : null}
+              </View>
             ) : null}
           </View>
         );

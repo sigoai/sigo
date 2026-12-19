@@ -224,6 +224,7 @@ export interface SigoChatModule {
     keysJson: string,
     label: string,
   ): Promise<string>;
+  decideOperationApproval(requestId: string, decision: "approve" | "decline"): Promise<string>;
   stopTurn(sessionId: string): Promise<string>;
   loadOlder(sessionId: string): Promise<string>;
   setConfig(sessionId: string, configId: string, value: string): Promise<string>;

@@ -1,6 +1,7 @@
 import { type Accessor, Text, View } from "nsh";
 
-import type { ChatFontMetrics, ChatVisualTokens } from "./tokens.ts";
+import { AgentMark, Button, Icon } from "../ui/index.ts";
+import type { ChatContextVm } from "./types.ts";
 
 export interface ChatStatusNoticeProps {
   readonly status: Accessor<string>;
@@ -8,149 +9,192 @@ export interface ChatStatusNoticeProps {
   readonly terminalLabel: Accessor<string>;
   readonly unavailableMessage: Accessor<string | null>;
   readonly lastError: Accessor<string | null>;
-  readonly tokens: Accessor<ChatVisualTokens>;
-  readonly fonts: Accessor<ChatFontMetrics>;
+  readonly context?: Accessor<ChatContextVm | null>;
+  readonly onInsertPrompt?: (prefix: "/" | "@") => void;
   readonly onRetry: () => void;
   readonly onSwitchToTerminal: () => void;
 }
 
 /**
- * Plainer empty, unavailable, and error state blocks matching `ChatThread.dc.html` and decision
- * 0119 §5 / ADR-0086.
+ * Empty, loading, notStarted, unavailable, and error state views matching `ChatThread.dc.html`
+ * (decisions 0119 & 0148, ADR-0086).
  */
 export function ChatStatusNotice(props: ChatStatusNoticeProps) {
   return (
-    <View class="flex-1 justify-end p-4">
+    <View class="flex-1 w-full max-w-[720px] self-center px-5 pb-4 pt-5">
       {() => {
         const currentStatus = props.status();
-        const t = props.tokens();
-        const f = props.fonts();
 
+        // Bottom-aligned conversation skeleton (`status=loading`).
+        if (currentStatus === "connecting" || currentStatus === "loading") {
+          return (
+            <View
+              testID="chat-state-loading"
+              role="status"
+              accessibilityLabel="Loading conversation"
+              class="flex-1 justify-end gap-3.5"
+            >
+              <View class="self-end w-[46%] h-[36px] rounded-(--radius-bubble) bg-fill-faint" />
+              <View class="gap-2">
+                <View class="w-[92%] h-[14px] rounded-(--radius-inner) bg-fill-faint" />
+                <View class="w-[84%] h-[14px] rounded-(--radius-inner) bg-fill-faint" />
+                <View class="w-[58%] h-[14px] rounded-(--radius-inner) bg-fill-faint" />
+              </View>
+              <View class="gap-1.5">
+                <View class="w-[44%] h-[12px] rounded-(--radius-inner) bg-fill-faint" />
+                <View class="w-[36%] h-[12px] rounded-(--radius-inner) bg-fill-faint" />
+              </View>
+              <View class="self-end w-[30%] h-[36px] rounded-(--radius-bubble) bg-fill-faint" />
+              <View class="gap-2">
+                <View class="w-[88%] h-[14px] rounded-(--radius-inner) bg-fill-faint" />
+                <View class="w-[40%] h-[14px] rounded-(--radius-inner) bg-fill-faint" />
+              </View>
+            </View>
+          );
+        }
+
+        // Flat bottom-aligned unavailable notice (`status=unavailable`).
         if (currentStatus === "unavailable") {
           return (
-            <View
-              testID="chat-state-unavailable"
-              class="gap-2 rounded-lg p-4"
-              style={{
-                backgroundColor: t.surfaceCard,
-                borderWidth: 1,
-                borderColor: t.lineHair,
-                borderRadius: t.radiusCard,
-              }}
-            >
-              <Text class="font-medium" style={{ color: t.fg, fontSize: f.bodyPx }}>
-                Chat is not available for this terminal
-              </Text>
-              <Text style={{ color: t.fgMuted, fontSize: f.secondaryPx }}>
-                {props.unavailableMessage() ??
-                  "Chat is not available for this terminal. The terminal still works."}
-              </Text>
-              <View class="flex-row pt-1">
-                <View
-                  testID="chat-unavailable-open-terminal"
-                  role="button"
-                  class="rounded px-3 py-1.5"
-                  style={{ backgroundColor: t.fillPrimary, borderRadius: t.radiusRow }}
-                  onPress={props.onSwitchToTerminal}
-                >
-                  <Text
-                    class="font-medium"
-                    style={{ color: t.fgOnPrimary, fontSize: f.secondaryPx }}
-                  >
-                    Open in terminal
+            <View class="flex-1 justify-end">
+              <View
+                testID="chat-state-unavailable"
+                role="status"
+                accessibilityLabel="Chat is not available for this terminal"
+                class="gap-2 py-2"
+              >
+                <View class="flex-row items-center gap-2">
+                  <Icon name="terminal" size="sm" tone="subtle" />
+                  <Text class="text-(--text-body-lg) font-medium text-fg">
+                    Chat is not available for this terminal
                   </Text>
+                </View>
+                <Text class="text-(--text-body) text-fg-muted">
+                  {props.unavailableMessage() ??
+                    "Chat is not available for this terminal. The terminal still works."}
+                </Text>
+                <View class="flex-row items-center gap-2 pt-0.5">
+                  <Button
+                    testID="chat-unavailable-open-terminal"
+                    variant="secondary"
+                    size="md"
+                    label="Open in terminal"
+                    accessibilityLabel="Open in terminal"
+                    class="rounded-(--radius-capsule)"
+                    onPress={props.onSwitchToTerminal}
+                  />
                 </View>
               </View>
             </View>
           );
         }
 
+        // Flat bottom-aligned error notice (`status=error` / `ended`).
         if (currentStatus === "error" || currentStatus === "ended") {
+          const detail = props.lastError();
           return (
-            <View
-              testID="chat-state-error"
-              class="gap-2 rounded-lg p-4"
-              style={{
-                backgroundColor: t.surfaceCard,
-                borderWidth: 1,
-                borderColor: t.danger,
-                borderRadius: t.radiusCard,
-              }}
-            >
-              <Text class="font-medium" style={{ color: t.danger, fontSize: f.bodyPx }}>
-                Could not load this conversation
-              </Text>
-              <Text style={{ color: t.fgMuted, fontSize: f.secondaryPx }}>
-                Reading the transcript failed. The terminal is unaffected.
-              </Text>
-              {props.lastError() ? (
-                <View
-                  class="rounded p-2"
-                  style={{ backgroundColor: t.fillFaint, borderRadius: t.radiusRow }}
-                >
-                  <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                    {props.lastError() ?? ""}
+            <View class="flex-1 justify-end">
+              <View
+                testID="chat-state-error"
+                role="status"
+                accessibilityLabel="Could not load this conversation"
+                class="gap-2 py-2"
+              >
+                <View class="flex-row items-center gap-2">
+                  <Icon name="alert-triangle" size="sm" tone="danger" />
+                  <Text class="text-(--text-body-lg) font-medium text-fg">
+                    Could not load this conversation
                   </Text>
                 </View>
-              ) : null}
-              <View class="flex-row gap-2 pt-1">
-                <View
-                  testID="chat-error-retry"
-                  role="button"
-                  class="rounded px-3 py-1.5"
-                  style={{ backgroundColor: t.fillPrimary, borderRadius: t.radiusRow }}
-                  onPress={props.onRetry}
-                >
-                  <Text
-                    class="font-medium"
-                    style={{ color: t.fgOnPrimary, fontSize: f.secondaryPx }}
+                <Text class="text-(--text-body) text-fg-muted">
+                  Reading the transcript failed. The terminal is unaffected.
+                </Text>
+                {detail ? (
+                  <View
+                    testID="chat-error-detail"
+                    class="rounded-(--radius-row) bg-fill-faint px-3 py-2"
                   >
-                    Try again
-                  </Text>
-                </View>
-                <View
-                  testID="chat-error-open-terminal"
-                  role="button"
-                  class="rounded px-3 py-1.5"
-                  style={{ backgroundColor: t.fillRegular, borderRadius: t.radiusRow }}
-                  onPress={props.onSwitchToTerminal}
-                >
-                  <Text style={{ color: t.fg, fontSize: f.secondaryPx }}>Open in terminal</Text>
+                    <Text class="font-mono text-(--text-label) text-fg-subtle">{detail}</Text>
+                  </View>
+                ) : null}
+                <View class="flex-row items-center gap-2 pt-0.5">
+                  <Button
+                    testID="chat-error-retry"
+                    variant="primary"
+                    size="md"
+                    label="Try again"
+                    accessibilityLabel="Try again"
+                    class="rounded-(--radius-capsule)"
+                    onPress={props.onRetry}
+                  />
+                  <Button
+                    testID="chat-error-open-terminal"
+                    variant="secondary"
+                    size="md"
+                    label="Open in terminal"
+                    accessibilityLabel="Open in terminal"
+                    class="rounded-(--radius-capsule)"
+                    onPress={props.onSwitchToTerminal}
+                  />
                 </View>
               </View>
             </View>
           );
         }
 
+        // Centered empty / notStarted welcome (`status=not_started` / `notStarted`, decision 0148).
+        const ctx = props.context?.() ?? null;
+        const agent = props.agentName();
         return (
           <View
             testID="chat-state-empty"
-            class="gap-2 rounded-lg p-4"
-            style={{
-              backgroundColor: t.surfaceCard,
-              borderWidth: 1,
-              borderColor: t.lineHair,
-              borderRadius: t.radiusCard,
-            }}
+            role="status"
+            accessibilityLabel="What should we work on?"
+            class="flex-1 items-center justify-center gap-3 py-8"
           >
-            <Text class="font-medium" style={{ color: t.fg, fontSize: f.bodyPx }}>
-              {currentStatus === "connecting" ? "Loading conversation" : "What should we work on?"}
-            </Text>
-            <Text style={{ color: t.fgMuted, fontSize: f.secondaryPx }}>
-              {currentStatus === "connecting"
-                ? `Connecting to ${props.terminalLabel() || props.agentName()}...`
-                : `Messages you send here start a conversation in this ${props.agentName()} terminal.`}
-            </Text>
-            {currentStatus !== "connecting" ? (
-              <View class="flex-row gap-3 pt-1">
-                <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                  / Commands and skills
-                </Text>
-                <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                  @ Files and folders
-                </Text>
+            <AgentMark agent={agent} fallback="agent" size="lg" />
+            <View class="items-center gap-1.5">
+              <Text class="text-(--text-headline) font-medium text-fg">
+                What should we work on?
+              </Text>
+              <View class="flex-row flex-wrap items-center justify-center gap-3.5">
+                <Text class="text-(--text-body) text-fg-subtle">{agent}</Text>
+                {ctx && ctx.folderName.length > 0 ? (
+                  <View class="flex-row items-center gap-1.5">
+                    <Icon name="folder" size="xs" tone="subtle" />
+                    <Text class="text-(--text-body) text-fg-subtle">{ctx.folderName}</Text>
+                  </View>
+                ) : null}
+                {ctx && ctx.branch && ctx.branch.length > 0 ? (
+                  <View class="flex-row items-center gap-1.5">
+                    <Icon name="git-branch" size="xs" tone="subtle" />
+                    <Text class="text-(--text-body) text-fg-subtle">{ctx.branch}</Text>
+                  </View>
+                ) : null}
               </View>
-            ) : null}
+            </View>
+            <View class="flex-row flex-wrap items-center justify-center gap-2 pt-1">
+              <View
+                testID="chat-hint-commands"
+                role="button"
+                accessibilityLabel="Insert / for commands and skills"
+                class="flex-row items-center gap-1.5 rounded-(--radius-capsule) bg-fill-faint px-3 py-1.5 hover:bg-fill-hover cursor-default"
+                onPress={() => props.onInsertPrompt?.("/")}
+              >
+                <Text class="font-mono text-(--text-label) font-medium text-fg-muted">/</Text>
+                <Text class="text-(--text-body-sm) text-fg-muted">Commands and skills</Text>
+              </View>
+              <View
+                testID="chat-hint-files"
+                role="button"
+                accessibilityLabel="Insert @ for files and folders"
+                class="flex-row items-center gap-1.5 rounded-(--radius-capsule) bg-fill-faint px-3 py-1.5 hover:bg-fill-hover cursor-default"
+                onPress={() => props.onInsertPrompt?.("@")}
+              >
+                <Text class="font-mono text-(--text-label) font-medium text-fg-muted">@</Text>
+                <Text class="text-(--text-body-sm) text-fg-muted">Files and folders</Text>
+              </View>
+            </View>
           </View>
         );
       }}

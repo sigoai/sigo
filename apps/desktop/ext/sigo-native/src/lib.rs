@@ -1236,6 +1236,19 @@ impl SigoChat {
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
+    pub async fn decide_operation_approval(
+        request_id: String,
+        decision: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let approval = active
+            .chat
+            .decide_operation_approval(request_id, &decision)
+            .await?;
+        serde_json::to_string(&approval).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
     /// Requests stopping the agent's active turn.
     pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
         let active = root()?;

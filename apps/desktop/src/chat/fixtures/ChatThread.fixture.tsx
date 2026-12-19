@@ -1,0 +1,350 @@
+import { mount, signal, Storage } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { ChatPane } from "../ChatPane.tsx";
+import type { ChatRowVm, ConversationSnapshotVm } from "../types.ts";
+
+function makeRow(partial: Partial<ChatRowVm> & { id: string }): ChatRowVm {
+  return {
+    kind: "message",
+    role: "assistant",
+    title: "",
+    what: "",
+    text: "",
+    output: "",
+    file: null,
+    diffPatch: null,
+    diffAdded: 0,
+    diffRemoved: 0,
+    toolKind: null,
+    status: "done",
+    streaming: false,
+    exitCode: null,
+    durationMs: null,
+    failedCount: 0,
+    groupedTools: [],
+    planTasks: [],
+    ...partial,
+  };
+}
+
+export const FIXTURE_BOARD = "ChatThread";
+export const FIXTURE_WINDOW_ID = "fixture";
+export const FIXTURE_SIZE = { width: 640, height: 620 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  { requestMode: "options", status: "open", activity: "none", plan: "none" },
+  { requestMode: "terminal", status: "open", activity: "none", plan: "none" },
+  { status: "loading" },
+  { status: "notStarted" },
+  { status: "unavailable" },
+  { status: "error" },
+  { status: "sent" },
+  { jumpToLatest: "true" },
+  { jumpToLatest: "false" },
+  { loadingOlder: "true" },
+  { loadingOlder: "false" },
+  { activity: "agents" },
+  { activity: "collapsed" },
+  { status: "open", activity: "collapsed", plan: "open" },
+  { status: "open", activity: "none", requestMode: "options", plan: "folded" },
+  { status: "open", activity: "none", plan: "done" },
+  { status: "open", activity: "agents", plan: "none" },
+  { status: "open", activity: "collapsed", plan: "none" },
+  { status: "open", activity: "agents", plan: "done" },
+] as const;
+
+interface ThreadState {
+  readonly status: string;
+  readonly requestMode: string;
+  readonly activity: string;
+  readonly plan: string;
+  readonly loadingOlder: boolean;
+  readonly jumpToLatest: boolean;
+}
+
+async function readState(): Promise<ThreadState> {
+  try {
+    const raw = await Storage.getItem("sigo_fixture_state");
+    if (!raw) {
+      return {
+        status: "open",
+        requestMode: "options",
+        activity: "none",
+        plan: "none",
+        loadingOlder: false,
+        jumpToLatest: false,
+      };
+    }
+    const p = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      status: typeof p.status === "string" ? p.status : "open",
+      requestMode: typeof p.requestMode === "string" ? p.requestMode : "options",
+      activity: typeof p.activity === "string" ? p.activity : "none",
+      plan: typeof p.plan === "string" ? p.plan : "none",
+      loadingOlder: p.loadingOlder === true || p.loadingOlder === "true",
+      jumpToLatest: p.jumpToLatest === true || p.jumpToLatest === "true",
+    };
+  } catch {
+    // Fall back to default state when fixture storage is absent.
+    return {
+      status: "open",
+      requestMode: "options",
+      activity: "none",
+      plan: "none",
+      loadingOlder: false,
+      jumpToLatest: false,
+    };
+  }
+}
+
+const st = await readState();
+const normalizedStatus =
+  st.status === "open" ? "connected" : st.status === "notStarted" ? "not_started" : st.status;
+
+const isOpen = normalizedStatus === "connected";
+const isSent = normalizedStatus === "sent";
+
+const snapshot: ConversationSnapshotVm = {
+  version: 1,
+  status: normalizedStatus,
+  conversationId: "conv-thread-fixture",
+  terminalLabel: "claude (t1)",
+  agentName: "Claude Code",
+  rows: isSent
+    ? [
+        makeRow({
+          id: "sent-u1",
+          role: "user",
+          title: "You",
+          text: "Why does a message I send here take a few seconds to show up?",
+        }),
+      ]
+    : isOpen
+      ? [
+          makeRow({
+            id: "div1",
+            kind: "divider",
+            role: "system",
+            title: "New conversation · 10:12",
+          }),
+          makeRow({
+            id: "u1",
+            role: "user",
+            title: "You",
+            text: "Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance.",
+          }),
+          makeRow({
+            id: "a1",
+            title: "Claude Code",
+            text: "SIGO-22 merged into the integration branch `5a993123`. Standards and Spec reviews are running in parallel.",
+          }),
+          makeRow({
+            id: "g1",
+            kind: "tool_group",
+            role: "tool",
+            title: "Ran 2 commands, read 3 files, edited 2 files",
+          }),
+          makeRow({
+            id: "a2",
+            title: "Claude Code",
+            text: "All four sub-tickets are done and ready for acceptance.",
+          }),
+        ]
+      : [],
+  activePermission:
+    isOpen && st.plan !== "open" && st.plan !== "done" && st.activity === "none"
+      ? {
+          entryId: "req-1",
+          source: "inbox",
+          header: null,
+          waitedLabel: "Waiting for reply · 4 min",
+          question: 'Mark them as "unverified items" and advance to done?',
+          command: null,
+          diffPatch: null,
+          options:
+            st.requestMode === "terminal"
+              ? []
+              : [
+                  { label: "Mark as unverified, advance to done", description: null, keys: ["1"] },
+                  {
+                    label: "Wait for me to finish testing on Android",
+                    description: null,
+                    keys: ["2"],
+                  },
+                  { label: "Other reply...", description: null, keys: ["3"] },
+                ],
+          escapeKey: null,
+          multiple: st.requestMode === "terminal",
+          settled: false,
+          settledLabel: null,
+        }
+      : null,
+  activePlan:
+    st.plan === "open" || st.plan === "folded"
+      ? [
+          { key: "1", text: "Merge SIGO-19 to SIGO-22", activeLabel: null, status: "completed" },
+          {
+            key: "2",
+            text: "Run Standards and Spec reviews",
+            activeLabel: "Running Standards and Spec reviews",
+            status: "in_progress",
+          },
+          { key: "3", text: "Run pnpm check", activeLabel: null, status: "pending" },
+          { key: "4", text: "Tick acceptance", activeLabel: null, status: "pending" },
+        ]
+      : [],
+  changedFiles:
+    st.plan === "done"
+      ? [
+          {
+            name: "ChatPane.tsx",
+            dir: "apps/desktop/src/chat",
+            path: "apps/desktop/src/chat/ChatPane.tsx",
+            added: 12,
+            removed: 2,
+          },
+          {
+            name: "ChatComposer.tsx",
+            dir: "apps/desktop/src/chat",
+            path: "apps/desktop/src/chat/ChatComposer.tsx",
+            added: 6,
+            removed: 2,
+          },
+        ]
+      : [],
+  backgroundItems:
+    st.activity === "agents"
+      ? [
+          {
+            id: "bg1",
+            name: "Explore",
+            desc: "Find every record kind Claude Code writes",
+            meta: "2m 14s · 9 tools",
+            latest: "Read contexts/conversations/src/claude-transcript.ts",
+            status: "running",
+          },
+          {
+            id: "bg2",
+            name: "Command",
+            desc: "Run the full check",
+            meta: "Finished · 8m 12s",
+            latest: "pnpm check",
+            status: "done",
+          },
+        ]
+      : st.activity === "collapsed"
+        ? [
+            {
+              id: "bg1",
+              name: "Explore",
+              desc: "Audit schema",
+              meta: "2m",
+              latest: "Read",
+              status: "running",
+            },
+            {
+              id: "bg2",
+              name: "Review",
+              desc: "Standards",
+              meta: "1m",
+              latest: "oxlint",
+              status: "running",
+            },
+            {
+              id: "bg3",
+              name: "Monitor",
+              desc: "Gallery",
+              meta: "40s",
+              latest: "watch",
+              status: "running",
+            },
+          ]
+        : [],
+  liveActivity: isSent
+    ? { step: "Thinking", elapsedLabel: "0s", agentCount: 0, calls: [] }
+    : st.activity === "agents" || st.activity === "collapsed"
+      ? {
+          step: "Reading chat-thread.tsx",
+          elapsedLabel: "1m 02s",
+          agentCount: st.activity === "agents" ? 2 : 4,
+          calls: [
+            { id: "c1", verb: "Read", what: "apps/desktop/src/chat/ChatPane.tsx" },
+            { id: "c2", verb: "Started", what: "Explore · Audit transcripts", background: true },
+          ],
+        }
+      : null,
+  queuedMessages:
+    st.plan === "open" ? [{ id: "q1", text: "Also add a CHANGELOG entry when you're done." }] : [],
+  configOptions: [
+    {
+      id: "model",
+      name: "Model",
+      category: null,
+      value: "opus",
+      label: "Opus 5.5",
+      note: null,
+      more: null,
+      choices: [{ value: "opus", name: "Opus 5.5", description: null, danger: false }],
+    },
+    {
+      id: "effort",
+      name: "Effort",
+      category: null,
+      value: "high",
+      label: "High",
+      note: null,
+      more: null,
+      choices: [{ value: "high", name: "High", description: null, danger: false }],
+    },
+  ],
+  commands: [],
+  context: {
+    folderName: "sigo",
+    folderPath: "~/Documents/GitHub/sigo",
+    branch: "feat/sigo-13",
+  },
+  composerState: isOpen || normalizedStatus === "not_started" ? "ready" : "unavailable",
+  draftConflict: null,
+  unavailableReason: normalizedStatus === "unavailable" ? "unsupported_agent_version" : null,
+  unavailableMessage:
+    normalizedStatus === "unavailable"
+      ? "Claude Code 2.3.0 is newer than this Sigo supports. The terminal still works."
+      : null,
+  needsTerminalReason: null,
+  needsTerminalMessage: null,
+  lastError:
+    normalizedStatus === "error"
+      ? "ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'"
+      : null,
+  streaming: isSent || st.activity !== "none",
+  hasOlder: st.loadingOlder,
+  loadingOlder: st.loadingOlder,
+  reopenCount: 0,
+  stats: {
+    totalEvents: 5,
+    snapshotsPublished: 1,
+    rowCount: 5,
+    hasCodeBlock: false,
+    hasDiff: false,
+    hasPermission: true,
+  },
+};
+
+const snapSignal = signal<ConversationSnapshotVm>(snapshot);
+
+mount(() => (
+  <Window id={FIXTURE_WINDOW_ID} title="ChatThread" defaultSize={FIXTURE_SIZE}>
+    <ChatPane
+      paneId="thread-fixture"
+      terminalId={() => "t1"}
+      active={() => true}
+      theme={() => "dark"}
+      fontSizePx={() => 15}
+      onSwitchToTerminal={() => {}}
+      fixtureSnapshot={snapSignal}
+      initialJumpToLatest={st.jumpToLatest}
+      initialLiveExpanded={st.activity === "agents"}
+    />
+  </Window>
+));

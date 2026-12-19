@@ -22,14 +22,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| block=markdown | desktop | implemented | 0 |
+| block=markdown | desktop | partial | 0 |
 | block=notices | desktop | partial | 0 |
-| block=turn | desktop | implemented | 0 |
+| block=turn | desktop | partial | 0 |
 | block=background | desktop | implemented | 1 |
-| block=subagent | desktop | implemented | 0 |
-| block=attachments | desktop | implemented | 0 |
+| block=subagent | desktop | partial | 0 |
+| block=attachments | desktop | partial | 0 |
 | block=messages | desktop | not-started | 0 |
-| block=detailed | desktop | implemented | 0 |
+| block=detailed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 
