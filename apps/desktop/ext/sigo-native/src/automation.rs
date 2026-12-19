@@ -16,6 +16,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::account::{AccountController, SensitiveActionRequest};
+use crate::chat::ChatController;
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
 use crate::daemon_supervisor::ComputerController;
 use crate::layout::{LayoutController, LayoutShellIntent};
@@ -93,6 +94,7 @@ const CAPABILITIES: &[&str] = &[
     "test.tray",
     "test.motion",
     "updater",
+    "chat",
     "app.quit",
 ];
 
@@ -155,6 +157,7 @@ struct AutomationDeps {
     store: ShellStore,
     workbench: WorkbenchManager,
     layout: LayoutController,
+    chat: ChatController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -162,11 +165,13 @@ struct AutomationDeps {
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
+#[allow(clippy::too_many_arguments)]
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
     layout: LayoutController,
+    chat: ChatController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -187,6 +192,7 @@ pub fn start_from_env(
         store,
         workbench,
         layout,
+        chat,
         account,
         computers,
         updater,
@@ -205,6 +211,7 @@ pub fn start_on_socket(
     store: ShellStore,
     workbench: WorkbenchManager,
     layout: LayoutController,
+    chat: ChatController,
     account: AccountController,
     computers: ComputersManager,
     updater: UpdaterStore,
@@ -244,6 +251,7 @@ pub fn start_on_socket(
         store,
         workbench,
         layout,
+        chat,
         account,
         computers,
         updater,
@@ -263,6 +271,7 @@ pub fn start_on_socket(
     _store: ShellStore,
     _workbench: WorkbenchManager,
     _layout: LayoutController,
+    _chat: ChatController,
     _account: AccountController,
     _computers: ComputersManager,
     _updater: UpdaterStore,
@@ -1033,6 +1042,12 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, err),
             }
         }
+        m if m.starts_with("chat.") => {
+            match crate::chat::handle_automation_method(m, &params, &deps.chat, workbench).await {
+                Ok(result) => RpcResponse::ok(id, result),
+                Err((code, msg)) => RpcResponse::err(id, code, msg, None),
+            }
+        }
         other => match crate::automation_terminal::dispatch(other, &params, workbench) {
             crate::automation_terminal::DispatchResult::Handled(Ok(result)) => {
                 RpcResponse::ok(id, result)
@@ -1688,11 +1703,13 @@ mod tests {
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
+        let chat = ChatController::new(workbench.clone());
         start_on_socket(
             &runtime,
             store.clone(),
             workbench,
             layout,
+            chat,
             account,
             computers,
             updater,

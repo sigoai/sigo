@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod client;
+pub mod conversations_port;
 pub mod core_mgmt;
 pub mod daemon_host;
 mod proto_edge;
@@ -17,6 +18,9 @@ pub mod transport;
 mod types;
 
 pub use client::EnvironmentClient;
+pub use conversations_port::{
+    ConversationsChannelReceiverPort, ConversationsChannelSenderPort, ConversationsChannelStream,
+};
 pub use core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
     CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,

@@ -1,6 +1,12 @@
 import { type Accessor, computed, nativeComponent, signal, Text, View } from "nsh";
-import type { PaneSummarySnapshot, ShellSnapshot } from "sigo-native";
+import {
+  type ChatViewModesSnapshot,
+  type PaneSummarySnapshot,
+  type ShellSnapshot,
+  SigoChat,
+} from "sigo-native";
 
+import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../chat/index.ts";
 import { TerminalSearchBar, ViewportScrollPill } from "../terminal/index.ts";
 
 interface PaneSurfaceHandle {
@@ -19,21 +25,52 @@ export interface TerminalPaneViewProps {
 }
 
 /**
- * Thin TSX wrapper placing the native `sigo.pane` Metal surface and rendering only plain
- * view-model metadata via fine-grained accessors so snapshot updates never remount the native
- * `CAMetalLayer` view. Terminal bytes never enter JavaScript (ADR-0087 section 2).
+ * Thin TSX wrapper placing the native `sigo.pane` Metal surface and same-pane `ChatPane` with
+ * visibility-only swapping (zero unmount so Terminal <-> Chat toggle stays < 100 ms; ADR-0086,
+ * ADR-0087). Terminal bytes never enter JavaScript, and Chat streaming updates flow per-session
+ * without re-rendering terminal panes.
  */
 export function TerminalPaneView(props: TerminalPaneViewProps) {
   const surfaceRef = signal<PaneSurfaceHandle | undefined>(undefined);
+  const viewModesAccessor = signal<Accessor<ChatViewModesSnapshot> | undefined>(undefined);
+  void SigoChat.viewModes().then((sig) => {
+    viewModesAccessor.set(sig);
+  });
 
   const pane = computed<PaneSummarySnapshot | undefined>(() =>
     props.snapshot().panes.find((entry) => entry.paneId === props.paneId),
   );
+  const terminalId = computed(() => pane()?.terminalId ?? "");
+  const fontSizePx = computed(() => pane()?.fontSizePx ?? props.snapshot().terminalFontSizePx);
+  const viewMode = computed<PaneViewMode>(() => {
+    const modes = viewModesAccessor()?.();
+    if (modes) {
+      const byPane = parseViewModeMap(modes.paneModesJson)[props.paneId];
+      if (byPane) return byPane;
+      const tid = terminalId();
+      if (tid.length > 0) {
+        const byTerm = parseViewModeMap(modes.terminalPrefsJson)[tid];
+        if (byTerm) return byTerm;
+      }
+    }
+    return "terminal";
+  });
   const visible = computed(() => pane()?.visible ?? true);
   const focused = computed(() => pane()?.focused ?? false);
+  const showTerminal = computed(() => visible() && viewMode() === "terminal");
+  const showChat = computed(() => viewMode() === "chat");
 
   const focusSurface = () => {
-    surfaceRef()?.command("focus", {});
+    if (viewMode() === "terminal") {
+      surfaceRef()?.command("focus", {});
+    }
+  };
+
+  const setViewMode = (mode: PaneViewMode) => {
+    void SigoChat.setViewMode(props.paneId, terminalId(), mode);
+    if (mode === "terminal") {
+      surfaceRef()?.command("focus", {});
+    }
   };
 
   return (
@@ -41,8 +78,8 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
       testID={`terminal-pane-${props.paneId}`}
       class="flex-1 overflow-hidden rounded-md"
       style={{
-        visibility: visible() ? "visible" : "hidden",
-        pointerEvents: visible() ? "auto" : "none",
+        visibility: visible() || showChat() ? "visible" : "hidden",
+        pointerEvents: visible() || showChat() ? "auto" : "none",
       }}
     >
       <View
@@ -57,28 +94,62 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             return current.title.length > 0 ? current.title : current.terminalId;
           }}
         </Text>
-        <Text>
-          {() => {
-            const current = pane();
-            return current ? `${current.cols}x${current.rows} | ${current.controlState}` : "";
-          }}
-        </Text>
+        <View class="flex-row items-center gap-2">
+          <PaneViewToggle
+            paneId={props.paneId}
+            mode={viewMode}
+            theme={() => "dark"}
+            onChange={setViewMode}
+          />
+          <Text>
+            {() => {
+              const current = pane();
+              return current ? `${current.cols}x${current.rows} | ${current.controlState}` : "";
+            }}
+          </Text>
+        </View>
       </View>
       <View class="relative flex-1">
-        <PaneSurface
-          ref={(node: PaneSurfaceHandle) => {
-            surfaceRef.set(node);
-            if (focused()) {
-              node.command("focus", {});
-            }
-          }}
-          paneId={props.paneId}
-          visible={visible()}
-          focused={focused()}
+        <View
+          testID={`terminal-surface-slot-${props.paneId}`}
           class="flex-1"
-        />
-        <TerminalSearchBar pane={pane} onFocusTerminal={focusSurface} />
-        <ViewportScrollPill pane={pane} />
+          style={{
+            visibility: showTerminal() ? "visible" : "hidden",
+            pointerEvents: showTerminal() ? "auto" : "none",
+          }}
+        >
+          <PaneSurface
+            ref={(node: PaneSurfaceHandle) => {
+              surfaceRef.set(node);
+              if (focused() && showTerminal()) {
+                node.command("focus", {});
+              }
+            }}
+            paneId={props.paneId}
+            visible={showTerminal()}
+            focused={focused() && showTerminal()}
+            class="flex-1"
+          />
+          <TerminalSearchBar pane={pane} onFocusTerminal={focusSurface} />
+          <ViewportScrollPill pane={pane} />
+        </View>
+        <View
+          testID={`chat-surface-slot-${props.paneId}`}
+          class="absolute inset-0 flex-1"
+          style={{
+            visibility: showChat() ? "visible" : "hidden",
+            pointerEvents: showChat() ? "auto" : "none",
+          }}
+        >
+          <ChatPane
+            paneId={props.paneId}
+            terminalId={terminalId}
+            active={showChat}
+            theme={() => "dark"}
+            fontSizePx={fontSizePx}
+            onSwitchToTerminal={() => setViewMode("terminal")}
+          />
+        </View>
       </View>
     </View>
   );

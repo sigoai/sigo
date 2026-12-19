@@ -19,9 +19,16 @@ export interface AnimatedValue {
 export function signal<T>(initial: T): Signal<T>;
 export function computed<T>(fn: () => T): Accessor<T>;
 export function effect(fn: () => void | (() => void)): () => void;
+export function batch<T>(fn: () => T): T;
+export function cleanup(fn: () => void): void;
 export function createAnimatedValue(initial: number): AnimatedValue;
 export function reduceMotion(): boolean;
 export function mount(root: () => JSX.Element): () => void;
+
+export const Clipboard: {
+  readText(): Promise<string>;
+  writeText(text: string): Promise<void>;
+};
 
 export interface ViewStyle {
   readonly flex?: number;
@@ -30,11 +37,16 @@ export interface ViewStyle {
   readonly height?: number | string | AnimatedValue;
   readonly minWidth?: number;
   readonly minHeight?: number;
+  readonly maxHeight?: number;
   readonly paddingLeft?: number;
   readonly backgroundColor?: string;
   readonly borderColor?: string;
   readonly borderWidth?: number;
+  readonly borderTopWidth?: number;
+  readonly borderBottomWidth?: number;
   readonly borderRadius?: number;
+  readonly fontSize?: number;
+  readonly color?: string;
   readonly opacity?: number | AnimatedValue;
   readonly visibility?: "visible" | "hidden";
   readonly pointerEvents?: "auto" | "none";
@@ -73,6 +85,8 @@ export interface ViewProps {
 
 export interface TextStyle {
   readonly color?: string;
+  readonly fontSize?: number;
+  readonly lineHeight?: number;
 }
 
 export interface TextProps {
@@ -84,6 +98,27 @@ export interface TextProps {
   children?: JSX.Children;
 }
 
+export interface ListRef {
+  scrollToEnd(options?: { animated?: boolean }): void;
+}
+
+export interface ListProps<T> {
+  readonly each: readonly T[];
+  readonly keyExtractor?: (item: T, index: number) => string;
+  readonly estimatedItemSize?: number;
+  readonly initialScrollAtEnd?: boolean;
+  readonly selectable?: boolean;
+  readonly onSelectionChange?: (event: { text: string }) => void;
+  readonly onLoadMoreAtStart?: () => void;
+  readonly header?: () => JSX.Child;
+  readonly empty?: () => JSX.Child;
+  readonly ref?: ListRef | ((node: ListRef) => void);
+  readonly testID?: string;
+  readonly style?: ViewStyle;
+  readonly children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
+}
+
+export function List<T>(props: ListProps<T>): JSX.Element;
 export function View(props: ViewProps): JSX.Element;
 export function Text(props: TextProps): JSX.Element;
 

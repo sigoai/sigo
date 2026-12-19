@@ -553,6 +553,18 @@ impl EnvironmentClient {
         self.ensure_connected_handle().await
     }
 
+    pub(crate) async fn reconnect_after_disconnect(
+        &self,
+        err: &EnvironmentClientError,
+    ) -> Option<Arc<dyn EnvironmentConnectionPort>> {
+        let reason = err.as_disconnect_reason()?;
+        self.record_transport_lost(reason).await;
+        if self.attempt_connect_once().await.is_ok() {
+            return self.current_connection().await;
+        }
+        None
+    }
+
     pub(crate) async fn call_idempotent_rpc<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
     where
         F: Fn(

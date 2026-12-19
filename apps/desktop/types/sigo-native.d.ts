@@ -332,8 +332,38 @@ export interface SigoComputersModule {
   historyForward(): Promise<ComputersSnapshot>;
 }
 
+export interface ChatViewModesSnapshot {
+  readonly paneModesJson: string;
+  readonly terminalPrefsJson: string;
+  readonly revision: number;
+}
+
+export interface SigoChatModule {
+  viewModes(): Promise<Accessor<ChatViewModesSnapshot>>;
+  getViewMode(paneId: string, terminalId: string): string;
+  setViewMode(paneId: string, terminalId: string, mode: string): Promise<ChatViewModesSnapshot>;
+  open(paneId: string, terminalId: string, coreId: string, envId: string): string;
+  snapshot(sessionId: string): string;
+  nextSnapshot(sessionId: string, afterVersion: number): Promise<string>;
+  sendMessage(sessionId: string, text: string, replaceDraft: boolean): Promise<string>;
+  answerPermission(
+    sessionId: string,
+    entryId: string,
+    keysJson: string,
+    label: string,
+  ): Promise<string>;
+  stopTurn(sessionId: string): Promise<string>;
+  loadOlder(sessionId: string): Promise<string>;
+  setConfig(sessionId: string, configId: string, value: string): Promise<string>;
+  clearDraftConflict(sessionId: string): boolean;
+  retry(sessionId: string): boolean;
+  close(sessionId: string): boolean;
+  nowMs(): number;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoLayout: SigoLayoutModule;
+export const SigoChat: SigoChatModule;
 export const SigoAccount: SigoAccountModule;
 export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;
