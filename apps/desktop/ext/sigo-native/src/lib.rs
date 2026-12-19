@@ -606,6 +606,24 @@ impl SigoLayout {
         Ok(updated)
     }
 
+    /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
+    /// (`SIGO-1110`, Decision 0082).
+    pub fn resolve_drop_zone(query_json: String) -> String {
+        let Ok(query) = serde_json::from_str::<sigo_layout_client::PaneDropQuery>(&query_json)
+        else {
+            return String::from("null");
+        };
+        let resolved = sigo_layout_client::resolve_pane_drop_zone(
+            &query.geometry,
+            &query.source_pane_id,
+            query.root_child_count,
+            query.x,
+            query.y,
+            query.previous.as_ref(),
+        );
+        serde_json::to_string(&resolved).unwrap_or_else(|_| String::from("null"))
+    }
+
     /// Queries coding-agent CLI installation availability on the connected local core (`DP-063`).
     pub async fn agent_availability() -> Result<AgentAvailabilityVm, ShellError> {
         let active = root()?;

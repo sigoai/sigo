@@ -14,6 +14,13 @@ import type { TabItemSliceVm } from "sigo-native";
 
 import { AgentMark, Icon, StatusBadgeDot, Tab } from "../../ui/index.ts";
 import {
+  activeTabDropHighlight,
+  beginPaneDragSession,
+  clearPaneDragSession,
+  isPaneDragPayload,
+  type PaneDragPayload,
+} from "../drag/index.ts";
+import {
   isTabDragPayload,
   resolveTabStatusBadge,
   type TabDragPayload,
@@ -39,6 +46,10 @@ export interface TabCapsuleProps {
     dropX: number,
     targetWidth: number,
   ) => void;
+  /** Optional callback invoked when a pane is dropped onto this tab capsule (`SIGO-1110`). */
+  readonly onDropPaneToTab?: (payload: PaneDragPayload, targetTabId: string) => void;
+  /** Optional ref registration for one-shot TabBar drop-rect measurement at drag start. */
+  readonly onRegisterCapsuleRef?: (tabId: string, ref: ViewRef | null) => void;
 }
 
 /**
@@ -57,6 +68,7 @@ function nowMs(): number {
 export function TabCapsule(props: TabCapsuleProps) {
   const draftName = signal("");
   const dragOverEdge = signal<"before" | "after" | null>(null);
+  const paneDropHovered = signal(false);
   const capsuleRef = signal<ViewRef | null>(null);
   const inputRef = signal<InputRef | null>(null);
   const lastPressMs = signal(0);
@@ -135,29 +147,71 @@ export function TabCapsule(props: TabCapsuleProps) {
     <View
       ref={(el) => {
         capsuleRef.set(el);
+        props.onRegisterCapsuleRef?.(props.tab().id, el);
       }}
       class={
-        dragOverEdge() === "before"
-          ? "relative h-[32px] shrink-0 border-l-2 border-accent"
-          : dragOverEdge() === "after"
-            ? "relative h-[32px] shrink-0 border-r-2 border-accent"
-            : "relative h-[32px] shrink-0"
+        paneDropHovered()
+          ? "relative h-[32px] shrink-0 rounded-(--radius-capsule) bg-accent-dim border border-accent"
+          : dragOverEdge() === "before"
+            ? "relative h-[32px] shrink-0 border-l-2 border-accent"
+            : dragOverEdge() === "after"
+              ? "relative h-[32px] shrink-0 border-r-2 border-accent"
+              : "relative h-[32px] shrink-0"
       }
       style={containerStyle()}
       dragValue={props.renaming() ? undefined : dragPayload()}
       canDrop={(value) => {
-        if (!isTabDragPayload(value)) return false;
-        return value.spaceId === props.spaceId() && value.tabId !== props.tab().id;
+        if (isTabDragPayload(value)) {
+          return value.spaceId === props.spaceId() && value.tabId !== props.tab().id;
+        }
+        if (isPaneDragPayload(value)) {
+          return (
+            (value.spaceId === "" || value.spaceId === props.spaceId()) &&
+            value.tabId !== props.tab().id
+          );
+        }
+        return false;
+      }}
+      onDragEnter={(event) => {
+        if (isPaneDragPayload(event.value)) {
+          beginPaneDragSession(event.value);
+          paneDropHovered.set(true);
+          activeTabDropHighlight.set({ kind: "tab", tabId: props.tab().id });
+        }
       }}
       onDragOver={(event) => {
+        if (isPaneDragPayload(event.value)) {
+          paneDropHovered.set(true);
+          activeTabDropHighlight.set({ kind: "tab", tabId: props.tab().id });
+          return;
+        }
         if (!isTabDragPayload(event.value)) return;
         dragOverEdge.set(event.x >= event.width / 2 ? "after" : "before");
       }}
       onDragLeave={() => {
         dragOverEdge.set(null);
+        if (paneDropHovered()) {
+          paneDropHovered.set(false);
+          const current = activeTabDropHighlight();
+          if (current?.kind === "tab" && current.tabId === props.tab().id) {
+            activeTabDropHighlight.set(null);
+          }
+        }
       }}
       onDrop={(event) => {
         dragOverEdge.set(null);
+        paneDropHovered.set(false);
+        if (isPaneDragPayload(event.value)) {
+          const payload = event.value;
+          clearPaneDragSession();
+          if (
+            (payload.spaceId === "" || payload.spaceId === props.spaceId()) &&
+            payload.tabId !== props.tab().id
+          ) {
+            props.onDropPaneToTab?.(payload, props.tab().id);
+          }
+          return;
+        }
         if (!isTabDragPayload(event.value)) return;
         if (event.value.spaceId !== props.spaceId()) return;
         props.onDropReorder(event.value.tabId, props.tab().id, event.x, event.width);

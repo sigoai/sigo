@@ -544,8 +544,11 @@
         "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/drag/PaneDragHighlightOverlay.tsx#PaneDragHighlightOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "RequestCard",

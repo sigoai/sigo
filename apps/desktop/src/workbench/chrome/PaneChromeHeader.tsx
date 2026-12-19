@@ -1,8 +1,17 @@
-import { type Accessor, type ContextMenuEvent, type Point, type PressEvent, Text, View } from "nsh";
+import {
+  type Accessor,
+  computed,
+  type ContextMenuEvent,
+  type Point,
+  type PressEvent,
+  Text,
+  View,
+} from "nsh";
 import { Input } from "nsh/base";
 
 import { type PaneViewMode, PaneViewToggle } from "../../chat/index.ts";
 import { AgentMark, Icon, IconButton } from "../../ui/index.ts";
+import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
 import { PaneStatusBadge } from "./PaneStatusBadge.tsx";
 
 export interface PaneChromeHeaderProps {
@@ -23,6 +32,10 @@ export interface PaneChromeHeaderProps {
   readonly hovered: Accessor<boolean>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
+  /** Optional pane drag payload; undefined disables drag initiation (solo / zoomed / offline). */
+  readonly dragPayload?: Accessor<PaneDragPayload | undefined>;
+  /** Optional override forcing the centered hover drag grip visible (used by design fixtures). */
+  readonly showGripOverride?: Accessor<boolean>;
   readonly onRenameDraftChange: (value: string) => void;
   readonly onStartRename: () => void;
   readonly onCommitRename: () => void;
@@ -51,14 +64,39 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
     props.onOpenMenu(event.pagePosition);
   };
 
+  const canDrag = computed(
+    () => !props.solo() && !props.zoomed() && !props.offline() && !props.renaming(),
+  );
+
+  const activeDragValue = computed(() => (canDrag() ? props.dragPayload?.() : undefined));
+
+  const showGrip = computed(
+    () =>
+      (Boolean(props.showGripOverride?.()) || props.hovered()) &&
+      !props.solo() &&
+      !props.zoomed() &&
+      !props.offline(),
+  );
+
   return (
     <View
       testID={`pane-chrome-header-${props.paneId}`}
-      class="h-8 flex-row items-center justify-between gap-2 px-2.5 border-b border-line-hair select-none"
-      onPress={props.onFocus}
+      class="relative h-8 flex-row items-center justify-between gap-2 px-2.5 border-b border-line-hair select-none"
       onContextMenu={handleContextMenu}
     >
-      <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
+      <View
+        testID={`pane-drag-handle-${props.paneId}`}
+        class="flex-row items-center gap-1.5 min-w-0 flex-1 h-full"
+        dragValue={activeDragValue()}
+        dragPreview={
+          <PaneDragGhost
+            title={props.title()}
+            agentKey={props.agentKey()}
+            isAgent={props.isAgent()}
+          />
+        }
+        onPress={props.onFocus}
+      >
         <AgentMark
           testID={`pane-agent-mark-${props.paneId}`}
           agent={props.agentKey()}
@@ -130,6 +168,23 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
         />
       </View>
 
+      {() =>
+        showGrip() ? (
+          <View
+            testID={`pane-drag-grip-${props.paneId}`}
+            role="image"
+            accessibilityLabel="Drag to move pane"
+            class="absolute inset-0 items-center justify-center pointer-events-none"
+          >
+            <View class="w-[40px] h-[18px] items-center justify-center rounded-(--radius-capsule) bg-surface-card border border-line-hair overflow-hidden">
+              <View class="w-full h-full items-center justify-center bg-fill-regular">
+                <Icon name="more-horizontal" size="md" tone="muted" />
+              </View>
+            </View>
+          </View>
+        ) : null
+      }
+
       <View class="flex-row items-center gap-1.5 shrink-0">
         {() =>
           props.chatAvailable() ? (
@@ -139,22 +194,6 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
               theme={props.theme}
               onChange={props.onSetViewMode}
             />
-          ) : null
-        }
-
-        {() =>
-          props.hovered() && !props.solo() && !props.zoomed() ? (
-            <View
-              testID={`pane-drag-grip-${props.paneId}`}
-              class="items-center justify-center w-5 h-5 shrink-0"
-            >
-              <Icon
-                name="grip-vertical"
-                size="xs"
-                tone="subtle"
-                accessibilityLabel="Drag to move pane"
-              />
-            </View>
           ) : null
         }
 
