@@ -1,0 +1,44 @@
+---
+board: TerminalPeek
+component: apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay
+ticket: SIGO-1111
+---
+
+# TerminalPeekOverlay
+
+Detached floating terminal peek covering the pane stage below the tab bar with no scrim (`Decision 0083`, `DP-064..071`, `DU-012`).
+
+## Structure
+
+- Absolute floating container positioned over the pane stage (`top-[48px]`, `bottom-[6px]`, `left-[272px]` or `left-[6px]` when sidebar collapsed, `right-[6px]`), `bg-surface-modal`, `border-line-overlay`, `rounded-(--radius-card) corner-squircle`.
+- 40px header: `AgentMark`, title, canonical `StatusIndicator` + label, optional `from <parent>` button, `You took control` indicator, `Open as pane Cmd+Enter`, `More actions`, `Close peek`.
+- 28px status strip (hidden in `control` and `loading`), terminal surface body (`sigo.pane`) with floating `Fit view` / `Actual size` button, optional helper chips bar, and 30px footer with key hints and PTY dimensions.
+
+## Variants
+
+- `observing` (default), `fitted`, `control`, `exited`, `loading`, `nested`, `menu`.
+
+## States
+
+- `peek`: observing / fitted / control / exited / loading / nested / menu
+- In `observing`, `Esc` closes and `Up/Down` browse Inbox rows; in `control`, `Esc` and `Up/Down` belong to the terminal and the footer switches to `Click outside` `Close`.
+
+## Props mapping
+
+| Board prop | Component prop                                                                       | Notes                                                      |
+| ---------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `peek`     | `layout().peek` (`controlMode`, `fitMode`, `exited`, `loading`, `depth`, `menuOpen`) | Drives strip, footer hints, skeleton, fit button, and menu |
+
+## Tokens
+
+- `surface-modal`, `surface-card`, `surface-popover`, `fill-regular`, `fill-hover`, `fill-selected`, `accent`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `line-overlay`, `line-hair`, `radius-card`, `radius-capsule`, `radius-row`, `radius-inner`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
+
+## Accessibility
+
+- `role="dialog"` with `accessibilityLabel="<title> peek"`, `role="status"` on status pill, strip, and loading skeleton, `role="menu"` / `role="menuitem"` on actions menu.
+- Keyboard shortcuts bound via NSH `keymap.bind` respecting `Observing` vs `Controlled` ownership.
+
+## Do not
+
+- Do not add a scrim backdrop or implement fill / anchored / bottom geometry (`Decision 0083`).
+- Do not intercept `Esc` or arrow keys after the user takes control of the peeked terminal.
