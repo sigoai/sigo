@@ -1,7 +1,12 @@
-//! Sigo-owned `sigo.webview` NSH native component for macOS (ADR-0087 §5, SIGO-1059).
+//! Sigo-owned `sigo.webview` NSH native component for macOS (ADR-0087 §5, SIGO-1059, SIGO-1061).
 //!
 //! Submodule layout:
-//! - `policy.rs`: Pure origin, navigation, external-URL, and per-account UUIDv5 policy (zero `unsafe`).
+//! - `policy.rs`: Pure origin, path-containment, CSP, navigation, external-URL, and per-account
+//!   UUIDv5 policy (zero `unsafe`).
+//! - `scheme_handler.rs`: Production `SigoSchemeHandler` (`WKURLSchemeHandler`) serving bundled
+//!   `apps/web/dist` at `sigo-app://web/` with zero loopback HTTP listeners.
+//! - `content_rules.rs`: Two-layer `WKContentRuleList` generator and compiler attached before the
+//!   first navigation, with dynamic Service-origin recompilation support.
 //! - `bridge_script.rs`: Document-start `WKUserScript` (`window.sigoDesktopBridge` + caret keeper).
 //! - `data_store.rs`: Per-account `WKWebsiteDataStore` selection and sign-out wipe with retry.
 //! - `delegate.rs`: `WKScriptMessageHandler`, `WKNavigationDelegate`, and `WKUIDelegate`.
@@ -10,9 +15,11 @@
 //!   bidirectional `makeFirstResponder` focus handoff.
 
 pub(crate) mod bridge_script;
+pub(crate) mod content_rules;
 pub(crate) mod data_store;
 mod delegate;
 pub(crate) mod policy;
+mod scheme_handler;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
@@ -33,13 +40,16 @@ use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
 
 use crate::appkit::webview::bridge_script::{BRIDGE_HANDLER_NAME, build_bridge_user_script};
+use crate::appkit::webview::content_rules::compile_and_attach_content_rules;
 use crate::appkit::webview::data_store::{
     configure_website_data_store, remove_data_store_with_retry,
 };
 use crate::appkit::webview::delegate::SigoWebDelegate;
 use crate::appkit::webview::policy::{
-    WebOriginMode, account_store_uuid, initial_url, js_string_literal,
+    BUNDLED_SCHEME, WebOriginMode, account_store_uuid, build_csp, initial_url, js_string_literal,
+    resolve_bundled_web_dist,
 };
+use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
 #[cfg(feature = "automation")]
 use crate::state::ShellError;
 
@@ -98,13 +108,18 @@ impl WebViewProps {
 struct LiveWebView {
     web: Retained<AnyObject>,
     config: Retained<AnyObject>,
+    content_controller: Retained<AnyObject>,
     /// Retained while `WKWebView` holds weak/unowned delegate references.
     _delegate: Retained<SigoWebDelegate>,
+    scheme_handler: Option<Retained<SigoSchemeHandler>>,
     store_uuid: Option<String>,
 }
 
 impl LiveWebView {
     fn teardown(&self) {
+        if let Some(handler) = &self.scheme_handler {
+            handler.cancel_all();
+        }
         // SAFETY: Breaks WKWebView -> WKUserContentController -> delegate retain cycles on main thread.
         unsafe {
             let _: () = msg_send![&self.web, stopLoading];
@@ -155,7 +170,7 @@ fn load_url(web: &AnyObject, url: &str) {
     }
 }
 
-fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
+fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<bool>>) {
     let mtm = current_main_thread_marker();
     if !ensure_webkit_loaded() {
         return;
@@ -185,6 +200,15 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
         return;
     };
 
+    let is_bundled = matches!(origin_mode, WebOriginMode::BundledScheme { .. });
+    let scheme_handler = match &origin_mode {
+        WebOriginMode::BundledScheme { root } => {
+            let csp = build_csp(props.service_origin.as_deref());
+            Some(SigoSchemeHandler::new(mtm, root.clone(), csp))
+        }
+        WebOriginMode::DevOrigin(_) => None,
+    };
+
     let delegate = SigoWebDelegate::new(mtm, cx, origin_mode);
     let account_id = props.account_id.clone().unwrap_or_default();
     let audit_storage = cfg!(feature = "automation")
@@ -192,7 +216,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
     let bridge_js = build_bridge_user_script(props.service_origin.as_deref(), audit_storage);
 
     // SAFETY: All WebKit configuration and WKWebView initialization happens on the AppKit main thread.
-    let (config, web, store_uuid) = unsafe {
+    let (config, web, content_controller, store_uuid) = unsafe {
         let config: Retained<AnyObject> = msg_send![config_cls, new];
         let store_uuid = configure_website_data_store(&config, props.account_id.as_deref());
 
@@ -200,6 +224,19 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
         let _: () = msg_send![&preferences, setElementFullscreenEnabled: Bool::YES];
         let page_prefs: Retained<AnyObject> = msg_send![&config, defaultWebpagePreferences];
         let _: () = msg_send![&page_prefs, setAllowsContentJavaScript: Bool::YES];
+
+        // Register custom `sigo-app` WKURLSchemeHandler BEFORE creating WKWebView.
+        if let Some(handler) = &scheme_handler {
+            let scheme_ns = NSString::from_str(BUNDLED_SCHEME);
+            let handled: Bool = msg_send![web_cls, handlesURLScheme: &*scheme_ns];
+            if !handled.as_bool() {
+                let _: () = msg_send![
+                    &config,
+                    setURLSchemeHandler: &**handler,
+                    forURLScheme: &*scheme_ns
+                ];
+            }
+        }
 
         let content: Retained<AnyObject> = msg_send![&config, userContentController];
         let _: () = msg_send![
@@ -243,11 +280,12 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
         container.setHidden(!props.visible);
         container.addSubview(web_view_ref);
 
-        (config, web, store_uuid)
+        (config, web, content, store_uuid)
     };
 
     tracing::info!(
         url = %target_url,
+        bundled = is_bundled,
         account_id = %account_id,
         store_uuid = store_uuid.as_deref().unwrap_or("non-persistent"),
         "sigo.webview mounted long-lived WKWebView"
@@ -258,7 +296,9 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
         st.live = Some(LiveWebView {
             web: web.clone(),
             config,
+            content_controller: content_controller.clone(),
             _delegate: delegate,
+            scheme_handler,
             store_uuid,
         });
     }
@@ -267,7 +307,23 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>) {
         web_surface.set_native_mounted(true);
     }
 
-    load_url(&web, &target_url);
+    if is_bundled {
+        let web_for_load = web;
+        // Compile & attach WKContentRuleList BEFORE the very first navigation (ADR-0087 §5).
+        // SAFETY: Called on the AppKit main thread with a valid WKUserContentController.
+        unsafe {
+            compile_and_attach_content_rules(
+                content_controller,
+                props.service_origin.as_deref(),
+                Rc::clone(alive),
+                move || {
+                    load_url(&web_for_load, &target_url);
+                },
+            );
+        }
+    } else {
+        load_url(&web, &target_url);
+    }
 }
 
 struct SigoWebViewComponent {
@@ -289,10 +345,11 @@ impl SigoWebViewComponent {
         let env_service_origin = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
             .filter(|s| !s.trim().is_empty());
+        let bundle_root = resolve_bundled_web_dist();
 
         let props = WebViewProps {
             dev_origin: env_dev_origin,
-            bundle_root: None,
+            bundle_root,
             service_origin: env_service_origin,
             account_id: None,
             initial_route: "/".to_owned(),
@@ -338,10 +395,10 @@ impl SigoWebViewComponent {
                 if !alive.get() {
                     return None;
                 }
-                Some(Rc::clone(st))
+                Some((Rc::clone(st), Rc::clone(alive)))
             });
-            if let Some(state_ref) = entry {
-                build_live_webview(&state_ref);
+            if let Some((state_ref, alive_ref)) = entry {
+                build_live_webview(&state_ref, &alive_ref);
             }
         });
     }
@@ -391,6 +448,7 @@ impl NativeComponent for SigoWebViewComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut should_schedule = false;
+        let mut live_service_origin_update: Option<(Retained<AnyObject>, Option<String>)> = None;
         {
             let mut st = self.state.borrow_mut();
             match name {
@@ -419,8 +477,15 @@ impl NativeComponent for SigoWebViewComponent {
                         .and_then(JsonValue::as_str)
                         .filter(|s| !s.trim().is_empty())
                         .map(|s| s.trim().to_owned());
-                    if next.is_some() {
-                        st.props.service_origin = next;
+                    if next.is_some() && st.props.service_origin != next {
+                        st.props.service_origin.clone_from(&next);
+                        if let Some(live) = &st.live
+                            && let Some(handler) = &live.scheme_handler
+                        {
+                            handler.set_csp(build_csp(next.as_deref()));
+                            live_service_origin_update =
+                                Some((live.content_controller.clone(), next));
+                        }
                     }
                 }
                 "accountId" => {
@@ -459,6 +524,17 @@ impl NativeComponent for SigoWebViewComponent {
                     }
                 }
                 _ => {}
+            }
+        }
+        if let Some((content_controller, next_origin)) = live_service_origin_update {
+            // SAFETY: Main-thread WKUserContentController rule-list replacement on Service origin change.
+            unsafe {
+                compile_and_attach_content_rules(
+                    content_controller,
+                    next_origin.as_deref(),
+                    Rc::clone(&self.alive),
+                    || {},
+                );
             }
         }
         if should_schedule {
@@ -514,6 +590,42 @@ pub(crate) fn deliver_bridge_frame_b64(frame_b64: String) {
                 evaluateJavaScript: &*NSString::from_str(&script),
                 completionHandler: std::ptr::null::<AnyObject>()
             ];
+        }
+    });
+}
+
+/// Dynamically updates the active Service origin's CSP header and compiled `WKContentRuleList`
+/// on the live bundled `sigo.webview` (supports self-host Service switches without stale rules).
+pub(crate) fn update_service_origin(service_origin: String) {
+    let trimmed = service_origin.trim().to_owned();
+    let next_origin = (!trimmed.is_empty()).then_some(trimmed);
+    DispatchQueue::main().exec_async(move || {
+        let update_target = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let (state, alive) = guard.as_ref()?;
+            if !alive.get() {
+                return None;
+            }
+            let mut st = state.borrow_mut();
+            if st.props.service_origin == next_origin {
+                return None;
+            }
+            st.props.service_origin.clone_from(&next_origin);
+            let live = st.live.as_ref()?;
+            let handler = live.scheme_handler.as_ref()?;
+            handler.set_csp(build_csp(next_origin.as_deref()));
+            Some((live.content_controller.clone(), Rc::clone(alive)))
+        });
+        if let Some((content_controller, alive)) = update_target {
+            // SAFETY: Main-thread WKUserContentController rule-list recompilation & swap.
+            unsafe {
+                compile_and_attach_content_rules(
+                    content_controller,
+                    next_origin.as_deref(),
+                    alive,
+                    || {},
+                );
+            }
         }
     });
 }
@@ -632,17 +744,17 @@ pub(crate) fn recreate_for_account(
                             if !al.get() {
                                 return None;
                             }
-                            Some(Rc::clone(st))
+                            Some((Rc::clone(st), Rc::clone(al)))
                         });
-                        if let Some(st) = entry {
-                            build_live_webview(&st);
+                        if let Some((st, al)) = entry {
+                            build_live_webview(&st, &al);
                         }
                     });
                 },
             );
             remove_data_store_with_retry(rt_handle, acct, uuid, 0, on_done);
         } else if alive.get() {
-            build_live_webview(&state);
+            build_live_webview(&state, &alive);
         }
     });
 }

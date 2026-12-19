@@ -81,6 +81,57 @@ function stageAutomationApp(stageDir) {
   writeFileSync(join(stageDir, "nsh.json"), `${JSON.stringify(automationConfig, null, 2)}\n`);
 }
 
+function ensureWebDist(env = process.env) {
+  const configured = env.SIGO_WEB_DIST_DIR?.trim();
+  if (configured) {
+    const indexPath = join(configured, "index.html");
+    if (!existsSync(indexPath)) {
+      throw new Error(`SIGO_WEB_DIST_DIR does not contain index.html: ${indexPath}`);
+    }
+    return configured;
+  }
+  const distDir = join(REPO_ROOT, "apps", "web", "dist");
+  const indexPath = join(distDir, "index.html");
+  if (!existsSync(indexPath) || env.SIGO_BUILD_WEB === "1") {
+    const build = spawnSync("pnpm", ["--filter", "@sigo/web", "build"], {
+      cwd: REPO_ROOT,
+      env,
+      stdio: "inherit",
+    });
+    if (build.error) throw build.error;
+    if ((build.status ?? 1) !== 0) {
+      throw new Error(`Failed to build @sigo/web (exit ${build.status ?? 1})`);
+    }
+  }
+  if (!existsSync(indexPath)) {
+    throw new Error(`Expected built @sigo/web bundle at ${indexPath}`);
+  }
+  return distDir;
+}
+
+function bundleWebDistIntoApp(appBundle, env = process.env) {
+  if (!existsSync(appBundle)) {
+    throw new Error(`Expected packaged Sigo.app at ${appBundle}`);
+  }
+  const webDistSrc = ensureWebDist(env);
+  const webDistDest = join(appBundle, "Contents", "Resources", "web-dist");
+  rmSync(webDistDest, { recursive: true, force: true });
+  mkdirSync(webDistDest, { recursive: true });
+  cpSync(webDistSrc, webDistDest, { recursive: true });
+
+  if (process.platform === "darwin") {
+    const sign = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], {
+      cwd: APP_DIR,
+      env,
+      stdio: "inherit",
+    });
+    if (sign.error) throw sign.error;
+    if ((sign.status ?? 1) !== 0) {
+      throw new Error(`Failed to ad-hoc codesign ${appBundle} after bundling web-dist`);
+    }
+  }
+}
+
 function main(argv) {
   const [command, ...rest] = argv;
   if (!command) {
@@ -104,16 +155,32 @@ function main(argv) {
       return runNsh(["test", ".", ...rest]);
     case "package": {
       const outDir = resolve(APP_DIR, ".nsh/out/release");
-      return runNsh(["package", "--target", "macos", "--sign", "-", "--out", outDir, ".", ...rest]);
+      const status = runNsh([
+        "package",
+        "--target",
+        "macos",
+        "--sign",
+        "-",
+        "--out",
+        outDir,
+        ".",
+        ...rest,
+      ]);
+      if (status !== 0) return status;
+      bundleWebDistIntoApp(join(outDir, "Sigo.app"));
+      return 0;
     }
     case "package-automation": {
       const stageDir = resolve(APP_DIR, ".nsh/automation-app");
       const outDir = resolve(APP_DIR, ".nsh/out/automation");
       stageAutomationApp(stageDir);
-      return runNsh(
+      const status = runNsh(
         ["package", "--target", "macos", "--sign", "-", "--out", outDir, ".", ...rest],
         { cwd: stageDir },
       );
+      if (status !== 0) return status;
+      bundleWebDistIntoApp(join(outDir, "Sigo.app"));
+      return 0;
     }
     default:
       return runNsh([command, ...rest]);

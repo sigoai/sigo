@@ -46,6 +46,7 @@ verify_bundle_dir() {
   local label=$2
   local main_bin="$bundle/Contents/MacOS/Sigo"
   local daemon_bin="$bundle/Contents/Resources/host-daemon/sigo"
+  local web_dist_dir="$bundle/Contents/Resources/web-dist"
 
   if [[ ! -x "$main_bin" ]]; then
     echo "$label missing executable: $main_bin" >&2
@@ -53,6 +54,22 @@ verify_bundle_dir() {
   fi
   if [[ ! -x "$daemon_bin" ]]; then
     echo "$label missing bundled Host daemon executable: $daemon_bin" >&2
+    exit 1
+  fi
+  if [[ ! -s "$web_dist_dir/index.html" ]]; then
+    echo "$label missing bundled Web entrypoint: $web_dist_dir/index.html" >&2
+    exit 1
+  fi
+  if [[ ! -d "$web_dist_dir/assets" ]]; then
+    echo "$label missing bundled Web assets directory: $web_dist_dir/assets" >&2
+    exit 1
+  fi
+  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.js" | grep -q .; then
+    echo "$label missing bundled Web JS assets under: $web_dist_dir/assets" >&2
+    exit 1
+  fi
+  if ! find "$web_dist_dir/assets" -maxdepth 1 -type f -name "*.css" | grep -q .; then
+    echo "$label missing bundled Web CSS assets under: $web_dist_dir/assets" >&2
     exit 1
   fi
 
