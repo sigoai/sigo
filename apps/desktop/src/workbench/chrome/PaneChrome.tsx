@@ -1,11 +1,14 @@
 import { type Accessor, computed, nativeComponent, signal, Text, View } from "nsh";
 import {
+  type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
   type PaneChromeVm,
   type ShellSnapshot,
+  SigoChat,
   SigoLayout,
 } from "sigo-native";
 
+import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../../chat/index.ts";
 import { agentStateColor, workbenchTokens } from "../tokens.ts";
 
 interface PaneSurfaceHandle {
@@ -38,6 +41,10 @@ function dispatchLayout(intent: Record<string, unknown>): void {
 export function PaneChrome(props: PaneChromeProps) {
   const surfaceRef = signal<PaneSurfaceHandle | undefined>(undefined);
   const menuOpen = signal(false);
+  const viewModesAccessor = signal<Accessor<ChatViewModesSnapshot> | undefined>(undefined);
+  void SigoChat.viewModes().then((sig) => {
+    viewModesAccessor.set(sig);
+  });
 
   const pane = computed<PaneChromeVm | undefined>(() =>
     props.layout().panes.find((entry) => entry.paneId === props.paneId),
@@ -45,13 +52,46 @@ export function PaneChrome(props: PaneChromeProps) {
   const livePane = computed(() =>
     props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId),
   );
-  const tokens = computed(() => workbenchTokens(props.layout().theme));
-  const visible = computed(() => (pane()?.visible ?? true) && (livePane()?.visible ?? true));
+  const theme = computed(() => props.layout().theme);
+  const tokens = computed(() => workbenchTokens(theme()));
+  const terminalId = computed(() => pane()?.terminalId ?? livePane()?.terminalId ?? "");
+  const fontSizePx = computed(
+    () => livePane()?.fontSizePx ?? props.snapshot?.().terminalFontSizePx ?? 13,
+  );
+  const viewMode = computed<PaneViewMode>(() => {
+    const modes = viewModesAccessor()?.();
+    if (modes) {
+      const byPane = parseViewModeMap(modes.paneModesJson)[props.paneId];
+      if (byPane) return byPane;
+      const tid = terminalId();
+      if (tid.length > 0) {
+        const byTerm = parseViewModeMap(modes.terminalPrefsJson)[tid];
+        if (byTerm) return byTerm;
+      }
+    }
+    return "terminal";
+  });
+  const layoutVisible = computed(() => pane()?.visible ?? true);
+  const surfaceVisible = computed(() => livePane()?.visible ?? true);
+  const showTerminal = computed(
+    () => layoutVisible() && surfaceVisible() && viewMode() === "terminal",
+  );
+  const showChat = computed(() => layoutVisible() && viewMode() === "chat");
+  const paneVisible = computed(() => showTerminal() || showChat());
   const focused = computed(() => pane()?.focused ?? livePane()?.focused ?? false);
 
   const focusThisPane = () => {
-    surfaceRef()?.command("focus", {});
+    if (viewMode() === "terminal") {
+      surfaceRef()?.command("focus", {});
+    }
     dispatchLayout({ type: "focusPane", paneId: props.paneId });
+  };
+
+  const setViewMode = (mode: PaneViewMode) => {
+    void SigoChat.setViewMode(props.paneId, terminalId(), mode);
+    if (mode === "terminal") {
+      surfaceRef()?.command("focus", {});
+    }
   };
 
   return (
@@ -63,8 +103,8 @@ export function PaneChrome(props: PaneChromeProps) {
         borderColor: focused() ? tokens().lineFocus : tokens().lineHair,
         borderWidth: focused() ? 2 : 1,
         borderRadius: tokens().cardRadius,
-        visibility: visible() ? "visible" : "hidden",
-        pointerEvents: visible() ? "auto" : "none",
+        visibility: paneVisible() ? "visible" : "hidden",
+        pointerEvents: paneVisible() ? "auto" : "none",
       }}
     >
       <View
@@ -105,6 +145,12 @@ export function PaneChrome(props: PaneChromeProps) {
           </Text>
         </View>
         <View class="flex-row items-center gap-2">
+          <PaneViewToggle
+            paneId={props.paneId}
+            mode={viewMode}
+            theme={theme}
+            onChange={setViewMode}
+          />
           <Text testID={`pane-size-${props.paneId}`} style={{ color: tokens().fgSubtle }}>
             {() => {
               const current = pane();
@@ -195,18 +241,46 @@ export function PaneChrome(props: PaneChromeProps) {
         ) : null
       }
 
-      <PaneSurface
-        ref={(node: PaneSurfaceHandle) => {
-          surfaceRef.set(node);
-          if (focused()) {
-            node.command("focus", {});
-          }
-        }}
-        paneId={props.paneId}
-        visible={visible()}
-        focused={focused()}
-        class="flex-1"
-      />
+      <View class="relative flex-1">
+        <View
+          testID={`terminal-surface-slot-${props.paneId}`}
+          class="flex-1"
+          style={{
+            visibility: showTerminal() ? "visible" : "hidden",
+            pointerEvents: showTerminal() ? "auto" : "none",
+          }}
+        >
+          <PaneSurface
+            ref={(node: PaneSurfaceHandle) => {
+              surfaceRef.set(node);
+              if (focused() && showTerminal()) {
+                node.command("focus", {});
+              }
+            }}
+            paneId={props.paneId}
+            visible={showTerminal()}
+            focused={focused() && showTerminal()}
+            class="flex-1"
+          />
+        </View>
+        <View
+          testID={`chat-surface-slot-${props.paneId}`}
+          class="absolute inset-0 flex-1"
+          style={{
+            visibility: showChat() ? "visible" : "hidden",
+            pointerEvents: showChat() ? "auto" : "none",
+          }}
+        >
+          <ChatPane
+            paneId={props.paneId}
+            terminalId={terminalId}
+            active={showChat}
+            theme={theme}
+            fontSizePx={fontSizePx}
+            onSwitchToTerminal={() => setViewMode("terminal")}
+          />
+        </View>
+      </View>
     </View>
   );
 }
