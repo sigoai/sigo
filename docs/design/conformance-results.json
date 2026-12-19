@@ -723,6 +723,126 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskPalette",
+      "file": "view-actions.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-actions.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-inside.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-inside.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-long.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-long.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-mixed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-mixed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-similar.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-labels-similar.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-pane-commands.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-pane-commands.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-pane-name.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-pane-name.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-spaces-switching.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-spaces-switching.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-spaces.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskPalette",
+      "file": "view-spaces.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskProjectDetail",
       "file": "platform-web__state-all-done__width-narrow.dark.png",
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",

@@ -1,21 +1,166 @@
-import { mount, View } from "nsh";
+import { mount, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { SigoLayout, SigoShortcuts } from "sigo-native";
+import {
+  type LayoutShellSnapshot,
+  type ShellSnapshot,
+  type SidebarInboxSliceVm,
+  type SidebarSpacesSliceVm,
+  SigoShortcuts,
+  type TabBarSliceVm,
+  type WindowChromeSliceVm,
+} from "sigo-native";
 
-import { DesktopShortcutsBootstrap } from "../shortcuts/DesktopShortcutsBootstrap.tsx";
+import { DesktopShell } from "../DesktopShell.tsx";
+import {
+  makeFixtureLayoutSnapshot,
+  makeFixtureShellSnapshot,
+  makeFixtureTabBar,
+  makeFixtureWindowChrome,
+} from "../shell/fixture-snapshots.ts";
 import { CommandPaletteOverlay } from "./CommandPaletteOverlay.tsx";
+import { buildDeskPaletteFixtureScene } from "./palette-fixture-data.ts";
+import { DESK_PALETTE_VIEWS, type DeskPaletteViewId } from "./palette-types.ts";
 
-const shortcuts = await SigoShortcuts.snapshot();
-const layout = await SigoLayout.snapshot();
-await SigoShortcuts.openPalette("", "pane-1");
+/**
+ * Screenshot & interactive fixture for all 12 `DeskPalette.dc.html` views (`DU-010`, `SIGO-1109`).
+ */
+export const FIXTURE_BOARD = "DeskPalette";
+export const FIXTURE_WINDOW_ID = "desk-palette";
+export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  { view: "empty" },
+  { view: "results" },
+  { view: "spaces" },
+  { view: "spaces-switching" },
+  { view: "actions" },
+  { view: "inside" },
+  { view: "pane-name" },
+  { view: "pane-commands" },
+  { view: "labels-mixed" },
+  { view: "labels-similar" },
+  { view: "labels-long" },
+  { view: "labels-empty" },
+] as const;
+
+function parseView(raw: unknown): DeskPaletteViewId {
+  if (typeof raw === "string") {
+    for (const v of DESK_PALETTE_VIEWS) {
+      if (v === raw) return v;
+    }
+  }
+  return "empty";
+}
+
+async function readBoot() {
+  try {
+    const raw = await Storage.getItem("sigo_fixture_state");
+    const rawTheme = await Storage.getItem("sigo_fixture_theme");
+    const theme: "dark" | "light" = rawTheme === "light" ? "light" : "dark";
+    if (!raw) return { view: "empty" as DeskPaletteViewId, theme };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return { view: parseView(parsed["view"]), theme };
+  } catch {
+    return { view: "empty" as DeskPaletteViewId, theme: "dark" as const };
+  }
+}
+
+const boot = await readBoot();
+const scene = buildDeskPaletteFixtureScene(boot.view);
+
+const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
+const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
+const layoutSnap = signal<LayoutShellSnapshot>(
+  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
+);
+const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
+const sidebarSpaces = signal<SidebarSpacesSliceVm>({
+  filter: "all",
+  signedIn: true,
+  activeEnvironmentId: "local",
+  activeSpaceId: "sp-sigo",
+  computers: [
+    {
+      environmentId: "local",
+      name: "MacBook Pro",
+      isSelf: true,
+      status: "online",
+      online: true,
+      serviceOnline: true,
+      lastSeenAtMs: null,
+      latencyMs: 4,
+      statusMessage: "",
+      canCreate: true,
+      canRemove: false,
+      freshness: "fresh",
+      spaces: [
+        {
+          environmentId: "local",
+          spaceId: "sp-sigo",
+          displayName: "sigo",
+          nested: false,
+          parentSpaceId: null,
+          branch: "main",
+          isDefaultBranch: true,
+          behind: null,
+          linked: false,
+          highestAgentState: "Needs you",
+          tabCount: 2,
+          active: true,
+          folder: "~/repos/sigo",
+          checkoutPath: "~/repos/sigo",
+        },
+      ],
+      remoteMachines: [],
+    },
+  ],
+});
+const sidebarInbox = signal<SidebarInboxSliceVm>({
+  connected: true,
+  inboxCollapsed: false,
+  needsYouCount: 1,
+  hasFallback: false,
+  fallback: [],
+  groups: [],
+  entries: [],
+  approvals: [],
+  handoff: null,
+});
+const shortcutsSnap = await SigoShortcuts.snapshot();
 
 mount(() => (
-  <Window id="palette-fixture" title="Palette Fixture">
+  <Window
+    id={FIXTURE_WINDOW_ID}
+    title="DeskPalette Fixture"
+    defaultSize={{ width: 1440, height: 900 }}
+  >
     {() => (
-      <View class="flex-1">
-        <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
-        <CommandPaletteOverlay shortcuts={shortcuts} layout={layout} />
-      </View>
+      <DesktopShell
+        snapshot={shellSnap}
+        windowChrome={windowChrome}
+        sidebarSpaces={sidebarSpaces}
+        sidebarInbox={sidebarInbox}
+        tabBar={tabBar}
+        layout={layoutSnap}
+        shortcuts={shortcutsSnap}
+        slots={{
+          overlays: {
+            commandPalette: () => (
+              <CommandPaletteOverlay
+                shortcuts={shortcutsSnap}
+                layout={layoutSnap}
+                fixtureOpen
+                fixtureQuery={scene.query}
+                fixtureProjection={scene.projection}
+                fixtureActionsOpen={scene.actionsOpen}
+                fixtureActions={scene.actions}
+                fixtureActiveId={scene.activeId}
+                fixtureQuickSwitchPhase={scene.quickSwitchPhase}
+              />
+            ),
+          },
+        }}
+      />
     )}
   </Window>
 ));

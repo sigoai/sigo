@@ -4,6 +4,7 @@ import {
   type ComputerSnapshot,
   type ComputersSnapshot,
   type LayoutShellSnapshot,
+  type PaletteIndexSliceVm,
   type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
@@ -61,6 +62,7 @@ export interface DesktopShellProps {
   readonly sidebarBots?: Accessor<SidebarBotsSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly tabBar?: Accessor<TabBarSliceVm>;
+  readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
@@ -392,7 +394,9 @@ export function DesktopShell(props: DesktopShellProps) {
         ) : props.shortcuts ? (
           <CommandPaletteOverlay
             shortcuts={props.shortcuts}
+            signedIn={() => props.account?.().phase === "signedIn"}
             {...(props.layout ? { layout: props.layout } : {})}
+            {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
           />
         ) : null}
 

@@ -1900,6 +1900,12 @@ impl SigoProjection {
         }
         sig
     }
+
+    /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
+    pub fn query_palette(request_json: String) -> Result<String, ShellError> {
+        let active = root()?;
+        active.projection.query_palette_json(&request_json)
+    }
 }
 
 #[cfg(test)]
