@@ -495,8 +495,19 @@
       "target": {
         "component": "apps/desktop/src/workbench/tabs/TabBar.tsx#TabBar"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-shortcuts.spec.ts#DP-107, DP-108, DP-109, DP-110, DP-111: immediate rebind, held-key single New Space, unified creation shortcuts, shared sidebar action, and stale menu target rejection",
-      "status": "partial"
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "tabCreateOpen": "true",
+            "platform": "desktop"
+          },
+          "what": "Desktop TabBar Create menu renders as a native macOS NSMenu panel via Menu.popup rather than an in-window TSX popover",
+          "reason": "Decision 0156 mandates native NSMenu for Desktop action menus so they float above sigo.pane and sigo.webview without resizing terminals; menu model and disabled Not installed agent states are verified via SigoMenuProbe.",
+          "ticket": "SIGO-1107"
+        }
+      ]
     },
     {
       "board": "PaneCard",

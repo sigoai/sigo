@@ -1,8 +1,18 @@
 /**
- * Active Space TabBar projection slice types (`SigoProjection.tabBar()`).
+ * Active Space TabBar projection slice types (`SigoProjection.tabBar()`) and
+ * coding-agent availability probe (`SigoLayout.agentAvailability()`).
  *
  * Ownership: `SIGO-1107` (capsule TabBar, native Create menu, and top-bar indicators).
  */
+export type AgentPresetAvailability = "available" | "missing" | "unspecified";
+
+export interface AgentAvailabilityVm {
+  readonly claude: AgentPresetAvailability | string;
+  readonly codex: AgentPresetAvailability | string;
+  readonly opencode: AgentPresetAvailability | string;
+  readonly antigravity: AgentPresetAvailability | string;
+}
+
 export interface TabItemSliceVm {
   readonly id: string;
   readonly title: string;
