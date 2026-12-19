@@ -562,7 +562,9 @@ describe("TaskListView", () => {
     const move = screen.getByRole("button", { name: "Move Improve error to another label column" });
     move.focus();
     await user.keyboard("{Enter}");
-    const swap = screen.getByRole("menuitem", { name: "Swap Bug for Copy" });
+    screen.getByRole("menuitem", { name: "Move to…" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const swap = await screen.findByRole("menuitem", { name: "Copy" });
     swap.focus();
     await user.keyboard("{Enter}");
     expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["copy"]);
