@@ -1,4 +1,11 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type WebSocket,
+} from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
@@ -567,17 +574,36 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
       await leenContext.setOffline(false);
 
       // 5. Long-offline edit + >250 KB server compaction (gen-1 -> gen-2) -> reconnect replays without loss!
-      await treeRow(leenPage, compactionDocId)
-        .getByRole("button", { name: "Compaction Spec", exact: true })
-        .click();
-      await expect(bodyBox).toContainText("Alpha block", { timeout: 15_000 });
-      await expect(bodyBox).toContainText("Bravo block");
+      const compactionSockets: WebSocket[] = [];
+      const compactionRoomEncoded = encodeURIComponent(formatDocumentBodyRoomId(compactionDocId));
+      const onCompactionSocket = (ws: WebSocket) => {
+        const url = ws.url();
+        if (url.includes(compactionRoomEncoded) || url.includes(compactionDocId)) {
+          compactionSockets.push(ws);
+        }
+      };
+      leenPage.on("websocket", onCompactionSocket);
+      try {
+        await treeRow(leenPage, compactionDocId)
+          .getByRole("button", { name: "Compaction Spec", exact: true })
+          .click();
+        await expect(bodyBox).toContainText("Alpha block", { timeout: 15_000 });
+        await expect(bodyBox).toContainText("Bravo block");
+        await expect.poll(() => compactionSockets.length, { timeout: 10_000 }).toBeGreaterThan(0);
 
-      // Navigate away to `Steady Reference` so Compaction Spec's gen-1 socket closes cleanly, then go offline.
-      await treeRow(leenPage, steadyDocId)
-        .getByRole("button", { name: "Steady Reference", exact: true })
-        .click();
-      await expect(bodyBox).toContainText("Steady unchanged body.", { timeout: 10_000 });
+        // Navigate away to `Steady Reference` and wait for Compaction Spec's gen-1 socket close
+        // handshake to finish BEFORE going offline; cutting the network earlier leaves a half-open
+        // socket on the Durable Object that prevents empty-room compaction.
+        await treeRow(leenPage, steadyDocId)
+          .getByRole("button", { name: "Steady Reference", exact: true })
+          .click();
+        await expect(bodyBox).toContainText("Steady unchanged body.", { timeout: 10_000 });
+        await expect
+          .poll(() => compactionSockets.every((ws) => ws.isClosed()), { timeout: 10_000 })
+          .toBe(true);
+      } finally {
+        leenPage.off("websocket", onCompactionSocket);
+      }
 
       await leenContext.setOffline(true);
       // Open `Compaction Spec` offline (gen-1 from IndexedDB) and edit ONLY `Alpha block`.
