@@ -1,0 +1,311 @@
+import type { FilePeekSliceVm, FilesRailSliceVm } from "sigo-native";
+
+import { EMPTY_FILE_PEEK_SLICE, EMPTY_FILES_RAIL_SLICE } from "./file-helpers.ts";
+
+export const SAMPLE_TSX_CONTENT = [
+  "import { useState } from 'react';",
+  "import { PaneFrame } from '../../ui/pane-frame';",
+  "import { resolvePaneDrop } from './pane-drop';",
+  "",
+  "// Grid tracks follow the layout tree; a pane never resizes on focus.",
+  "const GAP = 6;",
+  "",
+  "export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {",
+  "  const [dragging, setDragging] = useState<PaneNode | null>(null);",
+  "  return (",
+  '    <div className="workbench-grid" style={tracks.style}>',
+  "      {layout.panes.map((pane) => (",
+  "        <PaneFrame key={pane.id} pane={pane} focused={pane.id === focusId} />",
+  "      ))}",
+  "    </div>",
+  "  );",
+  "}",
+].join("\n");
+
+export const SAMPLE_UNIFIED_PATCH = [
+  "--- a/apps/web/src/features/workbench/workbench-layout.tsx",
+  "+++ b/apps/web/src/features/workbench/workbench-layout.tsx",
+  "@@ -5,6 +5,7 @@",
+  "-// Grid tracks follow the layout tree.",
+  "+// Grid tracks follow the layout tree; a pane never resizes on focus.",
+  " const GAP = 6;",
+  " ",
+  " export function WorkspaceLayout({ layout, focusId }: WorkspaceLayoutProps) {",
+  "+  const [dragging, setDragging] = useState<PaneNode | null>(null);",
+  "   return (",
+].join("\n");
+
+export const SAMPLE_MARKDOWN_CONTENT = [
+  "# Glossary",
+  "Canonical product and architecture vocabulary. Use these terms in code, documentation and user-facing copy.",
+  "",
+  "## Environment",
+  "A place where terminals run. Use Environment in architecture, domain and API concepts. The user-facing name is Computer.",
+  "- My computers",
+  "- This computer",
+  "- Computer offline",
+  "",
+  "## Agent states",
+  "Needs you, In progress, Done, Idle and Error. A device that watches without typing is Observing.",
+].join("\n");
+
+export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
+  const base: FilesRailSliceVm = {
+    ...EMPTY_FILES_RAIL_SLICE,
+    open: true,
+    activeTab: state === "changed" ? "changes" : "files",
+    environmentId: "env-local",
+    spaceId: "space-1",
+    rootHandle: "root-1",
+    rootName: "sigo",
+    rootDetail: "feat/sigo-13",
+    rootPath: "/Users/dev/sigo",
+    isGitRepo: true,
+    isLocal: true,
+    loading: state === "loading",
+    offline: state === "offline",
+    offlineDetail:
+      state === "offline"
+        ? "Showing files from 4 min ago. Files open again when the computer is back."
+        : "",
+    filterOpen: state === "filter",
+    filterQuery: state === "filter" ? "pane" : "",
+    selectedPath:
+      state === "drag" || state === "menu"
+        ? "apps/web/src/ui/pane-frame.tsx"
+        : state === "offline"
+          ? null
+          : "apps/web/src/features/workbench/workbench-layout.tsx",
+    entries:
+      state === "loading"
+        ? []
+        : state === "filter"
+          ? [
+              {
+                path: "apps/web/src/ui/pane-frame.tsx",
+                name: "pane-frame.tsx",
+                isDirectory: false,
+                expanded: false,
+                loading: false,
+                depth: 0,
+                gitStatus: "M",
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: 0,
+                matchEnd: 4,
+              },
+              {
+                path: "apps/web/src/features/workbench/pane-drop.ts",
+                name: "pane-drop.ts",
+                isDirectory: false,
+                expanded: false,
+                loading: false,
+                depth: 0,
+                gitStatus: "A",
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: 0,
+                matchEnd: 4,
+              },
+            ]
+          : [
+              {
+                path: ".agents",
+                name: ".agents",
+                isDirectory: true,
+                expanded: false,
+                loading: false,
+                depth: 0,
+                gitStatus: null,
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: null,
+                matchEnd: null,
+              },
+              {
+                path: "apps",
+                name: "apps",
+                isDirectory: true,
+                expanded: true,
+                loading: false,
+                depth: 0,
+                gitStatus: null,
+                containsChanges: true,
+                ignored: false,
+                liveAgent: null,
+                matchStart: null,
+                matchEnd: null,
+              },
+              {
+                path: "apps/desktop",
+                name: "desktop",
+                isDirectory: true,
+                expanded: false,
+                loading: false,
+                depth: 1,
+                gitStatus: null,
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: null,
+                matchEnd: null,
+              },
+              {
+                path: "apps/web/src/features/workbench/workbench-layout.tsx",
+                name: "workbench-layout.tsx",
+                isDirectory: false,
+                expanded: false,
+                loading: false,
+                depth: 2,
+                gitStatus: "M",
+                containsChanges: false,
+                ignored: false,
+                liveAgent: "claude",
+                matchStart: null,
+                matchEnd: null,
+              },
+              {
+                path: "apps/web/src/ui/pane-frame.tsx",
+                name: "pane-frame.tsx",
+                isDirectory: false,
+                expanded: false,
+                loading: false,
+                depth: 2,
+                gitStatus: "M",
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: null,
+                matchEnd: null,
+              },
+              {
+                path: "AGENTS.md",
+                name: "AGENTS.md",
+                isDirectory: false,
+                expanded: false,
+                loading: false,
+                depth: 0,
+                gitStatus: null,
+                containsChanges: false,
+                ignored: false,
+                liveAgent: null,
+                matchStart: null,
+                matchEnd: null,
+              },
+            ],
+    changes: [
+      {
+        path: "apps/web/src/features/workbench/workbench-layout.tsx",
+        name: "workbench-layout.tsx",
+        dir: "apps/web/src/features/workbench",
+        status: "M",
+        untracked: false,
+        added: 18,
+        removed: 4,
+        binary: false,
+        liveAgent: "claude",
+      },
+      {
+        path: "apps/web/src/features/workbench/pane-drop.ts",
+        name: "pane-drop.ts",
+        dir: "apps/web/src/features/workbench",
+        status: "A",
+        untracked: true,
+        added: 22,
+        removed: 0,
+        binary: false,
+        liveAgent: null,
+      },
+      {
+        path: "apps/web/src/ui/pane-frame.tsx",
+        name: "pane-frame.tsx",
+        dir: "apps/web/src/ui",
+        status: "M",
+        untracked: false,
+        added: 6,
+        removed: 8,
+        binary: false,
+        liveAgent: null,
+      },
+    ],
+    changesFileCount: 5,
+    changesAdded: 46,
+    changesRemoved: 12,
+  };
+  return base;
+}
+
+export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
+  const base: FilePeekSliceVm = {
+    ...EMPTY_FILE_PEEK_SLICE,
+    open: state !== "pane",
+    source: state === "fromTerminal" ? "terminal" : state === "pane" ? "pane" : "rail",
+    environmentId: "env-local",
+    rootHandle: "root-1",
+    path: "apps/web/src/features/workbench/workbench-layout.tsx",
+    resolvedPath: "/Users/dev/sigo/apps/web/src/features/workbench/workbench-layout.tsx",
+    name: "workbench-layout.tsx",
+    dir: "apps/web/src/features/workbench",
+    viewMode: state === "diff" ? "diff" : state === "markdown" ? "preview" : "file",
+    hasDiff: state === "diff" || state === "file" || state === "pane" || state === "selection",
+    isMarkdown: state === "markdown",
+    kind:
+      state === "loading"
+        ? "loading"
+        : state === "gone"
+          ? "gone"
+          : state === "image"
+            ? "image"
+            : state === "binary"
+              ? "binary"
+              : "text",
+    content: state === "markdown" ? SAMPLE_MARKDOWN_CONTENT : SAMPLE_TSX_CONTENT,
+    diffPatch: SAMPLE_UNIFIED_PATCH,
+    added: 18,
+    removed: 4,
+    lineCount: state === "oversized" ? 2000 : 39,
+    totalLineCount: state === "oversized" ? 48210 : 39,
+    truncated: state === "oversized",
+    sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
+    isLocal: true,
+    canOpenExternally: true,
+    canPinAsPane: state !== "pane",
+    liveAgent: state === "file" ? "claude" : null,
+    originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,
+    highlightLine: state === "fromTerminal" ? 14 : null,
+  };
+
+  if (state === "markdown") {
+    return {
+      ...base,
+      name: "GLOSSARY.md",
+      path: "GLOSSARY.md",
+      dir: "",
+      lineCount: 96,
+      totalLineCount: 96,
+    };
+  }
+  if (state === "binary") {
+    return {
+      ...base,
+      name: "core-history.sqlite",
+      path: "core-history.sqlite",
+      dir: ".sigo",
+      hasDiff: false,
+    };
+  }
+  if (state === "image") {
+    return {
+      ...base,
+      name: "default.dark.png",
+      path: "docs/design/export/MainCards/default.dark.png",
+      dir: "docs/design/export/MainCards",
+      resolvedPath: "",
+      hasDiff: false,
+    };
+  }
+  return base;
+}

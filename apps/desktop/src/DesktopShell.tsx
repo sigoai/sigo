@@ -1,8 +1,10 @@
-import { type Accessor, computed, effect, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, keymap, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
   type ComputersSnapshot,
+  type FilePeekSliceVm,
+  type FilesRailSliceVm,
   type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
   type ScratchSnapshot,
@@ -11,6 +13,7 @@ import {
   type SidebarBotsSliceVm,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
+  SigoFiles,
   SigoLayout,
   SigoShortcuts,
   type TabBarSliceVm,
@@ -19,19 +22,17 @@ import {
   type WindowChromeSliceVm,
 } from "sigo-native";
 
-import { SensitiveActionDialog } from "./account/index.ts";
 import {
+  DeskOverlayRoot,
   resolveMainStageSlots,
+  resolveRightRailSlot,
   resolveSidebarSlots,
   resolveTitleBarSlots,
 } from "./desktop-shell-slots.tsx";
-import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
-  AddPhoneDialog,
   type DesktopSettingsPageSlots,
   type DesktopSettingsSection,
   normalizeDesktopSettingsSection,
-  SettingsDialog,
 } from "./settings/index.ts";
 import {
   type CoreLostPhase,
@@ -46,9 +47,6 @@ import {
   type MainStageMode,
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
-import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
-import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -58,6 +56,8 @@ export interface DesktopShellProps {
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly tabBar?: Accessor<TabBarSliceVm>;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm>;
+  readonly filesRail?: Accessor<FilesRailSliceVm>;
+  readonly filePeek?: Accessor<FilePeekSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
@@ -212,9 +212,31 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
-  const handleToggleRightRail = () => {
-    rightRailOpen.set(!rightRailOpen());
+  const setRightRailOpenState = (next: boolean) => {
+    rightRailOpen.set(next);
+    if (props.filesRail) {
+      const envId = props.windowChrome?.().activeEnvironmentId || "local";
+      const spaceId =
+        props.windowChrome?.().activeSpaceId ||
+        props.tabBar?.().spaceId ||
+        props.layout?.().activeSpaceId ||
+        "";
+      try {
+        SigoFiles.setRailOpen(next, envId, spaceId);
+      } catch {
+        // Non-fatal in standalone fixtures.
+      }
+    }
   };
+
+  const handleToggleRightRail = () => {
+    setRightRailOpenState(!rightRailOpen());
+  };
+
+  const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
+    overFocused: true,
+  });
+  cleanup(unbindFilesShortcut);
 
   const handleOpenSettingsSection = (section?: DesktopSettingsSection) => {
     if (section) {
@@ -321,6 +343,13 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: handleOpenSettings,
   });
 
+  const resolvedRightRailSlot = resolveRightRailSlot({
+    customSlot: props.slots?.rightRail,
+    filesRail: props.filesRail,
+    width: rightRailWidth,
+    onWidthChange: (nextWidth) => rightRailWidth.set(nextWidth),
+  });
+
   return (
     <View
       testID="desktop-shell-root"
@@ -345,91 +374,40 @@ export function DesktopShell(props: DesktopShellProps) {
           mode={rightRailMode}
           inlineWidth={() => narrowLayout().rightRailInlineWidth}
           overlayWidth={() => narrowLayout().rightRailOverlayWidth}
-          onClose={() => rightRailOpen.set(false)}
-          {...(props.slots?.rightRail ? { slot: props.slots.rightRail } : {})}
+          onClose={() => setRightRailOpenState(false)}
+          {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
         />
       </View>
 
-      <View
-        testID="desk-overlay-root"
-        class="absolute inset-0 z-40"
-        style={{ pointerEvents: "box-none" }}
-      >
-        <DeskWorkbenchOverlays
-          snapshot={props.snapshot}
-          sidebarCollapsed={() => sidebarMode() !== "inline"}
-          coreLost={dimWorkbench}
-          resolvedTheme={resolvedTheme}
-          newTerminalOpen={newTerminalOpen}
-          onNewTerminalOpenChange={(next) => newTerminalOpen.set(next)}
-          {...(props.layout ? { layout: props.layout } : {})}
-          {...(props.scratch ? { scratch: props.scratch } : {})}
-          {...(props.webSurface ? { webSurface: props.webSurface } : {})}
-          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
-          {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
-          {...(props.slots?.overlays ? { slots: props.slots.overlays } : {})}
-        />
-
-        {props.slots?.overlays?.commandPalette ? (
-          props.slots.overlays.commandPalette()
-        ) : props.shortcuts ? (
-          <CommandPaletteOverlay
-            shortcuts={props.shortcuts}
-            signedIn={() => props.account?.().phase === "signedIn"}
-            {...(props.layout ? { layout: props.layout } : {})}
-            {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
-          />
-        ) : null}
-
-        {props.slots?.overlays?.settingsDialog ? (
-          props.slots.overlays.settingsDialog({
-            open: settingsOpen,
-            onOpenChange: (next) => settingsOpen.set(next),
-          })
-        ) : (
-          <SettingsDialog
-            open={settingsOpen}
-            onOpenChange={(next) => settingsOpen.set(next)}
-            initialSection={settingsSection}
-            restorePaneId={settingsRestorePaneId}
-            theme={resolvedTheme}
-            snapshot={props.snapshot}
-            {...(props.layout ? { layout: props.layout } : {})}
-            {...(props.account ? { account: props.account } : {})}
-            {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
-            {...(props.computers ? { computers: props.computers } : {})}
-            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-            {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
-            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
-            {...(props.settingsPageSlots ? { pageSlots: props.settingsPageSlots } : {})}
-          />
-        )}
-
-        <AddPhoneDialog
-          open={addPhoneOpen}
-          onOpenChange={(next) => addPhoneOpen.set(next)}
-          {...(props.account ? { account: props.account } : {})}
-        />
-
-        {props.account ? (
-          <SensitiveActionDialog account={props.account} theme={resolvedTheme} />
-        ) : null}
-
-        {props.updaterSnapshot ? (
-          <UpdatePrompts
-            snapshot={props.updaterSnapshot}
-            theme={resolvedTheme}
-            showSettings={() => false}
-          />
-        ) : null}
-
-        {props.shortcuts ? (
-          <DesktopShortcutsBootstrap
-            shortcuts={props.shortcuts}
-            {...(props.layout ? { layout: props.layout } : {})}
-          />
-        ) : null}
-      </View>
+      <DeskOverlayRoot
+        overlays={props.slots?.overlays}
+        snapshot={props.snapshot}
+        layout={props.layout}
+        scratch={props.scratch}
+        webSurface={props.webSurface}
+        sidebarSpaces={props.sidebarSpaces}
+        sidebarInbox={props.sidebarInbox}
+        paletteIndex={props.paletteIndex}
+        filePeek={props.filePeek}
+        shortcuts={props.shortcuts}
+        account={props.account}
+        computerSnapshot={props.computerSnapshot}
+        computers={props.computers}
+        updaterSnapshot={props.updaterSnapshot}
+        sidebarCollapsed={() => sidebarMode() !== "inline"}
+        coreLost={dimWorkbench}
+        newTerminalOpen={newTerminalOpen}
+        onNewTerminalOpenChange={(next) => newTerminalOpen.set(next)}
+        settingsOpen={settingsOpen}
+        onSettingsOpenChange={(next) => settingsOpen.set(next)}
+        settingsSection={settingsSection}
+        settingsRestorePaneId={settingsRestorePaneId}
+        addPhoneOpen={addPhoneOpen}
+        onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
+        resolvedTheme={resolvedTheme}
+        windowWidth={windowWidth}
+        settingsPageSlots={props.settingsPageSlots}
+      />
     </View>
   );
 }

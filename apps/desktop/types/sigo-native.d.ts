@@ -1,3 +1,4 @@
+import type { SigoFilesModule } from "./sigo-native/files.d.ts";
 import type {
   SigoAccountModule,
   SigoComputerModule,
@@ -33,4 +34,5 @@ export const SigoMenuProbe: SigoMenuProbeModule;
 export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoProjection: SigoProjectionModule;
+export const SigoFiles: SigoFilesModule;
 export const SigoWebSurface: SigoWebSurfaceModule;

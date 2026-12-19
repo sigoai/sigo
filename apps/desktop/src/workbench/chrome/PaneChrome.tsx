@@ -6,6 +6,7 @@ import {
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoChat,
+  SigoFiles,
   SigoInbox,
   SigoLayout,
   SigoProjection,
@@ -13,6 +14,7 @@ import {
 } from "sigo-native";
 
 import { ChatPane, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import { FilePaneContent } from "../../files/index.ts";
 import { TerminalSearchBar, ViewportScrollPill } from "../../terminal/index.ts";
 import { confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
@@ -178,8 +180,10 @@ export function PaneChrome(props: PaneChromeProps) {
 
   const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
   const paneVisible = computed(() => !hiddenByStage() && slice().visible);
-  const showTerminal = computed(() => paneVisible() && viewMode() === "terminal");
-  const showChat = computed(() => paneVisible() && viewMode() === "chat");
+  const filePath = computed(() => slice().filePath ?? "");
+  const isFilePane = computed(() => filePath().length > 0);
+  const showTerminal = computed(() => paneVisible() && !isFilePane() && viewMode() === "terminal");
+  const showChat = computed(() => paneVisible() && !isFilePane() && viewMode() === "chat");
 
   const focused = computed(() => slice().focused);
   const solo = computed(() => slice().solo);
@@ -195,7 +199,12 @@ export function PaneChrome(props: PaneChromeProps) {
   const agentKey = computed<string | null>(() => slice().programKey ?? slice().programName ?? null);
   const title = computed(() => {
     const current = slice();
-    return current.title.length > 0 ? current.title : current.terminalId || props.paneId;
+    if (current.title.length > 0) return current.title;
+    if (current.filePath && current.filePath.length > 0) {
+      const segments = current.filePath.split("/");
+      return segments[segments.length - 1] || current.filePath;
+    }
+    return current.terminalId || props.paneId;
   });
   const subtitle = computed(() => formatPaneSubtitle(slice()));
 
@@ -394,47 +403,62 @@ export function PaneChrome(props: PaneChromeProps) {
       <PaneOtherInputBar paneId={props.paneId} otherHolder={otherHolder} observing={observing} />
 
       <View class="relative flex-1">
-        <View
-          testID={`terminal-surface-slot-${props.paneId}`}
-          class="flex-1"
-          style={{
-            visibility: showTerminal() ? "visible" : "hidden",
-            pointerEvents: showTerminal() ? "auto" : "none",
-          }}
-        >
-          <PaneSurface
-            ref={(node: PaneSurfaceHandle) => {
-              surfaceRef.set(node);
-              if (focused() && showTerminal()) {
-                node.command("focus", {});
-              }
-            }}
-            testID={`pane-surface-${props.paneId}`}
-            paneId={props.paneId}
-            visible={showTerminal()}
-            focused={focused() && showTerminal()}
-            class="flex-1"
-          />
-          <TerminalSearchBar pane={livePane} onFocusTerminal={focusTerminalSurface} />
-          <ViewportScrollPill pane={livePane} />
-        </View>
-        <View
-          testID={`chat-surface-slot-${props.paneId}`}
-          class="absolute inset-0 flex-1"
-          style={{
-            visibility: showChat() ? "visible" : "hidden",
-            pointerEvents: showChat() ? "auto" : "none",
-          }}
-        >
-          <ChatPane
-            paneId={props.paneId}
-            terminalId={terminalId}
-            active={showChat}
-            theme={theme}
-            fontSizePx={fontSizePx}
-            onSwitchToTerminal={() => setViewMode("terminal")}
-          />
-        </View>
+        {() =>
+          isFilePane() ? (
+            <FilePaneContent paneId={props.paneId} filePath={filePath} />
+          ) : (
+            <>
+              <View
+                testID={`terminal-surface-slot-${props.paneId}`}
+                class="flex-1"
+                style={{
+                  visibility: showTerminal() ? "visible" : "hidden",
+                  pointerEvents: showTerminal() ? "auto" : "none",
+                }}
+              >
+                <PaneSurface
+                  ref={(node: PaneSurfaceHandle) => {
+                    surfaceRef.set(node);
+                    if (focused() && showTerminal()) {
+                      node.command("focus", {});
+                    }
+                  }}
+                  testID={`pane-surface-${props.paneId}`}
+                  paneId={props.paneId}
+                  visible={showTerminal()}
+                  focused={focused() && showTerminal()}
+                  class="flex-1"
+                />
+                <TerminalSearchBar pane={livePane} onFocusTerminal={focusTerminalSurface} />
+                <ViewportScrollPill pane={livePane} />
+              </View>
+              <View
+                testID={`chat-surface-slot-${props.paneId}`}
+                class="absolute inset-0 flex-1"
+                style={{
+                  visibility: showChat() ? "visible" : "hidden",
+                  pointerEvents: showChat() ? "auto" : "none",
+                }}
+              >
+                <ChatPane
+                  paneId={props.paneId}
+                  terminalId={terminalId}
+                  active={showChat}
+                  theme={theme}
+                  fontSizePx={fontSizePx}
+                  onSwitchToTerminal={() => setViewMode("terminal")}
+                  onOpenFile={(path, diffPatch) => {
+                    try {
+                      SigoFiles.openFileFromChat(path, diffPatch ?? null);
+                    } catch {
+                      // Non-fatal in standalone fixtures.
+                    }
+                  }}
+                />
+              </View>
+            </>
+          )
+        }
       </View>
 
       <PaneBottomBar

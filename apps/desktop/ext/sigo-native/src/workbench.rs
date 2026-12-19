@@ -146,6 +146,8 @@ pub struct ConnectedCoreHandle {
     pub state_dir: PathBuf,
 }
 
+type FilePeekListener = Arc<dyn Fn(&crate::terminal_interactions::FilePeekState) + Send + Sync>;
+
 struct WorkbenchInner {
     store: ShellStore,
     state_dir: RwLock<PathBuf>,
@@ -158,6 +160,7 @@ struct WorkbenchInner {
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
+    file_peek_listener: RwLock<Option<FilePeekListener>>,
 }
 
 /// Process-wide workbench controller coordinating local environment access and mounted panes.
@@ -186,6 +189,7 @@ impl WorkbenchManager {
                 connected_core_tx,
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
+                file_peek_listener: RwLock::new(None),
             }),
         };
         let settings = wb.inner.interactions.settings();
@@ -221,6 +225,26 @@ impl WorkbenchManager {
         Ok(outcome)
     }
 
+    /// Registers a listener invoked whenever terminal link activation opens or closes FilePeek.
+    pub fn set_file_peek_listener(&self, listener: FilePeekListener) {
+        if let Ok(mut guard) = self.inner.file_peek_listener.write() {
+            *guard = Some(listener);
+        }
+    }
+
+    fn notify_file_peek_listener(&self) {
+        let listener = self
+            .inner
+            .file_peek_listener
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(cb) = listener {
+            let state = self.inner.interactions.file_peek();
+            cb(&state);
+        }
+    }
+
     /// Activates a detected link on `pane` (opens validated `http`/`https` URL or File Peek).
     pub fn activate_pane_link(
         &self,
@@ -231,6 +255,9 @@ impl WorkbenchManager {
             .inner
             .interactions
             .activate_link(pane, target, &self.inner.store)?;
+        if outcome.kind == "filePeek" {
+            self.notify_file_peek_listener();
+        }
         let _ = self.sync_store_snapshot();
         Ok(outcome)
     }
@@ -775,6 +802,7 @@ impl WorkbenchManager {
             }
             ShellIntent::CloseFilePeek => {
                 self.inner.interactions.close_file_peek();
+                self.notify_file_peek_listener();
                 self.sync_store_snapshot()
             }
             ShellIntent::OpenFilePeekExternally => {

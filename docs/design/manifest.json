@@ -7897,8 +7897,11 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -7907,8 +7910,11 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -7917,8 +7923,11 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -7927,8 +7936,11 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskFiles",
@@ -7937,8 +7949,22 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "files": "menu",
+            "titlebar": "mac"
+          },
+          "what": "File row context menu opens as native macOS NSMenu via popupMenu rather than an inline DOM menu card.",
+          "reason": "Decision 0156 mandates native macOS NSMenu for desktop row context menus.",
+          "ticket": "SIGO-1112"
+        }
+      ]
     },
     {
       "board": "DeskFiles",
@@ -7956,8 +7982,11 @@
         "peek": "file|markdown|loading|gone|image|binary|oversized"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeek",
@@ -7966,17 +7995,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/code/file-diff-view.tsx#FileDiffView"
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
-          "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
-          "ticket": "SIGO-428"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeek",
@@ -7984,8 +8006,11 @@
         "peek": "selection"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeek",
@@ -7993,8 +8018,11 @@
         "peek": "pane"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilePaneContent.tsx#FilePaneContent"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeek",
@@ -8002,8 +8030,11 @@
         "peek": "fromTerminal"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeekWide",
@@ -8012,17 +8043,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/code/file-diff-view.tsx#FileDiffView"
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Peek header displays +N −M diff line counts beside the File|Diff toggle and diff lines carry Shiki --syntax-* highlighting",
-          "reason": "SIGO-428 acceptance criteria explicitly require +N −M counts in the Peek header (reusing FilePeek pane header typography/tokens) and syntax highlighting on diff lines (ADR-0039).",
-          "ticket": "SIGO-428"
-        }
-      ]
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "FilePeekWide",
@@ -8030,8 +8054,11 @@
         "peek": "selection"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",
