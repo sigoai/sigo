@@ -17,6 +17,7 @@ pub const BOT_PAUSED: &str = "bot_paused";
 pub const BOT_STOP_PENDING: &str = "bot_stop_pending";
 pub const CALLER_IDENTITY_UNAVAILABLE: &str = "caller_identity_unavailable";
 pub const CANCELLED: &str = "cancelled";
+pub const CARRIER_SERVICE_DENIED: &str = "carrier_service_denied";
 pub const CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";
 pub const CLOUD_WAKE_FAILED: &str = "cloud_wake_failed";
 pub const COMMAND_INSTALL_FAILED: &str = "command_install_failed";
@@ -163,6 +164,7 @@ pub const ALL: &[&str] = &[
     BOT_STOP_PENDING,
     CALLER_IDENTITY_UNAVAILABLE,
     CANCELLED,
+    CARRIER_SERVICE_DENIED,
     CHECKOUT_SKILL_READ_ONLY,
     CLOUD_WAKE_FAILED,
     COMMAND_INSTALL_FAILED,

@@ -161,6 +161,91 @@
         "route": "/?workspaces=ws-1",
         "mountedTabs": 2
       }
+    },
+    {
+      "name": "carrier_open_stream",
+      "wireHex": "62180801120b656e762d6c6f63616c2d312a070a1d2f7369676f",
+      "wireBase64": "YhgIARILZW52LWxvY2FsLTEqBwodL3NpZ28=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierOpenStream",
+        "streamId": 1,
+        "environmentId": "env-local-1",
+        "priority": 0,
+        "compressible": false,
+        "openHeaderHex": "0a1d2f7369676f"
+      }
+    },
+    {
+      "name": "carrier_stream_frame",
+      "wireHex": "6a0c08011206080112026f6b1801",
+      "wireBase64": "agwIARIGCAESAm9rGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamFrame",
+        "streamId": 1,
+        "dataHex": "080112026f6b",
+        "endStream": true
+      }
+    },
+    {
+      "name": "carrier_close_stream",
+      "wireHex": "72020801",
+      "wireBase64": "cgIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierCloseStream",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_reset_stream",
+      "wireHex": "7a0b0801120761626f72746564",
+      "wireBase64": "egsIARIHYWJvcnRlZA==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierResetStream",
+        "streamId": 1,
+        "reason": "aborted"
+      }
+    },
+    {
+      "name": "owner_access_list_devices",
+      "wireHex": "0a087265712d6f612d3182010f0a0b656e762d6c6f63616c2d311200",
+      "wireBase64": "CghyZXEtb2EtMYIBDwoLZW52LWxvY2FsLTESAA==",
+      "expected": {
+        "requestId": "req-oa-1",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "listOwnerDevices"
+      }
+    },
+    {
+      "name": "owner_access_approve_device",
+      "wireHex": "0a087265712d6f612d3282012f0a0b656e762d6c6f63616c2d311a200a0a6465762d697061642d311209414243442d45464748180120d8dfd9e4a834",
+      "wireBase64": "CghyZXEtb2EtMoIBLwoLZW52LWxvY2FsLTEaIAoKZGV2LWlwYWQtMRIJQUJDRC1FRkdIGAEg2N/Z5Kg0",
+      "expected": {
+        "requestId": "req-oa-2",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "approveOwnerDevice",
+        "deviceId": "dev-ipad-1",
+        "expectedCode": "ABCD-EFGH",
+        "hasExpectedApproval": true,
+        "expectedExpiresAtMs": 1797654999000
+      }
+    },
+    {
+      "name": "owner_access_set_policy",
+      "wireHex": "0a087265712d6f612d338201180a0b656e762d6c6f63616c2d3142090a07617070726f7665",
+      "wireBase64": "CghyZXEtb2EtM4IBGAoLZW52LWxvY2FsLTFCCQoHYXBwcm92ZQ==",
+      "expected": {
+        "requestId": "req-oa-3",
+        "payloadCase": "ownerAccessAction",
+        "environmentId": "env-local-1",
+        "actionCase": "setOwnerPolicy",
+        "policy": "approve"
+      }
     }
   ],
   "nativeToWeb": [
@@ -298,6 +383,74 @@
         "payloadCase": "focusWebSurface",
         "tabId": "web-tab-1",
         "restoreCaret": true
+      }
+    },
+    {
+      "name": "carrier_stream_opened",
+      "wireHex": "5a020801",
+      "wireBase64": "WgIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamOpened",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_stream_data",
+      "wireHex": "620a08011206000a03626f74",
+      "wireBase64": "YgoIARIGAAoDYm90",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamData",
+        "streamId": 1,
+        "dataHex": "000a03626f74"
+      }
+    },
+    {
+      "name": "carrier_stream_closed",
+      "wireHex": "6a020801",
+      "wireBase64": "agIIAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamClosed",
+        "streamId": 1
+      }
+    },
+    {
+      "name": "carrier_stream_reset_denied",
+      "wireHex": "7273080210071a16636172726965725f736572766963655f64656e6965642255525043207365727669636520607369676f2e7465726d696e616c732e76312e5465726d696e616c53657276696365602069732064656e696564206f6e2074686520576562207375726661636520636172726965722e",
+      "wireBase64": "cnMIAhAHGhZjYXJyaWVyX3NlcnZpY2VfZGVuaWVkIlVSUEMgc2VydmljZSBgc2lnby50ZXJtaW5hbHMudjEuVGVybWluYWxTZXJ2aWNlYCBpcyBkZW5pZWQgb24gdGhlIFdlYiBzdXJmYWNlIGNhcnJpZXIu",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "carrierStreamReset",
+        "streamId": 2,
+        "statusCode": 7,
+        "domainCode": "carrier_service_denied",
+        "message": "RPC service `sigo.terminals.v1.TerminalService` is denied on the Web surface carrier."
+      }
+    },
+    {
+      "name": "owner_access_response_payload",
+      "wireHex": "0a087265712d6f612d317a3d0a3b7b22706f6c696379223a227472757374222c22617070726f76616c73223a5b5d2c2264657669636573223a5b5d2c227265766f6b6564223a5b5d7d",
+      "wireBase64": "CghyZXEtb2EtMXo9Cjt7InBvbGljeSI6InRydXN0IiwiYXBwcm92YWxzIjpbXSwiZGV2aWNlcyI6W10sInJldm9rZWQiOltdfQ==",
+      "expected": {
+        "requestId": "req-oa-1",
+        "payloadCase": "ownerAccessAction",
+        "outcomeCase": "payloadJson",
+        "payloadText": "{\"policy\":\"trust\",\"approvals\":[],\"devices\":[],\"revoked\":[]}"
+      }
+    },
+    {
+      "name": "owner_access_response_cancelled",
+      "wireHex": "0a087265712d6f612d327a1f121d08011219416374696f6e2063616e63656c6c656420627920757365722e",
+      "wireBase64": "CghyZXEtb2EtMnofEh0IARIZQWN0aW9uIGNhbmNlbGxlZCBieSB1c2VyLg==",
+      "expected": {
+        "requestId": "req-oa-2",
+        "payloadCase": "ownerAccessAction",
+        "outcomeCase": "error",
+        "code": 1,
+        "message": "Action cancelled by user.",
+        "httpStatus": 0
       }
     }
   ]

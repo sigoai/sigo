@@ -18,8 +18,8 @@ mod sensitive;
 
 pub use crate::bridge::{decode_bridge_incoming, encode_bridge_outgoing};
 pub use crate::bridge_types::{
-    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgePreferences,
-    BridgeThemePreference,
+    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
+    BridgePreferences, BridgeSensitiveErrorCode, BridgeThemePreference,
 };
 pub use crate::client::{AccountClient, AccountClientPorts};
 pub use crate::error::{AccountError, BridgeDecodeError};

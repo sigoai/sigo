@@ -1,5 +1,9 @@
 import { decodeNativeToWeb, encodeWebToNative, type WebToNativeInit } from "./codec.ts";
-import { createDesktopBridgeEventBus, createWebSurfaceSenders } from "./events.ts";
+import {
+  createDesktopBridgeEventBus,
+  createWebSurfaceSenders,
+  dispatchOwnerAccessAction,
+} from "./events.ts";
 import {
   AccountTokenStatus,
   SensitiveActionErrorCode,
@@ -23,6 +27,7 @@ import {
   type DesktopBridgeClient,
   type DesktopBridgeClientOptions,
   type DesktopBridgeTimers,
+  type OwnerAccessActionInit,
   type SensitiveAccountActionInit,
 } from "./types.ts";
 
@@ -76,6 +81,7 @@ export function createDesktopBridgeClient(
 
   let disposed = false;
   let nextRequestSeq = 0;
+  let nextCarrierStreamId = 0;
   let refreshTimer: unknown = undefined;
   let inFlightToken: Promise<string | undefined> | undefined;
   let inFlightTokenForce = false;
@@ -290,6 +296,13 @@ export function createDesktopBridgeClient(
     return response;
   }
 
+  function sendOwnerAccessAction(
+    environmentId: string,
+    action: OwnerAccessActionInit,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    return dispatchOwnerAccessAction(request, environmentId, action);
+  }
+
   return {
     serviceOrigin: defaultServiceOrigin,
     getSnapshot() {
@@ -364,6 +377,17 @@ export function createDesktopBridgeClient(
       };
     },
     sendSensitiveAction,
+    sendOwnerAccessAction,
+    allocateCarrierStreamId() {
+      nextCarrierStreamId += 1;
+      return nextCarrierStreamId;
+    },
+    sendCarrierFrame(message) {
+      sendRaw(message);
+    },
+    onCarrierEvent(listener) {
+      return events.onCarrierEvent(listener);
+    },
     ...createWebSurfaceSenders(sendRaw, () => disposed),
     onNavigate(listener) {
       return events.onNavigate(listener);

@@ -1010,6 +1010,13 @@ impl LocalDaemonClient {
             .map_err(|err| LocalClientError::Rpc(err.to_string()))
     }
 
+    /// Opens a raw policy-approved mux stream on the local Host daemon Unix socket session.
+    pub fn open_raw_stream(&self, options: StreamOptions) -> Result<MuxStream, LocalClientError> {
+        self.session
+            .open_stream(options)
+            .map_err(|err| LocalClientError::Rpc(err.to_string()))
+    }
+
     pub fn close(self) {
         self.session.close("client done");
     }

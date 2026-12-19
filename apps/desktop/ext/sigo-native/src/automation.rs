@@ -793,6 +793,7 @@ async fn dispatch_method(
         }
         "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
         "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
             let tab_id = params
                 .get("tabId")
@@ -2175,6 +2176,7 @@ mod tests {
             store.clone(),
             layout.clone(),
             account.clone(),
+            computers.clone(),
             shortcuts.clone(),
         );
         start_on_socket(

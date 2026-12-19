@@ -14,6 +14,7 @@ mod appkit;
 pub mod automation;
 #[cfg(feature = "automation")]
 mod automation_terminal;
+pub mod carrier_bridge;
 pub mod chat;
 pub mod computers;
 pub mod confirm_dialog;
@@ -39,6 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use nsh_core::prelude::*;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 pub use crate::chat::{ChatController, ChatViewModesSnapshot};
 pub use crate::computers::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
@@ -128,6 +130,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store.clone(),
             layout.clone(),
             account.clone(),
+            computers.clone(),
             shortcuts.clone(),
         );
         web_surface.start_watchers(&runtime);

@@ -8,6 +8,11 @@ import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
+import {
+  createDesktopCarrierEnvironmentClient,
+  getActiveDesktopHost,
+} from "../desktop-host/carrier-opener.ts";
+import { readDesktopHost, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import { readDesktopBridge } from "../host/host-bridge.ts";
 import { requestDesktopSecureChannel } from "../host/host-secure-channel.ts";
 import {
@@ -292,9 +297,25 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
 }
 
 const clients = new Map<string, EnvironmentClient>();
+const desktopCarrierClients = new WeakMap<DesktopHost, Map<string, EnvironmentClient>>();
 
 /** Reuse the page's attachment while its Account scope is open. */
 export function environmentClient(target: EnvironmentTarget): EnvironmentClient {
+  const desktopHost = getActiveDesktopHost() ?? readDesktopHost();
+  if (desktopHost) {
+    let byKey = desktopCarrierClients.get(desktopHost);
+    if (!byKey) {
+      byKey = new Map();
+      desktopCarrierClients.set(desktopHost, byKey);
+    }
+    const key = environmentKey(target);
+    let client = byKey.get(key);
+    if (!client) {
+      client = createDesktopCarrierEnvironmentClient(desktopHost, target);
+      byKey.set(key, client);
+    }
+    return client;
+  }
   const key = environmentKey(target);
   let client = clients.get(key);
   if (!client || (client.access?.signal.aborted && !webAccess.isClosed(client.access.scope))) {

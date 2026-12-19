@@ -22,6 +22,8 @@ use sigo_layout_machine::ThemeMode;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
+use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
+use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::runtime::ShellRuntime;
 use crate::shortcuts::ShortcutsController;
@@ -195,6 +197,7 @@ pub struct WebSurfaceController {
     layout: LayoutController,
     account: AccountController,
     shortcuts: ShortcutsController,
+    carrier: CarrierBridge,
     snapshot_tx: watch::Sender<WebSurfaceSnapshot>,
     revision: Arc<AtomicU64>,
 }
@@ -206,6 +209,7 @@ impl WebSurfaceController {
         store: ShellStore,
         layout: LayoutController,
         account: AccountController,
+        computers: ComputersManager,
         shortcuts: ShortcutsController,
     ) -> Self {
         let data_dir = default_data_dir();
@@ -242,6 +246,7 @@ impl WebSurfaceController {
             ..WebSurfaceSnapshot::default()
         };
         let (snapshot_tx, _) = watch::channel(initial.clone());
+        let carrier = CarrierBridge::new(computers, account.clone(), Arc::new(deliver_b64));
 
         Self {
             inner: Arc::new(Mutex::new(WebSurfaceInner {
@@ -255,9 +260,16 @@ impl WebSurfaceController {
             layout,
             account,
             shortcuts,
+            carrier,
             snapshot_tx,
             revision: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Returns the Environment carrier bridge snapshot for automation/diagnostics.
+    #[must_use]
+    pub fn carrier_snapshot(&self) -> CarrierBridgeSnapshot {
+        self.carrier.snapshot()
     }
 
     /// Starts background watchers synchronizing persisted theme into `LayoutController`,
@@ -381,6 +393,7 @@ impl WebSurfaceController {
     }
 
     pub fn on_content_process_terminated(&self) {
+        self.carrier.reset_all("web_content_process_terminated");
         self.update_snapshot(|snap| {
             snap.ready = false;
         });
@@ -783,6 +796,36 @@ impl WebSurfaceController {
         rt_handle: tokio::runtime::Handle,
         frame_b64: String,
     ) {
+        // Fast-path synchronous FIFO dispatch for carrier stream data/close/reset frames so
+        // Tokio's multi-threaded scheduler can never reorder a request frame past `close_stream`.
+        if let Ok(raw) = BASE64_STD.decode(frame_b64.trim())
+            && let Ok(decoded) = decode_bridge_incoming(&raw)
+        {
+            match decoded {
+                BridgeIncoming::CarrierStreamFrame {
+                    stream_id,
+                    data,
+                    end_stream,
+                    ..
+                } => {
+                    self.carrier
+                        .handle_stream_frame(stream_id, data, end_stream);
+                    return;
+                }
+                BridgeIncoming::CarrierCloseStream { stream_id, .. } => {
+                    self.carrier.handle_close_stream(stream_id);
+                    return;
+                }
+                BridgeIncoming::CarrierResetStream {
+                    stream_id, reason, ..
+                } => {
+                    self.carrier.handle_reset_stream(stream_id, &reason);
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         let controller = self.clone();
         // sigo-allow-raw-spawn: bounded async bridge frame handler spawned onto owned ShellRuntime.
         drop(rt_handle.spawn(async move {
@@ -987,6 +1030,57 @@ impl WebSurfaceController {
                 }
                 Ok(None)
             }
+            BridgeIncoming::CarrierOpenStream {
+                stream_id,
+                environment_id,
+                priority,
+                compressible,
+                open_header,
+                ..
+            } => {
+                let reply = self
+                    .carrier
+                    .handle_open_stream(
+                        stream_id,
+                        environment_id,
+                        priority,
+                        compressible,
+                        open_header,
+                    )
+                    .await;
+                Ok(reply)
+            }
+            BridgeIncoming::CarrierStreamFrame {
+                stream_id,
+                data,
+                end_stream,
+                ..
+            } => {
+                self.carrier
+                    .handle_stream_frame(stream_id, data, end_stream);
+                Ok(None)
+            }
+            BridgeIncoming::CarrierCloseStream { stream_id, .. } => {
+                self.carrier.handle_close_stream(stream_id);
+                Ok(None)
+            }
+            BridgeIncoming::CarrierResetStream {
+                stream_id, reason, ..
+            } => {
+                self.carrier.handle_reset_stream(stream_id, &reason);
+                Ok(None)
+            }
+            BridgeIncoming::OwnerAccessAction {
+                request_id,
+                environment_id,
+                action,
+            } => {
+                let b64 = self
+                    .carrier
+                    .handle_owner_access_action(request_id, environment_id, action)
+                    .await;
+                Ok(Some(b64))
+            }
             BridgeIncoming::Empty { request_id } => {
                 let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
                     request_id,
@@ -1048,6 +1142,7 @@ impl WebSurfaceController {
         service_origin: &str,
         previous_account_id: &str,
     ) {
+        self.carrier.reset_all("signed_out");
         let cleared = AccountClient::encode_session_cleared_frame(service_origin, "signed_out");
         deliver_b64(BASE64_STD.encode(cleared));
 

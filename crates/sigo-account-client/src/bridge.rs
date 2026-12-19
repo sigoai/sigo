@@ -4,20 +4,21 @@
 
 use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
-    AccountTokenResponse, AccountTokenStatus, BridgeError, CloseWebTab,
-    CreatedPersonalAccessTokenResult, DensityPreference, FocusWebSurface, NativeToWeb,
-    NavigateWebSurface, SensitiveAccountActionCompleted, SensitiveAccountActionError,
-    SensitiveAccountActionResponse, SensitiveActionErrorCode, SessionCleared, SyncPreferences,
-    SyncShortcuts, ThemePreference, WebToNative, native_to_web, sensitive_account_action_request,
-    sensitive_account_action_response, web_to_native,
+    AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
+    CarrierStreamOpened, CarrierStreamReset, CloseWebTab, CreatedPersonalAccessTokenResult,
+    DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
+    SensitiveAccountActionCompleted, SensitiveAccountActionError, SensitiveAccountActionResponse,
+    SensitiveActionErrorCode, SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference,
+    WebToNative, native_to_web, owner_access_action_request, owner_access_action_response,
+    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::environments::EnvironmentLinkOutcome;
 
 use crate::bridge_types::{
-    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgePreferences,
-    BridgeThemePreference,
+    BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
+    BridgePreferences, BridgeSensitiveErrorCode, BridgeThemePreference,
 };
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
@@ -130,10 +131,15 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::ReportWebRoute(_)
             | web_to_native::Payload::UpdatePreferences(_)
             | web_to_native::Payload::UpdateShortcuts(_)
-            | web_to_native::Payload::WebSurfaceReady(_),
+            | web_to_native::Payload::WebSurfaceReady(_)
+            | web_to_native::Payload::CarrierOpenStream(_)
+            | web_to_native::Payload::CarrierStreamFrame(_)
+            | web_to_native::Payload::CarrierCloseStream(_)
+            | web_to_native::Payload::CarrierResetStream(_)
+            | web_to_native::Payload::OwnerAccessAction(_),
         ) => native_to_web::Payload::Error(BridgeError {
             code: "non_account_payload".into(),
-            message: "Navigation and sync payloads must be routed through decode_bridge_incoming."
+            message: "Navigation, sync, and carrier payloads must be routed through decode_bridge_incoming."
                 .into(),
         }),
         None => native_to_web::Payload::Error(BridgeError {
@@ -426,6 +432,64 @@ fn to_proto_density(density: BridgeDensityPreference) -> i32 {
     }
 }
 
+fn to_proto_sensitive_error_code(code: BridgeSensitiveErrorCode) -> i32 {
+    match code {
+        BridgeSensitiveErrorCode::Unspecified => SensitiveActionErrorCode::Unspecified as i32,
+        BridgeSensitiveErrorCode::Cancelled => SensitiveActionErrorCode::Cancelled as i32,
+        BridgeSensitiveErrorCode::Unauthenticated => {
+            SensitiveActionErrorCode::Unauthenticated as i32
+        }
+        BridgeSensitiveErrorCode::LimitReached => SensitiveActionErrorCode::LimitReached as i32,
+        BridgeSensitiveErrorCode::Forbidden => SensitiveActionErrorCode::Forbidden as i32,
+        BridgeSensitiveErrorCode::InvalidRequest => SensitiveActionErrorCode::InvalidRequest as i32,
+        BridgeSensitiveErrorCode::ServiceError => SensitiveActionErrorCode::ServiceError as i32,
+        BridgeSensitiveErrorCode::Unsupported => SensitiveActionErrorCode::Unsupported as i32,
+    }
+}
+
+fn from_proto_owner_access_action(
+    action: owner_access_action_request::Action,
+) -> BridgeOwnerAccessAction {
+    match action {
+        owner_access_action_request::Action::ListOwnerDevices(_) => {
+            BridgeOwnerAccessAction::ListOwnerDevices
+        }
+        owner_access_action_request::Action::ApproveOwnerDevice(app) => {
+            BridgeOwnerAccessAction::ApproveOwnerDevice {
+                device_id: app.device_id,
+                expected_code: (app.has_expected_approval || !app.expected_code.is_empty())
+                    .then_some(app.expected_code),
+                expected_expires_at_ms: app
+                    .has_expected_approval
+                    .then_some(app.expected_expires_at_ms),
+            }
+        }
+        owner_access_action_request::Action::DenyOwnerDevice(req) => {
+            BridgeOwnerAccessAction::DenyOwnerDevice {
+                device_id: req.device_id,
+            }
+        }
+        owner_access_action_request::Action::ConfirmOwnerDevice(req) => {
+            BridgeOwnerAccessAction::ConfirmOwnerDevice {
+                device_id: req.device_id,
+            }
+        }
+        owner_access_action_request::Action::RevokeOwnerDevice(req) => {
+            BridgeOwnerAccessAction::RevokeOwnerDevice {
+                device_id: req.device_id,
+            }
+        }
+        owner_access_action_request::Action::RestoreOwnerDevice(req) => {
+            BridgeOwnerAccessAction::RestoreOwnerDevice {
+                device_id: req.device_id,
+            }
+        }
+        owner_access_action_request::Action::SetOwnerPolicy(req) => {
+            BridgeOwnerAccessAction::SetOwnerPolicy { policy: req.policy }
+        }
+    }
+}
+
 /// Decodes a raw `sigo.desktop_bridge.v1.WebToNative` protobuf frame into a domain-neutral enum
 /// so Layer 4 (`sigo-native`) can route navigation/sync frames without importing `sigo_protocol`.
 pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDecodeError> {
@@ -483,6 +547,42 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             request_id,
             route: ready.route,
             mounted_tabs: ready.mounted_tabs,
+        },
+        Some(web_to_native::Payload::CarrierOpenStream(open)) => {
+            BridgeIncoming::CarrierOpenStream {
+                request_id,
+                stream_id: open.stream_id,
+                environment_id: open.environment_id,
+                priority: open.priority,
+                compressible: open.compressible,
+                open_header: open.open_header,
+            }
+        }
+        Some(web_to_native::Payload::CarrierStreamFrame(frame)) => {
+            BridgeIncoming::CarrierStreamFrame {
+                request_id,
+                stream_id: frame.stream_id,
+                data: frame.data,
+                end_stream: frame.end_stream,
+            }
+        }
+        Some(web_to_native::Payload::CarrierCloseStream(close)) => {
+            BridgeIncoming::CarrierCloseStream {
+                request_id,
+                stream_id: close.stream_id,
+            }
+        }
+        Some(web_to_native::Payload::CarrierResetStream(reset)) => {
+            BridgeIncoming::CarrierResetStream {
+                request_id,
+                stream_id: reset.stream_id,
+                reason: reset.reason,
+            }
+        }
+        Some(web_to_native::Payload::OwnerAccessAction(req)) => BridgeIncoming::OwnerAccessAction {
+            request_id,
+            environment_id: req.environment_id,
+            action: req.action.map(from_proto_owner_access_action),
         },
         None => BridgeIncoming::Empty { request_id },
     };
@@ -585,6 +685,79 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
                 expires_at_ms: 0,
                 account_id: String::new(),
             })),
+        },
+        BridgeOutgoing::CarrierStreamOpened { stream_id } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::CarrierStreamOpened(
+                CarrierStreamOpened {
+                    stream_id: *stream_id,
+                },
+            )),
+        },
+        BridgeOutgoing::CarrierStreamData { stream_id, data } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::CarrierStreamData(
+                CarrierStreamData {
+                    stream_id: *stream_id,
+                    data: data.clone(),
+                },
+            )),
+        },
+        BridgeOutgoing::CarrierStreamClosed { stream_id } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::CarrierStreamClosed(
+                CarrierStreamClosed {
+                    stream_id: *stream_id,
+                },
+            )),
+        },
+        BridgeOutgoing::CarrierStreamReset {
+            stream_id,
+            status_code,
+            domain_code,
+            message,
+        } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::CarrierStreamReset(
+                CarrierStreamReset {
+                    stream_id: *stream_id,
+                    status_code: *status_code,
+                    domain_code: domain_code.clone(),
+                    message: message.clone(),
+                },
+            )),
+        },
+        BridgeOutgoing::OwnerAccessActionPayload {
+            request_id,
+            payload_json,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::OwnerAccessAction(
+                OwnerAccessActionResponse {
+                    outcome: Some(owner_access_action_response::Outcome::PayloadJson(
+                        payload_json.clone(),
+                    )),
+                },
+            )),
+        },
+        BridgeOutgoing::OwnerAccessActionError {
+            request_id,
+            code,
+            message,
+            http_status,
+        } => NativeToWeb {
+            request_id: request_id.clone(),
+            payload: Some(native_to_web::Payload::OwnerAccessAction(
+                OwnerAccessActionResponse {
+                    outcome: Some(owner_access_action_response::Outcome::Error(
+                        SensitiveAccountActionError {
+                            code: to_proto_sensitive_error_code(*code),
+                            message: message.clone(),
+                            http_status: *http_status,
+                        },
+                    )),
+                },
+            )),
         },
     };
     envelope.encode_to_vec()
@@ -693,6 +866,92 @@ mod tests {
             decoded_focus.payload,
             Some(native_to_web::Payload::FocusWebSurface(f))
                 if f.tab_id == "tab-1" && f.restore_caret
+        ));
+    }
+
+    #[test]
+    fn decodes_and_encodes_carrier_and_owner_access_bridge_frames() {
+        let open_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::CarrierOpenStream(
+                sigo_protocol::desktop_bridge::v1::CarrierOpenStream {
+                    stream_id: 3,
+                    environment_id: "env-1".into(),
+                    priority: 0,
+                    compressible: false,
+                    open_header: vec![1, 2, 3],
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&open_bytes).unwrap(),
+            BridgeIncoming::CarrierOpenStream {
+                request_id: String::new(),
+                stream_id: 3,
+                environment_id: "env-1".into(),
+                priority: 0,
+                compressible: false,
+                open_header: vec![1, 2, 3],
+            }
+        );
+
+        let owner_bytes = WebToNative {
+            request_id: "oa-1".into(),
+            payload: Some(web_to_native::Payload::OwnerAccessAction(
+                sigo_protocol::desktop_bridge::v1::OwnerAccessActionRequest {
+                    environment_id: "env-1".into(),
+                    action: Some(owner_access_action_request::Action::ApproveOwnerDevice(
+                        sigo_protocol::desktop_bridge::v1::ApproveOwnerDeviceIntent {
+                            device_id: "dev-1".into(),
+                            expected_code: "ABCD-EFGH".into(),
+                            has_expected_approval: true,
+                            expected_expires_at_ms: 42_000,
+                        },
+                    )),
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&owner_bytes).unwrap(),
+            BridgeIncoming::OwnerAccessAction {
+                request_id: "oa-1".into(),
+                environment_id: "env-1".into(),
+                action: Some(BridgeOwnerAccessAction::ApproveOwnerDevice {
+                    device_id: "dev-1".into(),
+                    expected_code: Some("ABCD-EFGH".into()),
+                    expected_expires_at_ms: Some(42_000),
+                }),
+            }
+        );
+
+        let reset_bytes = encode_bridge_outgoing(&BridgeOutgoing::CarrierStreamReset {
+            stream_id: 3,
+            status_code: 7,
+            domain_code: "carrier_service_denied".into(),
+            message: "denied".into(),
+        });
+        let decoded_reset = NativeToWeb::decode(reset_bytes.as_slice()).unwrap();
+        assert!(matches!(
+            decoded_reset.payload,
+            Some(native_to_web::Payload::CarrierStreamReset(r))
+                if r.stream_id == 3 && r.status_code == 7 && r.domain_code == "carrier_service_denied"
+        ));
+
+        let oa_err_bytes = encode_bridge_outgoing(&BridgeOutgoing::OwnerAccessActionError {
+            request_id: "oa-1".into(),
+            code: BridgeSensitiveErrorCode::Cancelled,
+            message: "Action cancelled by user.".into(),
+            http_status: 0,
+        });
+        let decoded_oa = NativeToWeb::decode(oa_err_bytes.as_slice()).unwrap();
+        assert_eq!(decoded_oa.request_id, "oa-1");
+        assert!(matches!(
+            decoded_oa.payload,
+            Some(native_to_web::Payload::OwnerAccessAction(OwnerAccessActionResponse {
+                outcome: Some(owner_access_action_response::Outcome::Error(err))
+            })) if err.code == SensitiveActionErrorCode::Cancelled as i32
         ));
     }
 }

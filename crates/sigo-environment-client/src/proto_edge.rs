@@ -40,7 +40,7 @@ use crate::types::{
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
     DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RevokedDeviceInfo,
 };
 
 pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
@@ -372,8 +372,12 @@ fn map_trusted_device(d: TrustedDevice) -> DeviceAccessInfo {
     DeviceAccessInfo {
         id: d.id,
         name: if d.has_name { d.name } else { String::new() },
+        has_name: d.has_name,
         kind: if d.has_kind { d.kind } else { String::new() },
+        has_kind: d.has_kind,
         added_via: d.added_via,
+        added_at_ms: d.has_added_at.then_some(d.added_at_ms),
+        last_active_at_ms: d.has_last_active_at.then_some(d.last_active_at_ms),
         online: d.online,
         confirmed: d.confirmed,
     }
@@ -383,13 +387,24 @@ fn map_pending_approval(a: PendingApproval) -> PendingDeviceApprovalInfo {
     PendingDeviceApprovalInfo {
         device_id: a.device_id,
         name: if a.has_name { a.name } else { String::new() },
+        has_name: a.has_name,
         kind: if a.has_kind { a.kind } else { String::new() },
+        has_kind: a.has_kind,
         code: a.code,
         expires_at_ms: a.expires_at_ms,
     }
 }
 
 pub(crate) fn map_owner_devices(resp: ListOwnerDevicesResponse) -> EnvironmentDevicesInfo {
+    let revoked: Vec<RevokedDeviceInfo> = resp
+        .revoked
+        .into_iter()
+        .map(|r| RevokedDeviceInfo {
+            id: r.id,
+            revoked_at_ms: r.revoked_at_ms,
+        })
+        .collect();
+    let revoked_ids = revoked.iter().map(|r| r.id.clone()).collect();
     EnvironmentDevicesInfo {
         policy: resp.policy,
         current_device_id: None,
@@ -399,7 +414,8 @@ pub(crate) fn map_owner_devices(resp: ListOwnerDevicesResponse) -> EnvironmentDe
             .map(map_pending_approval)
             .collect(),
         devices: resp.devices.into_iter().map(map_trusted_device).collect(),
-        revoked_ids: resp.revoked.into_iter().map(|r| r.id).collect(),
+        revoked_ids,
+        revoked,
     }
 }
 
@@ -414,6 +430,7 @@ pub(crate) fn map_remote_devices(resp: ListDevicesResponse) -> EnvironmentDevice
             .collect(),
         devices: resp.devices.into_iter().map(map_trusted_device).collect(),
         revoked_ids: Vec::new(),
+        revoked: Vec::new(),
     }
 }
 

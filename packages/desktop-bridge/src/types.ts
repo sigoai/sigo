@@ -1,6 +1,8 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
+import type { WebToNativeInit } from "./codec.ts";
 import type {
+  OwnerAccessActionRequestSchema,
   SensitiveAccountActionRequestSchema,
   SensitiveAccountActionResponse,
   SensitiveActionErrorCode,
@@ -70,6 +72,22 @@ export type SensitiveAccountActionInit = NonNullable<
   MessageInitShape<typeof SensitiveAccountActionRequestSchema>["action"]
 >;
 
+export type OwnerAccessActionInit = NonNullable<
+  MessageInitShape<typeof OwnerAccessActionRequestSchema>["action"]
+>;
+
+export type DesktopBridgeCarrierEvent =
+  | { readonly kind: "opened"; readonly streamId: number }
+  | { readonly kind: "data"; readonly streamId: number; readonly data: Uint8Array }
+  | { readonly kind: "closed"; readonly streamId: number }
+  | {
+      readonly kind: "reset";
+      readonly streamId: number;
+      readonly statusCode: number;
+      readonly domainCode: string;
+      readonly message: string;
+    };
+
 export type DesktopBridgeTheme = "system" | "dark" | "light";
 export type DesktopBridgeDensity = "comfortable" | "compact";
 
@@ -128,6 +146,13 @@ export interface DesktopBridgeClient {
     action: SensitiveAccountActionInit,
     serviceOrigin?: string,
   ): Promise<SensitiveAccountActionResponse>;
+  sendOwnerAccessAction(
+    environmentId: string,
+    action: OwnerAccessActionInit,
+  ): Promise<Uint8Array<ArrayBuffer>>;
+  allocateCarrierStreamId(): number;
+  sendCarrierFrame(message: WebToNativeInit): void;
+  onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
   openExternalUrl(url: string): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;

@@ -88,6 +88,32 @@ pub enum TerminalStreamPriority {
     Background,
 }
 
+/// Mux priority lane carried by Web surface Environment carrier streams (ADR-0087 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CarrierStreamPriority {
+    #[default]
+    Control,
+    InteractiveTerminal,
+    Metadata,
+    BackgroundTerminal,
+    Bulk,
+}
+
+impl CarrierStreamPriority {
+    /// Parses a wire priority discriminant from `sigo.desktop_bridge.v1.CarrierOpenStream`.
+    #[must_use]
+    pub const fn from_wire(raw: u32) -> Self {
+        match raw {
+            0 => Self::Control,
+            1 => Self::InteractiveTerminal,
+            2 => Self::Metadata,
+            3 => Self::BackgroundTerminal,
+            4 => Self::Bulk,
+            _ => Self::Control,
+        }
+    }
+}
+
 /// Connection configuration for [`crate::EnvironmentClient`].
 #[derive(Debug, Clone)]
 pub struct EnvironmentClientOptions {
@@ -381,8 +407,12 @@ pub struct LinkAccountResult {
 pub struct DeviceAccessInfo {
     pub id: String,
     pub name: String,
+    pub has_name: bool,
     pub kind: String,
+    pub has_kind: bool,
     pub added_via: String,
+    pub added_at_ms: Option<i64>,
+    pub last_active_at_ms: Option<i64>,
     pub online: bool,
     pub confirmed: bool,
 }
@@ -392,9 +422,18 @@ pub struct DeviceAccessInfo {
 pub struct PendingDeviceApprovalInfo {
     pub device_id: String,
     pub name: String,
+    pub has_name: bool,
     pub kind: String,
+    pub has_kind: bool,
     pub code: String,
     pub expires_at_ms: i64,
+}
+
+/// Revoked device record surfaced by `OwnerAccessService`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokedDeviceInfo {
+    pub id: String,
+    pub revoked_at_ms: i64,
 }
 
 /// Pure domain view of device access state on an Environment.
@@ -405,4 +444,5 @@ pub struct EnvironmentDevicesInfo {
     pub approvals: Vec<PendingDeviceApprovalInfo>,
     pub devices: Vec<DeviceAccessInfo>,
     pub revoked_ids: Vec<String>,
+    pub revoked: Vec<RevokedDeviceInfo>,
 }

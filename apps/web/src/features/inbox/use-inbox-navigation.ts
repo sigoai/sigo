@@ -7,8 +7,9 @@ import {
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import type { MouseEvent } from "react";
+import { use, type MouseEvent } from "react";
 
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { computerClient } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
@@ -22,14 +23,14 @@ import { defaultSpaceSelection } from "../workbench/space-selection.ts";
 import { keepDisplayedScene, opensHere, useSceneNavigation } from "../workbench/use-open-scene.ts";
 import {
   focusWhenReady,
-  useWindowScene,
+  WindowSceneContext,
   WindowSceneResolutionError,
   type WindowSceneTarget,
 } from "../workbench/window-scene.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { searchId, workbenchSearchSchema } from "../workbench/workbench-links.ts";
 import { workbenchPosition, type PanePosition } from "../workbench/workbench-position.ts";
-import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
+import { useOptionalWorkbenchStores } from "../workbench/workbench-stores.tsx";
 
 function matchesTerminal(node: LayoutNode | undefined, address: string, name?: string) {
   return (
@@ -125,13 +126,29 @@ interface TerminalOpenOptions {
 
 /** Resolve the authorized target layout before choosing between pane focus and an observing Peek. */
 export function useOpenWorkbenchTerminal() {
-  const stores = useWorkbenchStores();
+  const desktopHost = useDesktopHost();
+  const stores = useOptionalWorkbenchStores();
   const peek = useTerminalPeek();
   const navigate = useSceneNavigation();
   const router = useRouter();
   const workbench = useWorkbench();
   const cache = useQueryClient();
-  const scene = useWindowScene();
+  const scene = use(WindowSceneContext);
+
+  if (desktopHost && (!stores || !scene)) {
+    return (reference: TerminalReference, onOpen?: () => void): Promise<boolean> => {
+      desktopHost.openTerminalPane({
+        environmentId: reference.environmentId,
+        terminalId: reference.terminalId,
+        coreId: reference.coreId,
+        peek: false,
+      });
+      onOpen?.();
+      return Promise.resolve(true);
+    };
+  }
+  if (!stores) throw new Error("Workbench stores are not mounted.");
+  if (!scene) throw new Error("Workbench window is missing scene handoff.");
 
   return (
     reference: TerminalReference,

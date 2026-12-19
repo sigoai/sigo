@@ -5,14 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use sigo_channel::mux_frames::StreamPriority;
+use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::MuxStream;
 use sigo_host_core::{
     LocalDaemonClient, SocketEndpoint, default_state_dir, resolve_socket_endpoint,
 };
 use sigo_protocol::access::v1::{
-    ApproveOwnerDeviceRequest, DenyOwnerDeviceRequest, ListOwnerDevicesRequest,
-    OwnerAccessServiceClient,
+    ApproveOwnerDeviceRequest, ConfirmOwnerDeviceRequest, DenyOwnerDeviceRequest,
+    ListOwnerDevicesRequest, OwnerAccessServiceClient, RestoreOwnerDeviceRequest,
+    RevokeOwnerDeviceRequest, SetOwnerPolicyRequest,
 };
 use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, EnvironmentServiceClient, EnvironmentStreamServiceClient,
@@ -49,11 +50,11 @@ use crate::proto_edge::{
     map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
-    BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    RpcResponseStreamPort,
+    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
-    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
@@ -357,6 +358,102 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .map_err(map_rpc_error)?;
             Ok(resp.done)
         })
+    }
+
+    fn confirm_owner_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = ConfirmOwnerDeviceRequest {
+            device_id: device_id.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .confirm_owner_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.done)
+        })
+    }
+
+    fn revoke_owner_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = RevokeOwnerDeviceRequest {
+            device_id: device_id.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .revoke_owner_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.done)
+        })
+    }
+
+    fn restore_owner_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = RestoreOwnerDeviceRequest {
+            device_id: device_id.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .restore_owner_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.done)
+        })
+    }
+
+    fn set_owner_policy<'a>(
+        &'a self,
+        policy: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = SetOwnerPolicyRequest {
+            policy: policy.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .set_owner_policy(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.policy)
+        })
+    }
+
+    fn open_raw_mux_stream(
+        &self,
+        priority: CarrierStreamPriority,
+        compressible: bool,
+        open_header: Vec<u8>,
+    ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
+        let mux_priority = carrier_to_mux_priority(priority);
+        let allow_compress = compressible
+            && !matches!(
+                mux_priority,
+                StreamPriority::InteractiveTerminal | StreamPriority::BackgroundTerminal
+            );
+        let options = StreamOptions::new(mux_priority)
+            .with_compressible(allow_compress)
+            .with_metadata(open_header);
+        let stream =
+            self.with_rpc(|client| client.open_raw_stream(options).map_err(map_local_error))?;
+        Ok(Box::new(LocalCarrierStream { stream }))
     }
 
     fn open_terminal_records_stream(
@@ -794,5 +891,47 @@ impl InboxStreamPort for LocalInboxStream {
 
     fn close(&mut self) {
         let _ = self.stream.take();
+    }
+}
+
+fn carrier_to_mux_priority(priority: CarrierStreamPriority) -> StreamPriority {
+    match priority {
+        CarrierStreamPriority::Control => StreamPriority::Control,
+        CarrierStreamPriority::InteractiveTerminal => StreamPriority::InteractiveTerminal,
+        CarrierStreamPriority::Metadata => StreamPriority::Metadata,
+        CarrierStreamPriority::BackgroundTerminal => StreamPriority::BackgroundTerminal,
+        CarrierStreamPriority::Bulk => StreamPriority::Bulk,
+    }
+}
+
+struct LocalCarrierStream {
+    stream: MuxStream,
+}
+
+impl CarrierStreamPort for LocalCarrierStream {
+    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        Box::pin(async move {
+            self.stream
+                .send(bytes)
+                .await
+                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+        })
+    }
+
+    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async move {
+            self.stream
+                .recv()
+                .await
+                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))
+        })
+    }
+
+    fn close(&self) {
+        self.stream.close();
+    }
+
+    fn reset(&self) {
+        self.stream.reset();
     }
 }

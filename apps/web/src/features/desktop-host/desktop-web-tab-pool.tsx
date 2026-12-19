@@ -6,6 +6,11 @@ import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { DesktopAppearance } from "../settings/desktop-appearance.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import {
+  DesktopAccountDevicesSurface,
+  DesktopBotSurface,
+  DesktopModelsSurface,
+} from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { parseDesktopWebRoute, type MountedWebTab } from "./desktop-web-tab-pool-state.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
@@ -19,11 +24,13 @@ interface DesktopHostSurfaceProps {
 }
 
 function DesktopWebTabContent({
+  desktopHost,
   tab,
   service,
   accountName,
   accountImage,
 }: {
+  readonly desktopHost: DesktopHost;
   readonly tab: MountedWebTab;
   readonly service: URL;
   readonly accountName: string;
@@ -52,6 +59,31 @@ function DesktopWebTabContent({
         <h1 className="m-0 text-headline font-semibold text-fg">Appearance</h1>
         <DesktopAppearance />
       </main>
+    );
+  }
+
+  if (target.kind === "settings-account") {
+    return (
+      <DesktopAccountDevicesSurface
+        desktopHost={desktopHost}
+        service={service}
+        accountName={accountName}
+        environmentId={target.environmentId}
+      />
+    );
+  }
+
+  if (target.kind === "settings-models") {
+    return <DesktopModelsSurface service={service} environmentId={target.environmentId} />;
+  }
+
+  if (target.kind === "bot") {
+    return (
+      <DesktopBotSurface
+        service={service}
+        botId={target.botId}
+        environmentId={target.environmentId}
+      />
     );
   }
 
@@ -341,6 +373,7 @@ export function DesktopHostSurface({
               }
             >
               <DesktopWebTabContent
+                desktopHost={desktopHost}
                 tab={tab}
                 service={service}
                 accountName={accountName}
