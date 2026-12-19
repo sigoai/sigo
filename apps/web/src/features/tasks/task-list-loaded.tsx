@@ -180,9 +180,12 @@ export function TaskListLoaded({
   });
 
   const selection = useTaskListSelection(
-    canMutate && layout === "list",
+    canMutate,
     filtered.groups,
     rows.getRowOrder,
+    layout === "kanban"
+      ? new Set(columns.flatMap(({ tasks }) => tasks.map(({ id }) => id)))
+      : undefined,
   );
   const manualOrder = taskManualOrderActions({
     session,
@@ -257,7 +260,7 @@ export function TaskListLoaded({
   }
 
   return (
-    <div className="relative flex min-h-0 w-full flex-1 flex-col">
+    <div className="relative flex min-h-0 w-full flex-1 flex-col [&:has([data-task-board-dragging])_[data-slot=task-bulk-bar]]:invisible">
       <TaskListToolbar
         scope={effectiveScope}
         onScopeChange={(next) => {
@@ -326,6 +329,7 @@ export function TaskListLoaded({
           hasFilters={hasFilters}
           onlyClosed={onlyClosed}
           canMutate={canMutate}
+          selection={selection}
           labels={labels}
           onOpenTask={onOpenTask}
           onChangeStatus={rowActions.handleChangeStatus}

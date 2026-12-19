@@ -19,6 +19,7 @@ import {
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
+import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export function TaskKanbanCard({
   task,
@@ -39,6 +40,7 @@ export function TaskKanbanCard({
   excludedLabelId,
   moveMenu,
   onMoveToEdge,
+  selection,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -54,6 +56,7 @@ export function TaskKanbanCard({
   readonly hideOwner?: boolean | undefined;
   readonly dragRef?: (element: HTMLElement | null) => void;
   readonly ghost?: boolean;
+  readonly selection?: TaskSelectionToggle | undefined;
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly excludedLabelId?: string | undefined;
   readonly moveMenu?: ReactNode;
@@ -71,10 +74,12 @@ export function TaskKanbanCard({
       ref={dragRef}
       data-task-board-card={occurrenceId ?? task.id}
       data-task-id={task.id}
+      data-bulk-selected={selection?.checked === true ? "true" : undefined}
       className={cn(
         "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
         canMutate && "cursor-grab",
         ghost && "opacity-25",
+        selection?.checked === true && "ring-1 ring-accent",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -108,10 +113,30 @@ export function TaskKanbanCard({
         aria-label={task.identifier ? `${task.identifier} ${task.title}` : task.title}
         onClick={(event) => {
           event.preventDefault();
+          if (selection && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+            selection.toggle(event.shiftKey);
+            return;
+          }
           onOpen();
         }}
-        aria-keyshortcuts={canMutate && labels ? "L" : undefined}
+        aria-keyshortcuts={
+          selection ? (canMutate && labels ? "X L" : "X") : canMutate && labels ? "L" : undefined
+        }
+        aria-description={selection?.checked === true ? "Selected" : undefined}
         onKeyDown={(event) => {
+          if (
+            selection &&
+            event.key.toLowerCase() === "x" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            if (!event.repeat) selection.toggle(false);
+            return;
+          }
           if (
             onMoveToEdge &&
             event.altKey &&

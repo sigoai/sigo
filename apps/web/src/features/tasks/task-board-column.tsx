@@ -92,7 +92,7 @@ export function CollapsedDropColumn({
 
 export function DraggableTaskKanbanCard(props: ComponentProps<typeof TaskKanbanCard>) {
   const { ref, isDragSource } = useDragItem(props.occurrenceId ?? props.task.id, !props.canMutate);
-  return <TaskKanbanCard {...props} dragRef={ref} ghost={isDragSource} />;
+  return <TaskKanbanCard {...props} dragRef={ref} ghost={isDragSource || props.ghost === true} />;
 }
 
 export function BoardGap({ height }: { height: number }) {

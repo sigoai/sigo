@@ -11,16 +11,13 @@ import {
   type TaskStatusRow,
   type TaskBoardMember,
   type TaskBoardGrouping,
+  type TaskBoardCell,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { ChevronLeft } from "lucide-react";
 import { Fragment, useMemo, useRef, useState, type ComponentProps } from "react";
 
-import {
-  DragSurface,
-  useDragLayoutTransition,
-  type DragLocation,
-} from "../../ui/drag-and-drop.tsx";
+import { DragSurface, useDragLayoutTransition } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
 import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
 import {
@@ -31,11 +28,22 @@ import {
   StatusDropColumn,
   isClosed,
 } from "./task-board-column.tsx";
+import { TaskBoardDragOverlay } from "./task-board-drag-overlay.tsx";
 import {
   projectTaskBoardColumns,
   taskBoardOccurrenceId,
   type TaskBoardColumn,
 } from "./task-board-projection.ts";
+import {
+  boardCardSelection,
+  boardDragDestination,
+  boardMovePreview,
+  boardTaskOccurrences,
+  liftBoardSelection,
+  type BoardDragSelection,
+  type BoardPlacement,
+  type TaskBoardSelection,
+} from "./task-board-selection.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -62,12 +70,11 @@ export function ProjectTaskKanban({
   grouping = "status",
   members,
   projects,
+  selection,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const [dragged, setDragged] = useState<{ id: string; height: number } | null>(null);
-  const [placement, setPlacement] = useState<{ columnId: string; beforeTaskId?: string } | null>(
-    null,
-  );
+  const [dragged, setDragged] = useState<BoardDragSelection | null>(null);
+  const [placement, setPlacement] = useState<BoardPlacement | null>(null);
   const board = useRef<HTMLElement>(null);
   useDragLayoutTransition(board, dragged !== null, "data-task-board-card");
   const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
@@ -76,16 +83,10 @@ export function ProjectTaskKanban({
     () => columns ?? projectTaskBoardColumns({ groups, grouping, statuses: allStatuses, ordering }),
     [columns, groups, grouping, allStatuses, ordering],
   );
+  const projected = useMemo(() => boardTaskOccurrences(ordered), [ordered]);
   const occurrences = useMemo(
-    () =>
-      new Map(
-        ordered.flatMap((column) =>
-          column.tasks.map(
-            (task) => [taskBoardOccurrenceId(task.id, column), { task, column }] as const,
-          ),
-        ),
-      ),
-    [ordered],
+    () => new Map(projected.map((occurrence) => [occurrence.id, occurrence])),
+    [projected],
   );
   const columnsById = useMemo(
     () => new Map(ordered.map((column) => [column.id, column])),
@@ -98,40 +99,27 @@ export function ProjectTaskKanban({
   const openColumns = ordered.filter((column) => !isClosed(column));
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
-
-  function destination(location: DragLocation) {
-    if (!location.targetId || !location.targetElement) return null;
-    if (ordering !== "manual") return { columnId: location.targetId };
-    const cards = Array.from(
-      location.targetElement.querySelectorAll<HTMLElement>("[data-task-board-card]"),
-    );
-    const gap = location.targetElement.querySelector<HTMLElement>("[data-active-board-gap]");
-    const bounds = gap?.getBoundingClientRect();
-    if (
-      placement?.columnId === location.targetId &&
-      bounds &&
-      location.y >= bounds.top &&
-      location.y <= bounds.bottom
-    )
-      return placement;
-    const before = cards.find((card) => {
-      const rect = card.getBoundingClientRect();
-      return (
-        card.dataset.taskId !== occurrences.get(location.sourceId)?.task.id &&
-        location.y < rect.top + rect.height / 2
-      );
-    })?.dataset.taskId;
-    return { columnId: location.targetId, ...(before && { beforeTaskId: before }) };
-  }
+  const visible = boardTaskOccurrences([...openColumns, ...expandedClosed]);
 
   function plan(occurrenceId: string, target: NonNullable<typeof placement>) {
     const source = occurrences.get(occurrenceId);
     const column = columnsById.get(target.columnId);
     if (!source || !column)
       return { allowed: false as const, reason: "Task is no longer available" };
+    const moving = dragged?.id === occurrenceId ? dragged.occurrences : [source];
+    const tasks: TaskRow[] = [];
+    const sourceGroups = new Map<string, TaskBoardCell>();
+    for (const occurrence of moving) {
+      const task = tasksById.get(occurrence.task.id);
+      const sourceColumn = columnsById.get(occurrence.columnId);
+      if (!task || !sourceColumn)
+        return { allowed: false as const, reason: "Task is no longer available" };
+      tasks.push(task);
+      sourceGroups.set(task.id, { column: sourceColumn.group });
+    }
     return planTaskBoardMove({
-      tasks: [source.task],
-      sourceGroups: new Map([[source.task.id, { column: source.column.group }]]),
+      tasks,
+      sourceGroups,
       destination: {
         column: column.group,
         ...(target.beforeTaskId && { beforeTaskId: target.beforeTaskId }),
@@ -178,7 +166,9 @@ export function ProjectTaskKanban({
       : undefined;
     const active = placement?.columnId === id;
     const sortedSource =
-      dragged && ordering !== "manual" && occurrences.get(dragged.id)?.column.id === id;
+      dragged &&
+      ordering !== "manual" &&
+      dragged.occurrences.some(({ columnId }) => columnId === id);
     const showGap = active && result?.allowed && ordering === "manual" && !!result.positions.length;
     return (
       <StatusDropColumn
@@ -239,7 +229,7 @@ export function ProjectTaskKanban({
             )}
             role="status"
           >
-            {result.lines.map((line) => (
+            {boardMovePreview(result.lines, dragged?.taskIds.size ?? 1).map((line) => (
               <div key={line}>{line}</div>
             ))}
           </div>
@@ -256,6 +246,12 @@ export function ProjectTaskKanban({
                 )}
                 <DraggableTaskKanbanCard
                   {...cardProps(task, taskStatus, column)}
+                  selection={boardCardSelection(
+                    selection,
+                    { id: occurrenceId, task, columnId: id },
+                    visible,
+                  )}
+                  ghost={dragged?.taskIds.has(task.id) ?? false}
                   onMoveToEdge={
                     onMoveToEdge ? (edge) => onMoveToEdge(tasks, task.id, edge) : undefined
                   }
@@ -283,9 +279,11 @@ export function ProjectTaskKanban({
 
   return (
     <DragSurface
-      onStart={(id, bounds) => setDragged({ id, height: bounds?.height ?? 0 })}
+      onStart={(id, bounds) =>
+        setDragged(liftBoardSelection(id, projected, selection, ordering, board.current, bounds))
+      }
       onMove={(location) => {
-        const next = destination(location);
+        const next = boardDragDestination(location, ordering, dragged, placement);
         setPlacement((current) =>
           current?.columnId === next?.columnId && current?.beforeTaskId === next?.beforeTaskId
             ? current
@@ -293,7 +291,7 @@ export function ProjectTaskKanban({
         );
       }}
       onEnd={(location) => {
-        const target = location && destination(location);
+        const target = location && boardDragDestination(location, ordering, dragged, placement);
         if (location && target) {
           const result = plan(location.sourceId, target);
           if (result.allowed && result.positions.length) onBoardMove?.(result.positions);
@@ -305,22 +303,21 @@ export function ProjectTaskKanban({
         const occurrence = occurrences.get(id);
         const task = occurrence?.task;
         const status = task && resolveTaskStatus(task.statusId, statusById);
+        const column = occurrence && columnsById.get(occurrence.columnId);
         return (
           task &&
           status &&
-          occurrence && (
-            <div
-              inert
-              className="pointer-events-none scale-[1.03] rounded-inner shadow-overlay motion-reduce:scale-100"
-            >
-              <TaskKanbanCard {...cardProps(task, status, occurrence.column)} />
-            </div>
+          column && (
+            <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
+              <TaskKanbanCard {...cardProps(task, status, column)} />
+            </TaskBoardDragOverlay>
           )
         );
       }}
     >
       <section
         ref={board}
+        data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
         className="flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
       >
@@ -402,4 +399,5 @@ export interface ProjectTaskKanbanProps {
   readonly grouping?: TaskBoardGrouping | undefined;
   readonly members?: readonly TaskBoardMember[] | undefined;
   readonly projects?: ReadonlyMap<string, WorkspaceProject> | undefined;
+  readonly selection?: TaskBoardSelection | undefined;
 }
