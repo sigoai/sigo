@@ -128,13 +128,13 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       await session.client.answerQuitDialog("cancel");
       expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
-      // Pane grid and Web surface hooks return structured errors before panes/webviews mount.
+      // Pane grid returns a structured error for an unmounted pane, while the pre-warmed Web
+      // surface evaluates JS cleanly via the automation seam.
       await expect(session.client.paneGridText("pane-1")).rejects.toMatchObject({
         data: { code: "pane_not_found" },
       });
-      await expect(session.client.evalWebSurface("document.title")).rejects.toMatchObject({
-        data: { code: "webview_not_mounted" },
-      });
+      const webEval = await session.client.evalWebSurface("typeof document.title");
+      expect(webEval.value).toBe("string");
 
       // Clean shutdown via automation app.quit.
       await session.close();

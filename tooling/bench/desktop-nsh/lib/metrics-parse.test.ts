@@ -38,15 +38,22 @@ describe("metrics-parse", () => {
   it("discovers launchd-parented WebKit XPC helper PIDs from lsappinfo output", () => {
     const sample = [
       '1) "Sigo" ASN:0x0-0x123:',
+      '    bundleID="sh.sigo.desktop"',
+      '    executable path="/Applications/Sigo.app/Contents/MacOS/Sigo"',
       "    pid = 1001",
       '2) "Sigo Web Content" ASN:0x0-0x124:',
-      "    bundleID = com.apple.WebKit.WebContent",
+      '    bundleID="com.apple.WebKit.WebContent"',
+      '    executable path="com.apple.WebKit.WebContent"',
       "    pid = 1002",
       '3) "Sigo Graphics and Media" ASN:0x0-0x125:',
+      '    bundleID="com.apple.WebKit.GPU"',
+      '    bundle path="/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.GPU.xpc"',
       "    pid = 1003",
       '4) "Sigo Networking" ASN:0x0-0x126:',
+      '    bundleID="com.apple.WebKit.Networking"',
       "    pid = 1004",
       '5) "Safari Web Content" ASN:0x0-0x127:',
+      '    bundleID="com.apple.WebKit.WebContent"',
       "    pid = 2001",
     ].join("\n");
 

@@ -10,6 +10,7 @@ import type {
   SigoChatModule,
   SigoInboxModule,
   SigoLayoutModule,
+  SigoScratchModule,
   SigoShellModule,
 } from "./sigo-native/workbench.d.ts";
 
@@ -25,5 +26,6 @@ export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;
 export const SigoComputer: SigoComputerModule;
 export const SigoShortcuts: SigoShortcutsModule;
+export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoWebSurface: SigoWebSurfaceModule;

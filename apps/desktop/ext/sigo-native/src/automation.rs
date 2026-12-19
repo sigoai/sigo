@@ -24,6 +24,7 @@ use crate::inbox::InboxController;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
+use crate::scratch::ScratchController;
 use crate::shortcuts::{
     DiagnosticStateUpdate, PaletteStateUpdate, RuntimeSyncPayload, ShortcutError, ShortcutKeyEvent,
     ShortcutsController,
@@ -109,6 +110,8 @@ const CAPABILITIES: &[&str] = &[
     "test.motion",
     "updater",
     "shortcuts",
+    "scratch",
+    "window.placement",
     "chat",
     "inbox",
     "handoff",
@@ -181,6 +184,7 @@ struct AutomationDeps {
     updater: UpdaterStore,
     computer: ComputerController,
     shortcuts: ShortcutsController,
+    scratch: ScratchController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -199,6 +203,7 @@ pub fn start_from_env(
     updater: UpdaterStore,
     computer: ComputerController,
     shortcuts: ShortcutsController,
+    scratch: ScratchController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -224,6 +229,7 @@ pub fn start_from_env(
         updater,
         computer,
         shortcuts,
+        scratch,
         inbox,
         handoff,
         web_surface,
@@ -247,6 +253,7 @@ pub fn start_on_socket(
     updater: UpdaterStore,
     computer: ComputerController,
     shortcuts: ShortcutsController,
+    scratch: ScratchController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -291,6 +298,7 @@ pub fn start_on_socket(
         updater,
         computer,
         shortcuts,
+        scratch,
         inbox,
         handoff,
         web_surface,
@@ -315,6 +323,7 @@ pub fn start_on_socket(
     _updater: UpdaterStore,
     _computer: ComputerController,
     _shortcuts: ShortcutsController,
+    _scratch: ScratchController,
     _inbox: InboxController,
     _handoff: HandoffController,
     _web_surface: WebSurfaceController,
@@ -456,6 +465,7 @@ async fn dispatch_method(
     let updater = &deps.updater;
     let computer = &deps.computer;
     let shortcuts = &deps.shortcuts;
+    let scratch = &deps.scratch;
     let inbox = &deps.inbox;
     let handoff = &deps.handoff;
     let web_surface = &deps.web_surface;
@@ -924,6 +934,22 @@ async fn dispatch_method(
         }
         "account.refreshLinkedNotice" => {
             RpcResponse::ok(id, json!(account.refresh_linked_notice().await))
+        }
+        "account.switchServiceOrigin" => {
+            let Some(address) = params.get("address").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: address", None);
+            };
+            match account.switch_service_origin(address).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "account.useOfficialServer" => match account.use_official_service().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "account.clearServiceSwitchError" => {
+            RpcResponse::ok(id, json!(account.clear_service_switch_error()))
         }
         "computers.snapshot" => RpcResponse::ok(id, json!(computers.snapshot())),
         "computers.refresh" => match computers.refresh_computers().await {
@@ -1428,17 +1454,21 @@ async fn dispatch_method(
             };
             let expected_generation = params.get("expectedGeneration").and_then(Value::as_u64);
             let expected_space_id = params.get("expectedSpaceId").and_then(Value::as_str);
-            match shortcuts
-                .invoke_menu_item(
-                    item_id,
-                    expected_generation,
-                    expected_space_id,
-                    layout,
-                    workbench,
-                )
-                .await
+            match Box::pin(shortcuts.invoke_menu_item(
+                item_id,
+                expected_generation,
+                expected_space_id,
+                layout,
+                workbench,
+            ))
+            .await
             {
-                Ok(result) => RpcResponse::ok(id, json!(result)),
+                Ok(result) => {
+                    if result.executed && item_id == "toggle-scratch" {
+                        let _ = scratch.toggle().await;
+                    }
+                    RpcResponse::ok(id, json!(result))
+                }
                 Err(err) => rpc_shortcut_error(id, err),
             }
         }
@@ -1455,8 +1485,115 @@ async fn dispatch_method(
                 }
             };
             match shortcuts.dispatch_key_event(event, layout, workbench).await {
-                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+                Ok(outcome) => {
+                    if outcome.consumed && outcome.action == "toggle-scratch" {
+                        let _ = scratch.toggle().await;
+                    }
+                    RpcResponse::ok(id, json!(outcome))
+                }
                 Err(err) => rpc_shortcut_error(id, err),
+            }
+        }
+        "scratch.snapshot" => RpcResponse::ok(id, json!(scratch.snapshot())),
+        "scratch.toggle" => match scratch.toggle().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.open" => match scratch.open().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.close" => RpcResponse::ok(id, json!(scratch.close())),
+        "scratch.toggleZoom" => RpcResponse::ok(id, json!(scratch.toggle_zoom())),
+        "scratch.setFocus" => {
+            let Some(target) = params.get("target").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: target", None);
+            };
+            match scratch.set_focus(target) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "scratch.setSearchOpen" => {
+            let Some(open) = params.get("open").and_then(Value::as_bool) else {
+                return RpcResponse::err(id, -32602, "missing boolean param: open", None);
+            };
+            match scratch.set_search_open(open) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "scratch.sendInput" => {
+            let Some(text) = params.get("text").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: text", None);
+            };
+            match scratch.send_input(text) {
+                Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "scratch.paste" => match scratch.paste_active() {
+            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.setHoldPaste" => {
+            let hold = params.get("hold").and_then(Value::as_bool).unwrap_or(false);
+            scratch.set_hold_paste(hold);
+            RpcResponse::ok(
+                id,
+                json!({ "hold": hold, "pending": scratch.has_pending_held_paste() }),
+            )
+        }
+        "scratch.finishHeldPaste" => {
+            let Some(text) = params.get("text").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: text", None);
+            };
+            match scratch.finish_held_paste(text.to_owned()) {
+                Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "window.placement" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::placement_snapshot().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.placement is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.close" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::close_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(id, -32005, "window.close is only available on macOS", None)
+            }
+        }
+        "window.activate" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::activate_and_center_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.activate is only available on macOS",
+                    None,
+                )
             }
         }
         "app.quit" => {
@@ -2169,6 +2306,7 @@ mod tests {
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
+        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
         let chat = ChatController::new(workbench.clone());
         let inbox = InboxController::new(workbench.clone(), layout.clone());
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
@@ -2190,6 +2328,7 @@ mod tests {
             updater,
             computer,
             shortcuts,
+            scratch,
             inbox,
             handoff,
             web_surface,

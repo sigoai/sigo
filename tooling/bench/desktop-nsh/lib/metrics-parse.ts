@@ -102,9 +102,9 @@ export function parseLsAppInfoWebKitHelpers(
   let activeName: string | undefined;
 
   for (const line of raw.split("\n")) {
-    const quoteMatch = /"([^"]+)"/.exec(line);
-    if (quoteMatch) {
-      const candidate = quoteMatch[1] ?? "";
+    const headerMatch = /^\s*\d+\)\s+"([^"]+)"/.exec(line);
+    if (headerMatch) {
+      const candidate = headerMatch[1] ?? "";
       const matched = suffixes.some((suffix) => candidate === `${appDisplayName}${suffix}`);
       activeName = matched ? candidate : undefined;
       continue;

@@ -81,10 +81,21 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
     configurable: false,
     writable: false,
   }});
+  let currentServiceOrigin = {origin_expr};
+  Object.defineProperty(window, "__sigoSetServiceOrigin", {{
+    value: (nextOrigin) => {{
+      currentServiceOrigin = typeof nextOrigin === "string" && nextOrigin.length > 0 ? nextOrigin : undefined;
+    }},
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
   Object.defineProperty(window, "sigoDesktopBridge", {{
     value: Object.freeze({{
       host: "desktop",
-      serviceOrigin: {origin_expr},
+      get serviceOrigin() {{
+        return currentServiceOrigin;
+      }},
       send(bytes) {{
         const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.{BRIDGE_HANDLER_NAME};
         if (handler) handler.postMessage(toBase64(bytes));

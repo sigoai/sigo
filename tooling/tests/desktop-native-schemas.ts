@@ -155,6 +155,10 @@ export const accountSnapshotSchema = z.object({
   failureCode: z.string(),
   linkedNoticeServer: z.string(),
   linkedNoticeAccount: z.string(),
+  credentialSource: z.string().optional(),
+  canManagePersonalAccessTokens: z.boolean().optional(),
+  serviceSwitchError: z.string().optional(),
+  relayOrigin: z.string().optional(),
   hasCachedJwt: z.boolean(),
   jwtExpiresAtMs: z.number(),
   hasPendingConfirmation: z.boolean(),
@@ -301,3 +305,49 @@ export const webSurfaceSnapshotSchema = z.object({
 });
 
 export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
+
+export const scratchSnapshotSchema = z.object({
+  open: z.boolean(),
+  paneId: z.string(),
+  terminalId: z.string(),
+  root: z.string(),
+  name: z.string(),
+  heading: z.string(),
+  zoomed: z.boolean(),
+  focusTarget: z.string(),
+  pasteMenuEnabled: z.boolean(),
+  searchCommandEnabled: z.boolean(),
+  searchOpen: z.boolean(),
+  observing: z.boolean(),
+  pasteGeneration: z.number(),
+  revision: z.number(),
+});
+
+export type ScratchSnapshot = z.infer<typeof scratchSnapshotSchema>;
+
+export const guardedPasteOutcomeSchema = z.object({
+  target: z.string(),
+  status: z.string(),
+  bytesSent: z.number(),
+  generationAtStart: z.number(),
+  generationAtCommit: z.number(),
+  paste: z.unknown().nullable().optional(),
+});
+
+export type GuardedPasteOutcome = z.infer<typeof guardedPasteOutcomeSchema>;
+
+export const screenRectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+export const windowPlacementSnapshotSchema = z.object({
+  visible: z.boolean(),
+  bounds: screenRectSchema.nullable(),
+  cursor: z.object({ x: z.number(), y: z.number() }),
+  workArea: screenRectSchema,
+});
+
+export type WindowPlacementSnapshot = z.infer<typeof windowPlacementSnapshotSchema>;

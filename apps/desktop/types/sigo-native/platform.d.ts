@@ -12,6 +12,10 @@ export interface AccountSnapshot {
   readonly failureCode: string;
   readonly linkedNoticeServer: string;
   readonly linkedNoticeAccount: string;
+  readonly credentialSource: string;
+  readonly canManagePersonalAccessTokens: boolean;
+  readonly serviceSwitchError: string;
+  readonly relayOrigin: string;
   readonly hasCachedJwt: boolean;
   readonly jwtExpiresAtMs: number;
   readonly hasPendingConfirmation: boolean;
@@ -33,6 +37,9 @@ export interface SigoAccountModule {
   cancelSignIn(): Promise<AccountSnapshot>;
   signOut(): Promise<AccountSnapshot>;
   resolveConfirmation(id: number, confirmed: boolean): Promise<AccountSnapshot>;
+  switchServiceOrigin(address: string): Promise<AccountSnapshot>;
+  restoreOfficialServer(): Promise<AccountSnapshot>;
+  clearServiceSwitchError(): Promise<AccountSnapshot>;
 }
 
 export interface UpdaterSnapshot {

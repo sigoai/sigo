@@ -181,17 +181,14 @@ pub struct OpenComputerTerminalResult {
 /// and `DesktopKeychain` (ADR-0087 §3).
 struct AccountRelayCredentials {
     account: AccountController,
-    service_origin: ServiceOrigin,
     device_name: String,
-    signer_cache: Mutex<Option<Arc<EnvironmentSigner>>>,
+    signer_cache: Mutex<Option<(String, Arc<EnvironmentSigner>)>>,
 }
 
 impl AccountRelayCredentials {
     fn new(account: AccountController, device_name: String) -> Self {
-        let service_origin = account.service_origin();
         Self {
             account,
-            service_origin,
             device_name,
             signer_cache: Mutex::new(None),
         }
@@ -200,7 +197,7 @@ impl AccountRelayCredentials {
     fn identity_key_name(&self) -> String {
         format!(
             "{DEVICE_IDENTITY_KEY_PREFIX}{}",
-            self.service_origin.as_str()
+            self.account.service_origin().as_str()
         )
     }
 
@@ -213,6 +210,13 @@ impl AccountRelayCredentials {
             .account
             .keychain()
             .delete_secret(&self.identity_key_name());
+    }
+
+    fn invalidate_cache(&self) {
+        *self
+            .signer_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 
@@ -245,7 +249,8 @@ impl RelayCredentialPort for AccountRelayCredentials {
                 .session_bearer()
                 .await
                 .map_err(|_| EnvironmentClientError::SignInRequired)?;
-            let client = ServiceClient::new(self.service_origin.clone())
+            let service_origin = self.account.service_origin();
+            let client = ServiceClient::new(service_origin)
                 .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
             client
                 .request_bootstrap_grant(bearer.expose_secret(), &env_id, &key)
@@ -264,21 +269,23 @@ impl RelayCredentialPort for AccountRelayCredentials {
     }
 
     fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+        let key_name = self.identity_key_name();
         let mut guard = self
             .signer_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(existing) = guard.as_ref() {
+        if let Some((cached_key, existing)) = guard.as_ref()
+            && cached_key == &key_name
+        {
             return Ok(Arc::clone(existing));
         }
 
-        let key_name = self.identity_key_name();
         if let Ok(Some(raw)) = self.account.keychain().get_secret(&key_name)
             && let Ok(pkcs8) = URL_SAFE_NO_PAD.decode(raw.expose_secret().as_bytes())
             && let Ok(restored) = EnvironmentSigner::from_pkcs8(&pkcs8)
         {
             let arc = Arc::new(restored);
-            *guard = Some(Arc::clone(&arc));
+            *guard = Some((key_name, Arc::clone(&arc)));
             return Ok(arc);
         }
 
@@ -287,7 +294,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         let encoded = URL_SAFE_NO_PAD.encode(created.pkcs8_der().expose_secret());
         let _ = self.account.keychain().set_secret(&key_name, &encoded);
         let arc = Arc::new(created);
-        *guard = Some(Arc::clone(&arc));
+        *guard = Some((key_name, Arc::clone(&arc)));
         Ok(arc)
     }
 
@@ -591,7 +598,9 @@ impl ComputersManager {
         let mut account_rx = self.inner.account.subscribe();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
-            let mut last_phase = account_rx.borrow().phase.clone();
+            let initial = account_rx.borrow().clone();
+            let mut last_phase = initial.phase;
+            let mut last_service_origin = initial.service_origin;
             if last_phase == "signedIn" {
                 let _ = manager.on_signed_in().await;
             }
@@ -604,16 +613,20 @@ impl ComputersManager {
                         }
                     }
                 }
-                let next_phase = account_rx.borrow_and_update().phase.clone();
-                if next_phase == last_phase {
+                let next = account_rx.borrow_and_update().clone();
+                if next.service_origin != last_service_origin {
+                    last_service_origin = next.service_origin.clone();
+                    manager.inner.credentials.invalidate_cache();
+                }
+                if next.phase == last_phase {
                     continue;
                 }
-                last_phase = next_phase.clone();
-                if next_phase == "signedIn" {
+                last_phase = next.phase.clone();
+                if next.phase == "signedIn" {
                     if let Err(err) = manager.on_signed_in().await {
                         tracing::debug!(error = %err, "post-sign-in computer sync deferred");
                     }
-                } else if next_phase == "signedOut" {
+                } else if next.phase == "signedOut" {
                     manager.on_signed_out().await;
                 }
             }

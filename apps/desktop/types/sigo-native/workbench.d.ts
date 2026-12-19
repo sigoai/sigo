@@ -119,6 +119,25 @@ export interface PeekSnapshotVm {
   readonly helpers: readonly PeekHelperVm[];
 }
 
+export interface WorktreeEntryVm {
+  readonly path: string;
+  readonly branch: string;
+  readonly head: string;
+  readonly spaceId: string;
+  readonly spaceName: string;
+  readonly isMain: boolean;
+}
+
+export interface WorktreePickerVm {
+  readonly open: boolean;
+  readonly loading: boolean;
+  readonly query: string;
+  readonly error: string;
+  readonly sourceCommonDir: string;
+  readonly sourceCheckout: string;
+  readonly entries: readonly WorktreeEntryVm[];
+}
+
 export interface UndoToastVm {
   readonly visible: boolean;
   readonly variant: string;
@@ -149,6 +168,7 @@ export interface LayoutShellSnapshot {
   readonly activeTreeJson: string;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
+  readonly worktreePicker: WorktreePickerVm;
   readonly closedHistoryLen: number;
   readonly editWriteCount: number;
   readonly liveResizePresentCount: number;
@@ -260,6 +280,31 @@ export interface HandoffStateVm {
   readonly focusReportsSent: number;
   readonly presenceReportsSent: number;
   readonly revision: number;
+}
+
+export interface ScratchSnapshot {
+  readonly open: boolean;
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly root: string;
+  readonly name: string;
+  readonly heading: string;
+  readonly zoomed: boolean;
+  readonly focusTarget: string;
+  readonly pasteMenuEnabled: boolean;
+  readonly searchCommandEnabled: boolean;
+  readonly searchOpen: boolean;
+  readonly observing: boolean;
+  readonly pasteGeneration: number;
+  readonly revision: number;
+}
+
+export interface SigoScratchModule {
+  snapshot(): Promise<Accessor<ScratchSnapshot>>;
+  toggle(): Promise<ScratchSnapshot>;
+  toggleZoom(): Promise<ScratchSnapshot>;
+  setFocus(target: string): Promise<ScratchSnapshot>;
+  setSearchOpen(open: boolean): Promise<ScratchSnapshot>;
 }
 
 export interface SigoInboxModule {

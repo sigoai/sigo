@@ -1,7 +1,7 @@
 //! Single-owner `AccountClient` managing Desktop sign-in, Keychain bearer storage,
 //! 15-minute Account JWT caching/refresh, sign-out wipe, and native-confirmed sensitive actions.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock as StdRwLock};
 
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::pat::{
@@ -65,23 +65,39 @@ struct AccountState {
 impl AccountState {
     fn view_model(&self, service_origin: &ServiceOrigin, official: bool) -> AccountViewModel {
         let server_host = server_host_from_origin(service_origin);
-        let (account, provider, failure, linked_notice) = match &self.lifecycle {
+        let (account, provider, failure, linked_notice, credential_source) = match &self.lifecycle {
             AccountLifecycle::SignedOut { linked_notice } => {
-                (None, None, None, linked_notice.clone())
+                (None, None, None, linked_notice.clone(), None)
             }
             AccountLifecycle::SigningIn {
                 provider,
                 linked_notice,
                 ..
-            } => (None, provider.clone(), None, linked_notice.clone()),
-            AccountLifecycle::SignedIn { account, .. } => {
-                (Some(account.clone()), account.provider.clone(), None, None)
-            }
+            } => (None, provider.clone(), None, linked_notice.clone(), None),
+            AccountLifecycle::SignedIn {
+                account,
+                credential_source,
+                ..
+            } => (
+                Some(account.clone()),
+                account.provider.clone(),
+                None,
+                None,
+                Some(*credential_source),
+            ),
             AccountLifecycle::Failed {
                 failure,
                 linked_notice,
-            } => (None, None, Some(failure.clone()), linked_notice.clone()),
+            } => (
+                None,
+                None,
+                Some(failure.clone()),
+                linked_notice.clone(),
+                None,
+            ),
         };
+        let can_manage_personal_access_tokens =
+            credential_source != Some(CredentialSource::PersonalAccessToken);
 
         AccountViewModel {
             phase: self.lifecycle.phase(),
@@ -92,10 +108,18 @@ impl AccountState {
             provider,
             failure,
             linked_notice,
+            credential_source,
+            can_manage_personal_access_tokens,
             has_cached_account_jwt: self.cached_jwt.is_some(),
             account_jwt_expires_at_ms: self.cached_jwt.as_ref().map(|jwt| jwt.expires_at_ms),
         }
     }
+}
+
+struct ServiceTarget {
+    origin: ServiceOrigin,
+    official: bool,
+    port: Arc<dyn ServiceAccountPort>,
 }
 
 /// Desktop Account session client (Layer 3, ADR-0087 §3 & §9).
@@ -104,10 +128,8 @@ impl AccountState {
 /// `KeychainPort`, mints and caches 15-minute Account JWTs in memory for Web surfaces, and gates
 /// every `SESSION_ONLY` sensitive operation behind explicit native confirmation.
 pub struct AccountClient {
-    service_origin: ServiceOrigin,
-    official: bool,
+    target: StdRwLock<ServiceTarget>,
     keychain: Arc<dyn KeychainPort>,
-    service: Arc<dyn ServiceAccountPort>,
     browser: Arc<dyn ExternalBrowserPort>,
     confirmation: Arc<dyn ConfirmationPort>,
     sign_out_listener: Arc<dyn SignOutListenerPort>,
@@ -156,10 +178,12 @@ impl AccountClient {
         let (view_tx, _) = watch::channel(initial_view);
 
         Self {
-            service_origin: ports.service_origin,
-            official: ports.official,
+            target: StdRwLock::new(ServiceTarget {
+                origin: ports.service_origin,
+                official: ports.official,
+                port: ports.service,
+            }),
             keychain: ports.keychain,
-            service: ports.service,
             browser: ports.browser,
             confirmation: ports.confirmation,
             sign_out_listener: ports.sign_out_listener,
@@ -170,9 +194,92 @@ impl AccountClient {
         }
     }
 
+    fn current_target(&self) -> (ServiceOrigin, bool, Arc<dyn ServiceAccountPort>) {
+        let guard = self
+            .target
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            guard.origin.clone(),
+            guard.official,
+            Arc::clone(&guard.port),
+        )
+    }
+
     /// Returns the configured canonical Service origin.
-    pub fn service_origin(&self) -> &ServiceOrigin {
-        &self.service_origin
+    pub fn service_origin(&self) -> ServiceOrigin {
+        self.target
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .origin
+            .clone()
+    }
+
+    /// Signs in strictly in memory using an agent personal access token (`--agent`, `DP-040`).
+    /// Never persists the token to Keychain.
+    pub async fn sign_in_with_personal_access_token(
+        &self,
+        bearer: SecretString,
+        account: AccountProfile,
+    ) -> AccountViewModel {
+        let (origin, _, _) = self.current_target();
+        let mut guard = self.state.lock().await;
+        guard.bearer = Some(bearer);
+        guard.cached_jwt = None;
+        guard.lifecycle = AccountLifecycle::SignedIn {
+            account,
+            service_origin: origin.as_str().to_owned(),
+            credential_source: CredentialSource::PersonalAccessToken,
+        };
+        self.publish(&guard)
+    }
+
+    /// Switches the active Service origin live without restarting the app (`DP-047`).
+    ///
+    /// Must be called while signed out. Reloads any Keychain session stored for the new origin.
+    pub async fn switch_service_origin(
+        &self,
+        new_origin: ServiceOrigin,
+        new_service: Arc<dyn ServiceAccountPort>,
+        official: bool,
+    ) -> Result<AccountViewModel, AccountError> {
+        let mut guard = self.state.lock().await;
+        if matches!(guard.lifecycle, AccountLifecycle::SignedIn { .. }) {
+            return Err(AccountError::InvalidRequest(
+                "Sign out before switching the server address.".into(),
+            ));
+        }
+        {
+            let mut target = self
+                .target
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            target.origin = new_origin.clone();
+            target.official = official;
+            target.port = new_service;
+        }
+        guard.cached_jwt = None;
+        let restored = self
+            .keychain
+            .load_session(new_origin.as_str())
+            .ok()
+            .flatten();
+        match restored {
+            Some(stored) => {
+                guard.bearer = Some(stored.bearer);
+                guard.lifecycle = AccountLifecycle::SignedIn {
+                    account: stored.account,
+                    service_origin: stored.service_origin,
+                    credential_source: stored.credential_source,
+                };
+            }
+            None => {
+                guard.bearer = None;
+                let linked_notice = guard.linked_notice.clone();
+                guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
+            }
+        }
+        Ok(self.publish(&guard))
     }
 
     /// Returns the latest acyclic, secret-free view-model snapshot.
@@ -211,7 +318,8 @@ impl AccountClient {
 
     /// Reloads session state from Keychain (useful when an external test seeds the keychain file).
     pub async fn reload_from_keychain(&self) -> Result<AccountViewModel, AccountError> {
-        let loaded = self.keychain.load_session(self.service_origin.as_str())?;
+        let origin = self.service_origin();
+        let loaded = self.keychain.load_session(origin.as_str())?;
         let mut guard = self.state.lock().await;
         match loaded {
             Some(stored) => {
@@ -241,12 +349,8 @@ impl AccountClient {
     ) -> Result<AccountViewModel, AccountError> {
         let pkce = generate_pkce()?;
         let effective_computer = computer_name_override.or(self.computer_name.as_deref());
-        let url = build_desktop_sign_in_url(
-            &self.service_origin,
-            &pkce,
-            provider.as_ref(),
-            effective_computer,
-        )?;
+        let origin = self.service_origin();
+        let url = build_desktop_sign_in_url(&origin, &pkce, provider.as_ref(), effective_computer)?;
         let url_str = url.to_string();
 
         self.browser.open_external(&url_str)?;
@@ -366,8 +470,8 @@ impl AccountClient {
                 };
 
                 let (expected_state, verifier, provider) = pending;
-                let exchanged = match self
-                    .service
+                let (origin, _, service) = self.current_target();
+                let exchanged = match service
                     .exchange_browser_code(
                         identifier.expose_secret(),
                         &expected_state,
@@ -398,7 +502,7 @@ impl AccountClient {
                 profile.provider = provider;
 
                 let stored = StoredDesktopSession {
-                    service_origin: self.service_origin.as_str().to_owned(),
+                    service_origin: origin.as_str().to_owned(),
                     bearer: exchanged.token.clone(),
                     account: profile.clone(),
                     credential_source: CredentialSource::InteractiveSession,
@@ -419,7 +523,7 @@ impl AccountClient {
                 guard.cached_jwt = None;
                 guard.lifecycle = AccountLifecycle::SignedIn {
                     account: profile,
-                    service_origin: self.service_origin.as_str().to_owned(),
+                    service_origin: origin.as_str().to_owned(),
                     credential_source: CredentialSource::InteractiveSession,
                 };
                 self.publish(&guard);
@@ -441,7 +545,8 @@ impl AccountClient {
             return Ok(None);
         };
 
-        match self.service.get_session(bearer.expose_secret()).await {
+        let (_, _, service) = self.current_target();
+        match service.get_session(bearer.expose_secret()).await {
             Ok(Some(session)) => {
                 let mut guard = self.state.lock().await;
                 if let AccountLifecycle::SignedIn { account, .. } = &mut guard.lifecycle {
@@ -487,11 +592,8 @@ impl AccountClient {
             (bearer, account.id.clone())
         };
 
-        let raw_jwt = match self
-            .service
-            .mint_account_token(bearer.expose_secret())
-            .await
-        {
+        let (origin, _, service) = self.current_target();
+        let raw_jwt = match service.mint_account_token(bearer.expose_secret()).await {
             Ok(jwt) => jwt,
             Err(ServiceError::Unauthorized) => {
                 self.wipe_local_session("session_expired").await?;
@@ -500,12 +602,7 @@ impl AccountClient {
             Err(err) => return Err(AccountError::Service(err)),
         };
 
-        let parsed = parse_and_validate_account_jwt(
-            raw_jwt,
-            self.service_origin.as_str(),
-            &account_id,
-            now_ms,
-        )?;
+        let parsed = parse_and_validate_account_jwt(raw_jwt, origin.as_str(), &account_id, now_ms)?;
 
         let mut guard = self.state.lock().await;
         if guard.lifecycle.account().map(|a| a.id.as_str()) == Some(account_id.as_str()) {
@@ -522,8 +619,9 @@ impl AccountClient {
             let guard = self.state.lock().await;
             guard.bearer.clone()
         };
+        let (_, _, service) = self.current_target();
         if let Some(bearer) = bearer
-            && let Err(err) = self.service.sign_out(bearer.expose_secret()).await
+            && let Err(err) = service.sign_out(bearer.expose_secret()).await
         {
             match err {
                 ServiceError::Unauthorized => {}
@@ -547,17 +645,28 @@ impl AccountClient {
         &self,
         action: SensitiveAction,
     ) -> Result<SensitiveActionResult, AccountError> {
-        let account = {
+        let (account, credential_source) = {
             let guard = self.state.lock().await;
-            guard
-                .lifecycle
-                .account()
-                .cloned()
-                .ok_or(AccountError::Unauthenticated)?
+            match &guard.lifecycle {
+                AccountLifecycle::SignedIn {
+                    account,
+                    credential_source,
+                    ..
+                } => (account.clone(), *credential_source),
+                _ => return Err(AccountError::Unauthenticated),
+            }
         };
+        if credential_source == CredentialSource::PersonalAccessToken
+            && matches!(action, SensitiveAction::CreatePersonalAccessToken { .. })
+        {
+            return Err(AccountError::Forbidden(
+                "personal_access_token_not_allowed".into(),
+            ));
+        }
         validate_sensitive_action(&action)?;
 
-        let server_host = server_host_from_origin(&self.service_origin);
+        let (origin, _, service) = self.current_target();
+        let server_host = server_host_from_origin(&origin);
         let prompt = build_confirmation_prompt(&action, &account, &server_host);
         let decision = self.confirmation.confirm(prompt).await?;
         if decision != ConfirmationDecision::Confirmed {
@@ -578,7 +687,7 @@ impl AccountClient {
                     name: name.trim().to_owned(),
                     expires_in_days,
                 };
-                self.service
+                service
                     .create_personal_access_token(bearer.expose_secret(), &req)
                     .await
                     .map(SensitiveActionResult::CreatedPersonalAccessToken)
@@ -594,7 +703,7 @@ impl AccountClient {
                             .into(),
                     ));
                 };
-                self.service
+                service
                     .link_environment(bearer.expose_secret(), &req)
                     .await
                     .map(|outcome| SensitiveActionResult::EnvironmentLinked {
@@ -605,11 +714,11 @@ impl AccountClient {
             SensitiveAction::ApproveDeviceCode { user_code, approve } => {
                 let normalized = normalize_user_code(&user_code);
                 let call = if approve {
-                    self.service
+                    service
                         .approve_device_code(bearer.expose_secret(), &normalized)
                         .await
                 } else {
-                    self.service
+                    service
                         .deny_device_code(bearer.expose_secret(), &normalized)
                         .await
                 };
@@ -621,19 +730,18 @@ impl AccountClient {
             SensitiveAction::IssueAddDeviceLogin { cancel, token } => {
                 if cancel {
                     let raw = token.unwrap_or_default();
-                    self.service
+                    service
                         .cancel_add_device_login(bearer.expose_secret(), &raw)
                         .await
                         .map(|()| SensitiveActionResult::AddDeviceLoginCancelled)
                 } else {
-                    self.service
+                    service
                         .issue_add_device_login(bearer.expose_secret())
                         .await
                         .map(SensitiveActionResult::AddDeviceLoginIssued)
                 }
             }
-            SensitiveAction::DeleteAccount => self
-                .service
+            SensitiveAction::DeleteAccount => service
                 .delete_user(bearer.expose_secret())
                 .await
                 .map(SensitiveActionResult::AccountDeletion),
@@ -687,7 +795,8 @@ impl AccountClient {
     }
 
     async fn wipe_local_session(&self, reason: &str) -> Result<(), AccountError> {
-        let _ = self.keychain.clear_session(self.service_origin.as_str())?;
+        let origin = self.service_origin();
+        let _ = self.keychain.clear_session(origin.as_str())?;
         let (account_id, _) = {
             let mut guard = self.state.lock().await;
             let prev_id = guard.lifecycle.account().map(|a| a.id.clone());
@@ -699,7 +808,7 @@ impl AccountClient {
             (prev_id, snapshot)
         };
         self.sign_out_listener.on_signed_out(SignOutEvent {
-            service_origin: self.service_origin.as_str().to_owned(),
+            service_origin: origin.as_str().to_owned(),
             account_id,
             reason: reason.to_owned(),
         });
@@ -707,7 +816,8 @@ impl AccountClient {
     }
 
     fn publish(&self, state: &AccountState) -> AccountViewModel {
-        let view = state.view_model(&self.service_origin, self.official);
+        let (origin, official, _) = self.current_target();
+        let view = state.view_model(&origin, official);
         let _ = self.view_tx.send_replace(view.clone());
         view
     }

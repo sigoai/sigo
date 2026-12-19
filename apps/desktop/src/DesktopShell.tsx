@@ -5,6 +5,7 @@ import {
   type ComputersSnapshot,
   type InboxSnapshotVm,
   type LayoutShellSnapshot,
+  type ScratchSnapshot,
   type ShellSnapshot,
   type ShortcutsSnapshot,
   SigoShell,
@@ -34,6 +35,7 @@ export interface DesktopShellProps {
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
   readonly inbox?: Accessor<InboxSnapshotVm>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
 }
@@ -56,6 +58,7 @@ export function DesktopShell(props: DesktopShellProps) {
           <WorkbenchView
             snapshot={props.snapshot}
             {...(props.layout ? { layout: props.layout } : {})}
+            {...(props.scratch ? { scratch: props.scratch } : {})}
             {...(props.webSurface ? { webSurface: props.webSurface } : {})}
           />
         ) : (

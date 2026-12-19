@@ -30,28 +30,34 @@ import {
   daemonSocketInfoSchema,
   daemonStatusSchema,
   glyphCacheStatsSchema,
+  guardedPasteOutcomeSchema,
   paneImeSnapshotSchema,
   paneMetricsSchema,
   paneSummarySchema,
+  scratchSnapshotSchema,
   shellSnapshotSchema,
   traySnapshotSchema,
   updateHandoffSchema,
   updaterSnapshotSchema,
   webSurfaceSnapshotSchema,
   webTabSchema,
+  windowPlacementSnapshotSchema,
   type AccountJwtSummary,
   type AccountSnapshot,
   type AutomationHealth,
   type ConfirmationRecord,
   type GlyphCacheStats,
+  type GuardedPasteOutcome,
   type PaneImeSnapshot,
   type PaneMetrics,
   type PaneSummary,
+  type ScratchSnapshot,
   type ShellSnapshot,
   type TraySnapshot,
   type UpdateHandoff,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
+  type WindowPlacementSnapshot,
 } from "./desktop-native-schemas.ts";
 
 export {
@@ -428,6 +434,68 @@ export class NativeDesktopClient {
     return accountSnapshotSchema.parse(await this.call("account.refreshLinkedNotice"));
   }
 
+  async accountSwitchServiceOrigin(address: string): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.switchServiceOrigin", { address }));
+  }
+
+  async accountUseOfficialServer(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.useOfficialServer"));
+  }
+
+  async scratchSnapshot(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.snapshot"));
+  }
+
+  async scratchToggle(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.toggle"));
+  }
+
+  async scratchOpen(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.open"));
+  }
+
+  async scratchClose(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.close"));
+  }
+
+  async scratchSetFocus(target: string): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setFocus", { target }));
+  }
+
+  async scratchSetSearchOpen(open: boolean): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setSearchOpen", { open }));
+  }
+
+  async scratchSendInput(text: string): Promise<void> {
+    await this.call("scratch.sendInput", { text });
+  }
+
+  async scratchPaste(): Promise<GuardedPasteOutcome> {
+    return guardedPasteOutcomeSchema.parse(await this.call("scratch.paste"));
+  }
+
+  async scratchSetHoldPaste(hold: boolean): Promise<{ hold: boolean; pending: boolean }> {
+    return z
+      .object({ hold: z.boolean(), pending: z.boolean() })
+      .parse(await this.call("scratch.setHoldPaste", { hold }));
+  }
+
+  async scratchFinishHeldPaste(text: string): Promise<GuardedPasteOutcome> {
+    return guardedPasteOutcomeSchema.parse(await this.call("scratch.finishHeldPaste", { text }));
+  }
+
+  async windowPlacement(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.placement"));
+  }
+
+  async windowClose(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.close"));
+  }
+
+  async windowActivate(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.activate"));
+  }
+
   async confirmDialogs(): Promise<ConfirmationRecord[]> {
     const res = z
       .object({ dialogs: z.array(confirmationRecordSchema) })
@@ -700,6 +768,7 @@ export async function launchNativeDesktop(
       XDG_DATA_HOME: root,
       XDG_CACHE_HOME: root,
       SIGO_STATE_DIR: join(root, "state"),
+      SIGO_TEST_DATA_DIR: join(root, "data"),
       SIGO_AUTOMATION_SOCKET: socketPath,
       SIGO_AUTOMATION_TOKEN: token,
       SIGO_TEST_KEYCHAIN_FILE: keychainFile,

@@ -10,21 +10,26 @@ use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_account_client::{
-    AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountViewModel,
-    ConfirmationDecision, ExternalBrowserPort, HttpServiceAccountPort, LinkedAccountNotice,
-    SensitiveAction, SensitiveActionResult, ServiceAccountPort, SignInFailure, SignOutEvent,
-    SignOutListenerPort, server_host_from_origin,
+    AccountClient, AccountClientPorts, AccountError, AccountPhase, AccountProfile,
+    AccountViewModel, ConfirmationDecision, CredentialSource, ExternalBrowserPort,
+    HttpServiceAccountPort, LinkedAccountNotice, SensitiveAction, SensitiveActionResult,
+    ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, server_host_from_origin,
 };
 use sigo_host_core::EnvironmentStore;
 use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceOrigin};
+use sigo_types::secret::SecretString;
 use sigo_types::time::SystemClock;
 use tokio::sync::watch;
 
 use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 use crate::keychain::DesktopKeychain;
 use crate::runtime::ShellRuntime;
+use crate::self_host::{
+    clear_service_override, probe_self_hosted_service, read_service_override,
+    resolve_service_origin_file, write_service_override,
+};
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 
 /// Acyclic, secret-free account snapshot exposed from Rust to NSH TSX signals.
@@ -45,6 +50,14 @@ pub struct AccountSnapshot {
     pub failure_code: String,
     pub linked_notice_server: String,
     pub linked_notice_account: String,
+    /// `"interactiveSession"` | `"personalAccessToken"` | `""`.
+    pub credential_source: String,
+    /// `false` when signed in via `--agent` personal access token (`DP-040`).
+    pub can_manage_personal_access_tokens: bool,
+    /// Inline alert message from the most recent self-hosted server validation failure (`DP-047`).
+    pub service_switch_error: String,
+    /// Discovered Relay origin from `/.well-known/sigo` when switched (`DP-047`).
+    pub relay_origin: String,
     pub has_cached_jwt: bool,
     pub jwt_expires_at_ms: i64,
     pub has_pending_confirmation: bool,
@@ -73,6 +86,10 @@ impl Default for AccountSnapshot {
             failure_code: String::new(),
             linked_notice_server: String::new(),
             linked_notice_account: String::new(),
+            credential_source: String::new(),
+            can_manage_personal_access_tokens: true,
+            service_switch_error: String::new(),
+            relay_origin: String::new(),
             has_cached_jwt: false,
             jwt_expires_at_ms: 0,
             has_pending_confirmation: false,
@@ -206,10 +223,13 @@ fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
 }
 
 /// Composition-root controller binding `sigo-account-client`, `DesktopKeychain`,
-/// `ConfirmationBroker`, and reactive NSH snapshots.
+/// `ConfirmationBroker`, self-host persistence, and reactive NSH snapshots.
 #[derive(Clone)]
 pub struct AccountController {
     client: Arc<AccountClient>,
+    official_origin: ServiceOrigin,
+    service_origin_file: PathBuf,
+    extra_state: Arc<Mutex<AccountExtraState>>,
     keychain: DesktopKeychain,
     confirmation: ConfirmationBroker,
     sign_out_listener: Arc<RecordingSignOutListener>,
@@ -218,17 +238,61 @@ pub struct AccountController {
     revision: Arc<AtomicU64>,
 }
 
+#[derive(Debug, Default, Clone)]
+struct AccountExtraState {
+    service_switch_error: String,
+    relay_origin: String,
+}
+
+fn resolve_account_data_dir() -> PathBuf {
+    for key in ["SIGO_TEST_DATA_DIR", "SIGO_STATE_DIR", "XDG_STATE_HOME"] {
+        if let Ok(value) = std::env::var(key)
+            && !value.trim().is_empty()
+        {
+            return PathBuf::from(value);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        return PathBuf::from(home).join(".config").join("sigo");
+    }
+    std::env::temp_dir().join("sigo-desktop")
+}
+
 impl AccountController {
     /// Initializes the account controller from process environment variables and starts a tracked
     /// snapshot bridge on `runtime`.
     pub fn from_env(runtime: &ShellRuntime, store: ShellStore) -> Result<Self, ShellError> {
-        let raw_origin = std::env::var("SIGO_SERVICE_ORIGIN")
+        Self::from_env_with_override(runtime, store, None)
+    }
+
+    /// Initializes the account controller, allowing an explicit origin override (e.g. `--agent`).
+    pub fn from_env_with_override(
+        runtime: &ShellRuntime,
+        store: ShellStore,
+        agent_origin: Option<ServiceOrigin>,
+    ) -> Result<Self, ShellError> {
+        let raw_official = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_SERVICE_ORIGIN.to_owned());
-        let service_origin = ServiceOrigin::parse(&raw_origin).map_err(|err| {
+        let official_origin = ServiceOrigin::parse(&raw_official).map_err(|err| {
             ShellError::RuntimeInit(format!("invalid SIGO_SERVICE_ORIGIN: {err}"))
         })?;
+
+        let data_dir = resolve_account_data_dir();
+        let service_origin_file = resolve_service_origin_file(&data_dir);
+        let persisted_override = if agent_origin.is_some() {
+            None
+        } else {
+            read_service_override(&service_origin_file)
+        };
+        let service_origin = agent_origin
+            .or(persisted_override)
+            .unwrap_or_else(|| official_origin.clone());
+        let official = service_origin == official_origin;
+
         let service_client = ServiceClient::new(service_origin.clone()).map_err(|err| {
             ShellError::RuntimeInit(format!("failed to create ServiceClient: {err}"))
         })?;
@@ -258,10 +322,13 @@ impl AccountController {
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty());
 
-        Ok(Self::with_ports(
+        Ok(Self::with_ports_and_official(
             runtime,
             store,
             service_origin,
+            official_origin,
+            official,
+            service_origin_file,
             service,
             keychain,
             launch_system_browser,
@@ -283,8 +350,43 @@ impl AccountController {
         state_dir: Option<PathBuf>,
     ) -> Self {
         let official = AccountClientPorts::is_official_origin(&service_origin);
+        let service_origin_file = resolve_service_origin_file(
+            state_dir
+                .as_deref()
+                .unwrap_or_else(|| std::path::Path::new("/tmp")),
+        );
+        Self::with_ports_and_official(
+            runtime,
+            store,
+            service_origin.clone(),
+            service_origin,
+            official,
+            service_origin_file,
+            service,
+            keychain,
+            launch_system_browser,
+            computer_name,
+            state_dir,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_ports_and_official(
+        runtime: &ShellRuntime,
+        store: ShellStore,
+        service_origin: ServiceOrigin,
+        official_origin: ServiceOrigin,
+        official: bool,
+        service_origin_file: PathBuf,
+        service: Arc<dyn ServiceAccountPort>,
+        keychain: DesktopKeychain,
+        launch_system_browser: bool,
+        computer_name: Option<String>,
+        state_dir: Option<PathBuf>,
+    ) -> Self {
         let confirmation = ConfirmationBroker::new();
         let sign_out_listener = Arc::new(RecordingSignOutListener::new());
+        let extra_state = Arc::new(Mutex::new(AccountExtraState::default()));
         let browser: Arc<dyn ExternalBrowserPort> = Arc::new(ShellExternalBrowser {
             store,
             launch_system_browser,
@@ -311,9 +413,11 @@ impl AccountController {
             });
         }
 
+        let initial_extra = extra_state.lock().map(|g| g.clone()).unwrap_or_default();
         let initial_snapshot = build_snapshot(
             &client.view_model(),
             confirmation.pending().as_ref(),
+            &initial_extra,
             revision.load(Ordering::Acquire),
         );
         let (snapshot_tx, _) = watch::channel(initial_snapshot);
@@ -325,6 +429,7 @@ impl AccountController {
         let shutdown = runtime.shutdown_token();
         let tx_bg = snapshot_tx.clone();
         let rev_bg = Arc::clone(&revision);
+        let extra_bg = Arc::clone(&extra_state);
         runtime.spawn_tracked(async move {
             loop {
                 tokio::select! {
@@ -342,13 +447,18 @@ impl AccountController {
                 }
                 let view = account_rx.borrow_and_update().clone();
                 let pending = confirm_rx.borrow_and_update().clone();
+                let extra = extra_bg.lock().map(|g| g.clone()).unwrap_or_default();
                 let next_rev = rev_bg.fetch_add(1, Ordering::AcqRel).saturating_add(1);
-                let _ = tx_bg.send_replace(build_snapshot(&view, pending.as_ref(), next_rev));
+                let _ =
+                    tx_bg.send_replace(build_snapshot(&view, pending.as_ref(), &extra, next_rev));
             }
         });
 
         Self {
             client,
+            official_origin,
+            service_origin_file,
+            extra_state,
             keychain,
             confirmation,
             sign_out_listener,
@@ -370,7 +480,109 @@ impl AccountController {
 
     /// Returns the configured canonical Service origin.
     pub fn service_origin(&self) -> ServiceOrigin {
-        self.client.service_origin().clone()
+        self.client.service_origin()
+    }
+
+    /// Returns the path to `service-origin.json` (`DP-047`).
+    #[must_use]
+    pub fn service_origin_file(&self) -> &std::path::Path {
+        &self.service_origin_file
+    }
+
+    /// Signs in strictly in memory for `--agent` mode without persisting credentials (`DP-040`).
+    pub async fn sign_in_agent_token(
+        &self,
+        bearer: SecretString,
+        account: AccountProfile,
+    ) -> AccountSnapshot {
+        let view = self
+            .client
+            .sign_in_with_personal_access_token(bearer, account)
+            .await;
+        self.publish_now(&view)
+    }
+
+    /// Probes `raw_address`, persists `service-origin.json` (`0o600`), and switches the active
+    /// Service origin live across Account, Computers/Relay, and WebSurface (`DP-047`).
+    pub async fn switch_service_origin(
+        &self,
+        raw_address: &str,
+    ) -> Result<AccountSnapshot, ShellError> {
+        let probed = match probe_self_hosted_service(raw_address).await {
+            Ok(p) => p,
+            Err(err) => {
+                let msg = err.to_string();
+                if let Ok(mut guard) = self.extra_state.lock() {
+                    guard.service_switch_error = msg.clone();
+                }
+                let _ = self.publish_now(&self.client.view_model());
+                return Err(ShellError::InvalidIntent(msg));
+            }
+        };
+
+        let is_official = probed.origin == self.official_origin;
+        if is_official {
+            clear_service_override(&self.service_origin_file)
+                .map_err(|err| ShellError::Account(err.to_string()))?;
+        } else {
+            write_service_override(&self.service_origin_file, &probed.origin)
+                .map_err(|err| ShellError::Account(err.to_string()))?;
+        }
+
+        let service_client = ServiceClient::new(probed.origin.clone())
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let new_port: Arc<dyn ServiceAccountPort> =
+            Arc::new(HttpServiceAccountPort::new(service_client));
+
+        let view = self
+            .client
+            .switch_service_origin(probed.origin, new_port, is_official)
+            .await
+            .map_err(map_account_error)?;
+
+        if let Ok(mut guard) = self.extra_state.lock() {
+            guard.service_switch_error.clear();
+            guard.relay_origin = probed.relay_origin.as_str().to_owned();
+        }
+        Ok(self.publish_now(&view))
+    }
+
+    /// Removes `service-origin.json` and restores the official Service origin live (`DP-047`).
+    pub async fn use_official_service(&self) -> Result<AccountSnapshot, ShellError> {
+        clear_service_override(&self.service_origin_file)
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+
+        let service_client = ServiceClient::new(self.official_origin.clone())
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let discovered_relay = service_client
+            .discover()
+            .await
+            .ok()
+            .and_then(|meta| meta.relay_origin().ok())
+            .map(|origin| origin.as_str().to_owned())
+            .unwrap_or_default();
+        let new_port: Arc<dyn ServiceAccountPort> =
+            Arc::new(HttpServiceAccountPort::new(service_client));
+
+        let view = self
+            .client
+            .switch_service_origin(self.official_origin.clone(), new_port, true)
+            .await
+            .map_err(map_account_error)?;
+
+        if let Ok(mut guard) = self.extra_state.lock() {
+            guard.service_switch_error.clear();
+            guard.relay_origin = discovered_relay;
+        }
+        Ok(self.publish_now(&view))
+    }
+
+    /// Clears any inline self-host validation error message.
+    pub fn clear_service_switch_error(&self) -> AccountSnapshot {
+        if let Ok(mut guard) = self.extra_state.lock() {
+            guard.service_switch_error.clear();
+        }
+        self.publish_now(&self.client.view_model())
     }
 
     /// Returns the Keychain-held session bearer for native composition-root operations
@@ -427,8 +639,8 @@ impl AccountController {
 
     /// Re-reads `<SIGO_STATE_DIR>/environment.sqlite` for any active CLI `sigo computer link` notice (`DP-046`).
     pub async fn refresh_linked_notice(&self) -> AccountSnapshot {
-        let notice =
-            read_cli_linked_notice(self.state_dir.as_deref(), self.client.service_origin());
+        let origin = self.client.service_origin();
+        let notice = read_cli_linked_notice(self.state_dir.as_deref(), &origin);
         let view = self.client.set_linked_notice(notice).await;
         self.publish_now(&view)
     }
@@ -654,7 +866,12 @@ impl AccountController {
             .revision
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
-        let snap = build_snapshot(view, self.confirmation.pending().as_ref(), next_rev);
+        let extra = self
+            .extra_state
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let snap = build_snapshot(view, self.confirmation.pending().as_ref(), &extra, next_rev);
         let _ = self.snapshot_tx.send_replace(snap.clone());
         snap
     }
@@ -663,6 +880,7 @@ impl AccountController {
 fn build_snapshot(
     view: &AccountViewModel,
     pending: Option<&PendingConfirmation>,
+    extra: &AccountExtraState,
     revision: u64,
 ) -> AccountSnapshot {
     let phase = match view.phase {
@@ -682,6 +900,11 @@ fn build_snapshot(
         Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
         Some(SignInFailure::StateMismatch) => "state_mismatch",
         Some(SignInFailure::KeychainDenied) => "keychain_denied",
+        None => "",
+    };
+    let credential_source = match view.credential_source {
+        Some(CredentialSource::InteractiveSession) => "interactiveSession",
+        Some(CredentialSource::PersonalAccessToken) => "personalAccessToken",
         None => "",
     };
 
@@ -717,6 +940,10 @@ fn build_snapshot(
             .as_ref()
             .and_then(|n| n.account_name.clone())
             .unwrap_or_default(),
+        credential_source: credential_source.into(),
+        can_manage_personal_access_tokens: view.can_manage_personal_access_tokens,
+        service_switch_error: extra.service_switch_error.clone(),
+        relay_origin: extra.relay_origin.clone(),
         has_cached_jwt: view.has_cached_account_jwt,
         jwt_expires_at_ms: view.account_jwt_expires_at_ms.unwrap_or(0),
         has_pending_confirmation: pending.is_some(),

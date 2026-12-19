@@ -32,12 +32,12 @@ export function formatCliLinkedNotice(accountName: string): string {
   return "Already linked with sigo computer link. Sign in to manage it here.";
 }
 
-/** Formats the server provenance line matching `DeskDevices`. */
+/** Formats the server provenance line matching `DeskDevices` (`DP-047`). */
 export function formatServerDescription(official: boolean, serverHost: string): string {
   if (official) {
     return "Official · accounts and relay run on Sigo's service";
   }
-  return serverHost || "Self-hosted server";
+  return serverHost ? `${serverHost} · self-hosted server` : "Self-hosted server";
 }
 
 /** Formats inline sign-in failure body copy matching `DeskDevices` (`account=failed`). */

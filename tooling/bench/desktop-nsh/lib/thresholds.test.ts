@@ -154,13 +154,17 @@ describe("ADR-0087 gate threshold evaluators", () => {
   });
 
   it("evaluates Gate 5 memory vs Electron baseline", () => {
-    const scene = (medianFootprintMiB: number) => ({
-      scene: "idle12" as const,
+    const scene = (
+      medianFootprintMiB: number,
+      sceneName: "idle12" | "idle12-web" = "idle12",
+      webkitHelperFootprintMiB = 0,
+    ) => ({
+      scene: sceneName,
       medianFootprintMiB,
       medianRssMiB: medianFootprintMiB + 20,
       footprintSamplesMiB: [medianFootprintMiB],
       rssSamplesMiB: [medianFootprintMiB + 20],
-      webkitHelperFootprintMiB: 0,
+      webkitHelperFootprintMiB,
       daemonFootprintMiB: 15,
       coreFootprintMiB: 25,
       processes: [],
@@ -169,6 +173,20 @@ describe("ADR-0087 gate threshold evaluators", () => {
     expect(
       evaluateGate5({ nsh: [scene(180)], electronBaseline: [scene(475)], quiet: QUIET_OK }).verdict,
     ).toBe("pass");
+    expect(
+      evaluateGate5({
+        nsh: [scene(260, "idle12-web", 85)],
+        electronBaseline: [scene(475)],
+        quiet: QUIET_OK,
+      }).verdict,
+    ).toBe("pass");
+    expect(
+      evaluateGate5({
+        nsh: [scene(510, "idle12-web", 120)],
+        electronBaseline: [scene(475)],
+        quiet: QUIET_OK,
+      }).verdict,
+    ).toBe("fail");
     expect(
       evaluateGate5({ nsh: [scene(510)], electronBaseline: [scene(475)], quiet: QUIET_OK }).verdict,
     ).toBe("fail");
