@@ -1,4 +1,4 @@
-import { type Accessor, computed, nativeComponent, type Point, signal, View } from "nsh";
+import { type Accessor, computed, type Point, signal, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
@@ -6,16 +6,13 @@ import {
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoChat,
-  SigoFiles,
   SigoInbox,
   SigoLayout,
   SigoProjection,
   SigoShell,
 } from "sigo-native";
 
-import { ChatPane, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
-import { FilePaneContent } from "../../files/index.ts";
-import { TerminalSearchBar, ViewportScrollPill } from "../../terminal/index.ts";
+import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
 import { confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import {
@@ -29,6 +26,7 @@ import {
   resolvePaneFocusSurface,
   shouldShowAttentionRing,
 } from "./pane-chrome-model.ts";
+import { PaneChromeBody, type PaneSurfaceHandle } from "./PaneChromeBody.tsx";
 import { PaneChromeHeader } from "./PaneChromeHeader.tsx";
 import {
   PaneBottomBar,
@@ -36,16 +34,6 @@ import {
   PaneOtherInputBar,
   PaneUploadBar,
 } from "./PaneInPaneBars.tsx";
-
-interface PaneSurfaceHandle {
-  command(name: string, args?: Record<string, unknown>): void;
-}
-
-const PaneSurface = nativeComponent<{
-  readonly paneId: string;
-  readonly visible?: boolean;
-  readonly focused?: boolean;
-}>("sigo.pane", { props: ["paneId", "visible", "focused"] });
 
 export interface PaneChromeProps {
   readonly paneId: string;
@@ -402,64 +390,21 @@ export function PaneChrome(props: PaneChromeProps) {
       />
       <PaneOtherInputBar paneId={props.paneId} otherHolder={otherHolder} observing={observing} />
 
-      <View class="relative flex-1">
-        {() =>
-          isFilePane() ? (
-            <FilePaneContent paneId={props.paneId} filePath={filePath} />
-          ) : (
-            <>
-              <View
-                testID={`terminal-surface-slot-${props.paneId}`}
-                class="flex-1"
-                style={{
-                  visibility: showTerminal() ? "visible" : "hidden",
-                  pointerEvents: showTerminal() ? "auto" : "none",
-                }}
-              >
-                <PaneSurface
-                  ref={(node: PaneSurfaceHandle) => {
-                    surfaceRef.set(node);
-                    if (focused() && showTerminal()) {
-                      node.command("focus", {});
-                    }
-                  }}
-                  testID={`pane-surface-${props.paneId}`}
-                  paneId={props.paneId}
-                  visible={showTerminal()}
-                  focused={focused() && showTerminal()}
-                  class="flex-1"
-                />
-                <TerminalSearchBar pane={livePane} onFocusTerminal={focusTerminalSurface} />
-                <ViewportScrollPill pane={livePane} />
-              </View>
-              <View
-                testID={`chat-surface-slot-${props.paneId}`}
-                class="absolute inset-0 flex-1"
-                style={{
-                  visibility: showChat() ? "visible" : "hidden",
-                  pointerEvents: showChat() ? "auto" : "none",
-                }}
-              >
-                <ChatPane
-                  paneId={props.paneId}
-                  terminalId={terminalId}
-                  active={showChat}
-                  theme={theme}
-                  fontSizePx={fontSizePx}
-                  onSwitchToTerminal={() => setViewMode("terminal")}
-                  onOpenFile={(path, diffPatch) => {
-                    try {
-                      SigoFiles.openFileFromChat(path, diffPatch ?? null);
-                    } catch {
-                      // Non-fatal in standalone fixtures.
-                    }
-                  }}
-                />
-              </View>
-            </>
-          )
-        }
-      </View>
+      <PaneChromeBody
+        paneId={props.paneId}
+        isFilePane={isFilePane}
+        filePath={filePath}
+        showTerminal={showTerminal}
+        showChat={showChat}
+        focused={focused}
+        livePane={livePane}
+        terminalId={terminalId}
+        theme={theme}
+        fontSizePx={fontSizePx}
+        onSurfaceRef={(node) => surfaceRef.set(node)}
+        onFocusTerminal={focusTerminalSurface}
+        onSwitchToTerminal={() => setViewMode("terminal")}
+      />
 
       <PaneBottomBar
         paneId={props.paneId}
