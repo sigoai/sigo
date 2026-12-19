@@ -599,9 +599,8 @@ impl ShellStore {
                 guard.snapshot.last_external_url = recorded;
                 #[cfg(all(target_os = "macos", not(test)))]
                 if !guard.snapshot.automation_active {
-                    let target = normalized.clone();
                     let _ = std::process::Command::new("/usr/bin/open")
-                        .arg(target)
+                        .arg(normalized)
                         .spawn();
                 }
             }
