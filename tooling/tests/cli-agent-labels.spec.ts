@@ -54,7 +54,7 @@ const apiInboxEntrySchema = z.object({
   reference: z.object({
     environmentId: z.string(),
     coreId: z.string(),
-    address: z.string(),
+    terminalId: z.string(),
   }),
   hasCreatedAt: z.boolean().optional(),
   createdAt: z.number().optional(),
@@ -189,7 +189,7 @@ test("hc herdr.pinned and herdr.seen sync bidirectionally with sigo agent list a
     expect(inboxResp.code, inboxResp.stderr).toBe(0);
     const alphaEntry = apiGetInboxSchema
       .parse(JSON.parse(inboxResp.stdout))
-      .result.inbox.entries.find((e) => e.reference.address === alpha);
+      .result.inbox.entries.find((e) => e.reference.terminalId === alpha);
     expect(alphaEntry).toBeDefined();
 
     const markPayload = (action: string) => ({
