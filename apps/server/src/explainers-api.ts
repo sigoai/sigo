@@ -159,7 +159,10 @@ export async function handleExplainersApi(
         db,
         store: stores.getByName(accountId),
         accountId,
-        authenticateAppSession: () => Promise.resolve(auth.appSession ? accountId : undefined),
+        authenticateAppSession: () =>
+          Promise.resolve(
+            auth.appSession || auth.credentialClass === "account_jwt" ? accountId : undefined,
+          ),
       }),
     );
 

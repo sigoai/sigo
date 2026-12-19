@@ -120,7 +120,7 @@ export const API_ROUTE_POLICIES = {
         "POST /v1/explainers/delivery/:envId/*": ENV_SIGNED,
         "WS /v1/explainers/sync": ANY_ACCOUNT,
         "GET /v1/explainers/:id/read-receipts": APP_SESSION_ONLY,
-        "POST /v1/explainers/:id/public-link (review|approve|decline)": APP_SESSION_ONLY,
+        "POST /v1/explainers/:id/public-link (review|approve|decline)": SESSION_OR_JWT,
         "GET /v1/explainers/search": SESSION_OR_JWT,
         "POST /v1/explainers/:id/share": SESSION_OR_JWT,
         "POST /v1/explainers/shared/:ws/:entry": SESSION_OR_JWT,

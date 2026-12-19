@@ -90,7 +90,11 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
 
   async function start() {
     const context = await signedIn({
-      bindings: { SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET },
+      bindings: {
+        SIGO_CLOUD_ADMIN_SECRET: TEST_CLOUD_ADMIN_SECRET,
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
     });
     services.push(context.service);
     await seedSigningKey(await context.service.d1());
@@ -392,6 +396,43 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
       ).status,
       200,
     );
+    // Explainer public-link review & approve accept Desktop's bridged Account JWT (DP-131, ADR-0087 §5) while rejecting PAT.
+    const jwtPublicReview = await service.fetch(`/v1/explainers/${explainerId}/public-link`, {
+      method: "POST",
+      headers: {
+        ...bearer(jwt),
+        Origin: DESKTOP_WEB_SURFACE_ORIGIN,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "review", author: false }),
+    });
+    assert.equal(jwtPublicReview.status, 200, await jwtPublicReview.clone().text());
+    const reviewProof = (await jwtPublicReview.json()) as { token: string; version: number };
+    const jwtPublicApprove = await service.fetch(`/v1/explainers/${explainerId}/public-link`, {
+      method: "POST",
+      headers: {
+        ...bearer(jwt),
+        Origin: DESKTOP_WEB_SURFACE_ORIGIN,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        action: "approve",
+        token: reviewProof.token,
+        version: reviewProof.version,
+      }),
+    });
+    assert.equal(jwtPublicApprove.status, 200, await jwtPublicApprove.clone().text());
+    const patPublicReview = await service.fetch(`/v1/explainers/${explainerId}/public-link`, {
+      method: "POST",
+      headers: {
+        ...bearer(pat.token),
+        Origin: DESKTOP_WEB_SURFACE_ORIGIN,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "review", author: false }),
+    });
+    assert.equal(patPublicReview.status, 403);
+    assert.deepEqual(await patPublicReview.json(), { code: "APPROVAL_REQUIRED" });
 
     // 3. /v1/account/environments GET + PATCH accept Account JWT (POST is tested as 403 below).
     assert.equal((await service.fetch("/v1/account/environments")).status, 401);

@@ -158,7 +158,7 @@ describe("API_ROUTE_POLICIES declarations and dispatch table guardrails", () => 
       allows(envPolicy.routes["DELETE /v1/account/environments/:id"]).includes("account_jwt"),
     );
 
-    // Explainers sub-router explicitly declares appSessionOnly routes.
+    // Explainers sub-router: read-receipts stays appSessionOnly; public-link actions accept session or desktop account_jwt (DP-131, ADR-0087 §5).
     const explainersPolicy = API_ROUTE_POLICIES.explainers.policy;
     assert.equal(explainersPolicy.kind, "sub_router");
     const receipts = explainersPolicy.routes["GET /v1/explainers/:id/read-receipts"];
@@ -167,7 +167,9 @@ describe("API_ROUTE_POLICIES declarations and dispatch table guardrails", () => 
     const publicApprove =
       explainersPolicy.routes["POST /v1/explainers/:id/public-link (review|approve|decline)"];
     assert.equal(publicApprove?.kind, "account");
-    assert.equal(publicApprove.appSessionOnly, true);
+    assert.ok(allows(publicApprove).includes("session"));
+    assert.ok(allows(publicApprove).includes("account_jwt"));
+    assert.ok(!allows(publicApprove).includes("personal_access_token"));
 
     // Account-scoped Web surface routes include account_jwt.
     for (const key of [
