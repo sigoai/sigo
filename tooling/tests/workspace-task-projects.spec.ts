@@ -116,7 +116,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
       await captureProjectDesign(page, platform, "DeskNewTask", { state: "sub-task" }, widths);
       await subTaskDialog.getByRole("button", { name: /^Create sub-task/ }).click();
 
-      await section.getByRole("button", { name: "Check fees" }).click();
+      await section.getByRole("button", { name: "Check fees", exact: true }).click();
       await page.getByRole("button", { name: "0/2 sub-tasks completed. Show siblings" }).click();
       await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, widths);
       await page.getByRole("menuitem", { name: /Verify card state/ }).click();
