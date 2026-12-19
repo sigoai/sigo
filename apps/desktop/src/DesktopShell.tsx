@@ -47,13 +47,8 @@ import {
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
 import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
-import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { ExplainerPeek } from "./web-surface/index.ts";
-import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
-import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
-import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
-import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
+import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -78,12 +73,6 @@ export interface DesktopShellProps {
   readonly settingsPageSlots?: DesktopSettingsPageSlots;
 }
 
-function dispatchNewTerminal() {
-  void SigoLayout.dispatch(JSON.stringify({ type: "createTab" })).catch(() => {
-    // Non-fatal when local core is not connected.
-  });
-}
-
 /**
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, Decisions 0058 / 0158 / 0159,
  * `DU-001`, `DU-002`, SIGO-1104).
@@ -106,6 +95,7 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const settingsRestorePaneId = signal("");
   const addPhoneOpen = signal(false);
+  const newTerminalOpen = signal(false);
 
   // Sync Settings dialog visibility and target section with Rust `SigoShortcuts` state
   // (driven by Cmd+, shortcut, Command palette `open-settings-page`, and tray menu).
@@ -257,6 +247,10 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
+  const handleOpenNewTerminal = () => {
+    newTerminalOpen.set(true);
+  };
+
   const chromeContext: DeskShellChromeContext = {
     fullScreen,
     sidebarMode,
@@ -267,7 +261,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onToggleRightRail: handleToggleRightRail,
     onOpenSettings: handleOpenSettings,
     onOpenSearch: handleOpenSearch,
-    onNewTerminal: dispatchNewTerminal,
+    onNewTerminal: handleOpenNewTerminal,
   };
 
   const activeSpaceId = computed(
@@ -323,7 +317,7 @@ export function DesktopShell(props: DesktopShellProps) {
     webSurface: props.webSurface,
     emptyWorkKind,
     corePhase,
-    onNewTerminal: dispatchNewTerminal,
+    onNewTerminal: handleOpenNewTerminal,
     onOpenSettings: handleOpenSettings,
   });
 
@@ -361,33 +355,20 @@ export function DesktopShell(props: DesktopShellProps) {
         class="absolute inset-0 z-40"
         style={{ pointerEvents: "box-none" }}
       >
-        {props.slots?.overlays?.worktreePicker ? (
-          props.slots.overlays.worktreePicker()
-        ) : props.layout ? (
-          <WorktreePickerOverlay layout={props.layout} />
-        ) : null}
-
-        {props.slots?.overlays?.scratchSheet ? (
-          props.slots.overlays.scratchSheet()
-        ) : props.scratch ? (
-          <ScratchSheet scratch={props.scratch} snapshot={props.snapshot} theme={resolvedTheme()} />
-        ) : null}
-
-        {props.slots?.overlays?.peek ? (
-          props.slots.overlays.peek()
-        ) : (
-          <>
-            {props.layout ? <TerminalPeekOverlay layout={props.layout} /> : null}
-            {props.webSurface ? (
-              <ExplainerPeek
-                webSurface={props.webSurface}
-                {...(props.layout ? { theme: () => props.layout!().theme } : {})}
-              />
-            ) : null}
-          </>
-        )}
-
-        {props.slots?.overlays?.newTerminal ? props.slots.overlays.newTerminal() : null}
+        <DeskWorkbenchOverlays
+          snapshot={props.snapshot}
+          sidebarCollapsed={() => sidebarMode() !== "inline"}
+          coreLost={dimWorkbench}
+          resolvedTheme={resolvedTheme}
+          newTerminalOpen={newTerminalOpen}
+          onNewTerminalOpenChange={(next) => newTerminalOpen.set(next)}
+          {...(props.layout ? { layout: props.layout } : {})}
+          {...(props.scratch ? { scratch: props.scratch } : {})}
+          {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+          {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
+          {...(props.slots?.overlays ? { slots: props.slots.overlays } : {})}
+        />
 
         {props.slots?.overlays?.commandPalette ? (
           props.slots.overlays.commandPalette()
@@ -448,15 +429,6 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(props.layout ? { layout: props.layout } : {})}
           />
         ) : null}
-
-        {props.slots?.overlays?.toasts ? (
-          props.slots.overlays.toasts()
-        ) : (
-          <>
-            {props.layout ? <UndoCloseToast layout={props.layout} /> : null}
-            <ToastViewport />
-          </>
-        )}
       </View>
     </View>
   );

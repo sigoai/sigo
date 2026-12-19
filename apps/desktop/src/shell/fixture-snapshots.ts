@@ -119,6 +119,7 @@ export function makeFixtureLayoutSnapshot(
       : [],
     worktreePicker: {
       open: false,
+      mode: "open",
       loading: false,
       query: "",
       error: "",
