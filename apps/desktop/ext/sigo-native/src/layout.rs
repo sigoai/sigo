@@ -1498,6 +1498,9 @@ impl LayoutController {
             .unwrap_or_else(|p| p.into_inner());
         let view = client.set_theme(preferred);
         *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
+        // Publish the connected layout tree immediately so WorkbenchView renders without waiting
+        // for background tab panes to finish mounting.
+        let _ = self.publish_from_view(&view);
         self.reconcile_mounted_panes(&view).await;
         let _ = self.publish_from_view(&view);
 
@@ -1585,6 +1588,19 @@ impl LayoutController {
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&id);
         }
+
+        // Mount visible panes first (focused before non-focused) so the active tab renders
+        // immediately, then mount hidden background tabs.
+        desired.sort_by_key(|(pane_id, _)| {
+            let is_focused = focused_id == Some(pane_id.as_str());
+            let is_visible = visible_set.contains(pane_id.as_str());
+            match (is_focused, is_visible) {
+                (true, true) => 0u8,
+                (false, true) => 1u8,
+                (true, false) => 2u8,
+                (false, false) => 3u8,
+            }
+        });
 
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {

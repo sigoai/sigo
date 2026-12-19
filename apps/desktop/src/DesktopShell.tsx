@@ -22,6 +22,7 @@ import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/ind
 import { TerminalSettingsControls } from "./terminal/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
+import { workbenchTokens } from "./workbench/tokens.ts";
 import { WorkbenchView } from "./workbench/WorkbenchView.tsx";
 
 const metadata = desktopShellMetadata();
@@ -48,10 +49,21 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullWebTabActive = computed(() =>
     Boolean(props.webSurface && props.webSurface().visible && !props.webSurface().peekOpen),
   );
+  const resolvedTheme = computed<"dark" | "light">(() => {
+    const raw = props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark";
+    return raw === "light" ? "light" : "dark";
+  });
+  const shellTokens = computed(() => workbenchTokens(resolvedTheme()));
 
   return (
-    <View testID="desktop-shell-root" class="flex-1">
-      {props.computerSnapshot ? <CoreLostBanner snapshot={props.computerSnapshot} /> : null}
+    <View
+      testID="desktop-shell-root"
+      class="flex-1"
+      style={{ backgroundColor: shellTokens().surfaceGround }}
+    >
+      {props.computerSnapshot ? (
+        <CoreLostBanner snapshot={props.computerSnapshot} theme={resolvedTheme} />
+      ) : null}
       {() =>
         fullWebTabActive() ? null : hasWorkbench() ? (
           <WorkbenchView
@@ -62,22 +74,30 @@ export function DesktopShell(props: DesktopShellProps) {
           />
         ) : (
           <View class="flex-1 items-center justify-start gap-2 p-3">
-            <Text testID="desktop-shell-title" class="font-semibold">
+            <Text
+              testID="desktop-shell-title"
+              class="font-semibold"
+              style={{ color: shellTokens().fg }}
+            >
               {() => props.snapshot().windowTitle}
             </Text>
-            <Text testID="desktop-shell-status">{() => props.snapshot().statusLabel}</Text>
-            <Text testID="desktop-shell-runtime">
+            <Text testID="desktop-shell-status" style={{ color: shellTokens().fgMuted }}>
+              {() => props.snapshot().statusLabel}
+            </Text>
+            <Text testID="desktop-shell-runtime" style={{ color: shellTokens().fgSubtle }}>
               {() =>
                 `Runtime: ${props.snapshot().runtimeReady ? "ready" : "starting"} | Commands: ${metadata.commandsPackage}`
               }
             </Text>
-            {props.account ? <AccountPanel account={props.account} /> : null}
+            {props.account ? <AccountPanel account={props.account} theme={resolvedTheme} /> : null}
             {props.computerSnapshot ? (
-              <ComputerServiceCard snapshot={props.computerSnapshot} />
+              <ComputerServiceCard snapshot={props.computerSnapshot} theme={resolvedTheme} />
             ) : null}
-            {props.computers ? <ComputersPanel computers={props.computers} /> : null}
-            {props.inbox ? <InboxPanel inbox={props.inbox} /> : null}
-            <TerminalSettingsControls snapshot={props.snapshot} />
+            {props.computers ? (
+              <ComputersPanel computers={props.computers} theme={resolvedTheme} />
+            ) : null}
+            {props.inbox ? <InboxPanel inbox={props.inbox} theme={resolvedTheme()} /> : null}
+            <TerminalSettingsControls snapshot={props.snapshot} theme={resolvedTheme} />
           </View>
         )
       }
@@ -93,8 +113,16 @@ export function DesktopShell(props: DesktopShellProps) {
           {...(props.layout ? { theme: () => props.layout!().theme } : {})}
         />
       ) : null}
-      {props.account ? <SensitiveActionDialog account={props.account} /> : null}
-      {props.updaterSnapshot ? <UpdatePrompts snapshot={props.updaterSnapshot} /> : null}
+      {props.account ? (
+        <SensitiveActionDialog account={props.account} theme={resolvedTheme} />
+      ) : null}
+      {props.updaterSnapshot ? (
+        <UpdatePrompts
+          snapshot={props.updaterSnapshot}
+          theme={resolvedTheme}
+          showSettings={() => !hasWorkbench()}
+        />
+      ) : null}
       {props.shortcuts ? (
         <DesktopShortcutsBootstrap
           shortcuts={props.shortcuts}

@@ -1,4 +1,6 @@
-import { BRAND_ACCENT, type Mode, tokenLiteral } from "@sigo/design-tokens";
+import { BRAND_ACCENT, type Mode } from "@sigo/design-tokens";
+
+import { resolveNativeColor } from "../tokens.ts";
 
 export interface TerminalVisualTokens {
   readonly accent: string;
@@ -8,19 +10,8 @@ export interface TerminalVisualTokens {
   readonly fgMuted: string;
   readonly fgSubtle: string;
   readonly lineHair: string;
+  readonly fillRegular: string;
   readonly fillSelected: string;
-}
-
-function resolvedToken(name: string, mode: Mode, depth = 0): string {
-  if (depth > 4) {
-    return "";
-  }
-  const literal = tokenLiteral(name, mode) ?? "";
-  const refMatch = /^var\(--([a-z0-9-]+)\)$/.exec(literal);
-  if (refMatch?.[1]) {
-    return resolvedToken(refMatch[1], mode, depth + 1);
-  }
-  return literal;
 }
 
 /**
@@ -32,13 +23,14 @@ export function terminalVisualTokens(scheme: "dark" | "light" = "dark"): Termina
   const mode: Mode = scheme === "dark" ? "web-dark" : "web-light";
   return {
     accent: scheme === "dark" ? BRAND_ACCENT.dark : BRAND_ACCENT.light,
-    surfaceCard: resolvedToken("surface-card", mode),
-    surfaceFloat: resolvedToken("surface-float", mode),
-    fg: resolvedToken("fg", mode),
-    fgMuted: resolvedToken("fg-muted", mode),
-    fgSubtle: resolvedToken("fg-subtle", mode),
-    lineHair: resolvedToken("line-hair", mode),
-    fillSelected: resolvedToken("fill-selected", mode),
+    surfaceCard: resolveNativeColor("surface-card", mode),
+    surfaceFloat: resolveNativeColor("surface-float", mode),
+    fg: resolveNativeColor("fg", mode),
+    fgMuted: resolveNativeColor("fg-muted", mode),
+    fgSubtle: resolveNativeColor("fg-subtle", mode),
+    lineHair: resolveNativeColor("line-hair", mode),
+    fillRegular: resolveNativeColor("fill-regular", mode),
+    fillSelected: resolveNativeColor("fill-selected", mode),
   };
 }
 

@@ -1,10 +1,16 @@
-import { BRAND_ACCENT, tokenLiteral } from "@sigo/design-tokens";
+import { BRAND_ACCENT } from "@sigo/design-tokens";
+
+import { resolveNativeColor } from "../tokens.ts";
 
 export interface AccountVisualTokens {
   readonly accent: string;
   readonly surfaceCard: string;
+  readonly surfaceModal: string;
   readonly fg: string;
   readonly fgMuted: string;
+  readonly lineHair: string;
+  readonly fillRegular: string;
+  readonly fillSelected: string;
   readonly danger: string;
 }
 
@@ -16,10 +22,14 @@ export function accountVisualTokens(scheme: "dark" | "light" = "dark"): AccountV
   const mode = scheme === "dark" ? "web-dark" : "web-light";
   return {
     accent: scheme === "dark" ? BRAND_ACCENT.dark : BRAND_ACCENT.light,
-    surfaceCard: tokenLiteral("surface-card", mode) ?? "",
-    fg: tokenLiteral("fg", mode) ?? "",
-    fgMuted: tokenLiteral("fg-muted", mode) ?? "",
-    danger: tokenLiteral("danger", mode) ?? "",
+    surfaceCard: resolveNativeColor("surface-card", mode),
+    surfaceModal: resolveNativeColor("surface-modal", mode),
+    fg: resolveNativeColor("fg", mode),
+    fgMuted: resolveNativeColor("fg-muted", mode),
+    lineHair: resolveNativeColor("line-hair", mode),
+    fillRegular: resolveNativeColor("fill-regular", mode),
+    fillSelected: resolveNativeColor("fill-selected", mode),
+    danger: resolveNativeColor("danger", mode),
   };
 }
 

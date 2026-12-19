@@ -98,7 +98,7 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
         class="flex-row items-center justify-between px-3 py-1"
         onPress={focusSurface}
       >
-        <Text class="font-medium">
+        <Text class="font-medium" style={{ color: tokens.fg }}>
           {() => {
             const current = pane();
             if (!current) return props.paneId;
@@ -124,7 +124,7 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
               </Text>
             );
           }}
-          <Text>
+          <Text style={{ color: tokens.fgMuted }}>
             {() => {
               const current = pane();
               return current ? `${current.cols}x${current.rows} | ${current.controlState}` : "";

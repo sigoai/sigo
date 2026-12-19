@@ -1,5 +1,7 @@
-import { BRAND_ACCENT, COLOR_TOKENS, RADIUS, tokenLiteral } from "@sigo/design-tokens";
+import { BRAND_ACCENT, COLOR_TOKENS, RADIUS } from "@sigo/design-tokens";
 import type { ComputerSnapshot } from "sigo-native";
+
+import { resolveNativeColor } from "../tokens.ts";
 
 export interface ComputerVisualTokens {
   readonly accent: string;
@@ -7,6 +9,8 @@ export interface ComputerVisualTokens {
   readonly surfaceGroup: string;
   readonly fg: string;
   readonly fgMuted: string;
+  readonly lineHair: string;
+  readonly fillRegular: string;
   readonly statusAttention: string;
   readonly danger: string;
   readonly cardRadius: number;
@@ -22,12 +26,14 @@ export function computerVisualTokens(scheme: "dark" | "light" = "dark"): Compute
   const mode = scheme === "dark" ? "web-dark" : "web-light";
   return {
     accent: scheme === "dark" ? BRAND_ACCENT.dark : BRAND_ACCENT.light,
-    surfaceCard: tokenLiteral("surface-card", mode) ?? "",
-    surfaceGroup: tokenLiteral("surface-group", mode) ?? "",
-    fg: tokenLiteral("fg", mode) ?? "",
-    fgMuted: tokenLiteral("fg-muted", mode) ?? "",
-    statusAttention: tokenLiteral("status-attention", mode) ?? "",
-    danger: tokenLiteral("danger", mode) ?? "",
+    surfaceCard: resolveNativeColor("surface-card", mode),
+    surfaceGroup: resolveNativeColor("surface-group", mode),
+    fg: resolveNativeColor("fg", mode),
+    fgMuted: resolveNativeColor("fg-muted", mode),
+    lineHair: resolveNativeColor("line-hair", mode),
+    fillRegular: resolveNativeColor("fill-regular", mode),
+    statusAttention: resolveNativeColor("status-attention", mode),
+    danger: resolveNativeColor("danger", mode),
     cardRadius: RADIUS.card,
     capsuleRadius: RADIUS.full,
     surfaceCardUsage: COLOR_TOKENS["surface-card"].usage,

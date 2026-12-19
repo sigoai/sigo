@@ -1067,8 +1067,35 @@ impl ComputerController {
     }
 }
 
+/// Locates a Host daemon binary bundled inside a packaged macOS `.app/Contents` directory.
+///
+/// Checks `Resources/host-daemon/sigo` first (matching `package-nsh-mac.sh` and
+/// `verify-nsh-bundle.sh`), then legacy candidate locations.
+#[must_use]
+pub(crate) fn resolve_bundle_daemon_bin_from_contents(contents_dir: &Path) -> Option<PathBuf> {
+    [
+        contents_dir
+            .join("Resources")
+            .join("host-daemon")
+            .join("sigo"),
+        contents_dir.join("Helpers").join("sigo"),
+        contents_dir.join("MacOS").join("sigo-daemon"),
+        contents_dir.join("Resources").join("sigo"),
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_file())
+}
+
+/// Locates a Host daemon binary bundled inside the currently running `.app` bundle, if any.
+#[must_use]
+pub(crate) fn resolve_current_bundle_daemon_bin() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let contents_dir = exe.parent().and_then(Path::parent)?;
+    resolve_bundle_daemon_bin_from_contents(contents_dir)
+}
+
 /// Locates the bundled or configured Host daemon binary (respects `SIGO_HOST_DAEMON_BIN`,
-/// packaged `.app/Contents/Helpers/sigo`, and runtime store).
+/// packaged `.app/Contents/Resources/host-daemon/sigo`, and runtime store).
 #[must_use]
 pub fn resolve_bundled_daemon_bin() -> Option<PathBuf> {
     if let Some(configured) = std::env::var_os("SIGO_HOST_DAEMON_BIN")
@@ -1077,18 +1104,8 @@ pub fn resolve_bundled_daemon_bin() -> Option<PathBuf> {
     {
         return Some(configured);
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(contents_dir) = exe.parent().and_then(Path::parent)
-    {
-        for candidate in [
-            contents_dir.join("Helpers").join("sigo"),
-            contents_dir.join("MacOS").join("sigo-daemon"),
-            contents_dir.join("Resources").join("sigo"),
-        ] {
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
+    if let Some(bundled) = resolve_current_bundle_daemon_bin() {
+        return Some(bundled);
     }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
         && let Ok((exe, _)) = resolve_current_runtime(&home)
@@ -1126,5 +1143,39 @@ fn configured_restart_backoff() -> BackoffConfig {
             max_ms: 5_000,
             max_jitter_percent: 20,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn resolves_packaged_host_daemon_under_resources_host_daemon() {
+        let root =
+            std::env::temp_dir().join(format!("sigo-daemon-bin-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let contents = root.join("Sigo.app").join("Contents");
+        assert!(resolve_bundle_daemon_bin_from_contents(&contents).is_none());
+
+        let legacy = contents.join("Resources").join("sigo");
+        fs::create_dir_all(legacy.parent().expect("parent")).expect("create legacy dir");
+        fs::write(&legacy, b"legacy").expect("write legacy");
+        assert_eq!(
+            resolve_bundle_daemon_bin_from_contents(&contents),
+            Some(legacy)
+        );
+
+        let packaged = contents.join("Resources").join("host-daemon").join("sigo");
+        fs::create_dir_all(packaged.parent().expect("parent")).expect("create packaged dir");
+        fs::write(&packaged, b"packaged").expect("write packaged");
+        assert_eq!(
+            resolve_bundle_daemon_bin_from_contents(&contents),
+            Some(packaged)
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

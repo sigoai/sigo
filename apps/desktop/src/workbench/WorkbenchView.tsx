@@ -38,10 +38,8 @@ export function WorkbenchView(props: WorkbenchViewProps) {
     return Boolean(currentLayout && currentLayout.connected && currentLayout.spaces.length > 0);
   });
 
-  const surfaceGround = computed(
-    () =>
-      workbenchTokens(props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark")
-        .surfaceGround,
+  const tokens = computed(() =>
+    workbenchTokens(props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark"),
   );
   const compactDensity = computed(() => props.webSurface?.().density === "compact");
 
@@ -62,7 +60,7 @@ export function WorkbenchView(props: WorkbenchViewProps) {
             <View
               testID="desktop-workbench-layout"
               class="flex-1 flex-row"
-              style={{ backgroundColor: surfaceGround() }}
+              style={{ backgroundColor: tokens().surfaceGround }}
             >
               <Sidebar layout={layoutAccessor} />
               <View
@@ -86,15 +84,19 @@ export function WorkbenchView(props: WorkbenchViewProps) {
         }
 
         return (
-          <View class="flex-1 gap-2 p-2">
+          <View class="flex-1 gap-2 p-2" style={{ backgroundColor: tokens().surfaceGround }}>
             <View
               testID="desktop-workbench-header"
               class="flex-row items-center justify-between px-2 py-1"
             >
-              <Text testID="desktop-workbench-title" class="font-semibold">
+              <Text
+                testID="desktop-workbench-title"
+                class="font-semibold"
+                style={{ color: tokens().fg }}
+              >
                 {() => props.snapshot().windowTitle}
               </Text>
-              <Text testID="desktop-workbench-connection">
+              <Text testID="desktop-workbench-connection" style={{ color: tokens().fgMuted }}>
                 {() => `This computer | ${props.snapshot().connectionState}`}
               </Text>
             </View>

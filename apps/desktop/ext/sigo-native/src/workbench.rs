@@ -1430,7 +1430,15 @@ impl WorkbenchManager {
             });
 
         let (env_id, core_id, terminals) = match cached {
-            Some(entry) if requested.is_none() && !entry.2.is_empty() => entry,
+            Some(entry)
+                if !entry.2.is_empty()
+                    && match requested {
+                        None => true,
+                        Some(req) => entry.2.iter().any(|(tid, ..)| tid == req),
+                    } =>
+            {
+                entry
+            }
             _ => {
                 let fresh = env
                     .get_catalog()
@@ -1742,4 +1750,5 @@ fn configured_daemon_bin() -> Option<PathBuf> {
     std::env::var_os("SIGO_HOST_DAEMON_BIN")
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty() && path.exists())
+        .or_else(crate::daemon_supervisor::resolve_current_bundle_daemon_bin)
 }

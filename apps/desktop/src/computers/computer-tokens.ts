@@ -1,4 +1,4 @@
-import { tokenLiteral } from "@sigo/design-tokens";
+import { resolveNativeColor } from "../tokens.ts";
 
 export interface ComputersVisualTokens {
   readonly surfaceCard: string;
@@ -6,6 +6,9 @@ export interface ComputersVisualTokens {
   readonly fg: string;
   readonly fgMuted: string;
   readonly fgSubtle: string;
+  readonly lineHair: string;
+  readonly fillRegular: string;
+  readonly fillSelected: string;
   readonly statusDone: string;
   readonly statusAttention: string;
   readonly danger: string;
@@ -18,14 +21,17 @@ export interface ComputersVisualTokens {
 export function computersVisualTokens(scheme: "dark" | "light" = "dark"): ComputersVisualTokens {
   const mode = scheme === "dark" ? "web-dark" : "web-light";
   return {
-    surfaceCard: tokenLiteral("surface-card", mode) ?? "",
-    surfaceGroup: tokenLiteral("surface-group", mode) ?? "",
-    fg: tokenLiteral("fg", mode) ?? "",
-    fgMuted: tokenLiteral("fg-muted", mode) ?? "",
-    fgSubtle: tokenLiteral("fg-subtle", mode) ?? "",
-    statusDone: tokenLiteral("status-done", mode) ?? "",
-    statusAttention: tokenLiteral("status-attention", mode) ?? "",
-    danger: tokenLiteral("danger", mode) ?? "",
+    surfaceCard: resolveNativeColor("surface-card", mode),
+    surfaceGroup: resolveNativeColor("surface-group", mode),
+    fg: resolveNativeColor("fg", mode),
+    fgMuted: resolveNativeColor("fg-muted", mode),
+    fgSubtle: resolveNativeColor("fg-subtle", mode),
+    lineHair: resolveNativeColor("line-hair", mode),
+    fillRegular: resolveNativeColor("fill-regular", mode),
+    fillSelected: resolveNativeColor("fill-selected", mode),
+    statusDone: resolveNativeColor("status-done", mode),
+    statusAttention: resolveNativeColor("status-attention", mode),
+    danger: resolveNativeColor("danger", mode),
   };
 }
 

@@ -1,4 +1,4 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, computed, Text, View } from "nsh";
 import { type ShellSnapshot, SigoShell } from "sigo-native";
 
 import {
@@ -9,9 +9,8 @@ import {
 
 export interface TerminalSettingsControlsProps {
   readonly snapshot: Accessor<ShellSnapshot>;
+  readonly theme?: "dark" | "light" | Accessor<"dark" | "light">;
 }
-
-const tokens = terminalVisualTokens("dark");
 
 /**
  * Native desktop terminal typography, Option-as-Alt, Secure Keyboard Entry, and File Peek
@@ -19,18 +18,26 @@ const tokens = terminalVisualTokens("dark");
  * design boards (`DP-080`, `DP-083`, `DP-102`, `NT-08`, `NT-10`).
  */
 export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
+  const tokens = computed(() => {
+    const scheme = typeof props.theme === "function" ? props.theme() : props.theme;
+    return terminalVisualTokens(scheme ?? "dark");
+  });
+
   return (
     <View
       testID="desktop-terminal-settings"
       class="flex-col gap-1 rounded-md p-2"
       style={{
-        backgroundColor: tokens.surfaceCard,
-        borderColor: tokens.lineHair,
+        backgroundColor: tokens().surfaceCard,
+        borderColor: tokens().lineHair,
+        borderWidth: 1,
       }}
     >
-      <Text class="font-semibold">Terminal</Text>
+      <Text class="font-semibold" style={{ color: tokens().fg }}>
+        Terminal
+      </Text>
       <View class="flex-row flex-wrap items-center gap-2">
-        <Text>Font</Text>
+        <Text style={{ color: tokens().fgMuted }}>Font</Text>
         {TERMINAL_FONT_FAMILIES.map((family) => (
           <View
             testID={`terminal-font-family-${family.toLowerCase().replace(/\s+/g, "-")}`}
@@ -39,8 +46,8 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
             style={{
               backgroundColor:
                 props.snapshot().terminalFontFamily === family
-                  ? tokens.fillSelected
-                  : tokens.surfaceFloat,
+                  ? tokens().fillSelected
+                  : tokens().surfaceFloat,
             }}
             onPress={() => {
               void SigoShell.dispatch(
@@ -51,53 +58,58 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
               );
             }}
           >
-            <Text>{family}</Text>
+            <Text style={{ color: tokens().fg }}>{family}</Text>
           </View>
         ))}
       </View>
 
       <View class="flex-row flex-wrap items-center gap-2">
-        <Text>Font size</Text>
+        <Text style={{ color: tokens().fgMuted }}>Font size</Text>
         <View
           testID="terminal-font-decrease"
           role="button"
           class="rounded-full px-2 py-1"
+          style={{ backgroundColor: tokens().fillRegular }}
           onPress={() => {
             void SigoShell.dispatch(
               JSON.stringify({ type: "stepTerminalFontSize", direction: -1 }),
             );
           }}
         >
-          <Text>Decrease terminal font size</Text>
+          <Text style={{ color: tokens().fg }}>Decrease terminal font size</Text>
         </View>
-        <Text testID="terminal-font-size-label">
+        <Text testID="terminal-font-size-label" style={{ color: tokens().fg }}>
           {() => `${props.snapshot().terminalFontSizePx} px`}
         </Text>
         <View
           testID="terminal-font-increase"
           role="button"
           class="rounded-full px-2 py-1"
+          style={{ backgroundColor: tokens().fillRegular }}
           onPress={() => {
             void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 1 }));
           }}
         >
-          <Text>Increase terminal font size</Text>
+          <Text style={{ color: tokens().fg }}>Increase terminal font size</Text>
         </View>
         <View
           testID="terminal-font-reset"
           role="button"
           class="rounded-full px-2 py-1"
+          style={{ backgroundColor: tokens().fillRegular }}
           onPress={() => {
             void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 0 }));
           }}
         >
-          <Text>Reset size</Text>
+          <Text style={{ color: tokens().fg }}>Reset size</Text>
         </View>
       </View>
 
       <View class="flex-col gap-1">
-        <Text class="font-semibold">Terminal input</Text>
-        <Text>Option key</Text>
+        <Text class="font-semibold" style={{ color: tokens().fg }}>
+          Terminal input
+        </Text>
+        <Text style={{ color: tokens().fgMuted }}>Option key</Text>
         <View class="flex-row flex-wrap items-center gap-2">
           {TERMINAL_OPTION_CHOICES.map((choice) => (
             <View
@@ -107,8 +119,8 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
               style={{
                 backgroundColor:
                   props.snapshot().terminalOptionAsAlt === choice.value
-                    ? tokens.fillSelected
-                    : tokens.surfaceFloat,
+                    ? tokens().fillSelected
+                    : tokens().surfaceFloat,
               }}
               onPress={() => {
                 void SigoShell.dispatch(
@@ -119,7 +131,7 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
                 );
               }}
             >
-              <Text>{choice.label}</Text>
+              <Text style={{ color: tokens().fg }}>{choice.label}</Text>
             </View>
           ))}
         </View>
@@ -130,6 +142,7 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
           testID="terminal-secure-keyboard-entry"
           role="button"
           class="rounded-full px-2 py-1"
+          style={{ backgroundColor: tokens().fillRegular }}
           onPress={() => {
             void SigoShell.dispatch(
               JSON.stringify({
@@ -139,7 +152,7 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
             );
           }}
         >
-          <Text>
+          <Text style={{ color: tokens().fg }}>
             {() =>
               props.snapshot().secureKeyboardEntry
                 ? "Secure Keyboard Entry: On"
@@ -151,6 +164,7 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
 
       {() => {
         const snap = props.snapshot();
+        const t = tokens();
         if (!snap.filePeekOpen) {
           return null;
         }
@@ -160,33 +174,38 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
             role="region"
             class="flex-row items-center justify-between gap-2 rounded-md px-3 py-1"
             style={{
-              backgroundColor: tokens.surfaceFloat,
-              borderColor: tokens.lineHair,
+              backgroundColor: t.surfaceFloat,
+              borderColor: t.lineHair,
+              borderWidth: 1,
             }}
           >
-            <Text testID="terminal-file-peek-path">{snap.filePeekPath}</Text>
+            <Text testID="terminal-file-peek-path" style={{ color: t.fg }}>
+              {snap.filePeekPath}
+            </Text>
             <View class="flex-row items-center gap-2">
               {snap.filePeekCanOpenExternally ? (
                 <View
                   testID="terminal-file-peek-open-external"
                   role="button"
                   class="rounded-full px-2 py-1"
+                  style={{ backgroundColor: t.fillRegular }}
                   onPress={() => {
                     void SigoShell.dispatch(JSON.stringify({ type: "openFilePeekExternally" }));
                   }}
                 >
-                  <Text>Open externally</Text>
+                  <Text style={{ color: t.fg }}>Open externally</Text>
                 </View>
               ) : null}
               <View
                 testID="terminal-file-peek-close"
                 role="button"
                 class="rounded-full px-2 py-1"
+                style={{ backgroundColor: t.fillRegular }}
                 onPress={() => {
                   void SigoShell.dispatch(JSON.stringify({ type: "closeFilePeek" }));
                 }}
               >
-                <Text>Close</Text>
+                <Text style={{ color: t.fg }}>Close</Text>
               </View>
             </View>
           </View>

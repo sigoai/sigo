@@ -17,6 +17,9 @@ use tokio::sync::oneshot;
 
 const DEFAULT_MAX_WIDTH: f64 = 1280.0;
 const DEFAULT_MAX_HEIGHT: f64 = 900.0;
+/// `NSWindowStyleMaskTitled` (`1 << 0`): distinguishes real titled windows from NSH's unshown
+/// borderless host window (`NSWindowStyleMaskBorderless == 0`).
+const NS_WINDOW_STYLE_MASK_TITLED: usize = 1 << 0;
 
 static INITIAL_PLACEMENT_DONE: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "automation")]
@@ -137,6 +140,18 @@ unsafe fn cursor_and_work_area_on_main() -> (ScreenPoint, ScreenRect) {
     )
 }
 
+/// Returns `true` when an AppKit window's properties match Sigo's primary workbench window.
+///
+/// Filters out:
+/// - non-normal window levels (status bar items, floating overlays, popups),
+/// - NSH's unshown borderless host window (`style_mask == 0`, created when `<Window id="main">`
+///   owns the visible app window), and
+/// - AppKit internal glass/backdrop helper windows that cannot become key (`can_become_key == false`).
+#[must_use]
+fn is_primary_workbench_window(level: isize, style_mask: usize, can_become_key: bool) -> bool {
+    level == 0 && (style_mask & NS_WINDOW_STYLE_MASK_TITLED) != 0 && can_become_key
+}
+
 /// Returns the primary workbench `NSWindow` owned by `NSApp`, if created.
 ///
 /// # Safety
@@ -150,10 +165,13 @@ unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
     let windows: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*app, windows] };
     let windows = windows?;
     for window in windows.iter() {
-        // Skip borderless helper/status-bar panels (`level != 0`).
-        // SAFETY: `level` is a standard `NSWindow` integer property (`NSNormalWindowLevel == 0`).
+        // SAFETY: `level` is a standard `NSWindow` integer getter (`NSNormalWindowLevel == 0`).
         let level: isize = unsafe { msg_send![&*window, level] };
-        if level == 0 {
+        // SAFETY: `styleMask` is a standard `NSWindow` bitmask getter.
+        let style_mask: usize = unsafe { msg_send![&*window, styleMask] };
+        // SAFETY: `canBecomeKeyWindow` is a standard `NSWindow` boolean getter.
+        let can_become_key: Bool = unsafe { msg_send![&*window, canBecomeKeyWindow] };
+        if is_primary_workbench_window(level, style_mask, can_become_key.as_bool()) {
             return Some(window);
         }
     }
@@ -385,5 +403,27 @@ mod tests {
         assert_eq!(sb.height, 700.0);
         assert_eq!(sb.x, 0.0);
         assert_eq!(sb.y, 25.0);
+    }
+
+    #[test]
+    fn skips_borderless_nsh_host_and_non_key_helper_windows() {
+        // NSH unshown borderless host window: level 0, styleMask 0.
+        assert!(!is_primary_workbench_window(0, 0, true));
+        assert!(!is_primary_workbench_window(0, 0, false));
+        // AppKit internal `_NSGlassEffectWindow`: level 0, cannot become key.
+        assert!(!is_primary_workbench_window(
+            0,
+            NS_WINDOW_STYLE_MASK_TITLED,
+            false
+        ));
+        // Floating panel or status bar window: non-zero level.
+        assert!(!is_primary_workbench_window(
+            3,
+            NS_WINDOW_STYLE_MASK_TITLED,
+            true
+        ));
+        // Real `<Window id="main">` standard titled window.
+        let standard_mask = NS_WINDOW_STYLE_MASK_TITLED | (1 << 1) | (1 << 2) | (1 << 3);
+        assert!(is_primary_workbench_window(0, standard_mask, true));
     }
 }
