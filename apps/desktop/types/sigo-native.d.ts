@@ -206,7 +206,115 @@ export interface SigoLayoutModule {
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
 }
 
+export interface ComputerSnapshot {
+  readonly servicePhase: string;
+  readonly daemonHolder: string;
+  readonly daemonPid: number;
+  readonly transportBannerVisible: boolean;
+  readonly plannedRestartInFlight: boolean;
+  readonly corePhase: string;
+  readonly coreSocket: string;
+  readonly coreSourceKind: string;
+  readonly coreCount: number;
+  readonly directoryFreshness: string;
+  readonly powerState: string;
+  readonly inputAllowed: boolean;
+  readonly startupFailureVersion: string;
+  readonly startupFailureCode: string;
+  readonly startupFailureMessage: string;
+  readonly startupFailureCount: number;
+  readonly startupFailureAtMs: number;
+  readonly degradedCount: number;
+  readonly degradedSummary: string;
+  readonly openAtLogin: boolean;
+  readonly loginItemPolicy: string;
+  readonly startedHidden: boolean;
+  readonly windowOpen: boolean;
+  readonly trayStatus: string;
+  readonly directoryEventCount: number;
+  readonly revision: number;
+}
+
+export interface SigoComputerModule {
+  snapshot(): Promise<Accessor<ComputerSnapshot>>;
+  retry(): Promise<ComputerSnapshot>;
+  goOffline(): Promise<ComputerSnapshot>;
+  goOnline(): Promise<ComputerSnapshot>;
+  removeSigo(): Promise<ComputerSnapshot>;
+  setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  selectCore(socket: string): Promise<ComputerSnapshot>;
+}
+
+export interface ComputerSpaceSnapshot {
+  readonly id: string;
+  readonly name: string;
+  readonly coreId: string;
+  readonly checkoutDirectory: string;
+  readonly firstTerminalId: string;
+}
+
+export interface ComputerInboxEntrySnapshot {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly state: string;
+  readonly group: string;
+  readonly spaceName: string;
+}
+
+export interface ComputerEntrySnapshot {
+  readonly environmentId: string;
+  readonly name: string;
+  readonly isSelf: boolean;
+  readonly status: string;
+  readonly serviceOnline: boolean;
+  readonly generation: string;
+  readonly verificationCode: string;
+  readonly pendingExpiresAtMs: number;
+  readonly statusMessage: string;
+  readonly canCreate: boolean;
+  readonly canRemove: boolean;
+  readonly spaces: readonly ComputerSpaceSnapshot[];
+  readonly terminalCount: number;
+}
+
+export interface ComputersSnapshot {
+  readonly signedIn: boolean;
+  readonly quota: number;
+  readonly filter: string;
+  readonly activeEnvironmentId: string;
+  readonly activeSpaceId: string;
+  readonly activePaneId: string;
+  readonly activeTerminalId: string;
+  readonly opening: boolean;
+  readonly openingEnvironmentId: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly removeConfirmEnvironmentId: string;
+  readonly removeConfirmName: string;
+  readonly computers: readonly ComputerEntrySnapshot[];
+  readonly inbox: readonly ComputerInboxEntrySnapshot[];
+  readonly revision: number;
+}
+
+export interface SigoComputersModule {
+  snapshot(): Promise<Accessor<ComputersSnapshot>>;
+  refresh(): Promise<ComputersSnapshot>;
+  setFilter(filter: string): Promise<ComputersSnapshot>;
+  retryComputer(environmentId: string): Promise<ComputersSnapshot>;
+  requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  cancelRemoveComputer(): Promise<ComputersSnapshot>;
+  confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  historyBack(): Promise<ComputersSnapshot>;
+  historyForward(): Promise<ComputersSnapshot>;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoLayout: SigoLayoutModule;
 export const SigoAccount: SigoAccountModule;
+export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;
+export const SigoComputer: SigoComputerModule;

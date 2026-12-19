@@ -3316,11 +3316,15 @@ dependencies = [
 name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "serde_json",
  "sigo-channel",
  "sigo-environment-machine",
  "sigo-host-core",
  "sigo-protocol",
+ "sigo-relay-initiator",
  "sigo-rpc",
+ "sigo-service-client",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -3489,6 +3493,9 @@ dependencies = [
  "base64 0.22.1",
  "nsh-core",
  "nsh-platform-macos",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-text",
  "objc2-quartz-core",
  "reqwest",
  "rustls",
@@ -3501,6 +3508,7 @@ dependencies = [
  "sigo-layout-client",
  "sigo-layout-machine",
  "sigo-platform",
+ "sigo-relay-initiator",
  "sigo-release",
  "sigo-service-client",
  "sigo-terminal-client",
@@ -3551,12 +3559,12 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
- "sha2",
  "sigo-channel",
  "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
+ "sigo-relay-initiator",
  "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
@@ -3605,6 +3613,23 @@ dependencies = [
  "serde_json",
  "sigo-types",
  "thiserror",
+]
+
+[[package]]
+name = "sigo-relay-initiator"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -3779,6 +3804,7 @@ dependencies = [
  "rustc-hash 2.1.4",
  "rustybuzz",
  "swash",
+ "unicode-width 0.2.3",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

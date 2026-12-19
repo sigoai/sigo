@@ -1160,9 +1160,10 @@ const CRATE_LAYERS = {
   "sigo-vt": 1,
   "sigo-vt-sys": 1,
 
-  // Layer 2 -- Control-Plane Contract, Shared Host Core, and Sans-IO Client State Machines
+  // Layer 2 -- Control-Plane Contract, Shared Host Core, Shared Relay Initiator, and Sans-IO Client State Machines
   "sigo-protocol": 2,
   "sigo-host-core": 2,
+  "sigo-relay-initiator": 2,
   "sigo-environment-machine": 2,
   "sigo-terminal-machine": 2,
   "sigo-layout-machine": 2,
@@ -1267,8 +1268,9 @@ const ALLOWED_SAME_LAYER_EDGES = new Set([
   // Layer 1 transport stack and desktop VT wrapper
   "sigo-rpc -> sigo-channel",
   "sigo-vt -> sigo-vt-sys",
-  // Layer 2 host core on top of protocol contracts
+  // Layer 2 host core and shared relay initiator on top of protocol contracts
   "sigo-host-core -> sigo-protocol",
+  "sigo-relay-initiator -> sigo-protocol",
   // Layer 3 allowlisted unidirectional domain edges
   "sigo-workbench -> sigo-terminal-streams",
   "sigo-notifications -> sigo-inbox",

@@ -8,12 +8,15 @@
 #![forbid(unsafe_code)]
 
 mod pane;
+pub mod resume;
 mod session;
 mod types;
 
 pub use pane::TerminalPane;
+pub use resume::{PaneResumeState, ResumeDisposition};
 pub use session::TerminalSession;
 pub use sigo_environment_client::TerminalStreamPriority;
+pub use sigo_records::records::{PasteResult, TerminalImageType, TerminalResumeCursor};
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, OptionAsAlt, RenderState, ScrollbackConfig, keys,
 };

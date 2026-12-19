@@ -16,11 +16,15 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::account::{AccountController, SensitiveActionRequest};
+use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
+use crate::daemon_supervisor::ComputerController;
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::menu_bar::QuitOutcome;
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
 use crate::workbench::WorkbenchManager;
+use sigo_environment_client::{CoreDisconnectCause, CoreHealthEvent, CorePowerEvent};
 
 /// Protocol identifier embedded only in automation-enabled builds.
 pub const AUTOMATION_PROTOCOL: &str = "sigo.automation.v1";
@@ -56,11 +60,20 @@ const CAPABILITIES: &[&str] = &[
     "layout.clipboard",
     "pane.gridText",
     "pane.metrics",
+    "pane.ime",
+    "glyphCache.stats",
     "daemon.hello",
     "daemon.status",
     "daemon.diagnostics",
     "daemon.catalog",
     "daemon.socketInfo",
+    "daemon.prepareRestart",
+    "daemon.processInfo",
+    "daemon.hostStatus",
+    "computer.snapshot",
+    "computer.lifecycle",
+    "core.management",
+    "core.power",
     "webview.eval",
     "account.snapshot",
     "account.signIn",
@@ -68,6 +81,7 @@ const CAPABILITIES: &[&str] = &[
     "account.mintJwt",
     "account.sensitiveAction",
     "account.bridgeFrame",
+    "computers",
     "test.keychain",
     "test.externalUrls",
     "test.deepLink",
@@ -140,7 +154,9 @@ struct AutomationDeps {
     workbench: WorkbenchManager,
     layout: LayoutController,
     account: AccountController,
+    computers: ComputersManager,
     updater: UpdaterStore,
+    computer: ComputerController,
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
@@ -150,7 +166,9 @@ pub fn start_from_env(
     workbench: WorkbenchManager,
     layout: LayoutController,
     account: AccountController,
+    computers: ComputersManager,
     updater: UpdaterStore,
+    computer: ComputerController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -168,7 +186,9 @@ pub fn start_from_env(
         workbench,
         layout,
         account,
+        computers,
         updater,
+        computer,
         path.clone(),
         token,
     )?;
@@ -184,7 +204,9 @@ pub fn start_on_socket(
     workbench: WorkbenchManager,
     layout: LayoutController,
     account: AccountController,
+    computers: ComputersManager,
     updater: UpdaterStore,
+    computer: ComputerController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -221,7 +243,9 @@ pub fn start_on_socket(
         workbench,
         layout,
         account,
+        computers,
         updater,
+        computer,
     };
     runtime.spawn_tracked(async move {
         accept_loop(listener, deps, expected_token, shutdown).await;
@@ -238,7 +262,9 @@ pub fn start_on_socket(
     _workbench: WorkbenchManager,
     _layout: LayoutController,
     _account: AccountController,
+    _computers: ComputersManager,
     _updater: UpdaterStore,
+    _computer: ComputerController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -360,7 +386,9 @@ async fn dispatch_method(
     let workbench = &deps.workbench;
     let layout = &deps.layout;
     let account = &deps.account;
+    let computers = &deps.computers;
     let updater = &deps.updater;
+    let computer = &deps.computer;
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => match store.snapshot() {
@@ -373,6 +401,8 @@ async fn dispatch_method(
         "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
         "pane.gridText" => handle_pane_grid_text(id, params, workbench),
         "pane.metrics" => handle_pane_metrics(id, params, workbench),
+        "pane.ime" => handle_pane_ime(id, params),
+        "glyphCache.stats" => handle_glyph_cache_stats(id),
         "daemon.hello" => match workbench.daemon_hello().await {
             Ok(info) => RpcResponse::ok(id, WorkbenchManager::hello_to_json(&info)),
             Err(err) => rpc_shell_error(id, err),
@@ -399,6 +429,182 @@ async fn dispatch_method(
             ),
             Err(err) => rpc_shell_error(id, err),
         },
+        "daemon.prepareRestart" => {
+            let next_executable = params
+                .get("nextExecutable")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            match computer.prepare_restart(next_executable).await {
+                Ok(info) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "newPid": info.new_pid,
+                        "transferredStreams": info.transferred_streams,
+                        "listenerInherited": info.listener_inherited,
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "daemon.processInfo" => RpcResponse::ok(id, json!(computer.process_info())),
+        "daemon.hostStatus" => match computer.get_host_daemon_status().await {
+            Ok(status) => RpcResponse::ok(
+                id,
+                json!({
+                    "host": status.host,
+                    "pid": status.pid,
+                    "startedAtMs": status.started_at_ms,
+                    "appVersion": status.app_version,
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.snapshot" => RpcResponse::ok(id, json!(computer.snapshot())),
+        "computer.sync" => match computer.sync_from_environment().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.degraded" => {
+            let modules: Vec<Value> = computer
+                .degraded_modules()
+                .into_iter()
+                .map(|m| {
+                    json!({
+                        "module": m.module,
+                        "code": m.code,
+                        "message": m.message,
+                        "recoveryAction": m.recovery_action,
+                    })
+                })
+                .collect();
+            RpcResponse::ok(id, json!({ "modules": modules }))
+        }
+        "computer.interruptionNotices" => {
+            RpcResponse::ok(id, json!({ "notices": computer.interruption_notices() }))
+        }
+        "computer.clearInterruptionNotices" => {
+            computer.clear_interruption_notices();
+            RpcResponse::ok(id, json!({ "ok": true }))
+        }
+        "computer.goOffline" => match computer.go_offline().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.goOnline" => match computer.go_online().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.removeSigo" => match computer.remove_sigo().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.retry" => match computer.retry_connection().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computer.activateWindow" => RpcResponse::ok(id, json!(computer.activate_window())),
+        "computer.closeWindow" => RpcResponse::ok(id, json!(computer.close_window())),
+        "core.localEnvironment" => match computer.get_local_environment().await {
+            Ok(env_info) => {
+                RpcResponse::ok(id, json!({ "id": env_info.id, "name": env_info.name }))
+            }
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.state" => match computer.get_core_state().await {
+            Ok(state) => RpcResponse::ok(
+                id,
+                json!({
+                    "current": {
+                        "source": {
+                            "kind": state.current.source.kind,
+                            "sockets": state.current.source.sockets,
+                        },
+                        "state": state.current.state,
+                        "coreIds": state.current.core_ids,
+                    },
+                    "candidates": state.candidates.into_iter().map(|c| json!({
+                        "socket": c.socket,
+                        "state": c.state,
+                        "coreId": c.core_id,
+                        "terminals": c.terminals,
+                    })).collect::<Vec<_>>(),
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.select" => {
+            let Some(socket) = params.get("socket").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: socket", None);
+            };
+            match computer.select_core(socket).await {
+                Ok(outcome) => RpcResponse::ok(id, json!({ "outcome": outcome.label() })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "core.log" => match computer.get_core_log().await {
+            Ok(entries) => RpcResponse::ok(
+                id,
+                json!({
+                    "entries": entries.into_iter().map(|e| json!({
+                        "atMs": e.at_ms,
+                        "kind": e.kind,
+                        "detail": e.detail,
+                        "scope": e.scope,
+                        "stage": e.stage,
+                        "code": e.code,
+                        "durationMs": e.duration_ms,
+                        "attempt": e.attempt,
+                        "generation": e.generation,
+                        "outcome": e.outcome,
+                    })).collect::<Vec<_>>(),
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "core.power" => {
+            let event_str = params.get("event").and_then(Value::as_str).unwrap_or("");
+            let event = match event_str {
+                "suspend" => CorePowerEvent::Suspend,
+                "resume" => CorePowerEvent::Resume,
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "event must be \"suspend\" or \"resume\"",
+                        None,
+                    );
+                }
+            };
+            let at_ms = params.get("atMs").and_then(Value::as_i64);
+            match computer.report_power(event, at_ms).await {
+                Ok(report) => RpcResponse::ok(
+                    id,
+                    json!({ "ok": report.ok, "state": report.state.label() }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "core.advanceEvent" => {
+            let kind = params.get("event").and_then(Value::as_str).unwrap_or("");
+            let core_event = match kind {
+                "disconnect" => CoreHealthEvent::CoreDisconnected {
+                    cause: CoreDisconnectCause::CoreUnreachable,
+                },
+                "tick" => CoreHealthEvent::Tick,
+                "retry" => CoreHealthEvent::RetryRequested,
+                "reachable" => CoreHealthEvent::CoreReachable,
+                "notFound" => CoreHealthEvent::CoreNotFound,
+                "directoryTimeout" => CoreHealthEvent::DirectoryTimeout,
+                "directoryRecovered" => CoreHealthEvent::DirectoryRecovered,
+                _ => {
+                    return RpcResponse::err(id, -32602, "unknown core health event", None);
+                }
+            };
+            match computer.advance_core_health_event(core_event).await {
+                Ok(snap) => RpcResponse::ok(id, json!(snap)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "webview.eval" => handle_webview_eval(id, params, store),
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
         "account.signIn" => handle_account_sign_in(id, params, account).await,
@@ -435,6 +641,287 @@ async fn dispatch_method(
         "account.refreshLinkedNotice" => {
             RpcResponse::ok(id, json!(account.refresh_linked_notice().await))
         }
+        "computers.snapshot" => RpcResponse::ok(id, json!(computers.snapshot())),
+        "computers.refresh" => match computers.refresh_computers().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computers.linkLocalDaemon" => match computers.link_local_daemon_if_available().await {
+            Ok(linked) => RpcResponse::ok(id, json!({ "linked": linked })),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computers.setFilter" => {
+            let Some(filter) = params.get("filter").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: filter", None);
+            };
+            RpcResponse::ok(id, json!(computers.set_filter(filter.to_owned())))
+        }
+        "computers.retry" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            match computers.retry_computer(env_id).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.poll" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            match computers.poll_computer(env_id).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.openTerminal" => {
+            let req: OpenComputerTerminalRequest = match serde_json::from_value(params) {
+                Ok(req) => req,
+                Err(err) => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        format!("invalid openTerminal params: {err}"),
+                        None,
+                    );
+                }
+            };
+            match computers.open_terminal(req).await {
+                Ok(res) => RpcResponse::ok(id, json!(res)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.sendInput" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            let Some(text) = params.get("text").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: text", None);
+            };
+            match computers.send_pane_input(env_id, pane_id, text) {
+                Ok(bytes) => RpcResponse::ok(id, json!({ "bytes": bytes })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.sendKey" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            let Some(code) = params.get("code").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: code", None);
+            };
+            let text = params.get("text").and_then(Value::as_str);
+            let mods = params.get("mods").and_then(Value::as_u64).map(|m| m as u16);
+            match computers.send_pane_key(env_id, pane_id, code, text, mods) {
+                Ok(bytes) => RpcResponse::ok(id, json!({ "bytes": bytes })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.pasteImage" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            let mime_type = params
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .unwrap_or("image/png");
+            let Some(data_b64) = params.get("dataBase64").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: dataBase64", None);
+            };
+            let bracketed = params
+                .get("bracketed")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match computers
+                .paste_pane_image(env_id, pane_id, mime_type, data_b64, bracketed)
+                .await
+            {
+                Ok(result) => RpcResponse::ok(id, json!({ "result": result })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.paneGridText" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            match computers.pane_grid_text(env_id, pane_id) {
+                Ok(grid) => RpcResponse::ok(id, json!(grid)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.paneMetrics" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+            };
+            match computers.pane_metrics(env_id, pane_id) {
+                Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.createTerminal" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let core_id = params
+                .get("coreId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let space_id = params
+                .get("spaceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let space_name = params
+                .get("spaceName")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let folder = params
+                .get("folder")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let worktree = params
+                .get("worktree")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let command = params
+                .get("command")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            match computers
+                .create_terminal_on_computer(
+                    env_id, core_id, space_id, space_name, folder, worktree, command, name,
+                )
+                .await
+            {
+                Ok(result) => RpcResponse::ok(id, result),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.renameSpace" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
+            };
+            let Some(name) = params.get("name").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: name", None);
+            };
+            let core_id = params
+                .get("coreId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            match computers
+                .rename_space_on_computer(env_id, core_id, space_id, name)
+                .await
+            {
+                Ok(result) => RpcResponse::ok(id, result),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.requestRemove" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            match computers.request_remove_computer(env_id) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.cancelRemove" => RpcResponse::ok(id, json!(computers.cancel_remove_computer())),
+        "computers.confirmRemove" => {
+            let env_id = params.get("environmentId").and_then(Value::as_str);
+            match computers.confirm_remove_computer(env_id).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.historyBack" => match computers.history_back() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computers.historyForward" => match computers.history_forward() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "computers.listDevices" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            match computers.list_devices(env_id).await {
+                Ok(info) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "policy": info.policy,
+                        "currentDeviceId": info.current_device_id,
+                        "approvals": info.approvals.iter().map(|a| json!({
+                            "deviceId": a.device_id,
+                            "name": a.name,
+                            "kind": a.kind,
+                            "code": a.code,
+                            "expiresAtMs": a.expires_at_ms,
+                        })).collect::<Vec<_>>(),
+                        "devices": info.devices.iter().map(|d| json!({
+                            "id": d.id,
+                            "name": d.name,
+                            "kind": d.kind,
+                            "addedVia": d.added_via,
+                            "online": d.online,
+                            "confirmed": d.confirmed,
+                        })).collect::<Vec<_>>(),
+                        "revokedIds": info.revoked_ids,
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.approveDevice" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(device_id) = params.get("deviceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: deviceId", None);
+            };
+            let code = params.get("expectedCode").and_then(Value::as_str);
+            let expires = params.get("expectedExpiresAtMs").and_then(Value::as_i64);
+            match computers
+                .approve_device(env_id, device_id, code, expires)
+                .await
+            {
+                Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "computers.denyDevice" => {
+            let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
+            };
+            let Some(device_id) = params.get("deviceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: deviceId", None);
+            };
+            match computers.deny_device(env_id, device_id).await {
+                Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "test.keychain.get" => handle_keychain_get(id, params, store, account),
         "test.keychain.set" => handle_keychain_set(id, params, store, account),
         "test.keychain.delete" => handle_keychain_delete(id, params, store, account),
@@ -448,15 +935,34 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "test.deepLink.inject" => handle_inject_deep_link(id, params, store, account).await,
-        "test.loginItem.get" => match store.snapshot() {
-            Ok(snapshot) => RpcResponse::ok(id, json!({ "openAtLogin": snapshot.open_at_login })),
-            Err(err) => rpc_shell_error(id, err),
-        },
-        "test.loginItem.set" => handle_set_login_item(id, params, store),
+        "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
+        "test.loginItem.set" => {
+            let raw = params.get("openAtLogin").cloned().unwrap_or(Value::Null);
+            match computer.set_login_item_json(&raw) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "test.quitDialog.list" => match store.with_hooks(|h| h.quit_dialogs.clone()) {
             Ok(dialogs) => RpcResponse::ok(id, json!({ "dialogs": dialogs })),
             Err(err) => rpc_shell_error(id, err),
         },
+        "test.quitDialog.setAnswer" => {
+            let answer = match params.get("answer") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s == "quit" || s == "cancel" => Some(s.clone()),
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "answer must be \"quit\", \"cancel\", or null",
+                        None,
+                    );
+                }
+            };
+            computer.menu_bar().set_default_quit_answer(answer);
+            RpcResponse::ok(id, json!({ "ok": true }))
+        }
         "test.quitDialog.answer" => handle_answer_quit_dialog(id, params, store),
         "test.confirmDialog.list" => {
             RpcResponse::ok(id, json!({ "dialogs": account.confirmation().records() }))
@@ -467,7 +973,7 @@ async fn dispatch_method(
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "test.tray.click" => handle_tray_click(id, params, store, updater, tracker),
+        "test.tray.click" => handle_tray_click(id, params, store, updater, computer, tracker).await,
         "test.motion.setReduced" => handle_set_reduced_motion(id, params, store),
         "updater.snapshot" => match updater.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -501,8 +1007,29 @@ async fn dispatch_method(
             Err(err) => rpc_updater_error(id, err),
         },
         "app.quit" => {
-            store.request_app_quit();
-            RpcResponse::ok(id, json!({ "ok": true }))
+            let force = params.get("force").and_then(Value::as_bool).unwrap_or(true);
+            match computer.request_quit(force).await {
+                Ok(QuitOutcome::Proceed {
+                    stop_managed_daemon,
+                }) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "ok": true,
+                        "quit": true,
+                        "stopManagedDaemon": stop_managed_daemon,
+                    }),
+                ),
+                Ok(QuitOutcome::Cancelled { dialog_id, message }) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "ok": true,
+                        "quit": false,
+                        "dialogId": dialog_id,
+                        "message": message,
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
         }
         other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
     }
@@ -579,6 +1106,66 @@ fn handle_pane_metrics(id: Value, params: Value, workbench: &WorkbenchManager) -
         Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
         Err(err) => rpc_shell_error(id, err),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn handle_pane_ime(id: Value, params: Value) -> RpcResponse {
+    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+    };
+    let command: crate::appkit::pane::ime::automation_bridge::ImeAutomationCommand =
+        match serde_json::from_value(params.clone()) {
+            Ok(cmd) => cmd,
+            Err(err) => {
+                return RpcResponse::err(id, -32602, format!("invalid IME command: {err}"), None);
+            }
+        };
+    match crate::appkit::pane::ime::automation_bridge::dispatch(pane_id.to_owned(), command) {
+        Some(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        None => rpc_shell_error(id, ShellError::PaneNotFound(pane_id.to_owned())),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn handle_pane_ime(id: Value, _params: Value) -> RpcResponse {
+    RpcResponse::err(id, -32005, "pane.ime is only available on macOS", None)
+}
+
+#[cfg(target_os = "macos")]
+fn handle_glyph_cache_stats(id: Value) -> RpcResponse {
+    let stats = crate::appkit::glyph_cache::AsyncGlyphCache::global_stats();
+    RpcResponse::ok(
+        id,
+        json!({
+            "hits": stats.hits,
+            "misses": stats.misses,
+            "placeholderFramesMax": stats.placeholder_frames_max,
+            "placeholderFramesTotal": stats.placeholder_frames_total,
+            "glyphsResolved": stats.glyphs_resolved,
+            "cachedEntries": stats.cached_entries,
+            "prewarmDone": stats.prewarm_done,
+            "prewarmMs": stats.prewarm_ms,
+            "readyUsMax": stats.ready_us_max,
+        }),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn handle_glyph_cache_stats(id: Value) -> RpcResponse {
+    RpcResponse::ok(
+        id,
+        json!({
+            "hits": 0,
+            "misses": 0,
+            "placeholderFramesMax": 0,
+            "placeholderFramesTotal": 0,
+            "glyphsResolved": 0,
+            "cachedEntries": 0,
+            "prewarmDone": 0,
+            "prewarmMs": null,
+            "readyUsMax": 0,
+        }),
+    )
 }
 
 fn handle_webview_eval(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
@@ -786,16 +1373,6 @@ fn handle_answer_confirm_dialog(
     }
 }
 
-fn handle_set_login_item(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
-    let Some(open_at_login) = params.get("openAtLogin").and_then(Value::as_bool) else {
-        return RpcResponse::err(id, -32602, "missing boolean param: openAtLogin", None);
-    };
-    match store.dispatch(ShellIntent::SetLoginItem { open_at_login }) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "openAtLogin": snapshot.open_at_login })),
-        Err(err) => rpc_shell_error(id, err),
-    }
-}
-
 fn handle_answer_quit_dialog(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
     let Some(answer) = params.get("answer").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: answer", None);
@@ -826,11 +1403,12 @@ fn handle_answer_quit_dialog(id: Value, params: Value, store: &ShellStore) -> Rp
     }
 }
 
-fn handle_tray_click(
+async fn handle_tray_click(
     id: Value,
     params: Value,
     store: &ShellStore,
     updater: &UpdaterStore,
+    computer: &ComputerController,
     tracker: &tokio_util::task::TaskTracker,
 ) -> RpcResponse {
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
@@ -853,6 +1431,30 @@ fn handle_tray_click(
                 }));
             }
         }
+    }
+    if matches!(
+        item_id,
+        "Open Sigo"
+            | "open-sigo"
+            | "Go offline"
+            | "go-offline"
+            | "Go online"
+            | "go-online"
+            | "Quit Sigo"
+            | "quit-sigo"
+    ) {
+        return match computer.click_tray_item(item_id).await {
+            Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
+                id: item_id.to_owned(),
+            }) {
+                Ok(snapshot) => RpcResponse::ok(
+                    id,
+                    json!({ "ok": true, "snapshot": snapshot, "tray": tray }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            },
+            Err(err) => rpc_shell_error(id, err),
+        };
     }
     match store.dispatch(ShellIntent::TriggerTrayItem {
         id: item_id.to_owned(),
@@ -1069,6 +1671,9 @@ mod tests {
             },
             store.clone(),
         );
+        let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
+        let computer =
+            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         start_on_socket(
@@ -1077,7 +1682,9 @@ mod tests {
             workbench,
             layout,
             account,
+            computers,
             updater,
+            computer,
             socket.clone(),
             Some(String::from("test-secret")),
         )

@@ -1,0 +1,1133 @@
+//! Layer 4 Host daemon supervisor, `CoreManagementService` / `EnvironmentStreamService`
+//! coordinator, and `ComputerSnapshot` projection for `sigo-native` (ADR-0087, SIGO-1054).
+//!
+//! 100% safe Rust (zero `unsafe` blocks, zero `sigo-protocol` types). Coordinates:
+//! - Bundled Host daemon child process supervision and `PrepareRestart` replacement PID tracking
+//! - External CLI Host daemon detection and automatic failover/takeover when CLI exits (`DP-003`)
+//! - Unexpected daemon exit recovery with single reconnecting banner & input gating (`DP-024`, `DP-025`)
+//! - Seamless `TerminalSession::reconnect_on` stream resume with `MountMode::Resume` (`DP-023`, `DP-030`)
+//! - Multi-core discovery, persisted core selection, core-lost grace/warning/retry (`DP-010..014`, `DP-029`)
+//! - Event-driven `EnvironmentStreamService` directory projection & slow-directory tolerance (`DP-002`, `DP-015`)
+//! - System sleep/wake forwarding (`ReportCorePower`), startup health diagnostics, degraded modules (`DP-001`, `DP-005`, `DP-006`)
+//! - Distinct `Go offline`, `Go online`, `Remove Sigo`, and quit confirmation lifecycles (`DP-007..009`, `DP-016..017`, `DP-022`)
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_environment_client::{
+    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreLogEntryInfo, CorePowerEvent,
+    CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot, DaemonEvent, DaemonHolder,
+    DaemonHostCoordinator, DaemonHostPort, DegradedCapabilityInfo, EnvironmentClient,
+    EnvironmentClientError, EnvironmentStreamEvent, HostDaemonStatusInfo, LocalEnvironmentInfo,
+    PrepareRestartInfo, StartupHealthSummary,
+};
+use sigo_host_core::{
+    daemon_registration, read_startup_health, resolve_current_runtime, uninstall_service,
+};
+use sigo_platform::process::{Signal, is_process_alive, signal_process};
+use sigo_types::time::SystemClock;
+use tokio::sync::watch;
+
+use crate::account::AccountController;
+use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+use crate::menu_bar::{MenuBarController, QuitOutcome};
+use crate::power::PowerMonitor;
+use crate::runtime::ShellRuntime;
+use crate::state::{ShellError, ShellStore, TraySnapshot};
+use crate::workbench::WorkbenchManager;
+
+/// Test-mode environment variable controlling managed daemon respawn backoff delay (`DP-024`).
+const TEST_RESTART_MS_ENV: &str = "SIGO_TEST_HOST_DAEMON_RESTART_MS";
+
+/// Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerSnapshot {
+    /// `DeskComputerService` state (`running`, `degraded`, `offline`, `starting`, `restarting`,
+    /// `updating`, `attention`, `startFailed`, `updateDesktop`, `updateComputer`, `removed`).
+    pub service_phase: String,
+    /// Who currently hosts the local daemon (`none`, `cli`, `desktop`, `service`).
+    pub daemon_holder: String,
+    /// Active Host daemon PID (`0` when none).
+    pub daemon_pid: u64,
+    /// Single global transport-reconnecting banner flag (`DP-024`; suppressed on planned restart).
+    pub transport_banner_visible: bool,
+    /// `true` during a planned `PrepareRestart` drain (`DP-023`).
+    pub planned_restart_in_flight: bool,
+    /// `DeskStateCoreLost` phase (`connected`, `not_found`, `grace`, `reconnecting`, `warning`).
+    pub core_phase: String,
+    /// Selected or active local `herdr-core` socket path, if known.
+    pub core_socket: String,
+    /// Local core source kind (`explicit`, `selected`, `scanned`).
+    pub core_source_kind: String,
+    /// Number of discovered local `herdr-core` candidates.
+    pub core_count: u32,
+    /// Directory projection freshness (`fresh`, `syncing`, `stale`; DP-002).
+    pub directory_freshness: String,
+    /// Power monitor state (`idle`, `suspended`, `probing`; DP-001).
+    pub power_state: String,
+    /// Whether terminal input may be delivered (false while disconnected/reconnecting).
+    pub input_allowed: bool,
+    /// Startup failure version when `service_phase == "startFailed"` (`DP-005`).
+    pub startup_failure_version: String,
+    /// Startup failure code (e.g. `"store_corrupt"`).
+    pub startup_failure_code: String,
+    /// Startup failure human message.
+    pub startup_failure_message: String,
+    /// Consecutive startup failure count.
+    pub startup_failure_count: u32,
+    /// Timestamp of most recent startup failure (Unix ms).
+    pub startup_failure_at_ms: i64,
+    /// Count of degraded daemon modules (`DP-006`).
+    pub degraded_count: u32,
+    /// Summary of degraded modules for quick display.
+    pub degraded_summary: String,
+    /// Whether launch-at-login is currently enabled (`DP-020`).
+    pub open_at_login: bool,
+    /// Login-item policy (`autoFollow` or `manualOverride`).
+    pub login_item_policy: String,
+    /// Whether Desktop launched hidden at login (`DP-021`).
+    pub started_hidden: bool,
+    /// Whether the main window is currently open (`DP-016`, `DP-021`).
+    pub window_open: bool,
+    /// Current tray status line (`Online`, `Signed out`, `Computer service running via CLI`, etc.).
+    pub tray_status: String,
+    /// Number of event-driven `EnvironmentStreamService` events processed (`DP-015`).
+    pub directory_event_count: u64,
+    /// Monotonic revision incremented on every snapshot update.
+    pub revision: u64,
+}
+
+impl Default for ComputerSnapshot {
+    fn default() -> Self {
+        Self {
+            service_phase: String::from("starting"),
+            daemon_holder: String::from("none"),
+            daemon_pid: 0,
+            transport_banner_visible: false,
+            planned_restart_in_flight: false,
+            core_phase: String::from("connected"),
+            core_socket: String::new(),
+            core_source_kind: String::from("scanned"),
+            core_count: 0,
+            directory_freshness: String::from("fresh"),
+            power_state: String::from("idle"),
+            input_allowed: true,
+            startup_failure_version: String::new(),
+            startup_failure_code: String::new(),
+            startup_failure_message: String::new(),
+            startup_failure_count: 0,
+            startup_failure_at_ms: 0,
+            degraded_count: 0,
+            degraded_summary: String::new(),
+            open_at_login: false,
+            login_item_policy: String::from("autoFollow"),
+            started_hidden: false,
+            window_open: true,
+            tray_status: String::from("Signed out"),
+            directory_event_count: 0,
+            revision: 0,
+        }
+    }
+}
+
+/// Process inventory exposed via `daemon.processInfo` for `DF-08` clean teardown checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessInfoSnapshot {
+    pub app_pid: u32,
+    pub managed_daemon_pid: Option<u64>,
+    pub active_daemon_pid: Option<u64>,
+    pub daemon_holder: String,
+}
+
+/// Concrete `DaemonHostPort` managing the bundled `sigo` Host daemon subprocess.
+struct LocalDaemonHostPort {
+    child: Mutex<Option<Child>>,
+    tracked_pid: Mutex<Option<u64>>,
+    login_item: LoginItemStore,
+    workbench: WorkbenchManager,
+}
+
+impl LocalDaemonHostPort {
+    fn new(login_item: LoginItemStore, workbench: WorkbenchManager) -> Self {
+        Self {
+            child: Mutex::new(None),
+            tracked_pid: Mutex::new(None),
+            login_item,
+            workbench,
+        }
+    }
+
+    /// Updates the tracked Desktop-managed PID after a `PrepareRestart` handoff (`DP-023`).
+    fn adopt_replacement_pid(&self, new_pid: u64) {
+        let mut child_guard = self
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(mut old) = child_guard.take() {
+            let _ = old.try_wait();
+        }
+        *self
+            .tracked_pid
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(new_pid);
+    }
+
+    fn tracked_managed_pid(&self) -> Option<u64> {
+        *self
+            .tracked_pid
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl DaemonHostPort for LocalDaemonHostPort {
+    fn spawn_managed_daemon(&self, state_dir: &Path) -> Result<u64, EnvironmentClientError> {
+        let daemon_bin = resolve_bundled_daemon_bin().ok_or_else(|| {
+            EnvironmentClientError::Transport(String::from("bundled Host daemon binary not found"))
+        })?;
+        let _ = std::fs::create_dir_all(state_dir);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700));
+        }
+
+        let mut cmd = Command::new(&daemon_bin);
+        cmd.args(["daemon", "run"])
+            .env("SIGO_DAEMON_HOST", "desktop")
+            .env("SIGO_STATE_DIR", state_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if std::env::var_os("SIGO_PORT").is_none() {
+            cmd.env("SIGO_PORT", "0");
+        }
+        let child = cmd.spawn().map_err(|err| {
+            EnvironmentClientError::Transport(format!(
+                "failed to spawn managed Host daemon {}: {err}",
+                daemon_bin.display()
+            ))
+        })?;
+        let pid = u64::from(child.id());
+        *self
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(child);
+        *self
+            .tracked_pid
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pid);
+        Ok(pid)
+    }
+
+    fn stop_managed_daemon(&self, pid: Option<u64>) -> Result<(), EnvironmentClientError> {
+        let mut child_guard = self
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(mut child) = child_guard.take() {
+            let child_pid = child.id();
+            let _ = signal_process(child_pid, Signal::Terminate);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if child.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            if child.try_wait().ok().flatten().is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        let tracked = self
+            .tracked_pid
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(target_pid) = pid.or(tracked)
+            && let Ok(pid_u32) = u32::try_from(target_pid)
+            && is_process_alive(pid_u32)
+        {
+            let _ = signal_process(pid_u32, Signal::Terminate);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline && is_process_alive(pid_u32) {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            if is_process_alive(pid_u32) {
+                let _ = signal_process(pid_u32, Signal::Kill);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_process_alive(&self, pid: u64) -> bool {
+        let mut child_guard = self
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(child) = child_guard.as_mut()
+            && u64::from(child.id()) == pid
+        {
+            if child.try_wait().ok().flatten().is_some() {
+                *child_guard = None;
+                return false;
+            }
+            return true;
+        }
+        if let Some(alive) = self.workbench.try_reap_managed_daemon(pid) {
+            return alive;
+        }
+        u32::try_from(pid).is_ok_and(is_process_alive)
+    }
+
+    fn read_startup_health(&self, state_dir: &Path) -> Option<StartupHealthSummary> {
+        read_startup_health(state_dir)
+            .ok()
+            .flatten()
+            .map(StartupHealthSummary::from)
+    }
+
+    fn remove_service_and_login_item(
+        &self,
+        state_dir: &Path,
+    ) -> Result<(), EnvironmentClientError> {
+        let _ = self.login_item.on_remove_sigo();
+        if let Ok(reg) = daemon_registration(state_dir) {
+            // Unregister OS service if installed; ignore "not installed" cleanly.
+            let _ = uninstall_service(&reg);
+        }
+        Ok(())
+    }
+}
+
+struct ControllerState {
+    snapshot: ComputerSnapshot,
+    degraded: Vec<DegradedCapabilityInfo>,
+    interruption_notices: Vec<String>,
+    connection_history: Vec<String>,
+}
+
+/// Top-level `This computer` controller wired into `sigo-native`'s composition root.
+#[derive(Clone)]
+pub struct ComputerController {
+    workbench: WorkbenchManager,
+    account: AccountController,
+    shell_store: ShellStore,
+    login_item: LoginItemStore,
+    menu_bar: MenuBarController,
+    power: PowerMonitor,
+    host_port: Arc<LocalDaemonHostPort>,
+    coordinator: Arc<DaemonHostCoordinator>,
+    inner: Arc<RwLock<ControllerState>>,
+    snapshot_tx: watch::Sender<ComputerSnapshot>,
+}
+
+impl ComputerController {
+    /// Creates a new `ComputerController` and wires its reactive state snapshot publisher.
+    #[must_use]
+    pub fn from_env(
+        workbench: WorkbenchManager,
+        account: AccountController,
+        shell_store: ShellStore,
+    ) -> Self {
+        let state_dir = workbench.state_dir();
+        let login_item = LoginItemStore::from_env(&state_dir, shell_store.clone());
+        let menu_bar = MenuBarController::new(shell_store.clone());
+        let power = PowerMonitor::new();
+        let host_port = Arc::new(LocalDaemonHostPort::new(
+            login_item.clone(),
+            workbench.clone(),
+        ));
+        let can_manage = should_manage_daemon() && resolve_bundled_daemon_bin().is_some();
+        let restart_backoff = configured_restart_backoff();
+        let coordinator = Arc::new(DaemonHostCoordinator::new(
+            state_dir,
+            can_manage,
+            restart_backoff,
+            Arc::clone(&host_port) as Arc<dyn DaemonHostPort>,
+            Arc::new(SystemClock),
+        ));
+
+        let login_snap = login_item.snapshot();
+        let initial = ComputerSnapshot {
+            open_at_login: login_snap.open_at_login,
+            login_item_policy: login_snap.policy,
+            started_hidden: login_snap.started_hidden,
+            window_open: login_snap.window_open,
+            ..ComputerSnapshot::default()
+        };
+        let (snapshot_tx, _) = watch::channel(initial.clone());
+        let controller = Self {
+            workbench,
+            account,
+            shell_store,
+            login_item,
+            menu_bar,
+            power,
+            host_port,
+            coordinator,
+            inner: Arc::new(RwLock::new(ControllerState {
+                snapshot: initial,
+                degraded: Vec::new(),
+                interruption_notices: Vec::new(),
+                connection_history: Vec::new(),
+            })),
+            snapshot_tx,
+        };
+        let _ = controller.refresh_projection();
+        controller
+    }
+
+    /// Starts tracked background tasks watching account sign-in/out, daemon holder liveness,
+    /// startup health recovery, and event-driven `EnvironmentStreamService` projection.
+    pub fn start(&self, runtime: &ShellRuntime) {
+        self.spawn_account_watcher(runtime);
+        self.spawn_supervisor_loop(runtime);
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> ComputerSnapshot {
+        self.snapshot_tx.borrow().clone()
+    }
+
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<ComputerSnapshot> {
+        self.snapshot_tx.subscribe()
+    }
+
+    #[must_use]
+    pub fn login_item(&self) -> &LoginItemStore {
+        &self.login_item
+    }
+
+    #[must_use]
+    pub fn menu_bar(&self) -> &MenuBarController {
+        &self.menu_bar
+    }
+
+    #[must_use]
+    pub fn power(&self) -> &PowerMonitor {
+        &self.power
+    }
+
+    /// Returns current degraded daemon modules for Settings / automation assertions (`DP-006`).
+    #[must_use]
+    pub fn degraded_modules(&self) -> Vec<DegradedCapabilityInfo> {
+        self.inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .degraded
+            .clone()
+    }
+
+    /// Returns recorded user-facing interruption notices (used to verify zero notices during
+    /// planned restarts in `DP-023`).
+    #[must_use]
+    pub fn interruption_notices(&self) -> Vec<String> {
+        self.inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .interruption_notices
+            .clone()
+    }
+
+    /// Clears recorded interruption notices before running a planned-restart test window.
+    pub fn clear_interruption_notices(&self) {
+        self.inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .interruption_notices
+            .clear();
+    }
+
+    /// Returns process IDs for `DF-08` clean teardown verification.
+    #[must_use]
+    pub fn process_info(&self) -> ProcessInfoSnapshot {
+        let coord = self.coordinator.snapshot();
+        let active_pid = self
+            .workbench
+            .active_environment()
+            .map(|e| e.snapshot().daemon_pid)
+            .filter(|&pid| pid > 0)
+            .or_else(|| coord.holder.pid());
+        let managed_pid = self
+            .host_port
+            .tracked_managed_pid()
+            .or_else(|| self.workbench.managed_daemon_pid());
+        ProcessInfoSnapshot {
+            app_pid: std::process::id(),
+            managed_daemon_pid: managed_pid,
+            active_daemon_pid: active_pid,
+            daemon_holder: coord.holder.host_label().to_owned(),
+        }
+    }
+
+    /// Syncs current daemon holder, degraded modules, and core state from a connected `EnvironmentClient`.
+    pub async fn sync_from_environment(&self) -> Result<ComputerSnapshot, ShellError> {
+        let Some(env) = self.workbench.active_environment() else {
+            let _ = self.coordinator.refresh_startup_health();
+            return Ok(self.refresh_projection());
+        };
+        if let Ok(status) = env.status().await {
+            if let Some(desc) = &status.daemon {
+                let holder = match desc.host.as_str() {
+                    "desktop" => DaemonHolder::DesktopManaged { pid: desc.pid },
+                    "service" => DaemonHolder::SystemService { pid: desc.pid },
+                    _ => DaemonHolder::ExternalCli { pid: desc.pid },
+                };
+                let _ = self
+                    .coordinator
+                    .handle_event(DaemonEvent::ExistingHolderDetected { holder });
+                if holder.is_desktop_managed() {
+                    self.host_port.adopt_replacement_pid(desc.pid);
+                }
+            }
+            let _ = self
+                .coordinator
+                .set_degraded_modules(status.degraded.clone());
+            self.inner
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .degraded = status.degraded;
+        }
+        if let Ok(core_state) = env.get_core_state().await {
+            self.apply_core_state_projection(&core_state);
+        }
+        Ok(self.refresh_projection())
+    }
+
+    /// Executes `EnvironmentService/PrepareRestart` cleanly without showing interruption notices,
+    /// tracks the replacement daemon PID, reconnects `EnvironmentClient`, and resumes all mounted
+    /// terminal streams via `MountMode::Resume(TerminalResumeCursor)` (`DP-023`).
+    pub async fn prepare_restart(
+        &self,
+        next_executable: Option<String>,
+    ) -> Result<PrepareRestartInfo, ShellError> {
+        let env = self.workbench.active_environment().ok_or_else(|| {
+            ShellError::Workbench(String::from("local environment not connected"))
+        })?;
+
+        let _ = self
+            .coordinator
+            .handle_event(DaemonEvent::PlannedRestartStarted);
+        let _ = self.refresh_projection();
+
+        let handoff = env
+            .prepare_restart(next_executable)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+
+        // Adopt the replacement PID if Desktop owns this daemon so app quit stops it cleanly.
+        if self.coordinator.snapshot().holder.is_desktop_managed()
+            || self.workbench.managed_daemon_pid().is_some()
+        {
+            self.host_port.adopt_replacement_pid(handoff.new_pid);
+            self.workbench.adopt_managed_daemon_pid(handoff.new_pid);
+        }
+
+        // Wait until the replacement daemon answers `Hello`/`Status` with `handoff.new_pid`.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Ok(status) = env.status().await
+                && status
+                    .daemon
+                    .as_ref()
+                    .is_some_and(|d| d.pid == handoff.new_pid)
+            {
+                break;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        // Seamlessly resume all mounted panes on the replacement daemon without losing history.
+        let _ = self.workbench.reconnect_terminal_session().await;
+        let _ = self
+            .coordinator
+            .handle_event(DaemonEvent::PlannedRestartCompleted {
+                new_pid: handoff.new_pid,
+            });
+        let _ = self.workbench.sync_store_snapshot();
+        let _ = self.refresh_projection();
+        Ok(handoff)
+    }
+
+    /// Queries `CoreManagementService/GetLocalEnvironment` (`DP-029`).
+    pub async fn get_local_environment(&self) -> Result<LocalEnvironmentInfo, ShellError> {
+        let env = self.require_env()?;
+        env.get_local_environment()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Queries `CoreManagementService/GetCoreState` (`DP-010`, `DP-029`).
+    pub async fn get_core_state(&self) -> Result<CoreStateSnapshot, ShellError> {
+        let env = self.require_env()?;
+        let state = env
+            .get_core_state()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        self.apply_core_state_projection(&state);
+        let _ = self.refresh_projection();
+        Ok(state)
+    }
+
+    /// Selects a local core socket via `CoreManagementService/SelectCore` (`DP-010`, `DP-029`).
+    pub async fn select_core(&self, socket: &str) -> Result<CoreSelectOutcomeInfo, ShellError> {
+        let env = self.require_env()?;
+        let outcome = env
+            .select_core(socket)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        if outcome == CoreSelectOutcomeInfo::Selected {
+            let _ = self.get_core_state().await;
+        }
+        Ok(outcome)
+    }
+
+    /// Queries `CoreManagementService/GetCoreLog` (`DP-001`, `DP-029`).
+    pub async fn get_core_log(&self) -> Result<Vec<CoreLogEntryInfo>, ShellError> {
+        let env = self.require_env()?;
+        env.get_core_log()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Reports OS sleep/wake to `CoreManagementService/ReportCorePower` (`DP-001`, `DP-029`).
+    pub async fn report_power(
+        &self,
+        event: CorePowerEvent,
+        at_ms: Option<i64>,
+    ) -> Result<CorePowerReport, ShellError> {
+        let env = self.workbench.active_environment();
+        let report = self.power.dispatch(env.as_ref(), event, at_ms).await?;
+        let _ = self.refresh_projection();
+        Ok(report)
+    }
+
+    /// Queries `CoreManagementService/GetHostDaemonStatus` (`DP-029`).
+    pub async fn get_host_daemon_status(&self) -> Result<HostDaemonStatusInfo, ShellError> {
+        let env = self.require_env()?;
+        env.get_host_daemon_status()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Manually triggers an immediate local core/daemon retry (`DP-011`).
+    pub async fn retry_connection(&self) -> Result<ComputerSnapshot, ShellError> {
+        if let Some(env) = self.workbench.active_environment() {
+            env.apply_core_health_event(CoreHealthEvent::RetryRequested)
+                .await;
+            env.request_reconnect();
+            let _ = env.get_core_state().await;
+            let _ = self.workbench.reconnect_terminal_session().await;
+        } else {
+            let _ = self
+                .workbench
+                .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
+                .await;
+        }
+        self.sync_from_environment().await
+    }
+
+    /// Stops the local Host daemon and transitions `This computer` to `offline` (`DP-007`).
+    pub async fn go_offline(&self) -> Result<ComputerSnapshot, ShellError> {
+        self.workbench.stop_managed_daemon_only().await;
+        let _ = self
+            .coordinator
+            .handle_event(DaemonEvent::GoOfflineRequested);
+        Ok(self.refresh_projection())
+    }
+
+    /// Starts/reconnects the local Host daemon and transitions `This computer` back online (`DP-007`).
+    pub async fn go_online(&self) -> Result<ComputerSnapshot, ShellError> {
+        let can_manage = should_manage_daemon() && resolve_bundled_daemon_bin().is_some();
+        let _ = self
+            .coordinator
+            .handle_event(DaemonEvent::GoOnlineRequested { can_manage });
+        let _ = self
+            .workbench
+            .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
+            .await;
+        self.sync_from_environment().await
+    }
+
+    /// Stops service, removes OS service registration, and disables login item (`DP-007`).
+    pub async fn remove_sigo(&self) -> Result<ComputerSnapshot, ShellError> {
+        self.workbench.stop_managed_daemon_only().await;
+        let _ = self
+            .coordinator
+            .handle_event(DaemonEvent::RemoveSigoRequested);
+        Ok(self.refresh_projection())
+    }
+
+    /// Handles a tray item click (`"Open Sigo"`, `"Go offline"`, `"Go online"`, `"Quit Sigo"`).
+    pub async fn click_tray_item(&self, label_or_id: &str) -> Result<TraySnapshot, ShellError> {
+        let _ = self.menu_bar.record_click(label_or_id);
+        match label_or_id {
+            "Open Sigo" | "open-sigo" => {
+                let _ = self.login_item.activate_window();
+                let _ = self.refresh_projection();
+            }
+            "Go offline" | "go-offline" => {
+                let _ = self.go_offline().await;
+            }
+            "Go online" | "go-online" => {
+                let _ = self.go_online().await;
+            }
+            "Quit Sigo" | "quit-sigo" => {
+                let _ = self.request_quit(false).await?;
+            }
+            _ => {}
+        }
+        self.shell_store.with_hooks(|h| h.tray.clone())
+    }
+
+    /// Evaluates quit confirmation policy and triggers clean shutdown if approved (`DP-016`, `DP-017`).
+    pub async fn request_quit(&self, force: bool) -> Result<QuitOutcome, ShellError> {
+        let coord = self.coordinator.snapshot();
+        let signed_in = self.account.snapshot().phase == "signedIn";
+        let outcome = self
+            .menu_bar
+            .evaluate_quit(coord.holder, coord.phase, signed_in, force)?;
+        if let QuitOutcome::Proceed {
+            stop_managed_daemon,
+        } = outcome
+        {
+            if stop_managed_daemon {
+                let _ = self.host_port.stop_managed_daemon(coord.holder.pid());
+                self.workbench.stop_managed_daemon_only().await;
+            } else {
+                // External CLI or OS user service stays running after Desktop quits!
+                self.workbench.detach_without_stopping_daemon().await;
+            }
+            self.shell_store.request_app_quit();
+        }
+        Ok(outcome)
+    }
+
+    /// Updates login-item preference from an explicit Settings toggle (`DP-020`).
+    pub fn set_login_item_manual(&self, enabled: bool) -> ComputerSnapshot {
+        let _ = self.login_item.set_manual(enabled);
+        self.refresh_projection()
+    }
+
+    /// Updates login-item preference from a raw JSON payload (`DP-020` strict validation).
+    pub fn set_login_item_json(
+        &self,
+        raw: &serde_json::Value,
+    ) -> Result<LoginItemSnapshot, ShellError> {
+        let snap = self.login_item.set_manual_json(raw)?;
+        let _ = self.refresh_projection();
+        Ok(snap)
+    }
+
+    /// Activates the window after a `--hidden` login launch (`DP-021`).
+    pub fn activate_window(&self) -> ComputerSnapshot {
+        let _ = self.login_item.activate_window();
+        self.refresh_projection()
+    }
+
+    /// Closes the main window while keeping the managed Host daemon running (`DP-016`).
+    pub fn close_window(&self) -> ComputerSnapshot {
+        let _ = self.login_item.close_window();
+        self.refresh_projection()
+    }
+
+    /// Simulates or applies a local core health tick (useful for verifying `Grace -> Reconnecting -> Warning`).
+    pub async fn advance_core_health_event(
+        &self,
+        event: CoreHealthEvent,
+    ) -> Result<ComputerSnapshot, ShellError> {
+        if let Some(env) = self.workbench.active_environment() {
+            env.apply_core_health_event(event).await;
+            let core_snap = env.core_health_snapshot().await;
+            let mut guard = self
+                .inner
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.snapshot.core_phase = core_snap.phase.to_owned();
+            guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+        }
+        Ok(self.refresh_projection())
+    }
+
+    fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
+        self.workbench
+            .active_environment()
+            .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
+    }
+
+    fn apply_core_state_projection(&self, state: &CoreStateSnapshot) {
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.snapshot.core_source_kind = state.current.source.kind.clone();
+        guard.snapshot.core_socket = state
+            .current
+            .source
+            .sockets
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        guard.snapshot.core_count = u32::try_from(state.candidates.len()).unwrap_or(u32::MAX);
+        guard.snapshot.core_phase = match state.current.state.as_str() {
+            "reachable" | "connected" => String::from("connected"),
+            "not_found" => String::from("not_found"),
+            _ if state.current.source.sockets.is_empty() => String::from("not_found"),
+            _ => String::from("reconnecting"),
+        };
+    }
+
+    fn refresh_projection(&self) -> ComputerSnapshot {
+        let coord = self.coordinator.snapshot();
+        let login = self.login_item.snapshot();
+        let signed_in = self.account.snapshot().phase == "signedIn";
+        let tray = self
+            .menu_bar
+            .sync_tray(coord.holder, coord.phase, signed_in)
+            .ok();
+        let power_state = self.power.current_state().label().to_owned();
+
+        let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
+        let planned =
+            coord.planned_restart_in_flight || env_snap.as_ref().is_some_and(|e| e.planned_restart);
+        let transport_banner = coord.transport_banner_visible && !planned;
+
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        if transport_banner && !guard.snapshot.transport_banner_visible {
+            guard
+                .interruption_notices
+                .push(String::from("Reconnecting…"));
+        }
+
+        let snap = &mut guard.snapshot;
+        snap.service_phase = coord.phase.label().to_owned();
+        snap.daemon_holder = coord.holder.host_label().to_owned();
+        snap.daemon_pid = env_snap
+            .as_ref()
+            .map(|e| e.daemon_pid)
+            .filter(|&pid| pid > 0)
+            .or_else(|| coord.holder.pid())
+            .unwrap_or(0);
+        snap.transport_banner_visible = transport_banner;
+        snap.planned_restart_in_flight = planned;
+        snap.power_state = power_state;
+        snap.open_at_login = login.open_at_login;
+        snap.login_item_policy = login.policy;
+        snap.started_hidden = login.started_hidden;
+        snap.window_open = login.window_open;
+        if let Some(tray_snap) = tray {
+            snap.tray_status = tray_snap.status;
+        }
+        snap.degraded_count = u32::try_from(coord.degraded.len()).unwrap_or(u32::MAX);
+        snap.degraded_summary = coord
+            .degraded
+            .iter()
+            .map(|d| format!("{}: {}", d.module, d.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+
+        match &coord.startup_health {
+            Some(StartupHealthSummary::Failed {
+                version,
+                code,
+                message,
+                consecutive_failures,
+                last_failure_at_ms,
+                ..
+            }) => {
+                snap.startup_failure_version = version.clone();
+                snap.startup_failure_code = code.clone().unwrap_or_default();
+                snap.startup_failure_message = message.clone();
+                snap.startup_failure_count = *consecutive_failures;
+                snap.startup_failure_at_ms = *last_failure_at_ms;
+            }
+            _ => {
+                snap.startup_failure_version.clear();
+                snap.startup_failure_code.clear();
+                snap.startup_failure_message.clear();
+                snap.startup_failure_count = 0;
+                snap.startup_failure_at_ms = 0;
+            }
+        }
+
+        snap.input_allowed =
+            !transport_banner && matches!(snap.core_phase.as_str(), "connected" | "not_found");
+        snap.revision = snap.revision.saturating_add(1);
+        let out = snap.clone();
+        drop(guard);
+
+        self.workbench.set_all_pane_input_gated(!out.input_allowed);
+        let _ = self.snapshot_tx.send_replace(out.clone());
+        out
+    }
+
+    fn spawn_account_watcher(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        let mut rx = self.account.subscribe();
+        runtime.spawn_tracked(async move {
+            let mut last_signed_in = rx.borrow().phase == "signedIn";
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let now_signed_in = rx.borrow_and_update().phase == "signedIn";
+                        if now_signed_in != last_signed_in {
+                            last_signed_in = now_signed_in;
+                            if now_signed_in {
+                                let _ = controller.login_item.on_account_signed_in();
+                            } else {
+                                let _ = controller.login_item.on_account_signed_out();
+                            }
+                            let _ = controller.refresh_projection();
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_supervisor_loop(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let stream_tracker = tokio_util::task::TaskTracker::new();
+            let mut stream_task_active = false;
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    () = tokio::time::sleep(Duration::from_millis(250)) => {}
+                }
+                if shutdown.is_cancelled() {
+                    break;
+                }
+
+                // 1. Poll daemon holder liveness and respawn timers (DP-003, DP-024, DP-025).
+                let prev = controller.coordinator.snapshot();
+                if let Ok(next) = controller.coordinator.poll_liveness() {
+                    let recovered_new_holder =
+                        next.holder.pid().is_some() && next.holder.pid() != prev.holder.pid();
+                    let lost_holder = prev.holder.pid().is_some() && next.holder.pid().is_none();
+
+                    if lost_holder {
+                        controller.workbench.set_all_pane_input_gated(true);
+                        if let Some(env) = controller.workbench.active_environment() {
+                            env.apply_core_health_event(CoreHealthEvent::CoreDisconnected {
+                                cause: CoreDisconnectCause::HostDaemonUnavailable,
+                            })
+                            .await;
+                        }
+                    }
+                    if recovered_new_holder {
+                        // Wait briefly for the newly spawned daemon socket, then reconnect streams!
+                        let _ = controller.wait_and_resume_after_respawn().await;
+                    }
+                }
+
+                // 2. Sync status/degraded/startup-health when connected or recovering (DP-005, DP-006).
+                if let Some(env) = controller.workbench.active_environment() {
+                    let env_snap = env.snapshot();
+                    if env_snap.connected {
+                        if !stream_task_active {
+                            stream_task_active = true;
+                            controller.spawn_environment_stream_reader(
+                                env.clone(),
+                                &stream_tracker,
+                                shutdown.clone(),
+                            );
+                        }
+                        if controller.coordinator.snapshot().holder == DaemonHolder::None {
+                            let _ = controller.sync_from_environment().await;
+                        }
+                    } else if env_snap.state_label == "reconnecting"
+                        && !env_snap.suppress_interruption_notice
+                    {
+                        controller.workbench.set_all_pane_input_gated(true);
+                    }
+                } else {
+                    let _ = controller.coordinator.refresh_startup_health();
+                }
+
+                let _ = controller.refresh_projection();
+            }
+            stream_tracker.close();
+            stream_tracker.wait().await;
+        });
+    }
+
+    fn spawn_environment_stream_reader(
+        &self,
+        env: EnvironmentClient,
+        tracker: &tokio_util::task::TaskTracker,
+        shutdown: tokio_util::sync::CancellationToken,
+    ) {
+        let controller = self.clone();
+        drop(tracker.spawn(async move {
+            let mut cursor = None;
+            loop {
+                if shutdown.is_cancelled() {
+                    break;
+                }
+                let stream = match env.stream_environment(cursor.clone()).await {
+                    Ok(s) => s,
+                    Err(_) => {
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            () = tokio::time::sleep(Duration::from_millis(500)) => continue,
+                        }
+                    }
+                };
+                loop {
+                    let next = tokio::select! {
+                        () = shutdown.cancelled() => {
+                            stream.close();
+                            return;
+                        }
+                        ev = stream.next_event() => ev,
+                    };
+                    match next {
+                        Ok(Some(event)) => {
+                            if let EnvironmentStreamEvent::CaughtUp {
+                                cursor: Some(ref c),
+                            } = event
+                            {
+                                cursor = Some(c.clone());
+                            }
+                            env.ingest_stream_event(&event).await;
+                            let core_snap = env.core_health_snapshot().await;
+                            {
+                                let mut guard = controller
+                                    .inner
+                                    .write()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                guard.snapshot.core_phase = core_snap.phase.to_owned();
+                                guard.snapshot.directory_freshness =
+                                    core_snap.directory_freshness.to_owned();
+                                guard.snapshot.directory_event_count =
+                                    guard.snapshot.directory_event_count.saturating_add(1);
+                                guard.connection_history.push(format!(
+                                    "core:{} dir:{}",
+                                    core_snap.phase, core_snap.directory_freshness
+                                ));
+                            }
+                            if core_snap.phase == "connected" {
+                                controller.power.mark_idle();
+                            }
+                            let _ = controller.refresh_projection();
+                        }
+                        Ok(None) | Err(_) => {
+                            stream.close();
+                            break;
+                        }
+                    }
+                }
+            }
+        }));
+    }
+
+    async fn wait_and_resume_after_respawn(&self) -> Result<(), ShellError> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some(env) = self.workbench.active_environment() {
+                env.request_reconnect();
+                if env.status().await.is_ok() {
+                    let _ = self.workbench.reconnect_terminal_session().await;
+                    let _ = self.sync_from_environment().await;
+                    let _ = self.workbench.sync_store_snapshot();
+                    return Ok(());
+                }
+            } else if self
+                .workbench
+                .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
+                .await
+                .is_ok()
+            {
+                let _ = self.sync_from_environment().await;
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
+    }
+}
+
+/// Locates the bundled or configured Host daemon binary (respects `SIGO_HOST_DAEMON_BIN`,
+/// packaged `.app/Contents/Helpers/sigo`, and runtime store).
+#[must_use]
+pub fn resolve_bundled_daemon_bin() -> Option<PathBuf> {
+    if let Some(configured) = std::env::var_os("SIGO_HOST_DAEMON_BIN")
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty() && path.exists())
+    {
+        return Some(configured);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(contents_dir) = exe.parent().and_then(Path::parent)
+    {
+        for candidate in [
+            contents_dir.join("Helpers").join("sigo"),
+            contents_dir.join("MacOS").join("sigo-daemon"),
+            contents_dir.join("Resources").join("sigo"),
+        ] {
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
+        && let Ok((exe, _)) = resolve_current_runtime(&home)
+        && exe.exists()
+    {
+        return Some(exe);
+    }
+    None
+}
+
+fn should_manage_daemon() -> bool {
+    if std::env::var("SIGO_MANAGE_HOST_DAEMON").as_deref() == Ok("0") {
+        return false;
+    }
+    if std::env::var("SIGO_DESKTOP_DAEMON_MODE").as_deref() == Ok("external") {
+        return false;
+    }
+    true
+}
+
+fn configured_restart_backoff() -> BackoffConfig {
+    let custom = std::env::var(TEST_RESTART_MS_ENV)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&ms| ms > 0);
+    if let Some(ms) = custom {
+        BackoffConfig {
+            initial_ms: ms,
+            max_ms: ms.max(1_000),
+            max_jitter_percent: 0,
+        }
+    } else {
+        BackoffConfig {
+            initial_ms: 250,
+            max_ms: 5_000,
+            max_jitter_percent: 20,
+        }
+    }
+}

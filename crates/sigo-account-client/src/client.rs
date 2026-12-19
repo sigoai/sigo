@@ -180,6 +180,15 @@ impl AccountClient {
         self.view_tx.borrow().clone()
     }
 
+    /// Returns the Keychain-held Account session bearer for native composition-root operations
+    /// (such as `BootstrapGrant` requests and local Host daemon Account linking).
+    ///
+    /// Never expose this secret to TSX, JS, or embedded Web surfaces.
+    pub async fn session_bearer(&self) -> Result<SecretString, AccountError> {
+        let guard = self.state.lock().await;
+        guard.bearer.clone().ok_or(AccountError::Unauthenticated)
+    }
+
     /// Subscribes to view-model snapshot updates.
     pub fn subscribe(&self) -> watch::Receiver<AccountViewModel> {
         self.view_tx.subscribe()

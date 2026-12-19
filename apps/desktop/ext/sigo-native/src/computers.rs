@@ -1,0 +1,2108 @@
+//! Multi-computer session manager and NSH `SigoComputers` view-model controller (`SIGO-1055`).
+//!
+//! Wires `sigo-account-client` credentials into `sigo-environment-client`'s consumer-owned
+//! `RelayCredentialPort` (ADR-0087 §3), maintains one Relay v2 + Noise NK Secure channel per app
+//! instance and remote Environment (ADR-0066), preserves Offline snapshots (ADR-0054), and owns
+//! cross-computer navigation history, atomic switch gating, device approval, and remote image paste.
+//!
+//! Zero `unsafe` code and zero `sigo-protocol` types appear here.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_environment_client::{
+    BoxFuture as EnvBoxFuture, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
+    EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayCredentialPort, RelayTarget,
+    TerminalStreamPriority,
+};
+use sigo_relay_initiator::sanitize_computer_label;
+use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments};
+use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_terminal_client::{
+    KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress, TerminalImageType,
+    TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+};
+use sigo_types::secret::SecretString;
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use crate::account::AccountController;
+use crate::runtime::ShellRuntime;
+use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
+use crate::workbench::WorkbenchManager;
+
+const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
+const COMPUTER_FILTER_FILE: &str = "desktop-computer-filter.json";
+const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
+const DEFAULT_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Acyclic view-model summary of one Space on a Computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerSpaceSnapshot {
+    pub id: String,
+    pub name: String,
+    pub core_id: String,
+    pub checkout_directory: String,
+    pub first_terminal_id: String,
+}
+
+/// Acyclic view-model summary of one aggregated Inbox row across Computers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerInboxEntrySnapshot {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub agent: String,
+    pub state: String,
+    pub group: String,
+    pub space_name: String,
+}
+
+/// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerEntrySnapshot {
+    pub environment_id: String,
+    pub name: String,
+    pub is_self: bool,
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    pub status: String,
+    /// Whether Service reports the computer connected to the Relay.
+    pub service_online: bool,
+    pub generation: String,
+    pub verification_code: String,
+    pub pending_expires_at_ms: i64,
+    pub status_message: String,
+    pub can_create: bool,
+    pub can_remove: bool,
+    pub spaces: Vec<ComputerSpaceSnapshot>,
+    pub terminal_count: u32,
+}
+
+/// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputersSnapshot {
+    pub signed_in: bool,
+    pub quota: u64,
+    /// `"this"` | `"all"` | `<environment_id>`.
+    pub filter: String,
+    pub active_environment_id: String,
+    pub active_space_id: String,
+    pub active_pane_id: String,
+    pub active_terminal_id: String,
+    pub opening: bool,
+    pub opening_environment_id: String,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub remove_confirm_environment_id: String,
+    pub remove_confirm_name: String,
+    pub computers: Vec<ComputerEntrySnapshot>,
+    pub inbox: Vec<ComputerInboxEntrySnapshot>,
+    pub revision: u64,
+}
+
+impl Default for ComputersSnapshot {
+    fn default() -> Self {
+        Self {
+            signed_in: false,
+            quota: 0,
+            filter: "this".into(),
+            active_environment_id: String::new(),
+            active_space_id: String::new(),
+            active_pane_id: String::new(),
+            active_terminal_id: String::new(),
+            opening: false,
+            opening_environment_id: String::new(),
+            can_go_back: false,
+            can_go_forward: false,
+            remove_confirm_environment_id: String::new(),
+            remove_confirm_name: String::new(),
+            computers: Vec::new(),
+            inbox: Vec::new(),
+            revision: 0,
+        }
+    }
+}
+
+/// Request parameters for opening a terminal on any local or remote Computer.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenComputerTerminalRequest {
+    pub environment_id: String,
+    #[serde(default)]
+    pub core_id: Option<String>,
+    #[serde(default)]
+    pub space_id: Option<String>,
+    #[serde(default)]
+    pub terminal_id: Option<String>,
+    #[serde(default)]
+    pub pane_id: Option<String>,
+    #[serde(default)]
+    pub cols: Option<u16>,
+    #[serde(default)]
+    pub rows: Option<u16>,
+    /// `false` opens in `Observing` mode (`DP-033`); `true` immediately takes control.
+    #[serde(default)]
+    pub auto_take: bool,
+    /// Optional timeout waiting for the remote terminal's first frame before atomic switch (`DP-036`).
+    #[serde(default)]
+    pub wait_for_first_frame_ms: Option<u64>,
+}
+
+/// Outcome of opening a terminal on a Computer.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenComputerTerminalResult {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub pane_id: String,
+    pub control_state: String,
+    pub output_bytes: u64,
+    pub snapshot: ComputersSnapshot,
+}
+
+/// Consumer-owned `RelayCredentialPort` adapter wired in `sigo-native` to `AccountController`
+/// and `DesktopKeychain` (ADR-0087 §3).
+struct AccountRelayCredentials {
+    account: AccountController,
+    service_origin: ServiceOrigin,
+    device_name: String,
+    signer_cache: Mutex<Option<Arc<EnvironmentSigner>>>,
+}
+
+impl AccountRelayCredentials {
+    fn new(account: AccountController, device_name: String) -> Self {
+        let service_origin = account.service_origin();
+        Self {
+            account,
+            service_origin,
+            device_name,
+            signer_cache: Mutex::new(None),
+        }
+    }
+
+    fn identity_key_name(&self) -> String {
+        format!(
+            "{DEVICE_IDENTITY_KEY_PREFIX}{}",
+            self.service_origin.as_str()
+        )
+    }
+
+    fn clear_identity(&self) {
+        *self
+            .signer_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        let _ = self
+            .account
+            .keychain()
+            .delete_secret(&self.identity_key_name());
+    }
+}
+
+impl RelayCredentialPort for AccountRelayCredentials {
+    fn account_jwt(
+        &self,
+        force_refresh: bool,
+    ) -> EnvBoxFuture<'_, Result<SecretString, EnvironmentClientError>> {
+        Box::pin(async move {
+            self.account
+                .account_jwt_secret(force_refresh)
+                .await
+                .map_err(|err| match err {
+                    ShellError::Unauthenticated(_) => EnvironmentClientError::SignInRequired,
+                    other => EnvironmentClientError::Transport(other.to_string()),
+                })
+        })
+    }
+
+    fn bootstrap_grant<'a>(
+        &'a self,
+        environment_id: &'a str,
+        device_key: &'a DeviceKeyJwk,
+    ) -> EnvBoxFuture<'a, Result<SecretString, EnvironmentClientError>> {
+        let env_id = environment_id.to_owned();
+        let key = device_key.clone();
+        Box::pin(async move {
+            let bearer = self
+                .account
+                .session_bearer()
+                .await
+                .map_err(|_| EnvironmentClientError::SignInRequired)?;
+            let client = ServiceClient::new(self.service_origin.clone())
+                .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+            client
+                .request_bootstrap_grant(bearer.expose_secret(), &env_id, &key)
+                .await
+                .map_err(|err| match err {
+                    ServiceError::Unauthorized => EnvironmentClientError::SignInRequired,
+                    ServiceError::NotFound | ServiceError::PreconditionFailed => {
+                        EnvironmentClientError::Domain {
+                            code: "link_changed".to_owned(),
+                            message: err.to_string(),
+                        }
+                    }
+                    other => EnvironmentClientError::Transport(other.to_string()),
+                })
+        })
+    }
+
+    fn device_signer(&self) -> Result<Arc<EnvironmentSigner>, EnvironmentClientError> {
+        let mut guard = self
+            .signer_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = guard.as_ref() {
+            return Ok(Arc::clone(existing));
+        }
+
+        let key_name = self.identity_key_name();
+        if let Ok(Some(raw)) = self.account.keychain().get_secret(&key_name)
+            && let Ok(pkcs8) = URL_SAFE_NO_PAD.decode(raw.expose_secret().as_bytes())
+            && let Ok(restored) = EnvironmentSigner::from_pkcs8(&pkcs8)
+        {
+            let arc = Arc::new(restored);
+            *guard = Some(Arc::clone(&arc));
+            return Ok(arc);
+        }
+
+        let created = EnvironmentSigner::generate()
+            .map_err(|err| EnvironmentClientError::Transport(err.to_string()))?;
+        let encoded = URL_SAFE_NO_PAD.encode(created.pkcs8_der().expose_secret());
+        let _ = self.account.keychain().set_secret(&key_name, &encoded);
+        let arc = Arc::new(created);
+        *guard = Some(Arc::clone(&arc));
+        Ok(arc)
+    }
+
+    fn device_label_name(&self) -> String {
+        self.device_name.clone()
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ComputerHistoryEntry {
+    environment_id: String,
+    space_id: String,
+    pane_id: String,
+    terminal_id: String,
+}
+
+#[derive(Debug, Clone)]
+struct PendingRemoval {
+    environment_id: String,
+    name: String,
+    generation: String,
+}
+
+struct ComputerSessionEntry {
+    environment_id: String,
+    name: String,
+    is_self: bool,
+    service_online: bool,
+    generation: String,
+    status: String,
+    verification_code: String,
+    pending_expires_at_ms: i64,
+    status_message: String,
+    client: Option<EnvironmentClient>,
+    terminal_session: Option<TerminalSession>,
+    catalog: Option<EnvironmentCatalog>,
+    inbox: EnvironmentInbox,
+    panes: BTreeMap<String, Arc<TerminalPane>>,
+}
+
+impl ComputerSessionEntry {
+    fn can_create(&self) -> bool {
+        self.is_self || self.status == "online"
+    }
+
+    fn can_remove(&self) -> bool {
+        !self.is_self && !self.service_online && self.status != "online"
+    }
+
+    fn to_snapshot(&self) -> ComputerEntrySnapshot {
+        let mut spaces = Vec::new();
+        let mut terminal_count = 0u32;
+        if let Some(catalog) = &self.catalog {
+            for target in &catalog.targets {
+                terminal_count = terminal_count.saturating_add(target.terminals.len() as u32);
+                for space in &target.spaces {
+                    let first_terminal_id = space
+                        .tabs
+                        .first()
+                        .and_then(|tab| tab.panes.first())
+                        .map(|pane| pane.terminal_id.clone())
+                        .unwrap_or_default();
+                    spaces.push(ComputerSpaceSnapshot {
+                        id: space.id.clone(),
+                        name: space.name.clone(),
+                        core_id: target.id.clone(),
+                        checkout_directory: space.checkout_directory.clone(),
+                        first_terminal_id,
+                    });
+                }
+            }
+        }
+        ComputerEntrySnapshot {
+            environment_id: self.environment_id.clone(),
+            name: self.name.clone(),
+            is_self: self.is_self,
+            status: self.status.clone(),
+            service_online: self.service_online,
+            generation: self.generation.clone(),
+            verification_code: self.verification_code.clone(),
+            pending_expires_at_ms: self.pending_expires_at_ms,
+            status_message: self.status_message.clone(),
+            can_create: self.can_create(),
+            can_remove: self.can_remove(),
+            spaces,
+            terminal_count,
+        }
+    }
+}
+
+struct ComputersState {
+    signed_in: bool,
+    quota: u64,
+    filter: String,
+    active_environment_id: String,
+    active_space_id: String,
+    active_pane_id: String,
+    active_terminal_id: String,
+    opening: bool,
+    opening_environment_id: String,
+    history: Vec<ComputerHistoryEntry>,
+    history_index: usize,
+    remove_confirm: Option<PendingRemoval>,
+    computers: BTreeMap<String, ComputerSessionEntry>,
+}
+
+impl ComputersState {
+    fn build_snapshot(&self, revision: u64) -> ComputersSnapshot {
+        let mut entries: Vec<ComputerEntrySnapshot> = self
+            .computers
+            .values()
+            .map(ComputerSessionEntry::to_snapshot)
+            .collect();
+        // Keep `This computer` first, then remote computers sorted by display name (`DP-035`).
+        entries.sort_by(|a, b| {
+            b.is_self
+                .cmp(&a.is_self)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.environment_id.cmp(&b.environment_id))
+        });
+
+        let mut inbox = Vec::new();
+        for entry in self.computers.values() {
+            for item in &entry.inbox.entries {
+                let space_name = entry
+                    .catalog
+                    .as_ref()
+                    .and_then(|cat| find_space_name_for_terminal(cat, &item.terminal_id))
+                    .unwrap_or_default();
+                inbox.push(ComputerInboxEntrySnapshot {
+                    environment_id: entry.environment_id.clone(),
+                    computer_name: entry.name.clone(),
+                    core_id: item.core_id.clone(),
+                    terminal_id: item.terminal_id.clone(),
+                    title: item.title.clone(),
+                    agent: item.agent.clone(),
+                    state: item.state.clone(),
+                    group: item.group.clone(),
+                    space_name,
+                });
+            }
+        }
+
+        let (remove_confirm_environment_id, remove_confirm_name) = match &self.remove_confirm {
+            Some(pending) => (pending.environment_id.clone(), pending.name.clone()),
+            None => (String::new(), String::new()),
+        };
+
+        let can_go_back = self.history_index > 0;
+        let can_go_forward = self.history_index + 1 < self.history.len();
+
+        ComputersSnapshot {
+            signed_in: self.signed_in,
+            quota: self.quota,
+            filter: if self.signed_in {
+                self.filter.clone()
+            } else {
+                "this".to_owned()
+            },
+            active_environment_id: self.active_environment_id.clone(),
+            active_space_id: self.active_space_id.clone(),
+            active_pane_id: self.active_pane_id.clone(),
+            active_terminal_id: self.active_terminal_id.clone(),
+            opening: self.opening,
+            opening_environment_id: self.opening_environment_id.clone(),
+            can_go_back,
+            can_go_forward,
+            remove_confirm_environment_id,
+            remove_confirm_name,
+            computers: entries,
+            inbox,
+            revision,
+        }
+    }
+}
+
+fn find_space_name_for_terminal(catalog: &EnvironmentCatalog, terminal_id: &str) -> Option<String> {
+    for target in &catalog.targets {
+        for space in &target.spaces {
+            for tab in &space.tabs {
+                if tab.panes.iter().any(|p| p.terminal_id == terminal_id) {
+                    return Some(space.name.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn resolve_device_label_name() -> String {
+    let raw = std::env::var("SIGO_COMPUTER_NAME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var("HOSTNAME")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Sigo Desktop".to_owned());
+    sanitize_computer_label(&raw)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PersistedComputerFilter {
+    filter: String,
+}
+
+fn load_persisted_filter(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<PersistedComputerFilter>(&raw).ok())
+        .map(|doc| doc.filter)
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "this".to_owned())
+}
+
+fn save_persisted_filter(path: &std::path::Path, filter: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(encoded) = serde_json::to_string(&PersistedComputerFilter {
+        filter: filter.to_owned(),
+    }) {
+        let _ = std::fs::write(path, encoded);
+    }
+}
+
+struct ComputersInner {
+    account: AccountController,
+    workbench: WorkbenchManager,
+    credentials: Arc<AccountRelayCredentials>,
+    filter_path: PathBuf,
+    state: Mutex<ComputersState>,
+    snapshot_tx: watch::Sender<ComputersSnapshot>,
+    revision: AtomicU64,
+    runtime_handle: tokio::runtime::Handle,
+    watcher_tracker: TaskTracker,
+    watcher_shutdown: CancellationToken,
+}
+
+/// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
+#[derive(Clone)]
+pub struct ComputersManager {
+    inner: Arc<ComputersInner>,
+}
+
+impl ComputersManager {
+    /// Creates a new `ComputersManager` wired to `account` and `workbench`.
+    #[must_use]
+    pub fn new(
+        runtime: &ShellRuntime,
+        account: AccountController,
+        workbench: WorkbenchManager,
+    ) -> Self {
+        let filter_path = workbench.state_dir().join(COMPUTER_FILTER_FILE);
+        let initial_filter = load_persisted_filter(&filter_path);
+        let initial_signed_in = account.snapshot().phase == "signedIn";
+        let device_name = resolve_device_label_name();
+        let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
+
+        let initial_state = ComputersState {
+            signed_in: initial_signed_in,
+            quota: 0,
+            filter: initial_filter,
+            active_environment_id: String::new(),
+            active_space_id: String::new(),
+            active_pane_id: String::new(),
+            active_terminal_id: String::new(),
+            opening: false,
+            opening_environment_id: String::new(),
+            history: Vec::new(),
+            history_index: 0,
+            remove_confirm: None,
+            computers: BTreeMap::new(),
+        };
+        let initial_snapshot = initial_state.build_snapshot(0);
+        let (snapshot_tx, _) = watch::channel(initial_snapshot);
+
+        Self {
+            inner: Arc::new(ComputersInner {
+                account,
+                workbench,
+                credentials,
+                filter_path,
+                state: Mutex::new(initial_state),
+                snapshot_tx,
+                revision: AtomicU64::new(0),
+                runtime_handle: runtime.handle(),
+                watcher_tracker: TaskTracker::new(),
+                watcher_shutdown: CancellationToken::new(),
+            }),
+        }
+    }
+
+    /// Starts the tracked account-sync background task:
+    /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
+    /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
+    /// - Tears down remote sessions and wipes device identity on sign-out.
+    pub fn start_background(&self, runtime: &ShellRuntime) {
+        let manager = self.clone();
+        let mut account_rx = self.inner.account.subscribe();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let mut last_phase = account_rx.borrow().phase.clone();
+            if last_phase == "signedIn" {
+                let _ = manager.on_signed_in().await;
+            }
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    res = account_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+                let next_phase = account_rx.borrow_and_update().phase.clone();
+                if next_phase == last_phase {
+                    continue;
+                }
+                last_phase = next_phase.clone();
+                if next_phase == "signedIn" {
+                    if let Err(err) = manager.on_signed_in().await {
+                        tracing::debug!(error = %err, "post-sign-in computer sync deferred");
+                    }
+                } else if next_phase == "signedOut" {
+                    manager.on_signed_out().await;
+                }
+            }
+        });
+    }
+
+    /// Returns the latest acyclic view-model snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> ComputersSnapshot {
+        self.inner.snapshot_tx.borrow().clone()
+    }
+
+    /// Subscribes to `ComputersSnapshot` updates.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<ComputersSnapshot> {
+        self.inner.snapshot_tx.subscribe()
+    }
+
+    /// Links the local Host daemon (if reachable) and reconciles `My computers` from Service.
+    async fn on_signed_in(&self) -> Result<ComputersSnapshot, ShellError> {
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.signed_in = true;
+        }
+        let _ = self.link_local_daemon_if_available().await;
+        self.refresh_computers().await
+    }
+
+    async fn on_signed_out(&self) {
+        let (sessions_to_close, clients_to_close) = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.signed_in = false;
+            state.quota = 0;
+            state.remove_confirm = None;
+            state.opening = false;
+            state.opening_environment_id.clear();
+            let mut sessions = Vec::new();
+            let mut clients = Vec::new();
+            let remote_ids: Vec<String> = state
+                .computers
+                .iter()
+                .filter(|(_, entry)| !entry.is_self)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in remote_ids {
+                if let Some(entry) = state.computers.remove(&id) {
+                    if let Some(session) = entry.terminal_session {
+                        sessions.push(session);
+                    }
+                    if let Some(client) = entry.client {
+                        clients.push(client);
+                    }
+                }
+            }
+            (sessions, clients)
+        };
+
+        for session in sessions_to_close {
+            session.shutdown().await;
+        }
+        for client in clients_to_close {
+            client.shutdown().await;
+        }
+        self.inner.credentials.clear_identity();
+        self.publish_snapshot();
+    }
+
+    /// Links the local Host daemon to the signed-in Account via `CoreManagementService/LinkAccount`
+    /// so external CLI Host daemons and dev-mode daemons connect to the Relay immediately
+    /// (`DP-037`, `DP-038`).
+    pub async fn link_local_daemon_if_available(&self) -> Result<bool, ShellError> {
+        let Ok(bearer) = self.inner.account.session_bearer().await else {
+            return Ok(false);
+        };
+        let local_env = match self.inner.workbench.local_environment() {
+            Some(env) => env,
+            None => match self.inner.workbench.ensure_local_environment().await {
+                Ok(env) => env,
+                Err(_) => return Ok(false),
+            },
+        };
+        let origin = self.inner.account.service_origin();
+        let res = local_env
+            .link_account(origin.as_str(), Some(bearer.expose_secret()))
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        Ok(res.linked_account_id.is_some())
+    }
+
+    /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
+    pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
+        let signed_in = self.inner.account.snapshot().phase == "signedIn";
+        let local_env = self.inner.workbench.local_environment();
+        let local_catalog = if let Some(ref env) = local_env {
+            env.get_catalog().await.ok()
+        } else {
+            None
+        };
+        let local_inbox = if let Some(ref env) = local_env {
+            env.get_inbox().await.unwrap_or_default()
+        } else {
+            EnvironmentInbox::default()
+        };
+        let local_env_id = local_catalog
+            .as_ref()
+            .map(|c| c.environment_id.clone())
+            .filter(|id| !id.is_empty())
+            .or_else(|| {
+                local_env
+                    .as_ref()
+                    .map(|e| e.snapshot().environment_id)
+                    .filter(|id| !id.is_empty())
+            })
+            .unwrap_or_default();
+
+        if !signed_in {
+            {
+                let mut state = self
+                    .inner
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.signed_in = false;
+                if !local_env_id.is_empty() {
+                    let local_name = local_catalog
+                        .as_ref()
+                        .map(|c| c.name.clone())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| "This computer".to_owned());
+                    let entry = state
+                        .computers
+                        .entry(local_env_id.clone())
+                        .or_insert_with(|| ComputerSessionEntry {
+                            environment_id: local_env_id.clone(),
+                            name: local_name.clone(),
+                            is_self: true,
+                            service_online: false,
+                            generation: String::new(),
+                            status: "online".to_owned(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            status_message: "Online".to_owned(),
+                            client: local_env.clone(),
+                            terminal_session: None,
+                            catalog: None,
+                            inbox: EnvironmentInbox::default(),
+                            panes: BTreeMap::new(),
+                        });
+                    entry.is_self = true;
+                    entry.name = local_name;
+                    entry.status = "online".to_owned();
+                    entry.status_message = "Online".to_owned();
+                    entry.client = local_env;
+                    if let Some(cat) = local_catalog {
+                        entry.catalog = Some(cat);
+                    }
+                    entry.inbox = local_inbox;
+                }
+            }
+            return Ok(self.publish_snapshot());
+        }
+
+        // Link local Host daemon if present so it shows up online in Account environments.
+        let _ = self.link_local_daemon_if_available().await;
+
+        let service_origin = self.inner.account.service_origin();
+        let service_client = ServiceClient::new(service_origin.clone())
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let bearer = self.inner.account.session_bearer().await?;
+        let listed: AccountEnvironments = service_client
+            .list_environments(bearer.expose_secret())
+            .await
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let meta = service_client
+            .discover()
+            .await
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let relay_origin = meta
+            .relay_origin()
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+
+        // Reconcile listed environments into state; spawn watchers for newly discovered remotes.
+        let mut new_watchers: Vec<(String, EnvironmentClient)> = Vec::new();
+        let mut removed_clients: Vec<(Option<TerminalSession>, Option<EnvironmentClient>)> =
+            Vec::new();
+        let mut connected_remotes: Vec<(String, EnvironmentClient)> = Vec::new();
+
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.signed_in = true;
+            state.quota = listed.quota;
+
+            let listed_ids: Vec<String> =
+                listed.environments.iter().map(|e| e.id.clone()).collect();
+            let stale_remote_ids: Vec<String> = state
+                .computers
+                .iter()
+                .filter(|(id, entry)| !entry.is_self && !listed_ids.contains(id))
+                .map(|(id, _)| id.clone())
+                .collect();
+            for stale_id in stale_remote_ids {
+                if let Some(removed) = state.computers.remove(&stale_id) {
+                    removed_clients.push((removed.terminal_session, removed.client));
+                }
+            }
+
+            // Ensure local computer is present even if not yet linked on Service.
+            if !local_env_id.is_empty() && !listed_ids.contains(&local_env_id) {
+                let local_name = local_catalog
+                    .as_ref()
+                    .map(|c| c.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "This computer".to_owned());
+                let entry = state
+                    .computers
+                    .entry(local_env_id.clone())
+                    .or_insert_with(|| ComputerSessionEntry {
+                        environment_id: local_env_id.clone(),
+                        name: local_name.clone(),
+                        is_self: true,
+                        service_online: false,
+                        generation: String::new(),
+                        status: "online".to_owned(),
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        status_message: "Online".to_owned(),
+                        client: local_env.clone(),
+                        terminal_session: None,
+                        catalog: None,
+                        inbox: EnvironmentInbox::default(),
+                        panes: BTreeMap::new(),
+                    });
+                entry.is_self = true;
+                entry.client = local_env.clone();
+                if let Some(ref cat) = local_catalog {
+                    entry.catalog = Some(cat.clone());
+                }
+                entry.inbox = local_inbox.clone();
+            }
+
+            for env_info in &listed.environments {
+                let is_self = !local_env_id.is_empty() && env_info.id == local_env_id;
+                if is_self {
+                    let entry = state
+                        .computers
+                        .entry(env_info.id.clone())
+                        .or_insert_with(|| ComputerSessionEntry {
+                            environment_id: env_info.id.clone(),
+                            name: env_info.name.clone(),
+                            is_self: true,
+                            service_online: env_info.online,
+                            generation: env_info.generation.clone().unwrap_or_default(),
+                            status: "online".to_owned(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            status_message: "Online".to_owned(),
+                            client: local_env.clone(),
+                            terminal_session: None,
+                            catalog: None,
+                            inbox: EnvironmentInbox::default(),
+                            panes: BTreeMap::new(),
+                        });
+                    entry.is_self = true;
+                    entry.name = env_info.name.clone();
+                    entry.service_online = env_info.online;
+                    entry.generation = env_info.generation.clone().unwrap_or_default();
+                    entry.status = "online".to_owned();
+                    entry.status_message = "Online".to_owned();
+                    entry.client = local_env.clone();
+                    if let Some(ref cat) = local_catalog {
+                        entry.catalog = Some(cat.clone());
+                    }
+                    entry.inbox = local_inbox.clone();
+                    continue;
+                }
+
+                // Remote computer: maintain ONE `EnvironmentClient` (one Noise NK Secure channel,
+                // ADR-0066) per remote Environment!
+                let existing = state.computers.get_mut(&env_info.id);
+                if let Some(entry) = existing {
+                    entry.name = env_info.name.clone();
+                    entry.service_online = env_info.online;
+                    entry.generation = env_info.generation.clone().unwrap_or_default();
+                    if let Some(client) = entry.client.clone() {
+                        let snap = client.snapshot();
+                        apply_connection_snapshot(entry, &snap);
+                        if snap.connected {
+                            connected_remotes.push((env_info.id.clone(), client));
+                        } else if env_info.online && !snap.revoked {
+                            client.request_reconnect();
+                        }
+                    } else if env_info.online {
+                        let client = self.spawn_remote_client(env_info, &relay_origin);
+                        entry.client = Some(client.clone());
+                        entry.status = "connecting".to_owned();
+                        new_watchers.push((env_info.id.clone(), client));
+                    } else {
+                        entry.status = "offline".to_owned();
+                        entry.status_message = "Computer offline".to_owned();
+                    }
+                } else {
+                    let (client_opt, status, status_message) = if env_info.online {
+                        let client = self.spawn_remote_client(env_info, &relay_origin);
+                        new_watchers.push((env_info.id.clone(), client.clone()));
+                        (
+                            Some(client),
+                            "connecting".to_owned(),
+                            "Connecting...".to_owned(),
+                        )
+                    } else {
+                        (None, "offline".to_owned(), "Computer offline".to_owned())
+                    };
+                    state.computers.insert(
+                        env_info.id.clone(),
+                        ComputerSessionEntry {
+                            environment_id: env_info.id.clone(),
+                            name: env_info.name.clone(),
+                            is_self: false,
+                            service_online: env_info.online,
+                            generation: env_info.generation.clone().unwrap_or_default(),
+                            status,
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            status_message,
+                            client: client_opt,
+                            terminal_session: None,
+                            catalog: None,
+                            inbox: EnvironmentInbox::default(),
+                            panes: BTreeMap::new(),
+                        },
+                    );
+                }
+            }
+        }
+
+        for (session, client) in removed_clients {
+            if let Some(session) = session {
+                session.shutdown().await;
+            }
+            if let Some(client) = client {
+                client.shutdown().await;
+            }
+        }
+
+        for (env_id, client) in new_watchers {
+            self.spawn_remote_watcher(env_id, client);
+        }
+
+        for (env_id, client) in connected_remotes {
+            self.refresh_remote_metadata(&env_id, &client).await;
+        }
+
+        Ok(self.publish_snapshot())
+    }
+
+    fn spawn_remote_client(
+        &self,
+        env_info: &AccountEnvironment,
+        relay_origin: &ServiceOrigin,
+    ) -> EnvironmentClient {
+        let target = RelayTarget {
+            environment_id: env_info.id.clone(),
+            environment_name: env_info.name.clone(),
+            relay_origin: relay_origin.clone(),
+            public_key: env_info.public_key.clone(),
+            channel_key_certificate: env_info.channel_key_certificate.clone(),
+        };
+        let options = EnvironmentClientOptions {
+            rpc_timeout: Duration::from_secs(10),
+            ..Default::default()
+        };
+        EnvironmentClient::start_relay(
+            target,
+            Arc::clone(&self.inner.credentials) as Arc<dyn RelayCredentialPort>,
+            options,
+        )
+    }
+
+    fn spawn_remote_watcher(&self, env_id: String, client: EnvironmentClient) {
+        let manager = self.clone();
+        let mut rx = client.subscribe();
+        let shutdown = self.inner.watcher_shutdown.clone();
+        let _guard = self.inner.runtime_handle.enter();
+        drop(self.inner.watcher_tracker.spawn(async move {
+            loop {
+                let snap = rx.borrow_and_update().clone();
+                let became_connected = {
+                    let mut state = manager
+                        .inner
+                        .state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(entry) = state.computers.get_mut(&env_id) {
+                        let was_online = entry.status == "online";
+                        apply_connection_snapshot(entry, &snap);
+                        !was_online && snap.connected
+                    } else {
+                        break;
+                    }
+                };
+                manager.publish_snapshot();
+                if became_connected {
+                    manager.refresh_remote_metadata(&env_id, &client).await;
+                }
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }));
+    }
+
+    async fn refresh_remote_metadata(&self, env_id: &str, client: &EnvironmentClient) {
+        let catalog_res = client.get_catalog().await;
+        let inbox_res = client.get_inbox().await;
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = state.computers.get_mut(env_id) {
+                match catalog_res {
+                    Ok(cat) => {
+                        entry.catalog = Some(cat);
+                        entry.status = "online".to_owned();
+                        entry.status_message = "Online".to_owned();
+                        entry.verification_code.clear();
+                        entry.pending_expires_at_ms = 0;
+                    }
+                    Err(ref err) => {
+                        let snap = client.snapshot();
+                        apply_connection_snapshot(entry, &snap);
+                        tracing::debug!(env_id, error = %err, "remote catalog refresh failed");
+                    }
+                }
+                if let Ok(inbox) = inbox_res {
+                    entry.inbox = inbox;
+                }
+            }
+        }
+        self.publish_snapshot();
+    }
+
+    /// Sets and persists the sidebar computer filter (`"this"`, `"all"`, or an `environment_id`).
+    pub fn set_filter(&self, filter: String) -> ComputersSnapshot {
+        let normalized = if filter.trim().is_empty() {
+            "this".to_owned()
+        } else {
+            filter.trim().to_owned()
+        };
+        save_persisted_filter(&self.inner.filter_path, &normalized);
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.filter = normalized;
+        }
+        self.publish_snapshot()
+    }
+
+    /// Explicitly retries a refused or offline remote computer (`DP-032`).
+    pub async fn retry_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let client = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state
+                .computers
+                .get(environment_id)
+                .and_then(|entry| entry.client.clone())
+        };
+        let Some(client) = client else {
+            return self.refresh_computers().await;
+        };
+        let _ = client.retry_connect().await;
+        let snap = client.snapshot();
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = state.computers.get_mut(environment_id) {
+                apply_connection_snapshot(entry, &snap);
+            }
+        }
+        if snap.connected {
+            self.refresh_remote_metadata(environment_id, &client).await;
+        }
+        Ok(self.publish_snapshot())
+    }
+
+    /// Polls a remote computer's catalog (used to observe live revocations or remote updates).
+    pub async fn poll_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let client = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state
+                .computers
+                .get(environment_id)
+                .and_then(|entry| entry.client.clone())
+        };
+        let Some(client) = client else {
+            return Err(ShellError::Workbench(format!(
+                "computer not found: {environment_id}"
+            )));
+        };
+        self.refresh_remote_metadata(environment_id, &client).await;
+        Ok(self.snapshot())
+    }
+
+    /// Opens a terminal on any local or remote Computer with atomic switch gating (`DP-033`, `DP-036`).
+    pub async fn open_terminal(
+        &self,
+        req: OpenComputerTerminalRequest,
+    ) -> Result<OpenComputerTerminalResult, ShellError> {
+        let (client, existing_session, existing_pane, is_self) = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = state.computers.get(&req.environment_id).ok_or_else(|| {
+                ShellError::Workbench(format!("computer not found: {}", req.environment_id))
+            })?;
+            if !entry.is_self && entry.status != "online" {
+                return Err(ShellError::Workbench(format!(
+                    "computer {} is not online ({})",
+                    entry.name, entry.status
+                )));
+            }
+            let client = entry.client.clone().ok_or_else(|| {
+                ShellError::Workbench(format!(
+                    "computer {} has no active connection",
+                    req.environment_id
+                ))
+            })?;
+            let existing_session = entry.terminal_session.clone();
+            let pane_id_candidate = req.pane_id.clone();
+            let existing_pane = pane_id_candidate
+                .as_deref()
+                .and_then(|pid| entry.panes.get(pid).cloned());
+            let is_self = entry.is_self;
+            state.opening = true;
+            state.opening_environment_id = req.environment_id.clone();
+            (client, existing_session, existing_pane, is_self)
+        };
+        self.publish_snapshot();
+
+        // Ensure catalog is up to date so we resolve `(core_id, terminal_id, space_id)` cleanly.
+        let catalog = match client.get_catalog().await {
+            Ok(cat) => {
+                let mut state = self
+                    .inner
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(entry) = state.computers.get_mut(&req.environment_id) {
+                    entry.catalog = Some(cat.clone());
+                }
+                cat
+            }
+            Err(err) => {
+                self.clear_opening();
+                return Err(ShellError::Workbench(err.to_string()));
+            }
+        };
+
+        let target = if let Some(ref cid) = req.core_id {
+            catalog.targets.iter().find(|t| &t.id == cid)
+        } else {
+            catalog
+                .targets
+                .iter()
+                .find(|t| t.status == "ready")
+                .or_else(|| catalog.targets.first())
+        };
+        let Some(target) = target else {
+            self.clear_opening();
+            return Err(ShellError::Workbench(format!(
+                "no core target available on {}",
+                req.environment_id
+            )));
+        };
+        let core_id = target.id.clone();
+
+        let (resolved_space_id, resolved_terminal_id) =
+            resolve_space_and_terminal(target, req.space_id.as_deref(), req.terminal_id.as_deref())
+                .ok_or_else(|| {
+                    self.clear_opening();
+                    ShellError::Workbench(format!(
+                        "no terminal available on computer {}",
+                        req.environment_id
+                    ))
+                })?;
+
+        let pane_id = req
+            .pane_id
+            .unwrap_or_else(|| format!("remote-{}-{resolved_terminal_id}", req.environment_id));
+
+        let session = match existing_session {
+            Some(s) => s,
+            None => match TerminalSession::connect(&client).await {
+                Ok(created) => {
+                    let mut state = self
+                        .inner
+                        .state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if let Some(entry) = state.computers.get_mut(&req.environment_id) {
+                        entry.terminal_session = Some(created.clone());
+                    }
+                    created
+                }
+                Err(err) => {
+                    self.clear_opening();
+                    return Err(ShellError::Workbench(err.to_string()));
+                }
+            },
+        };
+
+        let pane = match existing_pane.or_else(|| session.pane(&pane_id)) {
+            Some(existing) => existing,
+            None => {
+                let mut cfg = TerminalPaneConfig::new(
+                    pane_id.clone(),
+                    TerminalAddress {
+                        environment_id: if is_self {
+                            catalog.environment_id.clone()
+                        } else {
+                            req.environment_id.clone()
+                        },
+                        core_id: core_id.clone(),
+                        terminal_id: resolved_terminal_id.clone(),
+                    },
+                    req.cols.unwrap_or(80),
+                    req.rows.unwrap_or(24),
+                );
+                cfg.visible = false;
+                cfg.focused = false;
+                cfg.auto_take = req.auto_take;
+                match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
+                    Ok(mounted) => mounted,
+                    Err(err) => {
+                        self.clear_opening();
+                        return Err(ShellError::Workbench(err.to_string()));
+                    }
+                }
+            }
+        };
+
+        // Atomic switch (`DP-036`): wait for `Mounted` (and initial screen/output if requested)
+        // while holding the prior active scene unchanged and gating input.
+        let wait_ms = req
+            .wait_for_first_frame_ms
+            .unwrap_or(DEFAULT_OPEN_FRAME_WAIT_MS);
+        if wait_ms > 0 {
+            let mut vm_rx = pane.subscribe_view_model();
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
+            loop {
+                let vm = vm_rx.borrow().clone();
+                let mounted = vm.control_state != "Mounting" && vm.control_state != "Unmounted";
+                let target_ready = if req.auto_take {
+                    vm.control_state == "Controlled"
+                } else {
+                    mounted
+                };
+                if target_ready {
+                    break;
+                }
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                if tokio::time::timeout(remaining, vm_rx.changed())
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+
+        // Commit atomic switch: hide prior pane (keeping its session mounted in background!) and
+        // show + focus the new pane.
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let prev_env = state.active_environment_id.clone();
+            let prev_pane_id = state.active_pane_id.clone();
+            if !prev_env.is_empty()
+                && !prev_pane_id.is_empty()
+                && (prev_env != req.environment_id || prev_pane_id != pane_id)
+                && let Some(prev_entry) = state.computers.get(&prev_env)
+                && let Some(prev_pane) = prev_entry.panes.get(&prev_pane_id)
+            {
+                prev_pane.set_visible(false);
+                prev_pane.set_focused(false);
+            }
+
+            pane.set_visible(true);
+            pane.set_focused(true);
+
+            if let Some(entry) = state.computers.get_mut(&req.environment_id) {
+                entry.panes.insert(pane_id.clone(), Arc::clone(&pane));
+            }
+            state.active_environment_id = req.environment_id.clone();
+            state.active_space_id = resolved_space_id.clone();
+            state.active_pane_id = pane_id.clone();
+            state.active_terminal_id = resolved_terminal_id.clone();
+            state.opening = false;
+            state.opening_environment_id.clear();
+
+            // Record cross-computer navigation history entry.
+            let next_hist = ComputerHistoryEntry {
+                environment_id: req.environment_id.clone(),
+                space_id: resolved_space_id,
+                pane_id: pane_id.clone(),
+                terminal_id: resolved_terminal_id.clone(),
+            };
+            let is_same_as_current = state.history.get(state.history_index).is_some_and(|cur| {
+                cur.environment_id == next_hist.environment_id && cur.pane_id == next_hist.pane_id
+            });
+            if !is_same_as_current {
+                if !state.history.is_empty() && state.history_index + 1 < state.history.len() {
+                    let keep = state.history_index + 1;
+                    state.history.truncate(keep);
+                }
+                state.history.push(next_hist);
+                state.history_index = state.history.len().saturating_sub(1);
+            }
+        }
+
+        let snapshot = self.publish_snapshot();
+        let vm = pane.view_model();
+        Ok(OpenComputerTerminalResult {
+            environment_id: req.environment_id,
+            core_id,
+            terminal_id: resolved_terminal_id,
+            pane_id,
+            control_state: vm.control_state.to_owned(),
+            output_bytes: vm.output_bytes,
+            snapshot,
+        })
+    }
+
+    fn clear_opening(&self) {
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.opening = false;
+            state.opening_environment_id.clear();
+        }
+        self.publish_snapshot();
+    }
+
+    /// Navigates back in cross-computer history, reusing the background-mounted `TerminalSession`
+    /// without remounting the underlying PTY (`DP-036`).
+    pub fn history_back(&self) -> Result<ComputersSnapshot, ShellError> {
+        self.navigate_history(-1)
+    }
+
+    /// Navigates forward in cross-computer history.
+    pub fn history_forward(&self) -> Result<ComputersSnapshot, ShellError> {
+        self.navigate_history(1)
+    }
+
+    fn navigate_history(&self, delta: isize) -> Result<ComputersSnapshot, ShellError> {
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let next_idx = state.history_index as isize + delta;
+            if next_idx < 0 || (next_idx as usize) >= state.history.len() {
+                return Err(ShellError::InvalidIntent(
+                    "no cross-computer history entry in that direction".to_owned(),
+                ));
+            }
+            let target = state.history[next_idx as usize].clone();
+            let prev_env = state.active_environment_id.clone();
+            let prev_pane_id = state.active_pane_id.clone();
+            if let Some(prev_entry) = state.computers.get(&prev_env)
+                && let Some(prev_pane) = prev_entry.panes.get(&prev_pane_id)
+            {
+                prev_pane.set_visible(false);
+                prev_pane.set_focused(false);
+            }
+            if let Some(next_entry) = state.computers.get(&target.environment_id)
+                && let Some(next_pane) = next_entry.panes.get(&target.pane_id)
+            {
+                next_pane.set_visible(true);
+                next_pane.set_focused(true);
+            }
+            state.history_index = next_idx as usize;
+            state.active_environment_id = target.environment_id;
+            state.active_space_id = target.space_id;
+            state.active_pane_id = target.pane_id;
+            state.active_terminal_id = target.terminal_id;
+        }
+        Ok(self.publish_snapshot())
+    }
+
+    /// Sends text input to a mounted Computer pane (gated while an atomic switch is opening).
+    pub fn send_pane_input(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+        text: &str,
+    ) -> Result<usize, ShellError> {
+        let pane = self.lookup_pane_if_not_opening(environment_id, pane_id)?;
+        Ok(pane.send_text(text))
+    }
+
+    /// Encodes and sends a keyboard event to a mounted Computer pane (taking control if Observing).
+    pub fn send_pane_key(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+        code: &str,
+        text: Option<&str>,
+        mods: Option<u16>,
+    ) -> Result<usize, ShellError> {
+        let pane = self.lookup_pane_if_not_opening(environment_id, pane_id)?;
+        let (key, unshifted) = keys::from_w3c_code(code);
+        let text_ref = text.unwrap_or("");
+        let key_mods = KeyMods::from_bits(mods.unwrap_or(0));
+        Ok(pane.send_key(
+            &KeyInput {
+                action: KeyAction::Press,
+                key,
+                mods: key_mods,
+                consumed_mods: KeyMods::NONE,
+                composing: false,
+                text: text_ref,
+                unshifted_codepoint: unshifted,
+            },
+            OptionAsAlt::True,
+        ))
+    }
+
+    /// Uploads a base64-encoded image over the Relay / local rev-7 records stream (`DP-090`).
+    pub async fn paste_pane_image(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+        mime_type: &str,
+        data_base64: &str,
+        bracketed: bool,
+    ) -> Result<String, ShellError> {
+        let pane = self.lookup_pane_if_not_opening(environment_id, pane_id)?;
+        let image_type = match mime_type {
+            "image/png" => TerminalImageType::Png,
+            "image/jpeg" => TerminalImageType::Jpeg,
+            "image/gif" => TerminalImageType::Gif,
+            "image/webp" => TerminalImageType::Webp,
+            other => {
+                return Err(ShellError::InvalidIntent(format!(
+                    "unsupported image MIME type: {other}"
+                )));
+            }
+        };
+        let bytes = BASE64_STD
+            .decode(data_base64)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid base64 image: {err}")))?;
+        let outcome = pane
+            .paste_image(image_type, bytes, bracketed, DEFAULT_IMAGE_PASTE_TIMEOUT)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let label = match outcome {
+            PasteResult::Done => "done",
+            PasteResult::Rejected => "rejected",
+            PasteResult::Unsupported => "unsupported",
+            PasteResult::Invalid => "invalid",
+            PasteResult::Failed => "failed",
+            PasteResult::PathInvalid => "path_invalid",
+        };
+        Ok(label.to_owned())
+    }
+
+    /// Reads visible `sigo-vt` grid text from a mounted Computer pane.
+    pub fn pane_grid_text(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+    ) -> Result<PaneGridSnapshot, ShellError> {
+        let pane = self.lookup_pane(environment_id, pane_id)?;
+        let grid = pane
+            .grid_text()
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        Ok(PaneGridSnapshot {
+            pane_id: grid.pane_id,
+            cols: grid.cols,
+            rows: grid.rows,
+            lines: grid.lines,
+            text: grid.text,
+        })
+    }
+
+    /// Reads live stream & control-lease metrics from a mounted Computer pane.
+    pub fn pane_metrics(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+    ) -> Result<PaneMetricsSnapshot, ShellError> {
+        let pane = self.lookup_pane(environment_id, pane_id)?;
+        let vm = pane.view_model();
+        Ok(PaneMetricsSnapshot {
+            pane_id: vm.pane_id,
+            terminal_id: vm.terminal_id,
+            cols: vm.cols,
+            rows: vm.rows,
+            visible: vm.visible,
+            focused: vm.focused,
+            control_state: vm.control_state.to_owned(),
+            render_count: 0,
+            render_thread_alive: false,
+            last_present_us: 0,
+            output_bytes: vm.output_bytes,
+            input_bytes: vm.input_bytes,
+        })
+    }
+
+    /// Creates a new Space or terminal tab on `environment_id`'s core (`DP-034`).
+    ///
+    /// Refuses while the computer is pending approval, refused, or offline (`can_create == false`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_terminal_on_computer(
+        &self,
+        environment_id: &str,
+        core_id: Option<String>,
+        space_id: Option<String>,
+        space_name: Option<String>,
+        folder: Option<String>,
+        worktree: Option<String>,
+        command: Option<String>,
+        name: Option<String>,
+    ) -> Result<serde_json::Value, ShellError> {
+        let client = self.require_writable_computer(environment_id)?;
+        let catalog = client
+            .get_catalog()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let target = match core_id {
+            Some(ref cid) => catalog.targets.iter().find(|t| &t.id == cid),
+            None => catalog
+                .targets
+                .iter()
+                .find(|t| t.status == "ready")
+                .or_else(|| catalog.targets.first()),
+        }
+        .ok_or_else(|| ShellError::Workbench(format!("no ready core on {environment_id}")))?;
+        let resolved_core_id = target.id.clone();
+
+        let layout = client
+            .read_layout(&resolved_core_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let spec = CreateTerminalSpec {
+            intent_id: uuid::Uuid::new_v4().to_string(),
+            space_name,
+            folder,
+            tab_space_id: space_id,
+            worktree,
+            command,
+            name,
+        };
+        let outcome = client
+            .create_terminal(&resolved_core_id, layout.version, spec)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+
+        self.refresh_remote_metadata(environment_id, &client).await;
+
+        Ok(match outcome {
+            LayoutEditOutcome::Settled {
+                version,
+                created_tab_id,
+                created_pane_id,
+                focused_pane_id,
+            } => serde_json::json!({
+                "outcome": "settled",
+                "coreId": resolved_core_id,
+                "version": version,
+                "createdTabId": created_tab_id,
+                "createdPaneId": created_pane_id,
+                "focusedPaneId": focused_pane_id,
+            }),
+            LayoutEditOutcome::Conflict { current_version } => serde_json::json!({
+                "outcome": "conflict",
+                "coreId": resolved_core_id,
+                "currentVersion": current_version,
+            }),
+            LayoutEditOutcome::Rejected { code } => serde_json::json!({
+                "outcome": "rejected",
+                "coreId": resolved_core_id,
+                "code": code,
+            }),
+        })
+    }
+
+    /// Renames an existing Space on `environment_id`'s core (`DP-034`).
+    pub async fn rename_space_on_computer(
+        &self,
+        environment_id: &str,
+        core_id: Option<String>,
+        space_id: &str,
+        name: &str,
+    ) -> Result<serde_json::Value, ShellError> {
+        let client = self.require_writable_computer(environment_id)?;
+        let catalog = client
+            .get_catalog()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let resolved_core_id = match core_id {
+            Some(cid) => cid,
+            None => catalog
+                .targets
+                .iter()
+                .find(|t| t.spaces.iter().any(|s| s.id == space_id))
+                .or_else(|| catalog.targets.first())
+                .map(|t| t.id.clone())
+                .ok_or_else(|| {
+                    ShellError::Workbench(format!("no core found on {environment_id}"))
+                })?,
+        };
+        let layout = client
+            .read_layout(&resolved_core_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let outcome = client
+            .rename_space(&resolved_core_id, layout.version, space_id, name)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        self.refresh_remote_metadata(environment_id, &client).await;
+
+        Ok(match outcome {
+            LayoutEditOutcome::Settled { version, .. } => serde_json::json!({
+                "outcome": "settled",
+                "version": version,
+            }),
+            LayoutEditOutcome::Conflict { current_version } => serde_json::json!({
+                "outcome": "conflict",
+                "currentVersion": current_version,
+            }),
+            LayoutEditOutcome::Rejected { code } => serde_json::json!({
+                "outcome": "rejected",
+                "code": code,
+            }),
+        })
+    }
+
+    /// Opens the confirmation dialog to remove an offline non-self computer from `My computers` (`DP-045`).
+    pub fn request_remove_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = state.computers.get(environment_id).ok_or_else(|| {
+                ShellError::Workbench(format!("computer not found: {environment_id}"))
+            })?;
+            if entry.is_self || !entry.can_remove() {
+                return Err(ShellError::InvalidIntent(format!(
+                    "computer {} cannot be removed while online or local",
+                    entry.name
+                )));
+            }
+            state.remove_confirm = Some(PendingRemoval {
+                environment_id: entry.environment_id.clone(),
+                name: entry.name.clone(),
+                generation: entry.generation.clone(),
+            });
+        }
+        Ok(self.publish_snapshot())
+    }
+
+    /// Cancels a pending offline computer removal dialog.
+    pub fn cancel_remove_computer(&self) -> ComputersSnapshot {
+        {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.remove_confirm = None;
+        }
+        self.publish_snapshot()
+    }
+
+    /// Confirms removal of the pending offline computer via `DELETE /v1/account/environments/:id`
+    /// guarded by `If-Match: "<generation>"` (`DP-045`).
+    pub async fn confirm_remove_computer(
+        &self,
+        environment_id: Option<&str>,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let pending = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let pending = state.remove_confirm.take().ok_or_else(|| {
+                ShellError::InvalidIntent("no pending computer removal confirmation".to_owned())
+            })?;
+            if let Some(expected) = environment_id
+                && pending.environment_id != expected
+            {
+                state.remove_confirm = Some(pending);
+                return Err(ShellError::InvalidIntent(
+                    "remove confirmation target mismatch".to_owned(),
+                ));
+            }
+            pending
+        };
+
+        let bearer = self.inner.account.session_bearer().await?;
+        let service_client = ServiceClient::new(self.inner.account.service_origin())
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+        service_client
+            .unlink_environment(
+                bearer.expose_secret(),
+                &pending.environment_id,
+                &pending.generation,
+            )
+            .await
+            .map_err(|err| ShellError::Account(err.to_string()))?;
+
+        self.refresh_computers().await
+    }
+
+    /// Lists devices and pending new-device approvals on a local or remote computer.
+    pub async fn list_devices(
+        &self,
+        environment_id: &str,
+    ) -> Result<EnvironmentDevicesInfo, ShellError> {
+        let client = self.require_writable_computer(environment_id)?;
+        client
+            .list_devices()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Approves a pending device request on `environment_id`.
+    pub async fn approve_device(
+        &self,
+        environment_id: &str,
+        device_id: &str,
+        expected_code: Option<&str>,
+        expected_expires_at_ms: Option<i64>,
+    ) -> Result<bool, ShellError> {
+        let client = self.require_writable_computer(environment_id)?;
+        client
+            .approve_device(device_id, expected_code, expected_expires_at_ms)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Denies a pending device request on `environment_id`.
+    pub async fn deny_device(
+        &self,
+        environment_id: &str,
+        device_id: &str,
+    ) -> Result<bool, ShellError> {
+        let client = self.require_writable_computer(environment_id)?;
+        client
+            .deny_device(device_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
+    pub fn shutdown(&self, runtime: &ShellRuntime) {
+        self.inner.watcher_shutdown.cancel();
+        let (sessions, clients) = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut sessions = Vec::new();
+            let mut clients = Vec::new();
+            for entry in state.computers.values_mut() {
+                if !entry.is_self {
+                    if let Some(session) = entry.terminal_session.take() {
+                        sessions.push(session);
+                    }
+                    if let Some(client) = entry.client.take() {
+                        clients.push(client);
+                    }
+                }
+            }
+            (sessions, clients)
+        };
+        let tracker = self.inner.watcher_tracker.clone();
+        runtime.handle().block_on(async move {
+            for session in sessions {
+                session.shutdown().await;
+            }
+            for client in clients {
+                client.shutdown().await;
+            }
+            tracker.close();
+            tracker.wait().await;
+        });
+    }
+
+    fn require_writable_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<EnvironmentClient, ShellError> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entry = state.computers.get(environment_id).ok_or_else(|| {
+            ShellError::Workbench(format!("computer not found: {environment_id}"))
+        })?;
+        if !entry.can_create() {
+            return Err(ShellError::InvalidIntent(format!(
+                "computer {} is not ready ({})",
+                entry.name, entry.status_message
+            )));
+        }
+        entry.client.clone().ok_or_else(|| {
+            ShellError::Workbench(format!("computer {environment_id} is not connected"))
+        })
+    }
+
+    fn lookup_pane(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+    ) -> Result<Arc<TerminalPane>, ShellError> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .computers
+            .get(environment_id)
+            .and_then(|entry| entry.panes.get(pane_id))
+            .cloned()
+            .ok_or_else(|| ShellError::PaneNotFound(format!("{environment_id}/{pane_id}")))
+    }
+
+    fn lookup_pane_if_not_opening(
+        &self,
+        environment_id: &str,
+        pane_id: &str,
+    ) -> Result<Arc<TerminalPane>, ShellError> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.opening {
+            return Err(ShellError::InvalidIntent(
+                "input gated while opening target computer".to_owned(),
+            ));
+        }
+        state
+            .computers
+            .get(environment_id)
+            .and_then(|entry| entry.panes.get(pane_id))
+            .cloned()
+            .ok_or_else(|| ShellError::PaneNotFound(format!("{environment_id}/{pane_id}")))
+    }
+
+    fn publish_snapshot(&self) -> ComputersSnapshot {
+        let next_rev = self
+            .inner
+            .revision
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
+        let snap = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.build_snapshot(next_rev)
+        };
+        let _ = self.inner.snapshot_tx.send_replace(snap.clone());
+        snap
+    }
+}
+
+fn apply_connection_snapshot(
+    entry: &mut ComputerSessionEntry,
+    snap: &EnvironmentConnectionSnapshot,
+) {
+    if snap.connected {
+        entry.status = "online".to_owned();
+        entry.status_message = "Online".to_owned();
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
+    } else if snap.revoked {
+        entry.status = "refused".to_owned();
+        entry.status_message = "This computer refused access".to_owned();
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
+    } else if let Some(ref code) = snap.approval_pending_code {
+        entry.status = "pending_approval".to_owned();
+        entry.status_message = "Waiting for approval on this computer".to_owned();
+        entry.verification_code = code.clone();
+        entry.pending_expires_at_ms = snap.approval_expires_at_ms;
+    } else if snap.offline || !entry.service_online {
+        entry.status = "offline".to_owned();
+        entry.status_message = "Computer offline".to_owned();
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
+    } else {
+        entry.status = "connecting".to_owned();
+        entry.status_message = "Connecting...".to_owned();
+    }
+}
+
+fn resolve_space_and_terminal(
+    target: &sigo_environment_client::CatalogTargetInfo,
+    requested_space: Option<&str>,
+    requested_terminal: Option<&str>,
+) -> Option<(String, String)> {
+    if let Some(tid) = requested_terminal {
+        let space_id = target
+            .spaces
+            .iter()
+            .find(|s| {
+                s.tabs
+                    .iter()
+                    .any(|tab| tab.panes.iter().any(|p| p.terminal_id == tid))
+            })
+            .map(|s| s.id.clone())
+            .or_else(|| requested_space.map(str::to_owned))
+            .unwrap_or_default();
+        return Some((space_id, tid.to_owned()));
+    }
+    if let Some(sid) = requested_space
+        && let Some(space) = target.spaces.iter().find(|s| s.id == sid || s.name == sid)
+        && let Some(tid) = space
+            .tabs
+            .first()
+            .and_then(|tab| tab.panes.first())
+            .map(|p| p.terminal_id.clone())
+            .filter(|id| !id.is_empty())
+    {
+        return Some((space.id.clone(), tid));
+    }
+    if let Some(space) = target.spaces.first()
+        && let Some(tid) = space
+            .tabs
+            .first()
+            .and_then(|tab| tab.panes.first())
+            .map(|p| p.terminal_id.clone())
+            .filter(|id| !id.is_empty())
+    {
+        return Some((space.id.clone(), tid));
+    }
+    target
+        .terminals
+        .iter()
+        .find(|t| t.state == "live")
+        .or_else(|| target.terminals.first())
+        .map(|t| (String::new(), t.terminal_id.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_non_self_computer_is_removable_while_online_and_self_are_not() {
+        let self_entry = ComputerSessionEntry {
+            environment_id: "env-self".to_owned(),
+            name: "Studio MacBook".to_owned(),
+            is_self: true,
+            service_online: false,
+            generation: "g1".to_owned(),
+            status: "online".to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: "Online".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        assert!(!self_entry.can_remove());
+        assert!(self_entry.can_create());
+
+        let online_remote = ComputerSessionEntry {
+            environment_id: "env-tokyo".to_owned(),
+            name: "vps-tokyo".to_owned(),
+            is_self: false,
+            service_online: true,
+            generation: "g2".to_owned(),
+            status: "online".to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: "Online".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        assert!(!online_remote.can_remove());
+        assert!(online_remote.can_create());
+
+        let pending_remote = ComputerSessionEntry {
+            environment_id: "env-pending".to_owned(),
+            name: "studio-linux".to_owned(),
+            is_self: false,
+            service_online: true,
+            generation: "g3".to_owned(),
+            status: "pending_approval".to_owned(),
+            verification_code: "K7QM-2XFD".to_owned(),
+            pending_expires_at_ms: 99_000,
+            status_message: "Waiting for approval on this computer".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        assert!(!pending_remote.can_create());
+        assert!(!pending_remote.can_remove());
+
+        let offline_remote = ComputerSessionEntry {
+            environment_id: "env-offline".to_owned(),
+            name: "home-mini".to_owned(),
+            is_self: false,
+            service_online: false,
+            generation: "g4".to_owned(),
+            status: "offline".to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: "Computer offline".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        assert!(!offline_remote.can_create());
+        assert!(offline_remote.can_remove());
+    }
+}

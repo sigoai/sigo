@@ -9,15 +9,36 @@
 #![forbid(unsafe_code)]
 
 mod client;
+pub mod core_mgmt;
+pub mod daemon_host;
 mod proto_edge;
+pub mod reconnect;
 pub mod transport;
 mod types;
 
 pub use client::EnvironmentClient;
+pub use core_mgmt::{
+    AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
+    CorePowerStatus, CoreReportInfo, CoreSelectOutcomeInfo, CoreSourceInfo, CoreStateSnapshot,
+    DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamCursor,
+    EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
+    LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
+    ProjectedTerminalInfo,
+};
+pub use daemon_host::{
+    DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
+};
+pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
+pub use sigo_environment_machine::{
+    BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
+    DaemonEvent, DaemonHolder, LoginItemMachine, LoginItemPolicy, QUIT_ONLINE_CONFIRMATION_MESSAGE,
+    QuitPolicy, TrayStatusProjection, evaluate_quit_policy, project_tray_status,
+};
 pub use sigo_host_core::SocketEndpoint;
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
+pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
     RpcResponseStreamPort,
@@ -25,7 +46,9 @@ pub use transport::{
 pub use types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    DegradedCapabilityInfo, EnvironmentCatalog, EnvironmentClientError, EnvironmentClientOptions,
-    EnvironmentConnectionSnapshot, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    TerminalStreamPriority, TransportTarget,
+    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
+    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, TerminalStreamPriority,
+    TransportTarget,
 };

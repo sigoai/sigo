@@ -4,6 +4,7 @@
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
 pub mod divider;
+pub mod glyph_cache;
 pub mod pane;
 
 use nsh_platform_macos::Components;
@@ -14,7 +15,8 @@ pub fn register(components: &Components) {
     divider::register(components);
 }
 
-/// Gracefully joins background GPU submitter threads owned by AppKit pane surfaces.
+/// Gracefully joins background GPU submitter and glyph cache worker threads owned by AppKit modules.
 pub fn shutdown() {
     pane::GpuContext::shutdown_global();
+    glyph_cache::AsyncGlyphCache::shutdown_global();
 }

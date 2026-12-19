@@ -7,6 +7,7 @@
 //! - `submitter.rs`: process-wide Metal device, shared `DeviceGlyphPool`, and single `wgpu::Queue` submitter thread.
 //! - `input.rs`: child `NSView` owning first-responder keyboard input (`SIGO-1052` extends with `ime.rs`, `SIGO-1068` adds pointer/clipboard/drag/AX).
 
+pub(crate) mod ime;
 mod input;
 mod layer;
 mod render_thread;
@@ -23,6 +24,7 @@ use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 
+use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::{LayerHandle, PaneRenderHandle, PaneRenderShared};
@@ -34,6 +36,7 @@ pub const NAME: &str = "sigo.pane";
 struct PaneComponent {
     surface_view: Retained<SigoPaneSurfaceView>,
     input_view: Retained<SigoPaneInputView>,
+    ime_view: Retained<SigoPaneImeView>,
     shared: Arc<PaneRenderShared>,
     pane_id: Option<String>,
     render_handle: Option<PaneRenderHandle>,
@@ -44,18 +47,30 @@ impl PaneComponent {
         let shared = Arc::new(PaneRenderShared::new());
         let surface_view = SigoPaneSurfaceView::new(mtm, Arc::clone(&shared));
         let input_view = SigoPaneInputView::new(mtm);
+        let ime_view = SigoPaneImeView::new(mtm, Arc::clone(&shared));
+        let resize_mask = NSAutoresizingMaskOptions::ViewWidthSizable
+            | NSAutoresizingMaskOptions::ViewHeightSizable;
         input_view.setFrame(surface_view.bounds());
-        input_view.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
+        input_view.setAutoresizingMask(resize_mask);
+        ime_view.setFrame(surface_view.bounds());
+        ime_view.setAutoresizingMask(resize_mask);
+        input_view.set_ime_view(Some(ime_view.clone()));
         surface_view.addSubview(&input_view);
+        surface_view.addSubview(&ime_view);
         Self {
             surface_view,
             input_view,
+            ime_view,
             shared,
             pane_id: None,
             render_handle: None,
+        }
+    }
+
+    fn detach_ime_automation(&self) {
+        #[cfg(feature = "automation")]
+        if let Some(id) = &self.pane_id {
+            ime::automation_bridge::unregister(id, &self.ime_view);
         }
     }
 
@@ -67,8 +82,10 @@ impl PaneComponent {
         if let Some(prev) = self.pane_id.as_deref() {
             resize_tx::unregister_surface(prev);
         }
+        self.detach_ime_automation();
         self.render_handle = None;
         self.input_view.set_pane(None);
+        self.ime_view.set_pane(None);
         self.pane_id = Some(pane_id.clone());
         resize_tx::register_surface(&pane_id, self.surface_view.clone());
 
@@ -81,6 +98,9 @@ impl PaneComponent {
         };
         let metrics = workbench.render_metrics(&pane_id);
         self.input_view.set_pane(Some(Arc::clone(&pane)));
+        self.ime_view.set_pane(Some(Arc::clone(&pane)));
+        #[cfg(feature = "automation")]
+        ime::automation_bridge::register(&pane_id, &self.ime_view);
         self.surface_view.sync_geometry();
 
         let Some(layer) = self.surface_view.metal_layer() else {
@@ -106,7 +126,7 @@ impl PaneComponent {
 
     fn focus_input(&self) {
         if let Some(window) = self.surface_view.window() {
-            let responder: &NSResponder = &self.input_view;
+            let responder: &NSResponder = &self.ime_view;
             window.makeFirstResponder(Some(responder));
         }
     }
@@ -114,13 +134,16 @@ impl PaneComponent {
 
 impl Drop for PaneComponent {
     fn drop(&mut self) {
-        // Detach observers & input view and synchronously join the render thread before the
+        // Detach observers & input/IME views and synchronously join the render thread before the
         // `CAMetalLayer` owned by `surface_view` is deallocated.
         if let Some(prev) = self.pane_id.as_deref() {
             resize_tx::unregister_surface(prev);
         }
+        self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
+        self.input_view.set_ime_view(None);
         self.input_view.set_pane(None);
+        self.ime_view.set_pane(None);
         self.render_handle = None;
     }
 }
@@ -136,7 +159,9 @@ impl NativeComponent for PaneComponent {
                 if let Some(id) = value.and_then(JsonValue::as_str) {
                     self.attach_pane(id.to_owned());
                 } else {
+                    self.detach_ime_automation();
                     self.input_view.set_pane(None);
+                    self.ime_view.set_pane(None);
                     self.render_handle = None;
                     self.pane_id = None;
                 }
