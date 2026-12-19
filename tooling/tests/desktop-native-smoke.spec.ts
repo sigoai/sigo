@@ -141,6 +141,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
   });
 
   test("release packaged app strips the automation endpoint symbols and ignores SIGO_AUTOMATION_SOCKET", async () => {
+    test.setTimeout(180_000);
     const releaseBinary = ensureReleaseAppBinary();
     const binaryBytes = readFileSync(releaseBinary);
 

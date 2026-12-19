@@ -1118,11 +1118,6 @@ impl UpdaterStore {
     }
 
     fn sync_tray_items(&self, snapshot: &UpdaterSnapshot) {
-        let mut items = vec![TrayItemSnapshot {
-            id: String::from("open-sigo"),
-            label: String::from("Open Sigo"),
-            enabled: true,
-        }];
         let tray_update_label = match snapshot.state.as_str() {
             "available" if !snapshot.available_version.is_empty() => Some((
                 format!("Download Update (v{})", snapshot.available_version),
@@ -1142,20 +1137,48 @@ impl UpdaterStore {
             )),
             _ => None,
         };
-        if let Some((label, enabled)) = tray_update_label {
-            items.push(TrayItemSnapshot {
-                id: String::from("desktop-update-action"),
-                label,
-                enabled,
-            });
-        }
-        items.push(TrayItemSnapshot {
-            id: String::from("quit-sigo"),
-            label: String::from("Quit Sigo"),
-            enabled: true,
-        });
-        let labels = items.iter().map(|item| item.label.clone()).collect();
         let _ = self.shell_store.with_hooks_mut(|hooks| {
+            let mut items = if hooks.tray.items.is_empty() {
+                vec![
+                    TrayItemSnapshot {
+                        id: String::from("open-sigo"),
+                        label: String::from("Open Sigo"),
+                        enabled: true,
+                    },
+                    TrayItemSnapshot {
+                        id: String::from("quit-sigo"),
+                        label: String::from("Quit Sigo"),
+                        enabled: true,
+                    },
+                ]
+            } else {
+                hooks
+                    .tray
+                    .items
+                    .iter()
+                    .filter(|item| item.id != "desktop-update-action")
+                    .cloned()
+                    .collect()
+            };
+            if let Some((label, enabled)) = tray_update_label {
+                let insert_at = items
+                    .iter()
+                    .position(|item| item.id == "open-sigo")
+                    .map_or(0, |idx| idx + 1);
+                items.insert(
+                    insert_at,
+                    TrayItemSnapshot {
+                        id: String::from("desktop-update-action"),
+                        label,
+                        enabled,
+                    },
+                );
+            }
+            let labels = items
+                .iter()
+                .filter(|item| item.enabled || item.id == "desktop-update-action")
+                .map(|item| item.label.clone())
+                .collect();
             hooks.tray.items = items;
             hooks.tray.labels = labels;
         });

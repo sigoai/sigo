@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as DeviceRouteImport } from "./routes/device";
 import { Route as LoginRouteImport } from "./routes/login";
+import { Route as ComputersEnvironmentIdRouteImport } from "./routes/computers.$environmentId";
 import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as JoinTokenRouteImport } from "./routes/join.$token";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
+import { Route as ComputersEnvironmentIdIndexRouteImport } from "./routes/computers.$environmentId.index";
 import { Route as ComputersEnvironmentIdBotsBotIdRouteImport } from "./routes/computers.$environmentId.bots.$botId";
 
 const IndexRoute = IndexRouteImport.update({
@@ -32,6 +34,11 @@ const LoginRoute = LoginRouteImport.update({
   path: "/login",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ComputersEnvironmentIdRoute = ComputersEnvironmentIdRouteImport.update({
+  id: "/computers/$environmentId",
+  path: "/computers/$environmentId",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const DesktopConnectedRoute = DesktopConnectedRouteImport.update({
   id: "/desktop/connected",
   path: "/desktop/connected",
@@ -47,20 +54,28 @@ const OauthCallbackRoute = OauthCallbackRouteImport.update({
   path: "/oauth/callback",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ComputersEnvironmentIdIndexRoute =
+  ComputersEnvironmentIdIndexRouteImport.update({
+    id: "/",
+    path: "/",
+    getParentRoute: () => ComputersEnvironmentIdRoute,
+  } as any);
 const ComputersEnvironmentIdBotsBotIdRoute =
   ComputersEnvironmentIdBotsBotIdRouteImport.update({
-    id: "/computers/$environmentId/bots/$botId",
-    path: "/computers/$environmentId/bots/$botId",
-    getParentRoute: () => rootRouteImport,
+    id: "/bots/$botId",
+    path: "/bots/$botId",
+    getParentRoute: () => ComputersEnvironmentIdRoute,
   } as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/computers/$environmentId": typeof ComputersEnvironmentIdRouteWithChildren;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
+  "/computers/$environmentId/": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
 }
 export interface FileRoutesByTo {
@@ -70,6 +85,7 @@ export interface FileRoutesByTo {
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
+  "/computers/$environmentId": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
 }
 export interface FileRoutesById {
@@ -77,9 +93,11 @@ export interface FileRoutesById {
   "/": typeof IndexRoute;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/computers/$environmentId": typeof ComputersEnvironmentIdRouteWithChildren;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
+  "/computers/$environmentId/": typeof ComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ComputersEnvironmentIdBotsBotIdRoute;
 }
 export interface FileRouteTypes {
@@ -88,9 +106,11 @@ export interface FileRouteTypes {
     | "/"
     | "/device"
     | "/login"
+    | "/computers/$environmentId"
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
+    | "/computers/$environmentId/"
     | "/computers/$environmentId/bots/$botId";
   fileRoutesByTo: FileRoutesByTo;
   to:
@@ -100,15 +120,18 @@ export interface FileRouteTypes {
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
+    | "/computers/$environmentId"
     | "/computers/$environmentId/bots/$botId";
   id:
     | "__root__"
     | "/"
     | "/device"
     | "/login"
+    | "/computers/$environmentId"
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
+    | "/computers/$environmentId/"
     | "/computers/$environmentId/bots/$botId";
   fileRoutesById: FileRoutesById;
 }
@@ -116,10 +139,10 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   DeviceRoute: typeof DeviceRoute;
   LoginRoute: typeof LoginRoute;
+  ComputersEnvironmentIdRoute: typeof ComputersEnvironmentIdRouteWithChildren;
   DesktopConnectedRoute: typeof DesktopConnectedRoute;
   JoinTokenRoute: typeof JoinTokenRoute;
   OauthCallbackRoute: typeof OauthCallbackRoute;
-  ComputersEnvironmentIdBotsBotIdRoute: typeof ComputersEnvironmentIdBotsBotIdRoute;
 }
 
 declare module "@tanstack/react-router" {
@@ -145,6 +168,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof LoginRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/computers/$environmentId": {
+      id: "/computers/$environmentId";
+      path: "/computers/$environmentId";
+      fullPath: "/computers/$environmentId";
+      preLoaderRoute: typeof ComputersEnvironmentIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/desktop/connected": {
       id: "/desktop/connected";
       path: "/desktop/connected";
@@ -166,24 +196,47 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof OauthCallbackRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/computers/$environmentId/": {
+      id: "/computers/$environmentId/";
+      path: "/";
+      fullPath: "/computers/$environmentId/";
+      preLoaderRoute: typeof ComputersEnvironmentIdIndexRouteImport;
+      parentRoute: typeof ComputersEnvironmentIdRoute;
+    };
     "/computers/$environmentId/bots/$botId": {
       id: "/computers/$environmentId/bots/$botId";
-      path: "/computers/$environmentId/bots/$botId";
+      path: "/bots/$botId";
       fullPath: "/computers/$environmentId/bots/$botId";
       preLoaderRoute: typeof ComputersEnvironmentIdBotsBotIdRouteImport;
-      parentRoute: typeof rootRouteImport;
+      parentRoute: typeof ComputersEnvironmentIdRoute;
     };
   }
 }
+
+interface ComputersEnvironmentIdRouteChildren {
+  ComputersEnvironmentIdIndexRoute: typeof ComputersEnvironmentIdIndexRoute;
+  ComputersEnvironmentIdBotsBotIdRoute: typeof ComputersEnvironmentIdBotsBotIdRoute;
+}
+
+const ComputersEnvironmentIdRouteChildren: ComputersEnvironmentIdRouteChildren =
+  {
+    ComputersEnvironmentIdIndexRoute: ComputersEnvironmentIdIndexRoute,
+    ComputersEnvironmentIdBotsBotIdRoute: ComputersEnvironmentIdBotsBotIdRoute,
+  };
+
+const ComputersEnvironmentIdRouteWithChildren =
+  ComputersEnvironmentIdRoute._addFileChildren(
+    ComputersEnvironmentIdRouteChildren,
+  );
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DeviceRoute: DeviceRoute,
   LoginRoute: LoginRoute,
+  ComputersEnvironmentIdRoute: ComputersEnvironmentIdRouteWithChildren,
   DesktopConnectedRoute: DesktopConnectedRoute,
   JoinTokenRoute: JoinTokenRoute,
   OauthCallbackRoute: OauthCallbackRoute,
-  ComputersEnvironmentIdBotsBotIdRoute: ComputersEnvironmentIdBotsBotIdRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

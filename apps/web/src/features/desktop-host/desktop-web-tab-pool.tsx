@@ -100,7 +100,7 @@ function DesktopWebTabContent({
 
   if (target.kind === "workspaces") {
     return (
-      <main className="absolute inset-0 m-0 flex max-w-none flex-col p-0">
+      <main className="absolute inset-0 m-0 flex h-dvh max-w-none flex-col p-0">
         <WorkspacesView
           requested={target.requested}
           settings={target.settings}

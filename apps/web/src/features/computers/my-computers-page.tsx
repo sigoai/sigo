@@ -1,6 +1,7 @@
 import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
 import { AccountSessionExpired, removeAccountEnvironment } from "../account/account-api.ts";
@@ -73,15 +74,14 @@ function EnvironmentRow({
   return (
     <li aria-label={environment.name} className="not-first:border-t not-first:border-line-hair">
       {environment.online ? (
-        <div className={row}>
+        <Link
+          to="/computers/$environmentId"
+          params={{ environmentId: environment.id }}
+          className={cn(row, "text-fg! no-underline hover:bg-fill-hover")}
+        >
           <span className="flex min-w-0 flex-1 items-center gap-3.5">{content}</span>
-          <a
-            href={`sigo://workbench/computers/${encodeURIComponent(environment.id)}`}
-            className="flex-none text-right text-label text-fg-muted no-underline hover:text-fg hover:underline"
-          >
-            Open in Desktop →
-          </a>
-        </div>
+          <span className="flex-none text-right text-label text-fg-muted">Open →</span>
+        </Link>
       ) : (
         <div className={row}>
           {/* Offline content fades; Remove stays at full strength (decision 0103). */}
@@ -185,7 +185,7 @@ export function MyComputersPage({
               Connected through the Relay. Open terminals from the Sigo Desktop or Mobile app.
             </p>
           </div>
-          <ExplainerEntry />
+          {desktopHost && <ExplainerEntry />}
         </div>
         <EnvironmentList service={service} />
         <p className="m-0 text-body-sm text-fg-subtle">

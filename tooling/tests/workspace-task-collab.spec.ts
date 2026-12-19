@@ -210,6 +210,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       // Verify Mei sees both the text and checked state in real time!
       await expect(meiEditor).toContainText("The pay button fails on Safari 17.");
       await expect(meiEditor).toContainText("Safari 17 opens checkout");
+      await expect(meiEditor).toContainText("VoiceOver reads button price");
       const meiCheckboxes = meiPage
         .getByRole("region", { name: "Description" })
         .getByRole("checkbox");
@@ -217,7 +218,8 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await expect(meiCheckboxes.nth(1)).not.toBeChecked();
 
       // 2. Concurrent typing in two contexts + visible remote caret & member name (`co-editing`).
-      await meiEditor.click();
+      await meiEditor.locator("p", { hasText: "VoiceOver reads button price" }).click();
+      await meiPage.keyboard.press("End");
       await meiPage.keyboard.press("Enter");
       await meiPage.keyboard.press("Enter");
       await meiPage.keyboard.type("Mei live observation");

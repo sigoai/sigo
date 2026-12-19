@@ -203,11 +203,18 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     expect(jwtPatRes.status).toBe(403);
 
     // Sensitive action confirmation: cancel must NOT call Service; prompt names action & target.
-    const pendingAction = session.client.accountSensitiveAction({
-      type: "createPersonalAccessToken",
-      name: "Cancelled Token",
-      expiresInDays: 30,
-    });
+    // Attach rejection handler immediately so cancelling via `answerConfirmDialog` cannot race
+    // ahead of `expect(...).rejects` as an unhandled promise rejection.
+    const pendingOutcome = session.client
+      .accountSensitiveAction({
+        type: "createPersonalAccessToken",
+        name: "Cancelled Token",
+        expiresInDays: 30,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
     await expect
       .poll(async () => (await session!.client.accountSnapshot()).hasPendingConfirmation)
       .toBe(true);
@@ -218,7 +225,7 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     expect(promptSnap.confirmDestructive).toBe(false);
 
     await session.client.answerConfirmDialog("cancel", promptSnap.confirmId);
-    await expect(pendingAction).rejects.toBeInstanceOf(AutomationRpcError);
+    expect(await pendingOutcome).toBeInstanceOf(AutomationRpcError);
 
     const listAfterCancel = patListSchema.parse(
       await (

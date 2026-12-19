@@ -501,7 +501,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       await localComp?.close();
       await cloudComp?.close();
       await service.dispose();
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 

@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-377 Playwright E2E covering:
 // - Conversational SettingsCard (`automation` variant): asking Bot to create a Webhook routine opens
@@ -18,14 +18,16 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
   test.setTimeout(90_000);
 
   test("confirms Bot-proposed Webhook SettingsCard, scrubs chat token pastes, and manages Schedule/Condition/Webhook routines in Triggers and automations", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-routines-e2e-");
     const core = await startCore(join(root, "core"), "routines-e2e");
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         scriptedCodingAgent: true,

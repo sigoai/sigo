@@ -13,10 +13,10 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../../contexts/bots/src/contract.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Model` section (ADR-0057, ADR-0070, decisions
@@ -50,6 +50,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
   test.setTimeout(120_000);
 
   test("readiness follows an external install, a used-up limit, and saved API keys", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-model-e2e-");
@@ -66,14 +67,15 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     const badAnthropicKey = "sk-ant-playwright-wrong-0000";
     const core = await startCore(join(root, "core"), "model-e2e");
     let fakeAnthropic: FakeModelProvider | undefined;
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       fakeAnthropic = await startFakeModelProvider({
         validApiKeys: [validAnthropicKey],
         replyText: ({ model }) => `Anthropic verified reply from ${model}`,
       });
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         env: {
@@ -360,6 +362,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     }
   });
   test("Sign in opens a terminal running the agent's login command and readiness follows its exit", async ({
+    browser,
     page,
   }) => {
     test.skip(
@@ -399,10 +402,10 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
     chmodSync(codex, 0o755);
 
     const core = await startCore(join(root, "core"), "sign-in-e2e");
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
-      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      localEnv = await startBrowserBotEnvironment({ browser, root, coreSocket: core.socketPath });
       await localEnv.signIn(page);
       const owner = await localEnv.owner();
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });

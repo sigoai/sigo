@@ -3,42 +3,30 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 
 import { requireAccount } from "../features/account/account-session.ts";
 import { MissingService } from "../features/account/account-states.tsx";
-import { BrowserAccountServiceContext } from "../features/account/account-transport.ts";
 import { selectedService } from "../features/account/service-choice.ts";
 import { BotChatView } from "../features/bots/bot-chat-view.tsx";
 import { botParamsSchema } from "../features/bots/bot-links.ts";
 import { DesktopBotSurface } from "../features/desktop-host/desktop-environment-views.tsx";
 import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
-import {
-  EnvironmentContext,
-  environmentSessionForRoute,
-} from "../features/environment/environment-context.ts";
 
 /**
- * Standalone Bot conversation route (`/computers/$environmentId/bots/$botId`).
- * Connects to the owning Computer over the Relay Secure Channel in browser Web,
- * or over the Rust Environment carrier when hosted inside a Desktop Web surface.
+ * Bot conversation route (`/computers/$environmentId/bots/$botId`).
+ * - In Desktop (`host: "desktop"`), renders `DesktopBotSurface` with zero Web chrome.
+ * - In browser Web, renders `BotChatView` inside the parent `/computers/$environmentId` BrowserShell.
  */
 function BotRoutePage() {
   const { environmentId, botId } = Route.useParams();
   const search = Route.useSearch();
-  const context = Route.useRouteContext();
   const desktopHost = useDesktopHost();
   const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
   if (desktopHost) {
     return <DesktopBotSurface service={service} botId={botId} environmentId={environmentId} />;
   }
-  const session = environmentSessionForRoute(context, service, environmentId);
-  if (!session) return <MissingService />;
   return (
-    <BrowserAccountServiceContext value={service}>
-      <EnvironmentContext value={session}>
-        <div className="absolute inset-0 flex flex-col bg-surface-ground text-fg">
-          <BotChatView environmentId={environmentId} botId={botId} leading={null} />
-        </div>
-      </EnvironmentContext>
-    </BrowserAccountServiceContext>
+    <div className="relative flex min-h-0 flex-1 flex-col bg-surface-ground text-fg">
+      <BotChatView environmentId={environmentId} botId={botId} leading={null} />
+    </div>
   );
 }
 
@@ -54,10 +42,7 @@ function BotRouteError() {
 
 export const Route = createFileRoute("/computers/$environmentId/bots/$botId")({
   params: {
-    parse: (raw) => ({
-      environmentId: raw.environmentId,
-      ...botParamsSchema.parse({ botId: raw.botId }),
-    }),
+    parse: (raw) => botParamsSchema.parse({ botId: raw.botId }),
     stringify: (params) => params,
   },
   beforeLoad: async ({ context, location, params, search }) => {
