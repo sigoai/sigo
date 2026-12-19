@@ -86,9 +86,9 @@ define_class!(
             }
 
             if msg_name == BRIDGE_HANDLER_NAME
-                && let Ok((rt_handle, web_surface)) = crate::web_surface_handles()
+                && let Ok((spawner, web_surface)) = crate::web_surface_handles()
             {
-                web_surface.handle_incoming_bridge_frame_b64(rt_handle, body_str);
+                web_surface.handle_incoming_bridge_frame_b64(&spawner, body_str);
             }
         }
 

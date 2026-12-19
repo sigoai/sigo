@@ -13,9 +13,10 @@
 use serde::Serialize;
 use url::Url;
 
+use crate::account::AccountController;
 use crate::computers::{ComputersManager, OpenComputerTerminalRequest};
 use crate::layout::{LayoutController, LayoutShellIntent};
-use crate::state::ShellError;
+use crate::state::{ShellError, ShellIntent, ShellSnapshot, ShellStore};
 use crate::web_surface::WebSurfaceController;
 
 /// Parsed, validated workbench navigation target from an incoming `sigo://` deep link.
@@ -56,6 +57,46 @@ pub struct WorkbenchDeepLinkOutcome {
     pub handled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<WorkbenchDeepLink>,
+}
+
+/// Unified outcome of dispatching any incoming OS URL (`sigo://` or `sh.sigo.desktop:`).
+#[derive(Debug, Clone)]
+pub struct IncomingDeepLinkOutcome {
+    pub snapshot: ShellSnapshot,
+    pub account_handled: bool,
+    pub workbench: WorkbenchDeepLinkOutcome,
+}
+
+/// Dispatches an incoming macOS deep link in production and test builds alike:
+/// 1. Records the raw URI on `ShellStore`.
+/// 2. Routes OAuth PKCE callbacks (`sh.sigo.desktop:...`, `sigo://auth/...`) to `AccountController`.
+/// 3. Routes remaining CLI workbench navigation URIs (`sigo://open`, `sigo://workbench/...`) to
+///    [`handle_workbench_deep_link`].
+pub async fn dispatch_incoming_deep_link(
+    raw: &str,
+    store: &ShellStore,
+    account: &AccountController,
+    layout: &LayoutController,
+    computers: &ComputersManager,
+    web_surface: &WebSurfaceController,
+) -> Result<IncomingDeepLinkOutcome, ShellError> {
+    let snapshot = store.dispatch(ShellIntent::InjectDeepLink {
+        url: raw.to_owned(),
+    })?;
+    let account_handled = account.handle_deep_link(raw).await?;
+    let workbench = if account_handled {
+        WorkbenchDeepLinkOutcome {
+            handled: false,
+            target: None,
+        }
+    } else {
+        handle_workbench_deep_link(raw, layout, computers, web_surface).await?
+    };
+    Ok(IncomingDeepLinkOutcome {
+        snapshot,
+        account_handled,
+        workbench,
+    })
 }
 
 fn decode_segment(raw: &str) -> Option<String> {
@@ -330,5 +371,61 @@ mod tests {
             parse_workbench_deep_link("sigo://workbench/computers/env-1/terminals/c1/"),
             None
         );
+    }
+
+    #[test]
+    fn production_deep_link_dispatch_routes_workbench_and_ignores_unknown_urls() {
+        let runtime = crate::runtime::ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = crate::workbench::WorkbenchManager::new(store.clone());
+        let layout = LayoutController::new(workbench.clone());
+        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+            .expect("account");
+        let computers = ComputersManager::new(&runtime, account.clone(), workbench);
+        let shortcuts = crate::shortcuts::ShortcutsController::from_env();
+        let web_surface = WebSurfaceController::from_env(
+            store.clone(),
+            layout.clone(),
+            account.clone(),
+            computers.clone(),
+            shortcuts,
+        );
+
+        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces".into(), None);
+        assert!(web_surface.snapshot().visible);
+
+        let open_outcome = runtime
+            .handle()
+            .block_on(dispatch_incoming_deep_link(
+                "sigo://open",
+                &store,
+                &account,
+                &layout,
+                &computers,
+                &web_surface,
+            ))
+            .expect("dispatch sigo://open");
+        assert!(!open_outcome.account_handled);
+        assert!(open_outcome.workbench.handled);
+        assert_eq!(open_outcome.workbench.target, Some(WorkbenchDeepLink::Open));
+        assert_eq!(open_outcome.snapshot.last_deep_link, "sigo://open");
+        assert!(!web_surface.snapshot().visible);
+
+        let unknown_outcome = runtime
+            .handle()
+            .block_on(dispatch_incoming_deep_link(
+                "https://sigo.sh/not-a-deep-link",
+                &store,
+                &account,
+                &layout,
+                &computers,
+                &web_surface,
+            ))
+            .expect("dispatch unknown url");
+        assert!(!unknown_outcome.account_handled);
+        assert!(!unknown_outcome.workbench.handled);
+        assert_eq!(unknown_outcome.workbench.target, None);
+
+        runtime.request_shutdown();
     }
 }

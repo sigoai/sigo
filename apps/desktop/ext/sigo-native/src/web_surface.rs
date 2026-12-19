@@ -214,10 +214,19 @@ impl WebSurfaceController {
     ) -> Self {
         let data_dir = default_data_dir();
         let (theme, density) = load_persisted_appearance(&data_dir);
-        let dev_origin = std::env::var("SIGO_WEB_DEV_ORIGIN")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_default();
+        let dev_origin = {
+            #[cfg(any(debug_assertions, feature = "automation"))]
+            {
+                std::env::var("SIGO_WEB_DEV_ORIGIN")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_default()
+            }
+            #[cfg(not(any(debug_assertions, feature = "automation")))]
+            {
+                String::new()
+            }
+        };
         let reduced_motion = store.snapshot().map(|s| s.reduced_motion).unwrap_or(false);
         let account_snap = account.snapshot();
         let launch_system_browser = {
@@ -293,13 +302,22 @@ impl WebSurfaceController {
         // Watch account sign-in / sign-out transitions.
         let controller_acct = self.clone();
         let mut account_rx = self.account.subscribe();
-        let rt_handle = runtime.handle();
+        let spawner = runtime.spawner();
+        let shutdown_acct = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
             let mut last_phase = initial.phase;
             let mut last_account_id = initial.account_id;
             let mut last_service_origin = initial.service_origin;
-            while account_rx.changed().await.is_ok() {
+            loop {
+                tokio::select! {
+                    () = shutdown_acct.cancelled() => break,
+                    changed = account_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
+                }
                 let next = account_rx.borrow_and_update().clone();
                 let became_signed_out = last_phase == "signedIn" && next.phase != "signedIn";
                 let became_signed_in = next.phase == "signedIn"
@@ -313,17 +331,13 @@ impl WebSurfaceController {
 
                 if became_signed_out {
                     controller_acct.handle_account_signed_out(
-                        &rt_handle,
+                        &spawner,
                         &next.service_origin,
                         &prev_account_id,
                     );
                 } else if became_signed_in {
                     controller_acct
-                        .handle_account_signed_in(
-                            &rt_handle,
-                            &next.service_origin,
-                            &next.account_id,
-                        )
+                        .handle_account_signed_in(&spawner, &next.service_origin, &next.account_id)
                         .await;
                 }
                 if service_origin_changed {
@@ -804,7 +818,7 @@ impl WebSurfaceController {
     /// directly from `WKScriptMessageHandler` (never crossing TSX).
     pub fn handle_incoming_bridge_frame_b64(
         &self,
-        rt_handle: tokio::runtime::Handle,
+        spawner: &crate::runtime::RuntimeSpawner,
         frame_b64: String,
     ) {
         // Fast-path synchronous FIFO dispatch for carrier stream data/close/reset frames so
@@ -838,12 +852,11 @@ impl WebSurfaceController {
         }
 
         let controller = self.clone();
-        // sigo-allow-raw-spawn: bounded async bridge frame handler spawned onto owned ShellRuntime.
-        drop(rt_handle.spawn(async move {
+        spawner.spawn_tracked(async move {
             if let Err(err) = controller.dispatch_incoming_bridge_b64(&frame_b64).await {
                 tracing::warn!(error = %err, "failed to dispatch WebToNative bridge frame");
             }
-        }));
+        });
     }
 
     /// Processes a single base64-encoded `WebToNative` frame and delivers any reply directly to
@@ -1107,7 +1120,7 @@ impl WebSurfaceController {
 
     async fn handle_account_signed_in(
         &self,
-        rt_handle: &tokio::runtime::Handle,
+        spawner: &crate::runtime::RuntimeSpawner,
         service_origin: &str,
         account_id: &str,
     ) {
@@ -1130,7 +1143,7 @@ impl WebSurfaceController {
                     account_id.to_owned(),
                     service_origin.to_owned(),
                     None,
-                    rt_handle.clone(),
+                    spawner.clone(),
                     Arc::new(move |acct, uuid, removed, _| {
                         if removed {
                             controller_cb.record_store_wiped(acct, uuid);
@@ -1139,7 +1152,7 @@ impl WebSurfaceController {
                 );
             }
             #[cfg(not(target_os = "macos"))]
-            let _ = rt_handle;
+            let _ = spawner;
         }
 
         if let Ok(frame_b64) = self.account.account_jwt_push_frame_b64(false).await {
@@ -1149,7 +1162,7 @@ impl WebSurfaceController {
 
     fn handle_account_signed_out(
         &self,
-        rt_handle: &tokio::runtime::Handle,
+        spawner: &crate::runtime::RuntimeSpawner,
         service_origin: &str,
         previous_account_id: &str,
     ) {
@@ -1172,7 +1185,7 @@ impl WebSurfaceController {
                 String::new(),
                 service_origin.to_owned(),
                 wipe_target,
-                rt_handle.clone(),
+                spawner.clone(),
                 Arc::new(move |acct, uuid, removed, _| {
                     if removed {
                         controller_cb.record_store_wiped(acct, uuid);
@@ -1182,7 +1195,7 @@ impl WebSurfaceController {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (rt_handle, wipe_target);
+            let _ = (spawner, wipe_target);
         }
     }
 

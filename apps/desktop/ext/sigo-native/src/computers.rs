@@ -1895,7 +1895,7 @@ impl ComputersManager {
     }
 
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
-    pub fn shutdown(&self, runtime: &ShellRuntime) {
+    pub async fn shutdown_async(&self) {
         self.inner.watcher_shutdown.cancel();
         let (sessions, clients) = {
             let mut state = self
@@ -1918,16 +1918,14 @@ impl ComputersManager {
             (sessions, clients)
         };
         let tracker = self.inner.watcher_tracker.clone();
-        runtime.handle().block_on(async move {
-            for session in sessions {
-                session.shutdown().await;
-            }
-            for client in clients {
-                client.shutdown().await;
-            }
-            tracker.close();
-            tracker.wait().await;
-        });
+        for session in sessions {
+            session.shutdown().await;
+        }
+        for client in clients {
+            client.shutdown().await;
+        }
+        tracker.close();
+        tracker.wait().await;
     }
 
     fn require_writable_computer(

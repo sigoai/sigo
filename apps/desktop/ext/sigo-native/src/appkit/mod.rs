@@ -10,6 +10,16 @@ pub mod webview;
 pub(crate) mod window_placement;
 
 use nsh_platform_macos::Components;
+use nsh_platform_macos::objc2::MainThreadMarker;
+
+/// Verifies we are on the macOS AppKit main thread without forging a `MainThreadMarker`.
+#[expect(
+    clippy::expect_used,
+    reason = "AppKit NativeComponent factories require the macOS main thread; panicking prevents UB"
+)]
+pub(crate) fn require_main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().expect("AppKit view must be constructed on the main thread")
+}
 
 /// Registers Sigo-owned native AppKit components with the NSH macOS backend.
 pub fn register(components: &Components) {

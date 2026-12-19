@@ -66,17 +66,20 @@ pub(crate) unsafe fn configure_website_data_store(
 /// Removes the persistent per-account `WKWebsiteDataStore` on sign-out after the `WKWebView` has
 /// been destroyed, retrying with short Tokio delays if WebKit's NetworkProcess is still closing.
 pub(crate) fn remove_data_store_with_retry(
-    rt_handle: tokio::runtime::Handle,
+    spawner: crate::runtime::RuntimeSpawner,
     account_id: String,
     uuid: String,
     attempt: u8,
     on_complete: Arc<dyn Fn(String, String, bool, Option<String>) + Send + Sync>,
 ) {
     let delay_ms: u64 = if attempt == 0 { 80 } else { 200 };
-    let rt_next = rt_handle.clone();
-    // sigo-allow-raw-spawn: bounded short-lived retry delay for macOS WKWebsiteDataStore removal on sign-out.
-    drop(rt_handle.spawn(async move {
-        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    let spawner_next = spawner.clone();
+    let shutdown = spawner.shutdown_token();
+    spawner.spawn_tracked(async move {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+        }
         DispatchQueue::main().exec_async(move || {
             let Some(store_cls) = AnyClass::get(c"WKWebsiteDataStore") else {
                 on_complete(
@@ -119,7 +122,7 @@ pub(crate) fn remove_data_store_with_retry(
                 let acct_cb = account_id.clone();
                 let uuid_cb = uuid.clone();
                 let done_cb = Arc::clone(&on_complete);
-                let rt_retry = rt_next.clone();
+                let spawner_retry = spawner_next.clone();
                 let block = RcBlock::new(move |error: *mut AnyObject| {
                     if error.is_null() {
                         tracing::info!(
@@ -142,7 +145,7 @@ pub(crate) fn remove_data_store_with_retry(
                         );
                         if attempt < MAX_REMOVE_ATTEMPTS {
                             remove_data_store_with_retry(
-                                rt_retry.clone(),
+                                spawner_retry.clone(),
                                 acct_cb.clone(),
                                 uuid_cb.clone(),
                                 attempt + 1,
@@ -161,5 +164,5 @@ pub(crate) fn remove_data_store_with_retry(
                 ];
             }
         });
-    }));
+    });
 }

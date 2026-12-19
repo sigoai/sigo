@@ -770,17 +770,6 @@ impl WorkbenchManager {
         }
     }
 
-    /// Dispatches any [`ShellIntent`] synchronously from a non-Tokio thread (such as NSH JS calls).
-    pub fn dispatch_intent(
-        &self,
-        runtime: &ShellRuntime,
-        intent: ShellIntent,
-    ) -> Result<ShellSnapshot, ShellError> {
-        runtime
-            .handle()
-            .block_on(self.dispatch_intent_async(intent))
-    }
-
     /// Reads live visible grid text from a mounted terminal pane (or falls back to test hook store).
     pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
         if let Some(pane) = self.terminal_pane(pane_id) {
@@ -974,7 +963,7 @@ impl WorkbenchManager {
     }
 
     /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
-    pub fn shutdown(&self, runtime: &ShellRuntime) {
+    pub async fn shutdown_async(&self) {
         self.inner.interactions.shutdown();
         let session = self
             .inner
@@ -988,14 +977,12 @@ impl WorkbenchManager {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
-        runtime.handle().block_on(async move {
-            if let Some(session) = session {
-                session.shutdown().await;
-            }
-            if let Some(env) = env {
-                env.shutdown().await;
-            }
-        });
+        if let Some(session) = session {
+            session.shutdown().await;
+        }
+        if let Some(env) = env {
+            env.shutdown().await;
+        }
         let daemon = self
             .inner
             .managed_daemon

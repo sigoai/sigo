@@ -138,11 +138,18 @@ verify_bundle_dir() {
     spctl --assess --type execute --verbose=4 "$bundle"
   fi
 
-  # Release builds must strip all automation seam and test-only override markers.
+  # Release builds must strip all automation seam and dev/test-only override markers.
   if [[ "$MODE" == "release" ]]; then
-    for forbidden in "sigo.automation.v1" "SIGO_AUTOMATION_SOCKET" "SIGO_TEST_UPDATE_FEED_URL" "SIGO_TEST_UPDATE_PUBLIC_KEY"; do
+    for forbidden in \
+      "sigo.automation.v1" \
+      "SIGO_AUTOMATION_SOCKET" \
+      "SIGO_TEST_UPDATE_FEED_URL" \
+      "SIGO_TEST_UPDATE_PUBLIC_KEY" \
+      "SIGO_WEB_DEV_ORIGIN" \
+      "SIGO_WEB_DIST_DIR" \
+      "SIGO_WEB_INSPECTABLE"; do
       if LC_ALL=C grep -qF "$forbidden" "$main_bin"; then
-        echo "$label release binary must not contain test-only marker: $forbidden" >&2
+        echo "$label release binary must not contain dev/test-only marker: $forbidden" >&2
         exit 1
       fi
     done

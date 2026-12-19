@@ -191,32 +191,47 @@ unsafe fn apply_center_on_main(show: bool) -> Option<WindowPlacementSnapshot> {
 /// Schedules initial first-launch centering on the cursor display once the main `NSWindow` exists.
 /// When `show_on_launch` is `true` (normal launch, not `--hidden`), orders the centered window
 /// front so first launch is immediately visible and centered on the cursor display's `workArea`.
-pub(crate) fn schedule_initial_placement(show_on_launch: bool) {
+pub(crate) fn schedule_initial_placement(
+    runtime: &crate::runtime::ShellRuntime,
+    show_on_launch: bool,
+) {
     if INITIAL_PLACEMENT_DONE.swap(true, Ordering::AcqRel) {
         return;
     }
-    // Poll briefly on a background thread and dispatch the actual AppKit frame adjustment onto
+    let shutdown = runtime.shutdown_token();
+    // Poll briefly on a tracked Tokio task and dispatch the actual AppKit frame adjustment onto
     // `DispatchQueue::main()` as soon as NSH mounts the `<Window id="main">` NSWindow.
-    std::thread::spawn(move || {
+    runtime.spawn_tracked(async move {
         let mut applied_once = false;
         for _ in 0..120 {
+            if shutdown.is_cancelled() {
+                break;
+            }
             let (tx, rx) = oneshot::channel::<bool>();
             DispatchQueue::main().exec_async(move || {
                 // SAFETY: Executing on `DispatchQueue::main()`.
                 let applied = unsafe { apply_center_on_main(show_on_launch).is_some() };
                 let _ = tx.send(applied);
             });
-            if rx.blocking_recv().unwrap_or(false) {
+            let applied = tokio::select! {
+                () = shutdown.cancelled() => break,
+                res = rx => res.unwrap_or(false),
+            };
+            let delay = if applied {
                 if applied_once {
                     break;
                 }
                 applied_once = true;
                 // Re-apply once after NSH finishes its first layout pass so defaultSize cannot
                 // overwrite the centered workArea frame.
-                std::thread::sleep(Duration::from_millis(120));
-                continue;
+                Duration::from_millis(120)
+            } else {
+                Duration::from_millis(50)
+            };
+            tokio::select! {
+                () = shutdown.cancelled() => break,
+                () = tokio::time::sleep(delay) => {}
             }
-            std::thread::sleep(Duration::from_millis(50));
         }
     });
 }

@@ -16,7 +16,8 @@ pub const BUNDLED_ORIGIN: &str = "sigo-app://web";
 /// Canonical bundled origin prefix (`SIGO-1061`).
 pub const BUNDLED_ORIGIN_PREFIX: &str = "sigo-app://web/";
 
-/// Environment variable overriding the bundled `apps/web/dist` directory (primarily for tests).
+/// Environment variable overriding the bundled `apps/web/dist` directory (debug/automation only).
+#[cfg(any(debug_assertions, feature = "automation"))]
 pub const WEB_DIST_DIR_ENV: &str = "SIGO_WEB_DIST_DIR";
 
 /// Configures where `sigo.webview` loads the embedded `apps/web` SPA from.
@@ -377,10 +378,11 @@ pub fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset, Asset
     })
 }
 
-/// Locates the bundled `apps/web/dist` directory from `SIGO_WEB_DIST_DIR` or the packaged macOS
-/// app bundle (`Sigo.app/Contents/Resources/web-dist/`).
+/// Locates the bundled `apps/web/dist` directory from `SIGO_WEB_DIST_DIR` (debug/automation only)
+/// or the packaged macOS app bundle (`Sigo.app/Contents/Resources/web-dist/`).
 #[must_use]
 pub fn resolve_bundled_web_dist() -> Option<PathBuf> {
+    #[cfg(any(debug_assertions, feature = "automation"))]
     if let Some(configured) = std::env::var_os(WEB_DIST_DIR_ENV)
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty() && path.is_dir())

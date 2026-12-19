@@ -586,16 +586,14 @@ impl LayoutController {
     /// automatically as soon as the local Host daemon connects.
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
-        let rt_handle = runtime.handle();
+        let spawner = runtime.spawner();
         let shutdown = runtime.shutdown_token();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
 
         runtime.spawn_tracked(async move {
             let initial = connected_rx.borrow_and_update().clone();
             if let Some(handle) = initial {
-                controller
-                    .attach_connected_core(handle, &rt_handle, shutdown.clone())
-                    .await;
+                controller.attach_connected_core(handle, &spawner).await;
             }
             loop {
                 tokio::select! {
@@ -606,9 +604,7 @@ impl LayoutController {
                         }
                         let next_handle = connected_rx.borrow_and_update().clone();
                         if let Some(handle) = next_handle {
-                            controller
-                                .attach_connected_core(handle, &rt_handle, shutdown.clone())
-                                .await;
+                            controller.attach_connected_core(handle, &spawner).await;
                         }
                     }
                 }
@@ -687,11 +683,11 @@ impl LayoutController {
     }
 
     /// Called directly from native AppKit `sigo.divider` on `mouseUp:` — persists layout ONCE (`DP-074`).
-    pub fn handle_native_divider_drag_end(&self, rt_handle: &tokio::runtime::Handle) {
+    pub fn handle_native_divider_drag_end(&self, spawner: &crate::runtime::RuntimeSpawner) {
         let controller = self.clone();
-        drop(rt_handle.spawn(async move {
+        spawner.spawn_tracked(async move {
             let _ = controller.finish_divider_drag_async().await;
-        }));
+        });
     }
 
     /// Dispatches a typed [`LayoutShellIntent`] asynchronously.
@@ -1405,19 +1401,8 @@ impl LayoutController {
         }
     }
 
-    /// Synchronous intent dispatch wrapper for NSH JS calls.
-    pub fn dispatch_intent(
-        &self,
-        runtime: &ShellRuntime,
-        intent: LayoutShellIntent,
-    ) -> Result<LayoutShellSnapshot, ShellError> {
-        runtime
-            .handle()
-            .block_on(self.dispatch_intent_async(intent))
-    }
-
-    /// Gracefully shuts down the active `LayoutClient`.
-    pub fn shutdown(&self, runtime: &ShellRuntime) {
+    /// Gracefully shuts down the active `LayoutClient` without blocking the caller's thread.
+    pub async fn shutdown_async(&self) {
         let client = self
             .inner
             .client
@@ -1425,7 +1410,7 @@ impl LayoutController {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(client) = client {
-            runtime.handle().block_on(client.shutdown());
+            client.shutdown().await;
         }
     }
 
@@ -1482,8 +1467,7 @@ impl LayoutController {
     async fn attach_connected_core(
         &self,
         handle: ConnectedCoreHandle,
-        rt_handle: &tokio::runtime::Handle,
-        shutdown: tokio_util::sync::CancellationToken,
+        spawner: &crate::runtime::RuntimeSpawner,
     ) {
         let prev = self
             .inner
@@ -1520,7 +1504,8 @@ impl LayoutController {
         // Watch `LayoutClient` updates and coalesce output-driven pane chrome metadata in Rust.
         let mut rx = client.subscribe();
         let controller = self.clone();
-        drop(rt_handle.spawn(async move {
+        let shutdown = spawner.shutdown_token();
+        spawner.spawn_tracked(async move {
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -1554,7 +1539,7 @@ impl LayoutController {
                     }
                 }
             }
-        }));
+        });
     }
 
     /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,

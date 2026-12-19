@@ -178,12 +178,13 @@ impl SigoSchemeHandler {
             });
         };
 
-        if let Ok((rt_handle, _)) = crate::web_surface_handles() {
-            drop(rt_handle.spawn_blocking(work));
+        if let Ok((spawner, _)) = crate::web_surface_handles() {
+            spawner.spawn_blocking_tracked(work);
         } else {
-            let _ = std::thread::Builder::new()
-                .name("sigo-scheme-io".into())
-                .spawn(work);
+            SCHEME_TASKS.with(|map| {
+                let _ = map.borrow_mut().remove(&key);
+            });
+            fail_scheme_task(task);
         }
     }
 }

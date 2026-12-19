@@ -73,12 +73,46 @@ fn ensure_webkit_loaded() -> bool {
     })
 }
 
-fn current_main_thread_marker() -> MainThreadMarker {
-    if let Some(mtm) = MainThreadMarker::new() {
-        mtm
-    } else {
-        // SAFETY: Called only inside NSH component callbacks and `DispatchQueue::main()` blocks.
-        unsafe { MainThreadMarker::new_unchecked() }
+fn audit_storage_enabled() -> bool {
+    #[cfg(any(debug_assertions, feature = "automation"))]
+    {
+        cfg!(feature = "automation")
+            || std::env::var("SIGO_WEB_AUDIT_STORAGE").is_ok_and(|v| v == "1")
+    }
+    #[cfg(not(any(debug_assertions, feature = "automation")))]
+    {
+        false
+    }
+}
+
+/// Replaces all document-start `WKUserScript` entries on `content_controller` with a freshly
+/// generated bridge script bound to `service_origin`.
+///
+/// # Safety
+/// Must be called on the macOS AppKit main thread with a valid `WKUserContentController`.
+unsafe fn install_bridge_user_script(content_controller: &AnyObject, service_origin: Option<&str>) {
+    let bridge_js = build_bridge_user_script(service_origin, audit_storage_enabled());
+    // SAFETY: Caller guarantees main thread and valid `WKUserContentController`.
+    unsafe {
+        let _: () = msg_send![content_controller, removeAllUserScripts];
+        if let Some(script_cls) = AnyClass::get(c"WKUserScript") {
+            let alloc: Allocated<AnyObject> = msg_send![script_cls, alloc];
+            // WKUserScriptInjectionTimeAtDocumentStart = 0, forMainFrameOnly = YES.
+            let script: Retained<AnyObject> = msg_send![
+                alloc,
+                initWithSource: &*NSString::from_str(&bridge_js),
+                injectionTime: 0isize,
+                forMainFrameOnly: Bool::YES
+            ];
+            let _: () = msg_send![content_controller, addUserScript: &*script];
+        }
+    }
+}
+
+fn reload_webview(web: &AnyObject) {
+    // SAFETY: Main-thread WKWebView.reload to re-fetch bundled document with updated CSP.
+    unsafe {
+        let _: Option<Retained<AnyObject>> = msg_send![web, reload];
     }
 }
 
@@ -95,6 +129,7 @@ struct WebViewProps {
 
 impl WebViewProps {
     fn origin_mode(&self) -> Option<WebOriginMode> {
+        #[cfg(any(debug_assertions, feature = "automation"))]
         if let Some(dev) = self.dev_origin.as_deref().filter(|s| !s.trim().is_empty()) {
             return Some(WebOriginMode::DevOrigin(dev.trim().to_owned()));
         }
@@ -171,7 +206,10 @@ fn load_url(web: &AnyObject, url: &str) {
 }
 
 fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<bool>>) {
-    let mtm = current_main_thread_marker();
+    let Some(mtm) = MainThreadMarker::new() else {
+        tracing::error!("sigo.webview build_live_webview called off the main thread");
+        return;
+    };
     if !ensure_webkit_loaded() {
         return;
     }
@@ -211,9 +249,6 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
 
     let delegate = SigoWebDelegate::new(mtm, cx, origin_mode);
     let account_id = props.account_id.clone().unwrap_or_default();
-    let audit_storage = cfg!(feature = "automation")
-        || std::env::var("SIGO_WEB_AUDIT_STORAGE").is_ok_and(|v| v == "1");
-    let bridge_js = build_bridge_user_script(props.service_origin.as_deref(), audit_storage);
 
     // SAFETY: All WebKit configuration and WKWebView initialization happens on the AppKit main thread.
     let (config, web, content_controller, store_uuid) = unsafe {
@@ -245,17 +280,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
             name: &*NSString::from_str(BRIDGE_HANDLER_NAME)
         ];
 
-        if let Some(script_cls) = AnyClass::get(c"WKUserScript") {
-            let alloc: Allocated<AnyObject> = msg_send![script_cls, alloc];
-            // WKUserScriptInjectionTimeAtDocumentStart = 0, forMainFrameOnly = YES.
-            let script: Retained<AnyObject> = msg_send![
-                alloc,
-                initWithSource: &*NSString::from_str(&bridge_js),
-                injectionTime: 0isize,
-                forMainFrameOnly: Bool::YES
-            ];
-            let _: () = msg_send![&content, addUserScript: &*script];
-        }
+        install_bridge_user_script(&content, props.service_origin.as_deref());
 
         let alloc: Allocated<AnyObject> = msg_send![web_cls, alloc];
         let web: Retained<AnyObject> = msg_send![
@@ -268,7 +293,17 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
 
         let responds_inspect: Bool = msg_send![&web, respondsToSelector: sel!(setInspectable:)];
         if responds_inspect.as_bool() {
-            let _: () = msg_send![&web, setInspectable: Bool::new(props.inspectable)];
+            let inspectable = {
+                #[cfg(any(debug_assertions, feature = "automation"))]
+                {
+                    props.inspectable
+                }
+                #[cfg(not(any(debug_assertions, feature = "automation")))]
+                {
+                    false
+                }
+            };
+            let _: () = msg_send![&web, setInspectable: Bool::new(inspectable)];
         }
 
         let web_view_ref: &NSView = &*(Retained::as_ptr(&web).cast::<NSView>());
@@ -337,11 +372,29 @@ impl SigoWebViewComponent {
         container.setWantsLayer(true);
         container.setHidden(true);
 
-        let default_inspectable =
-            cfg!(debug_assertions) || std::env::var("SIGO_WEB_INSPECTABLE").is_ok_and(|v| v == "1");
-        let env_dev_origin = std::env::var("SIGO_WEB_DEV_ORIGIN")
-            .ok()
-            .filter(|s| !s.trim().is_empty());
+        let default_inspectable = {
+            #[cfg(any(debug_assertions, feature = "automation"))]
+            {
+                cfg!(debug_assertions)
+                    || std::env::var("SIGO_WEB_INSPECTABLE").is_ok_and(|v| v == "1")
+            }
+            #[cfg(not(any(debug_assertions, feature = "automation")))]
+            {
+                false
+            }
+        };
+        let env_dev_origin = {
+            #[cfg(any(debug_assertions, feature = "automation"))]
+            {
+                std::env::var("SIGO_WEB_DEV_ORIGIN")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            }
+            #[cfg(not(any(debug_assertions, feature = "automation")))]
+            {
+                None
+            }
+        };
         let env_service_origin = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -448,29 +501,43 @@ impl NativeComponent for SigoWebViewComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut should_schedule = false;
-        let mut live_service_origin_update: Option<(Retained<AnyObject>, Option<String>)> = None;
+        let mut live_service_origin_update: Option<(
+            Retained<AnyObject>,
+            Retained<AnyObject>,
+            Option<String>,
+        )> = None;
         {
             let mut st = self.state.borrow_mut();
             match name {
                 "devOrigin" => {
-                    let next = value
-                        .and_then(JsonValue::as_str)
-                        .filter(|s| !s.trim().is_empty())
-                        .map(|s| s.trim().to_owned());
-                    if next.is_some() {
-                        st.props.dev_origin = next;
-                        should_schedule = true;
+                    #[cfg(any(debug_assertions, feature = "automation"))]
+                    {
+                        let next = value
+                            .and_then(JsonValue::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .map(|s| s.trim().to_owned());
+                        if next.is_some() {
+                            st.props.dev_origin = next;
+                            should_schedule = true;
+                        }
                     }
+                    #[cfg(not(any(debug_assertions, feature = "automation")))]
+                    let _ = value;
                 }
                 "bundleRoot" => {
-                    let next = value
-                        .and_then(JsonValue::as_str)
-                        .filter(|s| !s.trim().is_empty())
-                        .map(PathBuf::from);
-                    if next.is_some() {
-                        st.props.bundle_root = next;
-                        should_schedule = true;
+                    #[cfg(any(debug_assertions, feature = "automation"))]
+                    {
+                        let next = value
+                            .and_then(JsonValue::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .map(PathBuf::from);
+                        if next.is_some() {
+                            st.props.bundle_root = next;
+                            should_schedule = true;
+                        }
                     }
+                    #[cfg(not(any(debug_assertions, feature = "automation")))]
+                    let _ = value;
                 }
                 "serviceOrigin" => {
                     let next = value
@@ -484,7 +551,7 @@ impl NativeComponent for SigoWebViewComponent {
                         {
                             handler.set_csp(build_csp(next.as_deref()));
                             live_service_origin_update =
-                                Some((live.content_controller.clone(), next));
+                                Some((live.web.clone(), live.content_controller.clone(), next));
                         }
                     }
                 }
@@ -507,6 +574,7 @@ impl NativeComponent for SigoWebViewComponent {
                     st.container.setHidden(!visible);
                 }
                 "inspectable" => {
+                    #[cfg(any(debug_assertions, feature = "automation"))]
                     if let Some(b) = value.and_then(JsonValue::as_bool) {
                         st.props.inspectable = b;
                         if let Some(live) = &st.live {
@@ -522,18 +590,23 @@ impl NativeComponent for SigoWebViewComponent {
                             }
                         }
                     }
+                    #[cfg(not(any(debug_assertions, feature = "automation")))]
+                    let _ = value;
                 }
                 _ => {}
             }
         }
-        if let Some((content_controller, next_origin)) = live_service_origin_update {
-            // SAFETY: Main-thread WKUserContentController rule-list replacement on Service origin change.
+        if let Some((web, content_controller, next_origin)) = live_service_origin_update {
+            // SAFETY: Main-thread WKUserContentController script + rule-list replacement and reload.
             unsafe {
+                install_bridge_user_script(&content_controller, next_origin.as_deref());
                 compile_and_attach_content_rules(
                     content_controller,
                     next_origin.as_deref(),
                     Rc::clone(&self.alive),
-                    || {},
+                    move || {
+                        reload_webview(&web);
+                    },
                 );
             }
         }
@@ -558,7 +631,7 @@ pub fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {
-            let mtm = current_main_thread_marker();
+            let mtm = crate::appkit::require_main_thread();
             Box::new(SigoWebViewComponent::new(mtm, cx))
         }),
     );
@@ -639,13 +712,19 @@ pub(crate) fn update_service_origin(service_origin: String) {
                 ];
             }
             if is_bundled {
-                // SAFETY: Main-thread WKUserContentController rule-list recompilation & swap.
+                let web_for_reload = web;
+                // Update document-start bridge script, recompile WKContentRuleList, then reload
+                // the bundled document so its CSP `connect-src` immediately allows the new origin.
+                // SAFETY: Main-thread WKUserContentController update + rule-list recompilation.
                 unsafe {
+                    install_bridge_user_script(&content_controller, next_origin.as_deref());
                     compile_and_attach_content_rules(
                         content_controller,
                         next_origin.as_deref(),
                         alive,
-                        || {},
+                        move || {
+                            reload_webview(&web_for_reload);
+                        },
                     );
                 }
             }
@@ -707,7 +786,7 @@ pub(crate) fn recreate_for_account(
     next_account_id: String,
     service_origin: String,
     wipe_account_id: Option<String>,
-    rt_handle: tokio::runtime::Handle,
+    spawner: crate::runtime::RuntimeSpawner,
     on_store_wiped: Arc<dyn Fn(String, String, bool, Option<String>) + Send + Sync>,
 ) {
     DispatchQueue::main().exec_async(move || {
@@ -722,7 +801,7 @@ pub(crate) fn recreate_for_account(
         let Some((state, alive)) = entry else {
             if let Some(wipe_acct) = wipe_account_id.filter(|s| !s.is_empty() && s != "ephemeral") {
                 let uuid = account_store_uuid(&wipe_acct);
-                remove_data_store_with_retry(rt_handle, wipe_acct, uuid, 0, on_store_wiped);
+                remove_data_store_with_retry(spawner, wipe_acct, uuid, 0, on_store_wiped);
             }
             return;
         };
@@ -775,7 +854,7 @@ pub(crate) fn recreate_for_account(
                     });
                 },
             );
-            remove_data_store_with_retry(rt_handle, acct, uuid, 0, on_done);
+            remove_data_store_with_retry(spawner, acct, uuid, 0, on_done);
         } else if alive.get() {
             build_live_webview(&state, &alive);
         }

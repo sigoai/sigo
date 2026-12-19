@@ -261,12 +261,7 @@ pub fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|_cx: ComponentContext| -> Box<dyn NativeComponent> {
-            let Some(mtm) = MainThreadMarker::new() else {
-                // `Components` invokes factory callbacks exclusively on the macOS AppKit main thread.
-                // SAFETY: NSH calls `NativeComponent` factories only on the main thread.
-                let mtm = unsafe { MainThreadMarker::new_unchecked() };
-                return Box::new(PaneComponent::new(mtm));
-            };
+            let mtm = crate::appkit::require_main_thread();
             Box::new(PaneComponent::new(mtm))
         }),
     );

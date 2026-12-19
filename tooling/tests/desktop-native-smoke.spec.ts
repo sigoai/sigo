@@ -73,21 +73,17 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       const initial = await session.client.snapshot();
       expect(initial.windowTitle).toBe("Sigo");
       expect(initial.statusLabel).toBe("Workbench ready");
-      expect(initial.counter).toBe(0);
       expect(initial.reducedMotion).toBe(true);
       expect(initial.runtimeReady).toBe(true);
       expect(initial.automationActive).toBe(true);
 
       // Typed intents mutate Rust state and advance snapshot revision.
-      const afterInc = await session.client.dispatchIntent({ type: "incrementCounter" });
-      expect(afterInc.counter).toBe(1);
-      expect(afterInc.revision).toBeGreaterThan(initial.revision);
-
       const afterLabel = await session.client.dispatchIntent({
         type: "setStatusLabel",
         label: "Observing",
       });
       expect(afterLabel.statusLabel).toBe("Observing");
+      expect(afterLabel.revision).toBeGreaterThan(initial.revision);
 
       // External URL validation rejects file:// and captures https://.
       await expect(
@@ -148,9 +144,12 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     const releaseBinary = ensureReleaseAppBinary();
     const binaryBytes = readFileSync(releaseBinary);
 
-    // Neither the protocol marker nor the socket env var exists in release binaries.
+    // Neither the protocol marker nor dev/automation override env vars exist in release binaries.
     expect(binaryBytes.includes(Buffer.from("sigo.automation.v1"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_SOCKET"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DEV_ORIGIN"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DIST_DIR"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_INSPECTABLE"))).toBe(false);
 
     // Launching the release binary with SIGO_AUTOMATION_SOCKET set must not bind the socket.
     root = mkdtempSync(join(tmpdir(), "sigo-native-release-"));

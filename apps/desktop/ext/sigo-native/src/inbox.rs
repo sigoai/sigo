@@ -224,11 +224,6 @@ impl InboxController {
         Ok(self.snapshot())
     }
 
-    /// Synchronous wrapper for `refresh_async`.
-    pub fn refresh(&self, runtime: &ShellRuntime) -> Result<InboxSnapshotVm, ShellError> {
-        runtime.handle().block_on(self.refresh_async())
-    }
-
     /// Toggles collapsed state of the top-level Inbox section (showing the collapsed `Needs you`
     /// badge per decision 0051).
     pub fn toggle_collapsed(&self) -> InboxSnapshotVm {
@@ -281,11 +276,6 @@ impl InboxController {
             });
         };
         self.open_entry_async(&core_id, &terminal_id).await
-    }
-
-    /// Synchronous wrapper for `next_needs_you_async`.
-    pub fn next_needs_you(&self, runtime: &ShellRuntime) -> Result<InboxJumpResultVm, ShellError> {
-        runtime.handle().block_on(self.next_needs_you_async())
     }
 
     /// Opens an Inbox entry by jumping to its placed pane in Spaces (or opening Terminal Peek if
@@ -393,18 +383,6 @@ impl InboxController {
             pane_id,
             is_peek,
         })
-    }
-
-    /// Synchronous wrapper for `open_entry_async`.
-    pub fn open_entry(
-        &self,
-        runtime: &ShellRuntime,
-        core_id: &str,
-        terminal_id: &str,
-    ) -> Result<InboxJumpResultVm, ShellError> {
-        runtime
-            .handle()
-            .block_on(self.open_entry_async(core_id, terminal_id))
     }
 
     /// Marks an Inbox entry (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).

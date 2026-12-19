@@ -1933,37 +1933,27 @@ async fn handle_inject_deep_link(
     let Some(url) = params.get("url").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: url", None);
     };
-    let snapshot = match store.dispatch(ShellIntent::InjectDeepLink {
-        url: url.to_owned(),
-    }) {
-        Ok(snapshot) => snapshot,
+    let outcome = match crate::deep_link::dispatch_incoming_deep_link(
+        url,
+        store,
+        account,
+        layout,
+        computers,
+        web_surface,
+    )
+    .await
+    {
+        Ok(outcome) => outcome,
         Err(err) => return rpc_shell_error(id, err),
-    };
-    let handled_by_account = match account.handle_deep_link(url).await {
-        Ok(handled) => handled,
-        Err(err) => return rpc_shell_error(id, err),
-    };
-    let workbench_outcome = if handled_by_account {
-        crate::deep_link::WorkbenchDeepLinkOutcome {
-            handled: false,
-            target: None,
-        }
-    } else {
-        match crate::deep_link::handle_workbench_deep_link(url, layout, computers, web_surface)
-            .await
-        {
-            Ok(outcome) => outcome,
-            Err(err) => return rpc_shell_error(id, err),
-        }
     };
     RpcResponse::ok(
         id,
         json!({
             "ok": true,
-            "snapshot": snapshot,
-            "accountHandled": handled_by_account,
-            "workbenchHandled": workbench_outcome.handled,
-            "workbenchTarget": workbench_outcome.target,
+            "snapshot": outcome.snapshot,
+            "accountHandled": outcome.account_handled,
+            "workbenchHandled": outcome.workbench.handled,
+            "workbenchTarget": outcome.workbench.target,
             "account": account.snapshot(),
             "layout": layout.snapshot(),
             "webSurface": web_surface.snapshot(),

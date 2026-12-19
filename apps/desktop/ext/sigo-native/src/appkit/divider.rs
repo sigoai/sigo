@@ -134,8 +134,8 @@ define_class!(
                 st.split_id.clone()
             };
 
-            if let Ok((rt_handle, layout)) = crate::layout_handles() {
-                layout.handle_native_divider_drag_end(&rt_handle);
+            if let Ok((spawner, layout)) = crate::layout_handles() {
+                layout.handle_native_divider_drag_end(&spawner);
             }
             self.ivars()
                 .context
@@ -188,13 +188,7 @@ pub fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {
-            let mtm = match MainThreadMarker::new() {
-                Some(marker) => marker,
-                None => {
-                    // SAFETY: NSH invokes `NativeComponent` factories strictly on the AppKit main thread.
-                    unsafe { MainThreadMarker::new_unchecked() }
-                }
-            };
+            let mtm = crate::appkit::require_main_thread();
             Box::new(DividerComponent {
                 view: SigoDividerView::new(mtm, cx),
             })

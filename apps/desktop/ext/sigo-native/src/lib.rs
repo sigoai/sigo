@@ -53,8 +53,8 @@ pub use crate::computers::{
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::deep_link::{
-    WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
-    parse_workbench_deep_link,
+    IncomingDeepLinkOutcome, WorkbenchDeepLink, WorkbenchDeepLinkOutcome,
+    dispatch_incoming_deep_link, handle_workbench_deep_link, parse_workbench_deep_link,
 };
 pub use crate::handoff::{HandoffController, HandoffStateVm};
 pub use crate::inbox::{
@@ -70,7 +70,7 @@ pub use crate::layout::{
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::power::PowerMonitor;
-pub use crate::runtime::ShellRuntime;
+pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
     GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
 };
@@ -121,6 +121,7 @@ static WEB_SURFACE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
+        runtime::install_panic_hook();
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
@@ -203,7 +204,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         web_surface.start_watchers(&runtime);
 
         #[cfg(target_os = "macos")]
-        appkit::window_placement::schedule_initial_placement(!computer.snapshot().started_hidden);
+        appkit::window_placement::schedule_initial_placement(
+            &runtime,
+            !computer.snapshot().started_hidden,
+        );
 
         #[cfg(feature = "automation")]
         {
@@ -316,16 +320,15 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn layout_handles() -> Result<(tokio::runtime::Handle, LayoutController), ShellError> {
+pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
     let active = root()?;
-    Ok((active.runtime.handle(), active.layout.clone()))
+    Ok((active.runtime.spawner(), active.layout.clone()))
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn web_surface_handles()
--> Result<(tokio::runtime::Handle, WebSurfaceController), ShellError> {
+pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceController), ShellError> {
     let active = root()?;
-    Ok((active.runtime.handle(), active.web_surface.clone()))
+    Ok((active.runtime.spawner(), active.web_surface.clone()))
 }
 
 /// Ensures the NSH engine-thread bridge forwards Web surface snapshots into NSH signals.
@@ -491,6 +494,42 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
         }
     }));
     drop(spawn(async move {
+        loop {
+            let url = nsh_core::prelude::next_url_scheme_open().await;
+            let Ok(active_root) = root() else {
+                continue;
+            };
+            let store = active_root.store.clone();
+            let account = active_root.account.clone();
+            let layout = active_root.layout.clone();
+            let computers = active_root.computers.clone();
+            let web_surface = active_root.web_surface.clone();
+            active_root.runtime.spawn_tracked(async move {
+                match crate::deep_link::dispatch_incoming_deep_link(
+                    &url,
+                    &store,
+                    &account,
+                    &layout,
+                    &computers,
+                    &web_surface,
+                )
+                .await
+                {
+                    Ok(outcome) => {
+                        tracing::info!(
+                            account_handled = outcome.account_handled,
+                            workbench_handled = outcome.workbench.handled,
+                            "dispatched OS deep link"
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "failed to dispatch OS deep link");
+                    }
+                }
+            });
+        }
+    }));
+    drop(spawn(async move {
         if *quit_rx.borrow_and_update() {
             if let Ok(active_root) = root() {
                 active_root.runtime.request_shutdown();
@@ -502,9 +541,17 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
                     active_root.chat.shutdown();
-                    active_root.layout.shutdown(&active_root.runtime);
-                    active_root.computers.shutdown(&active_root.runtime);
-                    active_root.workbench.shutdown(&active_root.runtime);
+                    let layout = active_root.layout.clone();
+                    let computers = active_root.computers.clone();
+                    let workbench = active_root.workbench.clone();
+                    let _ = active_root
+                        .runtime
+                        .run_tracked(async move {
+                            layout.shutdown_async().await;
+                            computers.shutdown_async().await;
+                            workbench.shutdown_async().await;
+                        })
+                        .await;
                     #[cfg(target_os = "macos")]
                     appkit::shutdown();
                     active_root.runtime.request_shutdown();
@@ -519,6 +566,7 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
 /// What `apps/desktop/src` imports from `sigo-native`.
 #[native_module("sigo-native")]
 fn native(registry: &mut Registry) {
+    runtime::install_panic_hook();
     // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
     // the native module loads so Playwright can connect immediately on app launch.
     let _ = root();
@@ -557,12 +605,16 @@ impl SigoShell {
     }
 
     /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
-    pub fn dispatch(intent_json: String, _cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
+    pub async fn dispatch(intent_json: String) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
         ensure_signal_bridge(&active.store, &active.account);
         let intent: ShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
-        let updated = active.workbench.dispatch_intent(&active.runtime, intent)?;
+        let workbench = active.workbench.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { workbench.dispatch_intent_async(intent).await })
+            .await??;
         global::<ShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -606,16 +658,17 @@ impl SigoLayout {
     }
 
     /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
-    pub fn dispatch(
-        intent_json: String,
-        _cx: &mut ModuleCx,
-    ) -> Result<LayoutShellSnapshot, ShellError> {
+    pub async fn dispatch(intent_json: String) -> Result<LayoutShellSnapshot, ShellError> {
         let active = root()?;
         ensure_signal_bridge(&active.store, &active.account);
         ensure_layout_signal_bridge(&active.layout);
         let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
-        let updated = active.layout.dispatch_intent(&active.runtime, intent)?;
+        let layout = active.layout.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { layout.dispatch_intent_async(intent).await })
+            .await??;
         global::<LayoutShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -704,30 +757,27 @@ impl SigoAccount {
     }
 
     /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
-    pub fn switch_service_origin(
-        address: String,
-        _cx: &mut ModuleCx,
-    ) -> Result<AccountSnapshot, ShellError> {
+    pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         let updated = active
             .runtime
-            .handle()
-            .block_on(async move { account.switch_service_origin(&address).await })?;
+            .run_tracked(async move { account.switch_service_origin(&address).await })
+            .await??;
         global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
 
     /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
-    pub fn restore_official_server(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+    pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         ensure_signal_bridge(&active.store, &active.account);
         let account = active.account.clone();
         let updated = active
             .runtime
-            .handle()
-            .block_on(async move { account.use_official_service().await })?;
+            .run_tracked(async move { account.use_official_service().await })
+            .await??;
         global::<AccountSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -1163,21 +1213,21 @@ impl SigoShortcuts {
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
-    pub fn toggle_scratch(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+    pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         ensure_shortcuts_signal_bridge(&active.shortcuts);
         ensure_scratch_signal_bridge(&active.scratch);
         let scratch = active.scratch.clone();
         let toggled = active
             .runtime
-            .handle()
-            .block_on(async move { scratch.toggle().await });
+            .run_tracked(async move { scratch.toggle().await })
+            .await;
         let updated = match toggled {
-            Ok(snap) => {
+            Ok(Ok(snap)) => {
                 global::<ScratchSnapshot>().set(snap);
                 active.shortcuts.snapshot()
             }
-            Err(_) => active.shortcuts.toggle_scratch(),
+            Ok(Err(_)) | Err(_) => active.shortcuts.toggle_scratch(),
         };
         global::<ShortcutsSnapshot>().set(updated.clone());
         Ok(updated)
@@ -1400,25 +1450,30 @@ impl SigoInbox {
     }
 
     /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
-    pub fn next_needs_you(_cx: &mut ModuleCx) -> Result<InboxJumpResultVm, ShellError> {
+    pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         ensure_inbox_signal_bridge(&active.inbox);
         ensure_layout_signal_bridge(&active.layout);
-        active.inbox.next_needs_you(&active.runtime)
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.next_needs_you_async().await })
+            .await?
     }
 
     /// Jumps to and focuses an Inbox entry's pane (or opens Terminal Peek if unplaced) and marks read.
-    pub fn open_entry(
+    pub async fn open_entry(
         core_id: String,
         terminal_id: String,
-        _cx: &mut ModuleCx,
     ) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         ensure_inbox_signal_bridge(&active.inbox);
         ensure_layout_signal_bridge(&active.layout);
+        let inbox = active.inbox.clone();
         active
-            .inbox
-            .open_entry(&active.runtime, &core_id, &terminal_id)
+            .runtime
+            .run_tracked(async move { inbox.open_entry_async(&core_id, &terminal_id).await })
+            .await?
     }
 
     /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
@@ -1590,10 +1645,9 @@ impl SigoWebSurface {
     }
 
     /// Updates theme and/or density across native shell and Web surface (`DP-118`).
-    pub fn set_appearance(
+    pub async fn set_appearance(
         theme: String,
         density: String,
-        _cx: &mut ModuleCx,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         ensure_web_surface_signal_bridge(&active.web_surface);
@@ -1604,8 +1658,8 @@ impl SigoWebSurface {
             .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
         let updated = active
             .runtime
-            .handle()
-            .block_on(async move { ws.set_appearance(parsed_theme, parsed_density, None).await });
+            .run_tracked(async move { ws.set_appearance(parsed_theme, parsed_density, None).await })
+            .await?;
         global::<WebSurfaceSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -1626,14 +1680,14 @@ impl SigoScratch {
     }
 
     /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
-    pub fn toggle(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+    pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         ensure_scratch_signal_bridge(&active.scratch);
         let scratch = active.scratch.clone();
         let updated = active
             .runtime
-            .handle()
-            .block_on(async move { scratch.toggle().await })?;
+            .run_tracked(async move { scratch.toggle().await })
+            .await??;
         global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
     }

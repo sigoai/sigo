@@ -153,8 +153,10 @@ pub(crate) unsafe fn compile_and_attach_content_rules<F>(
     let rule_list_json = build_content_rule_list(service_origin);
     let rule_id = rule_list_identifier(&rule_list_json);
     let Some(store_cls) = AnyClass::get(c"WKContentRuleListStore") else {
-        tracing::warn!("sigo.webview: WKContentRuleListStore class unavailable");
-        on_ready();
+        tracing::error!(
+            rule_id = %rule_id,
+            "sigo.webview: WKContentRuleListStore class unavailable; failing closed without navigation"
+        );
         return;
     };
 
@@ -173,19 +175,26 @@ pub(crate) unsafe fn compile_and_attach_content_rules<F>(
             tracing::error!(
                 rule_id = %id_for_log,
                 error = %desc,
-                "sigo.webview WKContentRuleList compilation failed"
+                "sigo.webview WKContentRuleList compilation failed; failing closed"
             );
-        } else if !rule_list.is_null() {
-            // SAFETY: Main-thread WKUserContentController rule-list replacement with compiled rule list.
-            unsafe {
-                let _: () = msg_send![&content_cb, removeAllContentRuleLists];
-                let _: () = msg_send![&content_cb, addContentRuleList: rule_list];
-            }
-            tracing::info!(
-                rule_id = %id_for_log,
-                "sigo.webview WKContentRuleList compiled and attached"
-            );
+            return;
         }
+        if rule_list.is_null() {
+            tracing::error!(
+                rule_id = %id_for_log,
+                "sigo.webview WKContentRuleList compilation returned null rule list; failing closed"
+            );
+            return;
+        }
+        // SAFETY: Main-thread WKUserContentController rule-list replacement with compiled rule list.
+        unsafe {
+            let _: () = msg_send![&content_cb, removeAllContentRuleLists];
+            let _: () = msg_send![&content_cb, addContentRuleList: rule_list];
+        }
+        tracing::info!(
+            rule_id = %id_for_log,
+            "sigo.webview WKContentRuleList compiled and attached"
+        );
         if let Some(callback) = on_ready_cell.borrow_mut().take() {
             callback();
         }
