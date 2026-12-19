@@ -29,6 +29,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod power;
+pub mod projection;
 pub mod runtime;
 pub mod scratch;
 pub mod self_host;
@@ -74,6 +75,15 @@ pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
 pub use crate::power::PowerMonitor;
+pub use crate::projection::{
+    ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
+    InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
+    InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, OperationApprovalSliceVm,
+    PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
+    PaletteTerminalItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController,
+    SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm, TabBarSliceVm, TabItemSliceVm,
+    WindowChromeSliceVm,
+};
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
     GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
@@ -109,6 +119,7 @@ struct CompositionRoot {
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
+    projection: ShellProjectionController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -206,6 +217,14 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts.clone(),
         );
         web_surface.start_watchers(&runtime);
+        let projection = ShellProjectionController::new(
+            store.clone(),
+            account.clone(),
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+        );
+        projection.start(&runtime);
 
         #[cfg(target_os = "macos")]
         appkit::window_placement::schedule_initial_placement(
@@ -308,6 +327,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             inbox,
             handoff,
             web_surface,
+            projection,
         })
     });
     match entry {
@@ -1781,6 +1801,126 @@ impl SigoScratch {
         let updated = active.scratch.set_search_open(open)?;
         global::<ScratchSnapshot>().set(updated.clone());
         Ok(updated)
+    }
+}
+
+/// Fine-grained, equality-checked workbench projection slices exposed to TSX via
+/// `import { SigoProjection } from "sigo-native"` (ADR-0087, SIGO-1116).
+///
+/// Every accessor uses `signal<T: PartialEq>` with `set` (never `global::<T>()` or `update`) so
+/// unchanged slices emit zero QuickJS notifications.
+#[module]
+pub struct SigoProjection;
+
+#[module]
+impl SigoProjection {
+    /// Returns a read-only equality-checked accessor for the window chrome slice.
+    pub fn window_chrome(_cx: &mut ModuleCx) -> Signal<WindowChromeSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.window_chrome())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_window_chrome();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: WindowChromeSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the sidebar Spaces slice.
+    pub fn sidebar_spaces(_cx: &mut ModuleCx) -> Signal<SidebarSpacesSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_spaces())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_spaces();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarSpacesSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
+    pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_inbox())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_inbox();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the active Space TabBar slice.
+    pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
+        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_tab_bar();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
+    pub fn pane_chrome(pane_id: String, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.pane_chrome(&pane_id))
+            .unwrap_or_else(|_| PaneChromeSliceVm {
+                pane_id: pane_id.clone(),
+                ..PaneChromeSliceVm::default()
+            });
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_pane_chrome(&pane_id);
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: PaneChromeSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the Command palette index slice.
+    pub fn palette_index(_cx: &mut ModuleCx) -> Signal<PaletteIndexSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.palette_index())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_palette_index();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: PaletteIndexSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
     }
 }
 

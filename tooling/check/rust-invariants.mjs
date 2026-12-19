@@ -1188,6 +1188,7 @@ const CRATE_LAYERS = {
   "sigo-terminal-client": 3,
   "sigo-layout-client": 3,
   "sigo-conversation-client": 3,
+  "sigo-shell-client": 3,
 
   // Layer 4 -- Thin Process Assembly Shells, Binary Entrypoint, and Desktop nshm Composition Root
   "sigo-daemon": 4,
@@ -1219,6 +1220,7 @@ const DESKTOP_BRANCH_CRATES = [
   "sigo-terminal-client",
   "sigo-layout-client",
   "sigo-conversation-client",
+  "sigo-shell-client",
   "sigo-native",
 ];
 
@@ -1281,6 +1283,10 @@ const ALLOWED_SAME_LAYER_EDGES = new Set([
   "sigo-terminal-client -> sigo-environment-client",
   "sigo-layout-client -> sigo-environment-client",
   "sigo-conversation-client -> sigo-environment-client",
+  "sigo-shell-client -> sigo-account-client",
+  "sigo-shell-client -> sigo-environment-client",
+  "sigo-shell-client -> sigo-layout-client",
+  "sigo-shell-client -> sigo-conversation-client",
   // Layer 4 binary entrypoint dispatching to shells
   "sigo -> sigo-cli",
   "sigo -> sigo-daemon",

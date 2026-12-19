@@ -3435,6 +3435,7 @@ dependencies = [
  "sigo-relay-initiator",
  "sigo-release",
  "sigo-service-client",
+ "sigo-shell-client",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
@@ -3664,6 +3665,23 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
+]
+
+[[package]]
+name = "sigo-shell-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-account-client",
+ "sigo-conversation-client",
+ "sigo-environment-client",
+ "sigo-layout-client",
+ "sigo-layout-machine",
+ "sigo-service-client",
+ "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

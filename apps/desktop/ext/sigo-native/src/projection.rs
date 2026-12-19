@@ -1,0 +1,1097 @@
+//! Thin NSH signal binding layer for `sigo-shell-client` (ADR-0087, SIGO-1116).
+//!
+//! Contains ZERO domain logic (no Space/Tab naming, no worktree grouping, no Inbox sorting).
+//! Adapts `sigo-shell-client`'s `PartialEq` slices into `JsObject` view models published via
+//! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use sigo_environment_client::{
+    EnvironmentClientError, EnvironmentStreamEvent, EnvironmentStreamPort, InboxStreamEvent,
+    InboxStreamPort,
+};
+use sigo_shell_client::{
+    BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput,
+    ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, WorkbenchProjection,
+};
+
+use crate::account::AccountController;
+use crate::computers::ComputersManager;
+use crate::layout::LayoutController;
+use crate::runtime::ShellRuntime;
+use crate::state::ShellStore;
+use crate::workbench::WorkbenchManager;
+
+const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
+
+// ---- Thin JsObject mirrors of `sigo-shell-client` PartialEq slices (zero revision fields) ----
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowChromeSliceVm {
+    pub window_title: String,
+    pub active_environment_id: String,
+    pub active_computer_name: String,
+    pub active_space_id: String,
+    pub active_space_name: String,
+    pub active_tab_id: String,
+    pub active_pane_id: String,
+    pub connection_state: String,
+    pub directory_freshness: String,
+    pub viewer_presence: String,
+    pub reduced_motion: bool,
+    pub signed_in: bool,
+    pub computer_filter: String,
+}
+
+impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
+    fn from(s: sigo_shell_client::WindowChromeSlice) -> Self {
+        Self {
+            window_title: s.window_title,
+            active_environment_id: s.active_environment_id,
+            active_computer_name: s.active_computer_name,
+            active_space_id: s.active_space_id,
+            active_space_name: s.active_space_name,
+            active_tab_id: s.active_tab_id,
+            active_pane_id: s.active_pane_id,
+            connection_state: s.connection_state,
+            directory_freshness: s.directory_freshness,
+            viewer_presence: s.viewer_presence,
+            reduced_motion: s.reduced_motion,
+            signed_in: s.signed_in,
+            computer_filter: s.computer_filter,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarSpaceSliceVm {
+    pub environment_id: String,
+    pub space_id: String,
+    pub display_name: String,
+    pub nested: bool,
+    pub parent_space_id: Option<String>,
+    pub branch: Option<String>,
+    pub is_default_branch: bool,
+    pub behind: Option<u64>,
+    pub linked: bool,
+    pub highest_agent_state: Option<String>,
+    pub tab_count: u32,
+    pub active: bool,
+    pub folder: String,
+    pub checkout_path: Option<String>,
+}
+
+impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
+    fn from(s: sigo_shell_client::SidebarSpaceSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            space_id: s.space_id,
+            display_name: s.display_name,
+            nested: s.nested,
+            parent_space_id: s.parent_space_id,
+            branch: s.branch,
+            is_default_branch: s.is_default_branch,
+            behind: s.behind,
+            linked: s.linked,
+            highest_agent_state: s.highest_agent_state,
+            tab_count: s.tab_count,
+            active: s.active,
+            folder: s.folder,
+            checkout_path: s.checkout_path,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMachineGroupSliceVm {
+    pub environment_id: String,
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub why: Option<String>,
+    pub host: Option<String>,
+    pub online: bool,
+    pub freshness: String,
+    pub terminal_count: u32,
+}
+
+impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSliceVm {
+    fn from(s: sigo_shell_client::RemoteMachineGroupSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            id: s.id,
+            name: s.name,
+            state: s.state,
+            why: s.why,
+            host: s.host,
+            online: s.online,
+            freshness: s.freshness,
+            terminal_count: s.terminal_count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerGroupSliceVm {
+    pub environment_id: String,
+    pub name: String,
+    pub is_self: bool,
+    pub status: String,
+    pub online: bool,
+    pub service_online: bool,
+    pub last_seen_at_ms: Option<i64>,
+    pub latency_ms: Option<u64>,
+    pub status_message: String,
+    pub can_create: bool,
+    pub can_remove: bool,
+    pub freshness: String,
+    pub spaces: Vec<SidebarSpaceSliceVm>,
+    pub remote_machines: Vec<RemoteMachineGroupSliceVm>,
+}
+
+impl From<sigo_shell_client::ComputerGroupSlice> for ComputerGroupSliceVm {
+    fn from(s: sigo_shell_client::ComputerGroupSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            name: s.name,
+            is_self: s.is_self,
+            status: s.status,
+            online: s.online,
+            service_online: s.service_online,
+            last_seen_at_ms: s.last_seen_at_ms,
+            latency_ms: s.latency_ms,
+            status_message: s.status_message,
+            can_create: s.can_create,
+            can_remove: s.can_remove,
+            freshness: s.freshness,
+            spaces: s.spaces.into_iter().map(Into::into).collect(),
+            remote_machines: s.remote_machines.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarSpacesSliceVm {
+    pub filter: String,
+    pub signed_in: bool,
+    pub active_environment_id: String,
+    pub active_space_id: String,
+    pub computers: Vec<ComputerGroupSliceVm>,
+}
+
+impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
+    fn from(s: sigo_shell_client::SidebarSpacesSlice) -> Self {
+        Self {
+            filter: s.filter,
+            signed_in: s.signed_in,
+            active_environment_id: s.active_environment_id,
+            active_space_id: s.active_space_id,
+            computers: s.computers.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxAgentRequestSliceVm {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub created_at: u64,
+    pub turn: u64,
+    pub blocked_at: u64,
+}
+
+impl From<sigo_shell_client::InboxAgentRequestSlice> for InboxAgentRequestSliceVm {
+    fn from(s: sigo_shell_client::InboxAgentRequestSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            core_id: s.core_id,
+            terminal_id: s.terminal_id,
+            created_at: s.created_at,
+            turn: s.turn,
+            blocked_at: s.blocked_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxPermissionOptionSliceVm {
+    pub key: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxPermissionPromptSliceVm {
+    pub question: String,
+    pub command: Option<String>,
+    pub options: Vec<InboxPermissionOptionSliceVm>,
+    pub escape: Option<String>,
+}
+
+impl From<sigo_shell_client::InboxPermissionPromptSlice> for InboxPermissionPromptSliceVm {
+    fn from(s: sigo_shell_client::InboxPermissionPromptSlice) -> Self {
+        Self {
+            question: s.question,
+            command: s.command,
+            options: s
+                .options
+                .into_iter()
+                .map(|o| InboxPermissionOptionSliceVm {
+                    key: o.key,
+                    text: o.text,
+                })
+                .collect(),
+            escape: s.escape,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainerOperationApprovalSliceVm {
+    pub id: String,
+    pub version: u32,
+    pub thumbnail: bool,
+    pub workspace_name: Option<String>,
+    pub member_count: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationApprovalSliceVm {
+    pub id: String,
+    pub origin: String,
+    pub agent: String,
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub action: String,
+    pub target: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub state: String,
+    pub decided_by: Option<String>,
+    pub explainer: Option<ExplainerOperationApprovalSliceVm>,
+}
+
+impl From<sigo_shell_client::OperationApprovalSlice> for OperationApprovalSliceVm {
+    fn from(s: sigo_shell_client::OperationApprovalSlice) -> Self {
+        Self {
+            id: s.id,
+            origin: s.origin,
+            agent: s.agent,
+            environment_id: s.environment_id,
+            computer_name: s.computer_name,
+            computer_offline: s.computer_offline,
+            core_id: s.core_id,
+            terminal_id: s.terminal_id,
+            action: s.action,
+            target: s.target,
+            created_at: s.created_at,
+            expires_at: s.expires_at,
+            state: s.state,
+            decided_by: s.decided_by,
+            explainer: s.explainer.map(|e| ExplainerOperationApprovalSliceVm {
+                id: e.id,
+                version: e.version,
+                thumbnail: e.thumbnail,
+                workspace_name: e.workspace_name,
+                member_count: e.member_count,
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxGroupSliceVm {
+    pub label: String,
+    pub count: u32,
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxEntrySliceVm {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub space_name: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub group: String,
+    pub state: String,
+    pub title: String,
+    pub agent: String,
+    pub kind: String,
+    pub message: Option<String>,
+    pub progress: Option<u32>,
+    pub cwd: String,
+    pub parent_core_id: Option<String>,
+    pub parent_terminal_id: Option<String>,
+    pub depth: u32,
+    pub unread: bool,
+    pub muted: bool,
+    pub snoozed: bool,
+    pub pinned: bool,
+    pub since: u64,
+    pub turn: u64,
+    pub request: Option<InboxAgentRequestSliceVm>,
+    pub permission: Option<InboxPermissionPromptSliceVm>,
+}
+
+impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
+    fn from(s: sigo_shell_client::InboxEntrySlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            computer_name: s.computer_name,
+            computer_offline: s.computer_offline,
+            space_name: s.space_name,
+            core_id: s.core_id,
+            terminal_id: s.terminal_id,
+            group: s.group,
+            state: s.state,
+            title: s.title,
+            agent: s.agent,
+            kind: s.kind,
+            message: s.message,
+            progress: s.progress,
+            cwd: s.cwd,
+            parent_core_id: s.parent_core_id,
+            parent_terminal_id: s.parent_terminal_id,
+            depth: s.depth,
+            unread: s.unread,
+            muted: s.muted,
+            snoozed: s.snoozed,
+            pinned: s.pinned,
+            since: s.since,
+            turn: s.turn,
+            request: s.request.map(Into::into),
+            permission: s.permission.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxFallbackSliceVm {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxHandoffSliceVm {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub left_at: u64,
+    pub expires_at: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarInboxSliceVm {
+    pub connected: bool,
+    pub inbox_collapsed: bool,
+    pub needs_you_count: u32,
+    pub has_fallback: bool,
+    pub fallback: Vec<InboxFallbackSliceVm>,
+    pub groups: Vec<InboxGroupSliceVm>,
+    pub entries: Vec<InboxEntrySliceVm>,
+    pub approvals: Vec<OperationApprovalSliceVm>,
+    pub handoff: Option<InboxHandoffSliceVm>,
+}
+
+impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
+    fn from(s: sigo_shell_client::SidebarInboxSlice) -> Self {
+        Self {
+            connected: s.connected,
+            inbox_collapsed: s.inbox_collapsed,
+            needs_you_count: s.needs_you_count,
+            has_fallback: s.has_fallback,
+            fallback: s
+                .fallback
+                .into_iter()
+                .map(|f| InboxFallbackSliceVm {
+                    environment_id: f.environment_id,
+                    computer_name: f.computer_name,
+                    computer_offline: f.computer_offline,
+                    core_id: f.core_id,
+                    terminal_id: f.terminal_id,
+                    title: f.title,
+                })
+                .collect(),
+            groups: s
+                .groups
+                .into_iter()
+                .map(|g| InboxGroupSliceVm {
+                    label: g.label,
+                    count: g.count,
+                    collapsed: g.collapsed,
+                })
+                .collect(),
+            entries: s.entries.into_iter().map(Into::into).collect(),
+            approvals: s.approvals.into_iter().map(Into::into).collect(),
+            handoff: s.handoff.map(|h| InboxHandoffSliceVm {
+                environment_id: h.environment_id,
+                core_id: h.core_id,
+                terminal_id: h.terminal_id,
+                title: h.title,
+                left_at: h.left_at,
+                expires_at: h.expires_at,
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabItemSliceVm {
+    pub id: String,
+    pub title: String,
+    pub explicit_name: Option<String>,
+    pub pane_count: u32,
+    pub active: bool,
+    pub zoomed: bool,
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSliceVm {
+    pub environment_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub active_tab_id: String,
+    pub viewer_presence: String,
+    pub directory_freshness: String,
+    pub tabs: Vec<TabItemSliceVm>,
+}
+
+impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
+    fn from(s: sigo_shell_client::TabBarSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            space_id: s.space_id,
+            space_name: s.space_name,
+            active_tab_id: s.active_tab_id,
+            viewer_presence: s.viewer_presence,
+            directory_freshness: s.directory_freshness,
+            tabs: s
+                .tabs
+                .into_iter()
+                .map(|t| TabItemSliceVm {
+                    id: t.id,
+                    title: t.title,
+                    explicit_name: t.explicit_name,
+                    pane_count: t.pane_count,
+                    active: t.active,
+                    zoomed: t.zoomed,
+                    available: t.available,
+                    program_key: t.program_key,
+                    program_name: t.program_name,
+                    is_agent: t.is_agent,
+                    agent_state: t.agent_state,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneChromeSliceVm {
+    pub pane_id: String,
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub cwd: Option<String>,
+    pub progress: Option<u32>,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+    pub chat_available: bool,
+    pub control_state: String,
+    pub other_holder: String,
+    pub viewer_presence: String,
+    pub viewers: Vec<String>,
+    pub attention_message: Option<String>,
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+    pub file_path: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub visible: bool,
+    pub focused: bool,
+    pub zoomed: bool,
+    pub solo: bool,
+    pub exited: bool,
+    pub exit_code: Option<i32>,
+    pub fit_locked: bool,
+}
+
+impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
+    fn from(s: sigo_shell_client::PaneChromeSlice) -> Self {
+        Self {
+            pane_id: s.pane_id,
+            environment_id: s.environment_id,
+            core_id: s.core_id,
+            terminal_id: s.terminal_id,
+            title: s.title,
+            cwd: s.cwd,
+            progress: s.progress,
+            program_key: s.program_key,
+            program_name: s.program_name,
+            is_agent: s.is_agent,
+            agent_state: s.agent_state,
+            chat_available: s.chat_available,
+            control_state: s.control_state,
+            other_holder: s.other_holder,
+            viewer_presence: s.viewer_presence,
+            viewers: s.viewers,
+            attention_message: s.attention_message,
+            is_remote_machine: s.is_remote_machine,
+            machine_name: s.machine_name,
+            file_path: s.file_path,
+            cols: s.cols,
+            rows: s.rows,
+            visible: s.visible,
+            focused: s.focused,
+            zoomed: s.zoomed,
+            solo: s.solo,
+            exited: s.exited,
+            exit_code: s.exit_code,
+            fit_locked: s.fit_locked,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteComputerItemVm {
+    pub environment_id: String,
+    pub name: String,
+    pub is_self: bool,
+    pub status: String,
+    pub online: bool,
+    pub last_seen_at_ms: Option<i64>,
+    pub latency_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteSpaceItemVm {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub space_id: String,
+    pub display_name: String,
+    pub branch: Option<String>,
+    pub nested: bool,
+    pub parent_space_id: Option<String>,
+    pub folder: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteTerminalItemVm {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub pane_id: Option<String>,
+    pub space_id: Option<String>,
+    pub space_name: Option<String>,
+    pub title: String,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteInboxItemVm {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub group: String,
+    pub state: String,
+    pub title: String,
+    pub agent: String,
+    pub space_name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteIndexSliceVm {
+    pub computers: Vec<PaletteComputerItemVm>,
+    pub spaces: Vec<PaletteSpaceItemVm>,
+    pub terminals: Vec<PaletteTerminalItemVm>,
+    pub inbox: Vec<PaletteInboxItemVm>,
+}
+
+impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
+    fn from(s: sigo_shell_client::PaletteIndexSlice) -> Self {
+        Self {
+            computers: s
+                .computers
+                .into_iter()
+                .map(|c| PaletteComputerItemVm {
+                    environment_id: c.environment_id,
+                    name: c.name,
+                    is_self: c.is_self,
+                    status: c.status,
+                    online: c.online,
+                    last_seen_at_ms: c.last_seen_at_ms,
+                    latency_ms: c.latency_ms,
+                })
+                .collect(),
+            spaces: s
+                .spaces
+                .into_iter()
+                .map(|sp| PaletteSpaceItemVm {
+                    environment_id: sp.environment_id,
+                    computer_name: sp.computer_name,
+                    space_id: sp.space_id,
+                    display_name: sp.display_name,
+                    branch: sp.branch,
+                    nested: sp.nested,
+                    parent_space_id: sp.parent_space_id,
+                    folder: sp.folder,
+                })
+                .collect(),
+            terminals: s
+                .terminals
+                .into_iter()
+                .map(|t| PaletteTerminalItemVm {
+                    environment_id: t.environment_id,
+                    computer_name: t.computer_name,
+                    core_id: t.core_id,
+                    terminal_id: t.terminal_id,
+                    pane_id: t.pane_id,
+                    space_id: t.space_id,
+                    space_name: t.space_name,
+                    title: t.title,
+                    program_key: t.program_key,
+                    program_name: t.program_name,
+                    is_agent: t.is_agent,
+                    agent_state: t.agent_state,
+                    is_remote_machine: t.is_remote_machine,
+                    machine_name: t.machine_name,
+                })
+                .collect(),
+            inbox: s
+                .inbox
+                .into_iter()
+                .map(|i| PaletteInboxItemVm {
+                    environment_id: i.environment_id,
+                    computer_name: i.computer_name,
+                    computer_offline: i.computer_offline,
+                    core_id: i.core_id,
+                    terminal_id: i.terminal_id,
+                    group: i.group,
+                    state: i.state,
+                    title: i.title,
+                    agent: i.agent,
+                    space_name: i.space_name,
+                })
+                .collect(),
+        }
+    }
+}
+
+// ---- Stream port adapters from `sigo-environment-client` to `sigo-shell-client` ----
+
+struct EnvStreamAdapter(Box<dyn EnvironmentStreamPort>);
+
+impl ShellEnvironmentStreamPort for EnvStreamAdapter {
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
+        self.0.next_event()
+    }
+
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+struct InboxStreamAdapter(Box<dyn InboxStreamPort>);
+
+impl ShellInboxStreamPort for InboxStreamAdapter {
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<InboxStreamEvent>, EnvironmentClientError>> {
+        self.0.next_event()
+    }
+
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Thin composition-root controller bridging existing `sigo-native` runtime handles into
+/// `sigo_shell_client::WorkbenchProjection` and exposing `PartialEq` slice receivers.
+#[derive(Clone)]
+pub struct ShellProjectionController {
+    projection: WorkbenchProjection,
+    store: ShellStore,
+    account: AccountController,
+    workbench: WorkbenchManager,
+    layout: LayoutController,
+    computers: ComputersManager,
+}
+
+impl ShellProjectionController {
+    #[must_use]
+    pub fn new(
+        store: ShellStore,
+        account: AccountController,
+        workbench: WorkbenchManager,
+        layout: LayoutController,
+        computers: ComputersManager,
+    ) -> Self {
+        Self {
+            projection: WorkbenchProjection::new(),
+            store,
+            account,
+            workbench,
+            layout,
+            computers,
+        }
+    }
+
+    /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
+    pub fn start(&self, runtime: &ShellRuntime) {
+        self.spawn_shell_and_account_watcher(runtime);
+        self.spawn_computers_watcher(runtime);
+        self.spawn_layout_scene_watcher(runtime);
+        self.spawn_local_streams_watcher(runtime);
+        self.spawn_coalesce_ticker(runtime);
+    }
+
+    #[must_use]
+    pub fn window_chrome(&self) -> WindowChromeSliceVm {
+        self.projection.window_chrome().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_window_chrome(&self) -> SliceReceiver<sigo_shell_client::WindowChromeSlice> {
+        self.projection.subscribe_window_chrome()
+    }
+
+    #[must_use]
+    pub fn sidebar_spaces(&self) -> SidebarSpacesSliceVm {
+        self.projection.sidebar_spaces().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_sidebar_spaces(&self) -> SliceReceiver<sigo_shell_client::SidebarSpacesSlice> {
+        self.projection.subscribe_sidebar_spaces()
+    }
+
+    #[must_use]
+    pub fn sidebar_inbox(&self) -> SidebarInboxSliceVm {
+        self.projection.sidebar_inbox().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_sidebar_inbox(&self) -> SliceReceiver<sigo_shell_client::SidebarInboxSlice> {
+        self.projection.subscribe_sidebar_inbox()
+    }
+
+    #[must_use]
+    pub fn tab_bar(&self) -> TabBarSliceVm {
+        self.projection.tab_bar().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_tab_bar(&self) -> SliceReceiver<sigo_shell_client::TabBarSlice> {
+        self.projection.subscribe_tab_bar()
+    }
+
+    #[must_use]
+    pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSliceVm {
+        self.projection.pane_chrome(pane_id).into()
+    }
+
+    #[must_use]
+    pub fn subscribe_pane_chrome(
+        &self,
+        pane_id: &str,
+    ) -> SliceReceiver<sigo_shell_client::PaneChromeSlice> {
+        self.projection.subscribe_pane_chrome(pane_id)
+    }
+
+    #[must_use]
+    pub fn palette_index(&self) -> PaletteIndexSliceVm {
+        self.projection.palette_index().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_palette_index(&self) -> SliceReceiver<sigo_shell_client::PaletteIndexSlice> {
+        self.projection.subscribe_palette_index()
+    }
+
+    fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {
+        let projection = self.projection.clone();
+        let mut shell_rx = self.store.subscribe_snapshots();
+        let mut account_rx = self.account.subscribe();
+        let shutdown = runtime.shutdown_token();
+
+        runtime.spawn_tracked(async move {
+            loop {
+                let shell = shell_rx.borrow_and_update().clone();
+                let acct = account_rx.borrow_and_update().clone();
+                projection.set_shell_flags(
+                    shell.connection_state,
+                    acct.phase == "signedIn",
+                    shell.reduced_motion,
+                );
+                let now_ms = now_unix_ms();
+                for pane in shell.panes {
+                    projection.push_pane_title(&pane.pane_id, pane.title, now_ms);
+                    projection.set_pane_runtime(
+                        pane.pane_id,
+                        PaneRuntimeInput {
+                            cols: pane.cols,
+                            rows: pane.rows,
+                            visible: pane.visible,
+                            focused: pane.focused,
+                            control_state: pane.control_state,
+                            other_holder: pane.other_holder,
+                            viewers: pane.viewers,
+                            viewer_presence: pane.viewer_presence_label,
+                            fit_locked: false,
+                            is_remote_machine: pane.is_remote_machine,
+                            machine_name: None,
+                            exited: false,
+                            exit_code: None,
+                        },
+                    );
+                }
+
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    res = shell_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                    res = account_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_computers_watcher(&self, runtime: &ShellRuntime) {
+        let projection = self.projection.clone();
+        let mut rx = self.computers.subscribe();
+        let shutdown = runtime.shutdown_token();
+
+        runtime.spawn_tracked(async move {
+            loop {
+                let snap = rx.borrow_and_update().clone();
+                projection.set_computer_filter(snap.filter);
+                for comp in snap.computers {
+                    let online = comp.status == "online";
+                    projection.upsert_computer(ComputerMetadataInput {
+                        environment_id: comp.environment_id,
+                        name: comp.name,
+                        is_self: comp.is_self,
+                        status: comp.status,
+                        online,
+                        service_online: comp.service_online,
+                        last_seen_at_ms: comp.last_seen_at_ms,
+                        latency_ms: comp.latency_ms,
+                        status_message: comp.status_message,
+                        can_create: comp.can_create,
+                        can_remove: comp.can_remove,
+                    });
+                }
+
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    res = rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_layout_scene_watcher(&self, runtime: &ShellRuntime) {
+        let projection = self.projection.clone();
+        let store = self.store.clone();
+        let mut rx = self.layout.subscribe_scene();
+        let shutdown = runtime.shutdown_token();
+
+        runtime.spawn_tracked(async move {
+            loop {
+                if let Some(scene) = rx.borrow_and_update().clone() {
+                    let env_id = store
+                        .snapshot()
+                        .ok()
+                        .map(|s| s.environment_id)
+                        .filter(|id| !id.is_empty())
+                        .unwrap_or_else(|| String::from("local"));
+                    projection.set_layout(&env_id, scene);
+                }
+
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    res = rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_local_streams_watcher(&self, runtime: &ShellRuntime) {
+        let projection = self.projection.clone();
+        let store = self.store.clone();
+        let workbench = self.workbench.clone();
+        let mut connected_rx = workbench.subscribe_connected_core();
+        let shutdown = runtime.shutdown_token();
+
+        runtime.spawn_tracked(async move {
+            loop {
+                let handle = connected_rx.borrow_and_update().clone();
+                if let Some(core_handle) = handle {
+                    let env_id = store
+                        .snapshot()
+                        .ok()
+                        .map(|s| s.environment_id)
+                        .filter(|id| !id.is_empty())
+                        .unwrap_or_else(|| core_handle.core_id.clone());
+                    let env = core_handle.env.clone();
+                    let dir_proj = projection.clone();
+                    let dir_env_id = env_id.clone();
+                    let dir_env = env.clone();
+                    let inbox_proj = projection.clone();
+                    let inbox_env_id = env_id.clone();
+                    let inbox_env = env.clone();
+                    let stream_cancel = shutdown.child_token();
+
+                    let dir_cancel = stream_cancel.clone();
+                    let dir_fut = async move {
+                        if let Ok(port) = dir_env.stream_environment(None).await {
+                            let mut adapter = EnvStreamAdapter(port);
+                            let _ = dir_proj
+                                .ingest_directory_stream(&dir_env_id, &mut adapter, dir_cancel)
+                                .await;
+                        }
+                    };
+
+                    let inbox_cancel = stream_cancel.clone();
+                    let inbox_fut = async move {
+                        if let Ok(port) = inbox_env.stream_inbox(None).await {
+                            let mut adapter = InboxStreamAdapter(port);
+                            let _ = inbox_proj
+                                .ingest_inbox_stream(&inbox_env_id, &mut adapter, inbox_cancel)
+                                .await;
+                        }
+                    };
+
+                    tokio::select! {
+                        () = shutdown.cancelled() => {
+                            stream_cancel.cancel();
+                            break;
+                        }
+                        res = connected_rx.changed() => {
+                            stream_cancel.cancel();
+                            if res.is_err() {
+                                break;
+                            }
+                            continue;
+                        }
+                        _ = async {
+                            tokio::join!(dir_fut, inbox_fut);
+                        } => {}
+                    }
+
+                    tokio::select! {
+                        () = shutdown.cancelled() => break,
+                        res = connected_rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                        () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
+                    }
+                } else {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break,
+                        res = connected_rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_coalesce_ticker(&self, runtime: &ShellRuntime) {
+        let projection = self.projection.clone();
+        let shutdown = runtime.shutdown_token();
+
+        runtime.spawn_tracked(async move {
+            let mut interval =
+                tokio::time::interval(Duration::from_millis(FRAME_COALESCE_INTERVAL_MS));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    _ = interval.tick() => {
+                        let _ = projection.flush_coalesced(now_unix_ms());
+                    }
+                }
+            }
+        });
+    }
+}
