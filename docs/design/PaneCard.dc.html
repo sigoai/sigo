@@ -83,10 +83,11 @@ body{margin:0}
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
+    <!-- Desktop Pane menu uses native macOS NSMenu (decision 0156) -->
+    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg); font-size: 13px">
       <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
         <sc-if value="{{mi.divider}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay-divider)"></div>
+          <div role="separator" style="height: .5px; margin: 4px 5px; background: var(--line-hair)"></div>
         </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="menuitem" style="{{mi.style}}">
@@ -456,7 +457,8 @@ class Component extends DCLogic {
       menuItem('insertFile', 'Insert file…', '⌘⇧O'),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
       menuItem('close', 'Close pane (keep running)', '⌘W'),
-      menuItem('end', 'End terminal', '', 'danger')
+      // Native NSMenu ignores destructive styling; End terminal stays separated by a divider and confirms via NSAlert (decision 0156)
+      menuItem('end', 'End terminal')
     ];
 
     const btnBase = 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
