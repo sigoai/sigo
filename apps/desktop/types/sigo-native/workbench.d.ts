@@ -1,4 +1,5 @@
 import type { Accessor } from "../nsh/index.d.ts";
+import type { AgentAvailabilityVm } from "./tab-bar.d.ts";
 
 export interface PaneSummarySnapshot {
   readonly paneId: string;
@@ -202,6 +203,7 @@ export interface LayoutShellSnapshot {
 export interface SigoLayoutModule {
   snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
+  agentAvailability(): Promise<AgentAvailabilityVm>;
 }
 
 export interface ChatViewModesSnapshot {

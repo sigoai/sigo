@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{WorktreeCatalogKindInfo, WorktreeSourceInfo};
+use sigo_environment_client::{
+    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, WorktreeCatalogKindInfo, WorktreeSourceInfo,
+};
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
@@ -210,6 +212,46 @@ pub struct StageDividerRectVm {
     pub width: f64,
     pub height: f64,
     pub container_extent: f64,
+}
+
+/// Acyclic view-model of coding-agent CLI availability on the connected core (`DP-063`, `SIGO-1107`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAvailabilityVm {
+    pub claude: String,
+    pub codex: String,
+    pub opencode: String,
+    pub antigravity: String,
+}
+
+impl Default for AgentAvailabilityVm {
+    fn default() -> Self {
+        Self {
+            claude: String::from("unspecified"),
+            codex: String::from("unspecified"),
+            opencode: String::from("unspecified"),
+            antigravity: String::from("unspecified"),
+        }
+    }
+}
+
+fn map_preset_availability(state: AgentPresetAvailabilityInfo) -> String {
+    match state {
+        AgentPresetAvailabilityInfo::Available => String::from("available"),
+        AgentPresetAvailabilityInfo::Missing => String::from("missing"),
+        AgentPresetAvailabilityInfo::Unspecified => String::from("unspecified"),
+    }
+}
+
+impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
+    fn from(info: AgentAvailabilityInfo) -> Self {
+        Self {
+            claude: map_preset_availability(info.claude),
+            codex: map_preset_availability(info.codex),
+            opencode: map_preset_availability(info.opencode),
+            antigravity: map_preset_availability(info.antigravity),
+        }
+    }
 }
 
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
@@ -669,6 +711,20 @@ impl LayoutController {
 
     /// Returns the latest acyclic layout snapshot.
     #[must_use]
+    /// Queries `WorktreeService/GetAgentAvailability` on the connected local core (`DP-063`, `SIGO-1107`).
+    /// Returns all `"unspecified"` when no core is connected so the Create menu stays usable offline.
+    pub async fn agent_availability(&self) -> Result<AgentAvailabilityVm, ShellError> {
+        let Some(connected) = self.inner.workbench.connected_core() else {
+            return Ok(AgentAvailabilityVm::default());
+        };
+        let info = connected
+            .env
+            .get_agent_availability(&connected.core_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        Ok(AgentAvailabilityVm::from(info))
+    }
+
     pub fn snapshot(&self) -> LayoutShellSnapshot {
         let mut snap = self.inner.snapshot_tx.borrow().clone();
         snap.live_resize_present_count = self.inner.live_resize_presents.load(Ordering::Acquire);
@@ -2285,5 +2341,19 @@ mod tests {
         assert_eq!(snap.sidebar_toggle_x, 84);
         assert!(!snap.sidebar_toggle_aligned_with_search);
         assert!(!snap.peek.open);
+    }
+
+    #[test]
+    fn maps_agent_availability_presets_to_canonical_strings() {
+        let vm = AgentAvailabilityVm::from(AgentAvailabilityInfo {
+            claude: AgentPresetAvailabilityInfo::Available,
+            codex: AgentPresetAvailabilityInfo::Missing,
+            opencode: AgentPresetAvailabilityInfo::Unspecified,
+            antigravity: AgentPresetAvailabilityInfo::Missing,
+        });
+        assert_eq!(vm.claude, "available");
+        assert_eq!(vm.codex, "missing");
+        assert_eq!(vm.opencode, "unspecified");
+        assert_eq!(vm.antigravity, "missing");
     }
 }

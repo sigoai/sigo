@@ -280,26 +280,14 @@
     },
     {
       "board": "DeskShell",
-      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "file": "platform-desktop__tabCreateOpen-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
       "status": "over-threshold"
     },
     {
       "board": "DeskShell",
-      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.light.png",
-      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskShell",
-      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskShell",
-      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.light.png",
-      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "file": "platform-desktop__tabCreateOpen-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
       "status": "over-threshold"
     },
     {

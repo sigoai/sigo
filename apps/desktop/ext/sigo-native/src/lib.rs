@@ -65,9 +65,9 @@ pub use crate::inbox::{
 };
 pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
-    LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID, PaneChromeVm,
-    PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm, WorktreeEntryVm,
-    WorktreePickerVm,
+    AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
+    PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
+    WorktreeEntryVm, WorktreePickerVm,
 };
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -602,6 +602,17 @@ impl SigoLayout {
             .run_tracked(async move { layout.dispatch_intent_async(intent).await })
             .await??;
         Ok(updated)
+    }
+
+    /// Queries coding-agent CLI installation availability on the connected local core (`DP-063`).
+    pub async fn agent_availability() -> Result<AgentAvailabilityVm, ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        let availability = active
+            .runtime
+            .run_tracked(async move { layout.agent_availability().await })
+            .await??;
+        Ok(availability)
     }
 }
 

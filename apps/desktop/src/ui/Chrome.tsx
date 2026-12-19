@@ -40,7 +40,7 @@ export function TitleBar(props: TitleBarProps) {
   );
 }
 
-export type TabsVariant = "pill" | "segmented" | "underline";
+export type TabsVariant = "pill" | "capsule" | "segmented" | "underline";
 
 export interface TabsProps {
   variant?: TabsVariant;
@@ -53,6 +53,7 @@ export interface TabsProps {
 
 const TABS_CONTAINER_CLASSES: Readonly<Record<TabsVariant, string>> = {
   pill: "flex-row items-center gap-1 select-none",
+  capsule: "flex-row items-center gap-0.5 select-none",
   segmented:
     "flex-row items-center p-0.5 bg-surface-card-dim rounded-(--radius-row) corner-squircle select-none",
   underline: "flex-row items-center gap-2 border-b border-line-hair select-none",
@@ -60,6 +61,7 @@ const TABS_CONTAINER_CLASSES: Readonly<Record<TabsVariant, string>> = {
 
 const TABS_INDICATOR_CLASSES: Readonly<Record<TabsVariant, string>> = {
   pill: "inset-y-0 bg-surface-popover rounded-(--radius-row) corner-squircle",
+  capsule: "inset-y-0 bg-surface-float rounded-(--radius-capsule) border-[0.5px] border-line-hair",
   segmented: "inset-y-0.5 bg-surface-card rounded-(--radius-inner) corner-squircle",
   underline: "bottom-0 h-[2px] bg-accent rounded-(--radius-capsule)",
 };

@@ -46,7 +46,7 @@ import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
 import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
 import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
-import { TabBar } from "./workbench/tabs/TabBar.tsx";
+import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
 import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
 
 export interface DesktopShellProps {
@@ -208,12 +208,42 @@ export function DesktopShell(props: DesktopShellProps) {
     onNewTerminal: dispatchNewTerminal,
   };
 
+  const activeSpaceId = computed(
+    () =>
+      props.windowChrome?.().activeSpaceId ||
+      props.tabBar?.().spaceId ||
+      props.layout?.().activeSpaceId ||
+      "",
+  );
+
+  const viewerPresence = computed(
+    () => props.tabBar?.().viewerPresence || props.windowChrome?.().viewerPresence || "",
+  );
+
+  const directoryFreshness = computed(
+    () =>
+      props.tabBar?.().directoryFreshness || props.windowChrome?.().directoryFreshness || "fresh",
+  );
+
   const resolvedTitleBarSlots = {
-    ...(props.slots?.titleBar?.leading ? { leading: props.slots.titleBar.leading } : {}),
+    leading:
+      props.slots?.titleBar?.leading ??
+      (() => <CollapsedSpaceChip spaceId={activeSpaceId} spaceName={activeSpaceName} />),
     tabs:
       props.slots?.titleBar?.tabs ??
-      (() => (props.layout ? <TabBar layout={props.layout} /> : null)),
-    ...(props.slots?.titleBar?.trailing ? { trailing: props.slots.titleBar.trailing } : {}),
+      (() =>
+        props.tabBar || props.layout ? (
+          <TabBar
+            {...(props.tabBar ? { tabBar: props.tabBar } : {})}
+            {...(props.layout ? { layout: props.layout } : {})}
+            {...(props.scratch ? { scratch: props.scratch } : {})}
+          />
+        ) : null),
+    trailing:
+      props.slots?.titleBar?.trailing ??
+      (() => (
+        <TitleBarHints viewerPresence={viewerPresence} directoryFreshness={directoryFreshness} />
+      )),
   };
 
   const resolvedSidebarSlots = {

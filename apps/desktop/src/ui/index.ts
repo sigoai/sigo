@@ -52,6 +52,8 @@ export type {
 } from "./Overlays.tsx";
 export { List, Scroll } from "./Scroll.tsx";
 export type { ListProps, ScrollProps } from "./Scroll.tsx";
+export { StatusBadgeDot } from "./StatusBadge.tsx";
+export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
 export {
   createToastController,
   dismissAllToasts,
