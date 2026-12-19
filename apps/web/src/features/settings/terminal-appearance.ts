@@ -1,5 +1,30 @@
 import { terminalPalette, terminalPaletteName, type TerminalPalette } from "@sigo/design-tokens";
-import { ANSI_SLOTS, type TerminalTheme } from "@sigo/terminal-view";
+
+const ANSI_SLOTS = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const;
+
+export interface TerminalTheme {
+  background: string;
+  foreground: string;
+  cursor: string;
+  [slot: string]: string | undefined;
+}
 
 import {
   readAppearance,

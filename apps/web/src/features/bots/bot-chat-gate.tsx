@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
-import { computerLink } from "../environment/computer-links.ts";
 import { BOT_STATUS_CARD } from "./bot-chat-cards.tsx";
 
 export interface BotChatFailure {
@@ -15,7 +14,7 @@ export interface BotChatFailure {
  * Loading and load-failure states for the Bot conversation view.
  */
 export function BotChatGate({
-  environmentId,
+  environmentId: _environmentId,
   loading,
   failure,
   onRetry,
@@ -59,10 +58,10 @@ export function BotChatGate({
           </Button>
         )}
         <Link
-          {...computerLink(environmentId)}
+          to="/"
           className={cn(buttonVariants({ variant: "secondary" }), "text-fg! no-underline")}
         >
-          Back to workbench
+          Back to My computers
         </Link>
       </div>
     </main>

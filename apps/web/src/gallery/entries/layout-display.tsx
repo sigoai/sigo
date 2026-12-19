@@ -43,6 +43,11 @@ import {
   CommandSeparator,
   CommandShortcut,
   DirectionProvider,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+  ScrollArea,
+  ScrollBar,
   Tabs,
   TabsContent,
   TabsList,
@@ -295,6 +300,39 @@ function DirectionGallery() {
   );
 }
 
+function ResizableGallery() {
+  return (
+    <GalleryState title="Two-panel horizontal split">
+      <div className="h-32 w-96 rounded-card border border-line">
+        <ResizablePanelGroup orientation="horizontal">
+          <ResizablePanel defaultSize={40} className="p-3 text-body-sm">
+            Left
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel defaultSize={60} className="p-3 text-body-sm">
+            Right
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
+    </GalleryState>
+  );
+}
+
+function ScrollAreaGallery() {
+  return (
+    <GalleryState title="Vertical scroll area">
+      <ScrollArea className="h-32 w-64 rounded-card border border-line p-3">
+        <div className="flex flex-col gap-1 text-body-sm">
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i}>Row {i + 1}</div>
+          ))}
+        </div>
+        <ScrollBar orientation="vertical" />
+      </ScrollArea>
+    </GalleryState>
+  );
+}
+
 export const layoutDisplayEntries = {
   accordion: {
     covers: [Accordion, AccordionContent, AccordionItem, AccordionTrigger],
@@ -341,4 +379,9 @@ export const layoutDisplayEntries = {
     render: CommandGallery,
   },
   direction: { covers: [DirectionProvider], render: DirectionGallery },
+  resizable: {
+    covers: [ResizableHandle, ResizablePanel, ResizablePanelGroup],
+    render: ResizableGallery,
+  },
+  "scroll-area": { covers: [ScrollArea, ScrollBar], render: ScrollAreaGallery },
 } satisfies GalleryGroup;

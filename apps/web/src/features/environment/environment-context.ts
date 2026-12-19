@@ -1,8 +1,6 @@
 import { createContext, use } from "react";
 
 import type { RouterContext } from "../../router.tsx";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
-import { hostRelayAccount, readDesktopService } from "../host/host-relay-account.ts";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import {
   computerClient,
@@ -13,75 +11,61 @@ import {
 import { browserRelayAccount, type RelayAccount } from "./remote-connection.ts";
 
 // Active Environment / Computer session context shared by retained non-terminal features (Bots, Routines,
-// Connectors, Skills, Model access, Devices, Explainers, Settings, Cloud) and the pre-cutover Workbench.
+// Connectors, Skills, Model access, Devices, Explainers, Settings, Cloud).
 // Resolved from route params, router context, and the root-validated Service; never reads the URL bar at module load time.
 
 export interface EnvironmentSession {
-  /** Has a native shell (Host): desktop. */
+  /** Has a native shell (Host): desktop Web surface. */
   readonly host: boolean;
   /** The computer currently opened in this view. */
   readonly environmentId: string;
-  /** Whether the current computer is local (opening this computer's Host daemon directly via local environment connection); always false on hosted Web. */
+  /** Whether the current computer is connected via the Desktop local carrier; always false in browser Web. */
   readonly local: boolean;
-  /** Local environment ID under a local environment connection; undefined when none exists (hosted Web). */
+  /** Local environment ID when hosted inside Desktop; undefined in browser Web. */
   readonly localEnvironmentId: string | undefined;
-  /** Service used to open other computers via Relay: the browser's selected Service, or desktop's configured account Service (undefined when unconfigured). */
+  /** Service used to open computers via Relay. */
   readonly service: URL | undefined;
-  /** Source of account credentials when opening other computers via Relay: browser requests the account Service directly; desktop proxies through the main process (SIGO-167). */
+  /** Source of account credentials when opening computers via Relay. */
   readonly relayAccount: RelayAccount | undefined;
   /** Environment client for the current computer. */
   readonly client: EnvironmentClient;
 }
 
 /**
- * Cache resolved sessions by inputs (SIGO-296): this is the context value for the entire computer tree,
+ * Cache resolved sessions by inputs (SIGO-296): this is the context value for the computer tree,
  * so returning a fresh object on every URL change would rerender all consumers on click.
  */
-const NO_HOST = {};
-const resolved = new WeakMap<object, Map<string, EnvironmentSession | undefined>>();
+const resolved = new Map<string, EnvironmentSession | undefined>();
 
 export function resolveEnvironmentSession(route: {
-  host: DesktopWorkbench | undefined;
-  localEnvironmentId: string | undefined;
   service: URL | undefined;
   environmentId: string;
 }): EnvironmentSession | undefined {
-  const { environmentId, host, localEnvironmentId } = route;
-  const service = host ? readDesktopService(host) : route.service;
-  let byHost = resolved.get(host ?? NO_HOST);
-  if (!byHost) {
-    byHost = new Map();
-    resolved.set(host ?? NO_HOST, byHost);
-  }
-  const key = JSON.stringify([localEnvironmentId, service?.href, environmentId]);
-  if (byHost.has(key)) return byHost.get(key);
-  const session = buildEnvironmentSession(host, localEnvironmentId, service, environmentId);
-  byHost.set(key, session);
+  const { environmentId, service } = route;
+  const key = JSON.stringify([service?.href, environmentId]);
+  if (resolved.has(key)) return resolved.get(key);
+  const session = buildEnvironmentSession(service, environmentId);
+  resolved.set(key, session);
   return session;
 }
 
 function buildEnvironmentSession(
-  host: DesktopWorkbench | undefined,
-  localEnvironmentId: string | undefined,
   service: URL | undefined,
   environmentId: string,
 ): EnvironmentSession | undefined {
-  const local = localEnvironmentId !== undefined && environmentId === localEnvironmentId;
-  const relayAccount = !service
-    ? undefined
-    : host
-      ? hostRelayAccount(host)
-      : browserRelayAccount(service);
-  let target: EnvironmentTarget;
-  if (local) target = { via: "local", environmentId };
-  else if (service && relayAccount)
-    target = { via: "relay", service, environmentId, account: relayAccount };
-  else return undefined;
-  return {
-    host: Boolean(host),
+  if (!service) return undefined;
+  const relayAccount = browserRelayAccount(service);
+  const target: EnvironmentTarget = {
+    via: "relay",
+    service,
     environmentId,
-    local,
-    localEnvironmentId,
+    account: relayAccount,
+  };
+  return {
+    host: false,
+    environmentId,
+    local: false,
+    localEnvironmentId: undefined,
     service,
     relayAccount,
     client: environmentClient(target),
@@ -90,23 +74,21 @@ function buildEnvironmentSession(
 
 /** Resolve a computer's EnvironmentSession in a route. */
 export function environmentSessionForRoute(
-  context: RouterContext,
+  _context: RouterContext,
   service: URL | undefined,
   environmentId: string,
 ): EnvironmentSession | undefined {
-  const localEnvironmentId = context.local?.environmentId;
-  if (context.host && !localEnvironmentId) return undefined;
-  return resolveEnvironmentSession({
-    host: context.host,
-    localEnvironmentId,
-    service,
-    environmentId,
-  });
+  return resolveEnvironmentSession({ service, environmentId });
 }
 
 export const EnvironmentContext = createContext<EnvironmentSession | undefined>(undefined);
 
-/** Current computer's EnvironmentSession; valid inside `/computers/$environmentId` (or any EnvironmentContext provider). */
+/** Current computer's EnvironmentSession, or undefined when rendered outside an EnvironmentContext provider (e.g. account home `/`). */
+export function useOptionalEnvironmentContext(): EnvironmentSession | undefined {
+  return use(EnvironmentContext);
+}
+
+/** Current computer's EnvironmentSession; valid inside an EnvironmentContext provider. */
 export function useEnvironmentContext(): EnvironmentSession {
   const session = use(EnvironmentContext);
   if (!session)

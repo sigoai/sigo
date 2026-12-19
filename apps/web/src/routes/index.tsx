@@ -1,5 +1,4 @@
-import { readWebHandoff } from "@sigo/accounts/contract";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import {
   accountEnvironmentsQuery,
@@ -11,42 +10,13 @@ import { AccountLoadError } from "../features/account/account-states.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
 import { ComputersHome } from "../features/computers/computers-home.tsx";
 import { explainerSearchSchema } from "../features/explainers/explainer-links.ts";
-import { OfflineComputerSettings } from "../features/settings/desktop-computer-status.tsx";
 import { workspaceBrowserSearchSchema } from "../features/workspaces/workspaces-links.ts";
 
-// My computers: hosted Web redirects to sign-in when unauthenticated. With a local Environment connection (Desktop or local browser), this page is skipped and opens the local workbench directly;
-// after signing in from a local browser, flow also lands back here to redeem the sign-in handoff first.
+// My computers, Workspaces, Explainers, and Desktop Web surfaces (`/`).
+// Hosted Web redirects to sign-in when unauthenticated; embedded Desktop Web surfaces request native sign-in via the bridge.
 export const Route = createFileRoute("/")({
   validateSearch: workspaceBrowserSearchSchema.extend(explainerSearchSchema.shape),
   beforeLoad: async ({ context, location, search }) => {
-    // Desktop keeps its Host bridge on the offline shell even without a valid local Environment mark.
-    if (
-      !context.local?.environmentId &&
-      context.host?.computerService &&
-      search.settings === "general"
-    )
-      return;
-    if (context.local && !search.workspaces) {
-      if (!context.local.environmentId) throw new Error("Missing local environment id.");
-      // Local workbench sign-in returns here (`#handoff=`): redeem the session before redirecting.
-      if (readWebHandoff(location.hash))
-        await requireAccount({
-          queryClient: context.queryClient,
-          service: selectedService(search),
-          location,
-        });
-      // Preserve only the Settings modal (`/?settings=...` is the stable URL for opening local Settings); drop other search params.
-      throw redirect({
-        to: "/computers/$environmentId",
-        params: { environmentId: context.local.environmentId },
-        search: {
-          ...(search.settings && { settings: search.settings }),
-          ...(search.explainers && { explainers: search.explainers }),
-          ...(search.followUp && { followUp: search.followUp }),
-        },
-        replace: true,
-      });
-    }
     const service = selectedService(search, context.desktopHost);
     await requireAccount({
       queryClient: context.queryClient,
@@ -61,8 +31,7 @@ export const Route = createFileRoute("/")({
     workspaces: search.workspaces,
     explainers: search.explainers,
   }),
-  loader: async ({ context: { queryClient, host, desktopHost, local }, deps, location }) => {
-    if (!local?.environmentId && host?.computerService && deps.settings === "general") return;
+  loader: async ({ context: { queryClient, desktopHost }, deps, location }) => {
     const service = selectedService(deps, desktopHost);
     if (
       !service ||
@@ -80,15 +49,5 @@ export const Route = createFileRoute("/")({
     );
   },
   errorComponent: AccountLoadError,
-  component: Home,
+  component: ComputersHome,
 });
-
-function Home() {
-  const { host, local } = Route.useRouteContext();
-  const settings = Route.useSearch({ select: (search) => search.settings });
-  return !local?.environmentId && host?.computerService && settings === "general" ? (
-    <OfflineComputerSettings />
-  ) : (
-    <ComputersHome />
-  );
-}

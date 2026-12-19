@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { projectLink, taskLink } from "./workspaces-links.ts";
 
 /** Resolve stale Workspace ID + linked Task/Project references to their canonical routes. */
@@ -16,13 +15,11 @@ export function useWorkspacesForeignLinks({
   resource,
   isForeignLink,
   service,
-  bridge,
 }: {
   readonly requested: string;
   readonly resource: WorkspaceBrowserResource | undefined;
   readonly isForeignLink: boolean;
   readonly service: URL | undefined;
-  readonly bridge: DesktopWorkbench | undefined;
 }) {
   const navigate = useNavigate();
   const desktopHost = useDesktopHost();
@@ -43,7 +40,7 @@ export function useWorkspacesForeignLinks({
 
     void resolveTaskByIdentifier({
       serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge, desktopHost),
+      getToken: createAccountTokenProvider(service, desktopHost),
       identifier: targetIdentifier,
       workspaceId: requested,
     })
@@ -65,7 +62,7 @@ export function useWorkspacesForeignLinks({
     return () => {
       cancelled = true;
     };
-  }, [bridge, desktopHost, foreignTaskKey, navigate, requested, resource, service]);
+  }, [desktopHost, foreignTaskKey, navigate, requested, resource, service]);
 
   const foreignProjectReference =
     isForeignLink &&
@@ -81,7 +78,7 @@ export function useWorkspacesForeignLinks({
     const controller = new AbortController();
     void resolveProjectByWorkspaceKey({
       serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge, desktopHost),
+      getToken: createAccountTokenProvider(service, desktopHost),
       workspaceKey: requested,
       reference: foreignProjectReference,
       signal: controller.signal,
@@ -102,7 +99,6 @@ export function useWorkspacesForeignLinks({
       });
     return () => controller.abort();
   }, [
-    bridge,
     desktopHost,
     foreignProjectKey,
     foreignProjectReference,

@@ -24,7 +24,6 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=done / running / failed, expanded=true / false | desktop | implemented | 0 |
-| state=done / running / failed, expanded=true / false | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatToolGroup` into `docs/design/export/ChatToolGroup/`, 2×, not committed):
 

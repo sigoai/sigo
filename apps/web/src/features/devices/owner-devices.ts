@@ -12,15 +12,13 @@ import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalClient } from "../environment/use-local-environment.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 
 function useOwnerScope(
   client: EnvironmentClient | undefined,
   desktopHost: DesktopHost | undefined,
 ): AccessScope {
-  const legacyDesktop = useDesktopBridge();
   return {
-    kind: desktopHost || legacyDesktop ? "host" : "environment",
+    kind: desktopHost ? "host" : "environment",
     key: client ? environmentKey(client.target) : desktopHost ? "desktop-local" : "",
   };
 }

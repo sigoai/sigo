@@ -7,14 +7,11 @@ import { EnvironmentUpdateRequired, readEnvironmentDirectory } from "@sigo/envir
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
-import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
 import {
   createDesktopCarrierEnvironmentClient,
   getActiveDesktopHost,
 } from "../desktop-host/carrier-opener.ts";
 import { readDesktopHost, type DesktopHost } from "../desktop-host/desktop-host.ts";
-import { readDesktopBridge } from "../host/host-bridge.ts";
-import { requestDesktopSecureChannel } from "../host/host-secure-channel.ts";
 import {
   authorizeWebEnvironment,
   canUseWebLease,
@@ -30,7 +27,6 @@ import {
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
-import { ensureLocalProtocolReady } from "./local-protocol.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
@@ -94,25 +90,8 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
 
   async function attach(warm?: PrewarmIntent): Promise<WebChannelAttachment> {
     assertAccess();
-    const desktop = readDesktopBridge();
     if (target.via === "local") {
-      if (desktop && !desktop.secureChannel) throw new EnvironmentUpdateRequired("update_client");
-      if (!desktop) await ensureLocalProtocolReady();
-      const url = new URL(pageHrefOr(pageOrigin()));
-      return attachWebChannel(
-        {
-          type: "local",
-          environmentId: target.environmentId,
-          origin: `${url.protocol}//${url.host}`,
-          desktop: !!desktop,
-        },
-        {
-          ...(desktop && {
-            readLocalCarrier: (signal) => requestDesktopSecureChannel(desktop, signal),
-          }),
-        },
-        !!desktop,
-      );
+      throw new EnvironmentUpdateRequired("update_client");
     }
     if (!connection) throw new Error("Missing Account connection.");
     const [environment, token] = await Promise.all([
@@ -165,7 +144,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
             void clearWebEnvironment(access, new RemoteAccessRefused("device_revoked")),
         }),
       },
-      !!desktop,
+      false,
       warm,
     );
   }
@@ -395,10 +374,3 @@ export function computerClient(scope: ComputerScope, environmentId: string): Env
     });
   return current;
 }
-
-export {
-  finishedTerminalScreen,
-  removeScratch,
-  rerunTerminal,
-  summonScratch,
-} from "./environment-terminal-actions.ts";

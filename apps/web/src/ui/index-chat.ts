@@ -1,4 +1,3 @@
-export { ChatThread } from "./chat-thread.tsx";
 export {
   ChatBackgroundStartRow,
   ChatBackgroundStrip,
@@ -21,10 +20,6 @@ export type {
   ChatThreadProps,
 } from "./chat-thread.tsx";
 export type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-subagent-group.tsx";
-export { ChatToolLines, ChatToolRow } from "./chat-tool-row.tsx";
-export { ChatToolGroup } from "./chat-tool-group.tsx";
-export { ChatTaskBoard } from "./chat-task-board.tsx";
-export { ChatWorkingLine } from "./chat-working-line.tsx";
 export type {
   ChatTool,
   ChatToolLine,
@@ -36,7 +31,6 @@ export { RequestCard } from "./request-card.tsx";
 export type { RequestCardProps, RequestOption, RequestSettled } from "./request-card.tsx";
 export { AgentMark } from "./agent-mark.tsx";
 export type { AgentMarkProps } from "./agent-mark.tsx";
-export { PaneCard, PaneCardFrame, PaneCardHeader } from "./pane-card.tsx";
 export type {
   PaneCardChrome,
   PaneCardFrameProps,

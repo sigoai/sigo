@@ -1,8 +1,8 @@
 import type { OpenLivePreviewResponse } from "@sigo/bots/contract";
 import { environmentPreviewPath } from "@sigo/cloud-environments/contract";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { EnvironmentSession } from "../environment/environment-context.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 
 /**
  * Resolve the reachable authenticated Live Preview redeem URL for either:
@@ -39,15 +39,15 @@ export async function resolveAuthenticatedPreviewRedeemUrl(options: {
  *   Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
  */
 export async function launchAuthenticatedPreview(options: {
-  readonly bridge: DesktopWorkbench | undefined;
+  readonly desktopHost?: DesktopHost | undefined;
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
   readonly workbench?: EnvironmentSession | undefined;
 }): Promise<void> {
   const redeemUrl = await resolveAuthenticatedPreviewRedeemUrl(options);
-  if (options.bridge?.livePreview) {
+  if (options.desktopHost) {
     if (!URL.canParse(redeemUrl)) throw new Error("This computer returned no Live Preview origin.");
-    await options.bridge.livePreview.open({ title: options.grant.title, redeemUrl });
+    options.desktopHost.openExternalUrl(redeemUrl);
     return;
   }
   window.open(redeemUrl, "_blank", "noopener,noreferrer");

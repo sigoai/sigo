@@ -21,8 +21,7 @@ import { Alert, AlertDescription, Button, toast } from "../../ui/index.ts";
 import { signOut } from "../account/account-api.ts";
 import { saveReturnPath, useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useDesktopAccount } from "../host/host-account.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 
 // DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
 // - `request`: non-member opens a link to a Workspace / Task / Document / Design without disclosing Workspace or item names.
@@ -229,10 +228,9 @@ export function WorkspaceNoAccessRequest({
   readonly target: AccessRequestTarget;
   readonly onAccessGranted: () => void;
 }) {
-  const { host, service } = useAccountScope();
-  const bridge = useDesktopBridge();
-  const desktopAccount = useDesktopAccount();
-  const browserSession = useBrowserAccountSession(host ? undefined : service);
+  const { service } = useAccountScope();
+  const desktopHost = useDesktopHost();
+  const browserSession = useBrowserAccountSession(desktopHost ? undefined : service);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -245,11 +243,7 @@ export function WorkspaceNoAccessRequest({
   const [error, setError] = useState<string | undefined>(undefined);
   const [localPendingId, setLocalPendingId] = useState<string | undefined>(undefined);
 
-  const viewerEmail = host
-    ? desktopAccount.data?.kind === "signed_in"
-      ? desktopAccount.data.account.email
-      : undefined
-    : browserSession.data?.user.email;
+  const viewerEmail = browserSession.data?.user.email;
 
   const alreadyMember = status.data?.status === "alreadyMember";
 
@@ -320,9 +314,9 @@ export function WorkspaceNoAccessRequest({
   }
 
   function handleSwitchAccount() {
-    if (host) {
+    if (desktopHost) {
       if (service) clearSessionInviteLinkSecrets(queryClient, service.origin);
-      void bridge?.signOut();
+      desktopHost.signOut(service?.origin);
       return;
     }
     if (!service) return;

@@ -11,9 +11,8 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { subscribeKeyboardPreferences } from "../settings/terminal-keyboard-preferences.ts";
-import { startDesktopShortcuts } from "./desktop-shortcuts.ts";
+import { startDesktopShortcuts, type DesktopShortcutsHost } from "./desktop-shortcuts.ts";
 import {
   getKeyboardLayout as readKeyboardLayout,
   subscribeKeyboardLayout,
@@ -128,7 +127,7 @@ function terminalInputScope(event: KeyboardEvent): boolean {
 function onKeyDown(
   event: KeyboardEvent,
   desktopMatch: ReturnType<typeof startDesktopShortcuts>["match"] | undefined,
-  zoom: DesktopWorkbench["shortcuts"]["zoom"],
+  zoom: DesktopShortcutsHost["zoom"],
 ) {
   setNativePasteGesture(undefined);
   const target = event.target;
@@ -250,9 +249,7 @@ function runShortcutTarget(id: ShortcutId): boolean {
 }
 
 /** Start listening for shortcuts; returns a stop function (for tests). Call only once per page. */
-export function startShortcuts(
-  desktop: Pick<DesktopWorkbench, "shortcuts"> | undefined,
-): () => void {
+export function startShortcuts(desktop?: { readonly shortcuts: DesktopShortcutsHost }): () => void {
   setDesktopBindings(desktop !== undefined);
   refreshBindings();
   const stopPreferences = subscribeKeyboardPreferences(() => {

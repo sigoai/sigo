@@ -48,7 +48,6 @@ import {
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
   clearWorkspaceTaskDrafts,
@@ -78,7 +77,6 @@ interface UseWorkspaceSyncStateOptions {
   readonly sessionOverride: WorkspaceSyncSession | undefined;
   readonly serviceOrigin: string;
   readonly accountId: string | undefined;
-  readonly bridge: DesktopWorkbench | undefined;
   readonly desktopHost?: DesktopHost | undefined;
   readonly initialFirstLoad: boolean | undefined;
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
@@ -93,7 +91,6 @@ export function useWorkspaceSyncState({
   sessionOverride,
   serviceOrigin,
   accountId,
-  bridge,
   desktopHost,
   initialFirstLoad,
   initialProgress,
@@ -315,7 +312,7 @@ export function useWorkspaceSyncState({
       workspaceId,
       serviceOrigin,
       accountId,
-      getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge, desktopHost),
+      getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
@@ -403,7 +400,6 @@ export function useWorkspaceSyncState({
     };
   }, [
     accountId,
-    bridge,
     desktopHost,
     initialFirstLoad,
     initialProgress,

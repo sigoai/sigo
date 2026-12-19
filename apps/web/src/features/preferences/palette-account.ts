@@ -1,6 +1,6 @@
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useDesktopAccount } from "../host/host-account.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 
 // The account whose device-local Command palette data (Palette memory and Favorites, ADR-0065) applies here. Both stores
 // key their `localStorage` values by `paletteAccountKey`, so they always agree on whose data is read and erased.
@@ -78,15 +78,15 @@ export function paletteAccountFor(
 
 /** The account whose Palette memory and Favorites apply here; undefined while sign-in state is still loading. */
 export function usePaletteAccount(): PaletteAccount | undefined {
-  const { host, service } = useAccountScope();
-  const desktop = useDesktopAccount();
-  const browser = useBrowserAccountSession(host ? undefined : service);
-  if (host) {
-    const state = desktop.data;
+  const { service } = useAccountScope();
+  const desktopHost = useDesktopHost();
+  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browser = useBrowserAccountSession(desktopHost ? undefined : service);
+  if (desktopHost) {
     return paletteAccountFor(service?.origin, {
-      kind: "desktop",
-      pending: desktop.isPending,
-      email: state ? (state.kind === "signed_in" ? state.account.email : null) : undefined,
+      kind: "browser",
+      userId:
+        desktopSnapshot?.status === "pending" ? undefined : (desktopSnapshot?.accountId ?? null),
     });
   }
   return paletteAccountFor(service?.origin, {

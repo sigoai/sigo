@@ -53,20 +53,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | implemented | 0 |
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
-| platform=web | web | partial | 1 |
-| platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 2 |
-| claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
-| claudeView=changes, platform=web | web | not-started | 0 |
-| tabCreateOpen=true / false, platform=web | web | implemented | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | implemented | 0 |
-| tabCreateOpen=true, platform=web | web | implemented | 0 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=web, workspaces=off | web | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
-| workspaces=solo / shared, bots=populated, platform=web | web | not-started | 0 |
 | bots=signedOut, platform=desktop | desktop | implemented | 0 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):
 
@@ -104,42 +96,8 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop | light | `DeskShell/platform-desktop.light.png` |
 | claudeView=chat, platform=desktop | dark | `DeskShell/claudeView-chat__platform-desktop.dark.png` |
 | claudeView=chat, platform=desktop | light | `DeskShell/claudeView-chat__platform-desktop.light.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| platform=web | dark | `DeskShell/platform-web.dark.png` |
-| platform=web | light | `DeskShell/platform-web.light.png` |
-| claudeView=chat, platform=web | dark | `DeskShell/claudeView-chat__platform-web.dark.png` |
-| claudeView=chat, platform=web | light | `DeskShell/claudeView-chat__platform-web.light.png` |
 | claudeView=changes, platform=desktop | dark | `DeskShell/claudeView-changes__platform-desktop.dark.png` |
 | claudeView=changes, platform=desktop | light | `DeskShell/claudeView-changes__platform-desktop.light.png` |
-| claudeView=changes, platform=web | dark | `DeskShell/claudeView-changes__platform-web.dark.png` |
-| claudeView=changes, platform=web | light | `DeskShell/claudeView-changes__platform-web.light.png` |
-| platform=web, tabCreateOpen=true | dark | `DeskShell/platform-web__tabCreateOpen-true.dark.png` |
-| platform=web, tabCreateOpen=true | light | `DeskShell/platform-web__tabCreateOpen-true.light.png` |
-| platform=web, tabCreateOpen=false | dark | `DeskShell/platform-web__tabCreateOpen-false.dark.png` |
-| platform=web, tabCreateOpen=false | light | `DeskShell/platform-web__tabCreateOpen-false.light.png` |
 | platform=desktop, tabCreateOpen=true | dark | `DeskShell/platform-desktop__tabCreateOpen-true.dark.png` |
 | platform=desktop, tabCreateOpen=true | light | `DeskShell/platform-desktop__tabCreateOpen-true.light.png` |
 | platform=desktop, tabCreateOpen=false | dark | `DeskShell/platform-desktop__tabCreateOpen-false.dark.png` |
@@ -152,24 +110,14 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
-| platform=web, bots=empty, workspaces=off | dark | `DeskShell/platform-web__bots-empty__workspaces-off.dark.png` |
-| platform=web, bots=empty, workspaces=off | light | `DeskShell/platform-web__bots-empty__workspaces-off.light.png` |
-| platform=web, bots=populated, workspaces=off | dark | `DeskShell/platform-web__bots-populated__workspaces-off.dark.png` |
-| platform=web, bots=populated, workspaces=off | light | `DeskShell/platform-web__bots-populated__workspaces-off.light.png` |
-| platform=web, bots=localOffline, workspaces=off | dark | `DeskShell/platform-web__bots-localOffline__workspaces-off.dark.png` |
-| platform=web, bots=localOffline, workspaces=off | light | `DeskShell/platform-web__bots-localOffline__workspaces-off.light.png` |
-| platform=web, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.dark.png` |
-| platform=web, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.light.png` |
 | platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
 | platform=desktop, bots=populated, workspaces=shared | light | `DeskShell/platform-desktop__bots-populated__workspaces-shared.light.png` |
-| platform=web, bots=populated, workspaces=solo | dark | `DeskShell/platform-web__bots-populated__workspaces-solo.dark.png` |
-| platform=web, bots=populated, workspaces=solo | light | `DeskShell/platform-web__bots-populated__workspaces-solo.light.png` |
-| platform=web, bots=populated, workspaces=shared | dark | `DeskShell/platform-web__bots-populated__workspaces-shared.dark.png` |
-| platform=web, bots=populated, workspaces=shared | light | `DeskShell/platform-web__bots-populated__workspaces-shared.light.png` |
 | platform=desktop, bots=signedOut | dark | `DeskShell/platform-desktop__bots-signedOut.dark.png` |
 | platform=desktop, bots=signedOut | light | `DeskShell/platform-desktop__bots-signedOut.light.png` |
+| platform=web | dark | `DeskShell/platform-web.dark.png` |
+| platform=web | light | `DeskShell/platform-web.light.png` |
 
 ## Shared components
 

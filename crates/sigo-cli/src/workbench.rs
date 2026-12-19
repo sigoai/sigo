@@ -4,13 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{
-    LocalDaemonClient, issue_local_owner_token, now_ms_u64, read_local_owner_info,
-};
+use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::terminals::v1::{EnvironmentCatalog, ReadScreenRequest, TerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,
@@ -18,12 +15,12 @@ use sigo_records::reference::{
     parse_reference, reference_selector, resolve_reference,
 };
 use sigo_rpc::RpcError;
-use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_store::read_instance_holder;
-use url::Url;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog};
+use crate::desktop_launch::{
+    DesktopOpenRecord, desktop_space_uri, desktop_terminal_uri, launch_desktop_uri,
+};
 use crate::failure::{FailureContext, rpc_failure};
 use crate::local_state::{cli_state_dir, read_active_account_link, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
@@ -37,9 +34,6 @@ use crate::terminal::{
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(16);
 const SCREEN_TIMEOUT: Duration = Duration::from_secs(16);
-const BROWSER_LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
-const SERVICE_WEB_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-const LOCAL_OWNER_FRAGMENT_PARAM: &str = "local-owner";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,13 +80,6 @@ struct SpaceOpenRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     space: &'a SpaceRow,
-    url: &'a str,
-}
-
-#[derive(Serialize)]
-struct WebOpenRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
     url: &'a str,
 }
 
@@ -445,19 +432,6 @@ fn map_screen_rpc_error(err: RpcError) -> CliError {
     CliError::from_domain(rpc_failure(err), FailureContext::TerminalScreen)
 }
 
-pub(crate) fn encode_path_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
-        if unreserved {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 fn encode_computer_selector(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -468,197 +442,6 @@ fn encode_computer_selector(value: &str) -> String {
         }
     }
     out
-}
-
-fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
-    match service_origin {
-        "https://api.sigo.sh" => Some("https://sigo.sh"),
-        "https://api.staging.sigo.sh" => Some("https://staging.sigo.sh"),
-        _ => None,
-    }
-}
-
-async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
-    if let Some(official) = official_web_origin_for_service(service.as_str()) {
-        return Some(official.to_owned());
-    }
-    let client = ServiceClient::with_timeout(service.clone(), SERVICE_WEB_PROBE_TIMEOUT).ok()?;
-    let meta = client.discover().await.ok()?;
-    let raw = meta.web?;
-    let parsed = Url::parse(&raw).ok()?;
-    if matches!(parsed.scheme(), "http" | "https") && parsed.origin().ascii_serialization() == raw {
-        Some(raw)
-    } else {
-        None
-    }
-}
-
-fn read_running_local_owner_info(state_dir: &Path) -> Option<sigo_host_core::LocalOwnerInfo> {
-    let holder = read_instance_holder(state_dir, false).ok().flatten();
-    holder.and_then(|_| read_local_owner_info(state_dir))
-}
-
-fn build_local_owner_urls(
-    state_dir: &Path,
-    path: &str,
-    query: &[(&str, &str)],
-    include_query_token: bool,
-) -> Result<(String, String), CliError> {
-    let Some(info) = read_running_local_owner_info(state_dir) else {
-        return Err(CliError::new(
-            ErrorCode::ComputerOffline,
-            "Computer service is not running.",
-            "sigo daemon run",
-        ));
-    };
-
-    let signed_token = (!info.secret.expose_secret().is_empty())
-        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_ms_u64()));
-
-    let mut base = Url::parse(&info.origin).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "No trusted Web origin is available for the resource.",
-            "Check the Service configuration or start the local Computer service.",
-        )
-    })?;
-    base.set_path(path);
-    {
-        let mut pairs = base.query_pairs_mut();
-        if include_query_token && let Some(ref token) = signed_token {
-            pairs.append_pair("token", token.expose_secret());
-        }
-        for (k, v) in query {
-            pairs.append_pair(k, v);
-        }
-    }
-    let printed = base.to_string();
-
-    let mut launch = base;
-    if !include_query_token && let Some(ref token) = signed_token {
-        let fragment = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token.expose_secret())
-            .finish();
-        launch.set_fragment(Some(&fragment));
-    }
-    Ok((printed, launch.to_string()))
-}
-
-pub(crate) async fn build_resource_urls(
-    state_dir: &Path,
-    service: Option<&ServiceOrigin>,
-    local_owner: bool,
-    path: &str,
-    query: &[(&str, &str)],
-    web_mode: bool,
-) -> Result<(String, String), CliError> {
-    if local_owner {
-        return build_local_owner_urls(state_dir, path, query, !web_mode);
-    }
-
-    let origin = if let Some(svc) = service {
-        if web_mode {
-            resolve_service_web_origin(svc).await
-        } else {
-            official_web_origin_for_service(svc.as_str()).map(str::to_owned)
-        }
-    } else {
-        None
-    };
-
-    let resolved_origin = match origin {
-        Some(o) => o,
-        None => read_running_local_owner_info(state_dir)
-            .map(|info| info.origin)
-            .ok_or_else(|| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "No trusted Web origin is available for the resource.",
-                    "Check the Service configuration or start the local Computer service.",
-                )
-            })?,
-    };
-
-    let mut url = Url::parse(&resolved_origin).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "No trusted Web origin is available for the resource.",
-            "Check the Service configuration or start the local Computer service.",
-        )
-    })?;
-    url.set_path(path);
-    {
-        let mut pairs = url.query_pairs_mut();
-        for (k, v) in query {
-            pairs.append_pair(k, v);
-        }
-        if let Some(svc) = service {
-            pairs.append_pair("service", svc.as_str());
-        }
-    }
-    let href = url.to_string();
-    Ok((href.clone(), href))
-}
-
-/// Launches the OS browser and waits up to 5 s for the launcher command to exit (matching
-/// `apps/cli/src/browser-launcher.ts`).
-pub(crate) fn launch_browser_checked(url: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(target_os = "linux")]
-    let program = "xdg-open";
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = url;
-        return false;
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        let Ok(mut child) = Command::new(program)
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return false;
-        };
-        let deadline = Instant::now() + BROWSER_LAUNCH_TIMEOUT;
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => return status.success(),
-                Ok(None) => {
-                    if Instant::now() >= deadline {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return false;
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(_) => return false,
-            }
-        }
-    }
-}
-
-fn open_in_browser_detached(url: &str) {
-    #[cfg(target_os = "macos")]
-    let _ = Command::new("open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    #[cfg(target_os = "linux")]
-    let _ = Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let _ = url;
 }
 
 /// Loads local and (when linked or referenced) remote Computer workbench catalogs,
@@ -989,10 +772,10 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
     ExitCode::Success
 }
 
-/// Runs `sigo terminal view [reference] [--web]`.
+/// Runs `sigo terminal view [reference] [--open]`.
 pub fn run_terminal_view(
     reference: Option<String>,
-    web: bool,
+    open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo terminal view";
@@ -1011,8 +794,13 @@ pub fn run_terminal_view(
     };
 
     enum ViewOutcome {
-        Web { url: String, launch_url: String },
-        Screen { terminal: TerminalRow, text: String },
+        Desktop {
+            url: String,
+        },
+        Screen {
+            terminal: Box<TerminalRow>,
+            text: String,
+        },
     }
 
     let result = rt.block_on(async {
@@ -1060,17 +848,9 @@ pub fn run_terminal_view(
         let comp = multi.computers.iter().find(|c| c.id == loc.computer_id);
         let is_local = comp.is_some_and(|c| c.local);
 
-        if web {
-            let path = format!(
-                "/computers/{}/terminals/{}/{}",
-                encode_path_segment(&loc.computer_id),
-                encode_path_segment(target_id),
-                encode_path_segment(address),
-            );
-            let service = multi.account.as_ref().map(|a| &a.service);
-            let (url, launch_url) =
-                build_resource_urls(&state_dir, service, is_local, &path, &[], true).await?;
-            return Ok(ViewOutcome::Web { url, launch_url });
+        if open_desktop {
+            let url = desktop_terminal_uri(&loc.computer_id, target_id, address);
+            return Ok(ViewOutcome::Desktop { url });
         }
 
         let req = ReadScreenRequest {
@@ -1106,23 +886,19 @@ pub fn run_terminal_view(
         };
 
         Ok(ViewOutcome::Screen {
-            terminal: terminal.clone(),
+            terminal: Box::new(terminal.clone()),
             text,
         })
     });
 
     match result {
-        Ok(ViewOutcome::Web { url, launch_url }) => {
-            if !launch_browser_checked(&launch_url) {
-                return output.failure(&CliError::new(
-                    ErrorCode::Failed,
-                    "Could not start a browser.",
-                    format!("Open this address in your browser: {url}"),
-                ));
+        Ok(ViewOutcome::Desktop { url }) => {
+            if let Err(err) = launch_desktop_uri(&url) {
+                return output.failure(&err);
             }
             output.result(
-                &WebOpenRecord {
-                    record_type: "web_open",
+                &DesktopOpenRecord {
+                    record_type: "open",
                     url: &url,
                 },
                 &url,
@@ -1212,21 +988,13 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
     ExitCode::Success
 }
 
-/// Runs `sigo space open [reference] [--print] [--web]`.
+/// Runs `sigo space open [reference] [--print]`.
 pub fn run_space_open(
     reference: Option<String>,
     print: bool,
-    web: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo space open";
-    if web && print {
-        return output.failure(&CliError::new(
-            ErrorCode::Usage,
-            "Choose either --web or --print.",
-            "sigo space open --help",
-        ));
-    }
     if let Err(err) = validate_selector_syntax(reference.as_deref(), ResourceKind::Space, command) {
         return output.failure(&err);
     }
@@ -1281,48 +1049,23 @@ pub fn run_space_open(
             ));
         };
 
-        let is_local = multi
-            .computers
-            .iter()
-            .any(|c| c.id == loc.computer_id && c.local);
-        let service = multi.account.as_ref().map(|a| &a.service);
-        let path = format!("/computers/{}", encode_path_segment(&loc.computer_id));
-        let query = [("core", target_id), ("space", space_id)];
-        let (url, launch_url) =
-            build_resource_urls(&state_dir, service, is_local, &path, &query, web).await?;
-        Ok::<_, CliError>((space.clone(), url, launch_url))
+        let url = desktop_space_uri(&loc.computer_id, target_id, space_id);
+        Ok::<_, CliError>((space.clone(), url))
     });
 
     match res {
-        Ok((space, url, launch_url)) => {
-            if web {
-                if !launch_browser_checked(&launch_url) {
-                    return output.failure(&CliError::new(
-                        ErrorCode::Failed,
-                        "Could not start a browser.",
-                        format!("Open this address in your browser: {url}"),
-                    ));
-                }
-                output.result(
-                    &WebOpenRecord {
-                        record_type: "web_open",
-                        url: &url,
-                    },
-                    &url,
-                );
-            } else {
-                output.result(
-                    &SpaceOpenRecord {
-                        record_type: "space_open",
-                        space: &space,
-                        url: &url,
-                    },
-                    &url,
-                );
-                if !print {
-                    open_in_browser_detached(&url);
-                }
+        Ok((space, url)) => {
+            if !print && let Err(err) = launch_desktop_uri(&url) {
+                return output.failure(&err);
             }
+            output.result(
+                &SpaceOpenRecord {
+                    record_type: "space_open",
+                    space: &space,
+                    url: &url,
+                },
+                &url,
+            );
             ExitCode::Success
         }
         Err(err) => output.failure(&err),
@@ -1420,27 +1163,5 @@ mod tests {
         assert_eq!(space_proj.space_rows.len(), 2);
         // Synthetic unplaced space is excluded when resolving spaces.
         assert_eq!(space_proj.catalog[0].targets[0].spaces.len(), 1);
-    }
-
-    #[test]
-    fn encodes_path_segments_safely() {
-        assert_eq!(encode_path_segment("abc-123_4.5~6"), "abc-123_4.5~6");
-        assert_eq!(encode_path_segment("a/b c%d"), "a%2Fb%20c%25d");
-    }
-
-    #[test]
-    fn official_web_origin_maps_production_and_staging_services() {
-        assert_eq!(
-            official_web_origin_for_service("https://api.sigo.sh"),
-            Some("https://sigo.sh")
-        );
-        assert_eq!(
-            official_web_origin_for_service("https://api.staging.sigo.sh"),
-            Some("https://staging.sigo.sh")
-        );
-        assert_eq!(
-            official_web_origin_for_service("http://127.0.0.1:8787"),
-            None
-        );
     }
 }

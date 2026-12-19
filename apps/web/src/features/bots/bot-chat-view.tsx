@@ -7,9 +7,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BotAvatar } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
+import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import { useBotRoutines } from "../routines/routines-api.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { useReportBotRightRailBlocked } from "../shell/right-rail-context.ts";
@@ -51,7 +51,7 @@ export function BotChatView({
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
-  const desktopBridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const cloudUsage = useCloudUsage();
   const {
     open: homeOpen,
@@ -148,7 +148,7 @@ export function BotChatView({
   } = useBotProofViewers({
     environmentId,
     workbench,
-    desktopBridge,
+    desktopHost,
     conversation: { fetchProofDiff, openPreview },
     proofs,
   });
@@ -192,7 +192,7 @@ export function BotChatView({
     setComposerDraft,
     setClaimedWebhookUrl,
     openTerminal: (terminal) => {
-      void openTerminal({
+      openTerminal({
         environmentId: terminal.environmentId,
         coreId: terminal.coreId,
         terminalId: terminal.address,

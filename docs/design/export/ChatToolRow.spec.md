@@ -28,10 +28,6 @@ Manifest records (`docs/design/manifest.json`):
 | kind=command, status=running / failed / interrupted, expanded=false | desktop | implemented | 0 |
 | kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | implemented | 0 |
 | kind=command, status=failed, expanded=true | desktop | implemented | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=false | web | implemented | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | web | implemented | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | web | implemented | 0 |
-| kind=command, status=failed, expanded=true | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export/ChatToolRow/`, 2×, not committed):
 

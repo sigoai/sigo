@@ -30,7 +30,7 @@ import { useComputers, type Computer } from "../environment/computer-list.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
+import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import {
   ModelsSettingsPageView,
   type ModelsComputerSectionView,
@@ -202,7 +202,7 @@ export function ModelsSettingsPage() {
       return { environmentId: input.environmentId, terminal: started.terminal };
     },
     onSuccess: ({ environmentId, terminal }) => {
-      void openTerminal({ environmentId, ...terminal });
+      openTerminal({ environmentId, ...terminal });
     },
     onError: () => {
       toast.error("Could not open a terminal to sign in.");

@@ -8,7 +8,6 @@ import {
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   TaskUndoToast,
   useOptionalWorkspaceTasksSession,
@@ -97,7 +96,6 @@ function WorkspaceDocumentsLoaded({
     setCollabRoomActive,
     setCollabPendingCount,
   } = useWorkspaceTasksSession();
-  const bridge = useDesktopBridge();
   const documentsQuery = useWorkspaceDocuments(session);
   const allDocuments = documentsQuery.items;
   const active = activeDocuments(allDocuments);
@@ -279,7 +277,7 @@ function WorkspaceDocumentsLoaded({
       workspaceId: workspace.id,
       serviceOrigin,
       document,
-      clipboard: bridge?.clipboard,
+      clipboard: undefined,
     });
     showInfoToast(notice);
   }

@@ -32,6 +32,7 @@ use crate::account::{
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use crate::credential_store::CredentialKind;
+use crate::desktop_launch::{desktop_computer_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
@@ -194,12 +195,16 @@ pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
     }
 }
 
-pub fn run_view(computer: Option<String>, web: bool, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_view(
+    computer: Option<String>,
+    open_desktop: bool,
+    output: &mut OutputWriter<'_>,
+) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(computer.as_deref(), web, output)) {
+    match rt.block_on(view_async(computer.as_deref(), open_desktop, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -788,7 +793,7 @@ async fn update_remote_async(
 
 async fn view_async(
     selector: Option<&str>,
-    web: bool,
+    open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -796,8 +801,9 @@ async fn view_async(
     let selected = select_computer(&catalog, selector, "sigo computer view")?;
     let computer = &selected.computer;
 
-    if web {
-        let url = resolve_computer_web_url(&state_dir, &catalog.service, computer).await?;
+    if open_desktop {
+        let url = desktop_computer_uri(&computer.id);
+        launch_desktop_uri(&url)?;
         output.result(
             &OpenRecord {
                 record_type: "open",
@@ -828,48 +834,6 @@ async fn view_async(
         &text,
     );
     Ok(())
-}
-
-async fn resolve_computer_web_url(
-    state_dir: &Path,
-    service: &ServiceOrigin,
-    computer: &ComputerView,
-) -> Result<String, CliError> {
-    if computer.local
-        && let Some(owner) = sigo_host_core::read_local_owner_info(state_dir)
-    {
-        return Ok(format!(
-            "{}/computers/{}",
-            owner.origin.trim_end_matches('/'),
-            computer.id
-        ));
-    }
-    let client = ServiceClient::new(service.clone()).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not resolve the Web workbench origin.",
-            "sigo computer view",
-        )
-    })?;
-    let meta = client.discover().await.map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not resolve the Web workbench origin.",
-            "sigo computer view",
-        )
-    })?;
-    let web_origin = meta.web.ok_or_else(|| {
-        CliError::new(
-            ErrorCode::Failed,
-            "This Service does not advertise a Web workbench origin.",
-            "sigo computer view",
-        )
-    })?;
-    Ok(format!(
-        "{}/computers/{}",
-        web_origin.trim_end_matches('/'),
-        computer.id
-    ))
 }
 
 async fn mutate_computer(

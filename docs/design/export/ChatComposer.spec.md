@@ -26,16 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention | desktop | implemented | 0 |
 | state=typing | desktop | implemented | 0 |
 | state=image | desktop | implemented | 0 |
-| state=idle | web | implemented | 0 |
-| state=mention | web | implemented | 0 |
-| state=typing | web | implemented | 0 |
-| state=image | web | implemented | 0 |
 | state=command / skill | desktop | not-started | 0 |
-| state=command / skill | web | not-started | 0 |
 | state=usage | desktop | implemented | 0 |
-| state=usage | web | implemented | 0 |
 | state=plus | desktop | implemented | 0 |
-| state=plus | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 

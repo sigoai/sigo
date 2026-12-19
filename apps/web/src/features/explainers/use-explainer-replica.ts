@@ -15,7 +15,6 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { canUseWebLease, webAccess, withWebSnapshotLock } from "../security/access-scopes.ts";
 import { probeExplainerAvailability, type useExplainerAccess } from "./explainer-availability.ts";
 
@@ -33,7 +32,6 @@ interface ReplicaState {
 
 export function useExplainerReplica(access: Access) {
   const { enabled, lease, origin, accountId } = access;
-  const bridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
   const [state, setState] = useState<ReplicaState>();
   const checkAccess = useEffectEvent(async () => {
@@ -45,7 +43,7 @@ export function useExplainerReplica(access: Access) {
 
   useEffect(() => {
     if (!enabled || !origin || !lease || !accountId || !canUseWebLease(lease)) return;
-    const readToken = createAccountTokenProvider(new URL(origin), bridge, desktopHost);
+    const readToken = createAccountTokenProvider(new URL(origin), desktopHost);
     let cancelled = false;
     const session = openExplainerSyncSession({
       serviceOrigin: origin,
@@ -117,7 +115,7 @@ export function useExplainerReplica(access: Access) {
       unsubscribeFollowUpInbox();
       session.close();
     };
-  }, [accountId, bridge, desktopHost, enabled, lease, origin]);
+  }, [accountId, desktopHost, enabled, lease, origin]);
 
   return enabled && state?.lease === lease && state?.accountId === accountId ? state : undefined;
 }

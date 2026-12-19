@@ -10,6 +10,7 @@ import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pendin
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
@@ -55,6 +56,7 @@ function SignedInHome({ service }: { service: URL }) {
           <AccountHeader service={service} name={session.user.name} image={session.user.image} />
           <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
         </div>
+        <SettingsDialog />
       </BrowserAccountServiceContext>
     );
   }
@@ -71,6 +73,7 @@ function SignedInHome({ service }: { service: URL }) {
             taskLabel={search.taskLabel}
           />
           <StandaloneProjectCommandPalette />
+          <SettingsDialog />
         </BrowserAccountServiceContext>
       </main>
     );
@@ -78,6 +81,7 @@ function SignedInHome({ service }: { service: URL }) {
   return (
     <BrowserAccountServiceContext value={service}>
       <MyComputersPage service={service} name={session.user.name} image={session.user.image} />
+      <SettingsDialog />
     </BrowserAccountServiceContext>
   );
 }

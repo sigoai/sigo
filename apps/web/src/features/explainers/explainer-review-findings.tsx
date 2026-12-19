@@ -3,7 +3,6 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 
 const labels: Record<PublicReviewFinding["kind"], string> = {
   "api-key": "API key",
@@ -23,6 +22,15 @@ const locations: Record<PublicReviewFinding["location"], string> = {
   source: "In the authored source",
 };
 
+async function copyPrompt(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success("Prompt copied");
+  } catch {
+    toast.error("Could not copy the prompt");
+  }
+}
+
 export function ExplainerReviewFindings({
   id,
   version,
@@ -35,7 +43,6 @@ export function ExplainerReviewFindings({
   show: (id: number) => void;
 }) {
   const [draft, setDraft] = useState<string>();
-  const desktop = useDesktopBridge();
 
   function startDraft(finding: PublicReviewFinding) {
     const selected = finding.blocking ? findings.filter(({ blocking }) => blocking) : [finding];
@@ -53,15 +60,6 @@ export function ExplainerReviewFindings({
         ...references,
       ].join("\n"),
     );
-  }
-
-  async function copy(text: string) {
-    try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(text);
-      toast.success("Prompt copied");
-    } catch {
-      toast.error("Could not copy the prompt");
-    }
   }
 
   if (!findings.length) {
@@ -139,7 +137,12 @@ export function ExplainerReviewFindings({
             onChange={(event) => setDraft(event.target.value)}
           />
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="small" variant="secondary" onClick={() => void copy(draft)}>
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              onClick={() => void copyPrompt(draft)}
+            >
               Copy prompt
             </Button>
             <Button type="button" size="small" variant="ghost" onClick={() => setDraft(undefined)}>

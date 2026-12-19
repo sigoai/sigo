@@ -17,7 +17,6 @@ import { z } from "zod";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { explainerShareCollection } from "./explainer-share-replica.ts";
@@ -220,7 +219,6 @@ export function useLiveExplainerSharing(
   connect = false,
 ) {
   const queryClient = useQueryClient();
-  const bridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
   const { origin, accountId, lease } = access;
   useEffect(() => {
@@ -237,7 +235,7 @@ export function useLiveExplainerSharing(
             serviceOrigin: origin,
             workspaceId,
             accountId,
-            getToken: createAccountTokenProvider(new URL(origin), bridge, desktopHost),
+            getToken: createAccountTokenProvider(new URL(origin), desktopHost),
             collections: [explainerShareCollection],
             indexedDB: null,
             broadcastChannel: null,
@@ -263,16 +261,5 @@ export function useLiveExplainerSharing(
       untrack?.();
       owned?.close();
     };
-  }, [
-    accountId,
-    bridge,
-    connect,
-    desktopHost,
-    entryId,
-    lease,
-    origin,
-    queryClient,
-    session,
-    workspaceId,
-  ]);
+  }, [accountId, connect, desktopHost, entryId, lease, origin, queryClient, session, workspaceId]);
 }

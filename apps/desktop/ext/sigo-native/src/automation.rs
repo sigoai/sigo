@@ -1244,7 +1244,10 @@ async fn dispatch_method(
             Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
             Err(err) => rpc_shell_error(id, err),
         },
-        "test.deepLink.inject" => handle_inject_deep_link(id, params, store, account).await,
+        "test.deepLink.inject" => {
+            handle_inject_deep_link(id, params, store, account, layout, computers, web_surface)
+                .await
+        }
         "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
         "test.loginItem.set" => {
             let raw = params.get("openAtLogin").cloned().unwrap_or(Value::Null);
@@ -1923,6 +1926,9 @@ async fn handle_inject_deep_link(
     params: Value,
     store: &ShellStore,
     account: &AccountController,
+    layout: &LayoutController,
+    computers: &ComputersManager,
+    web_surface: &WebSurfaceController,
 ) -> RpcResponse {
     let Some(url) = params.get("url").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: url", None);
@@ -1933,18 +1939,36 @@ async fn handle_inject_deep_link(
         Ok(snapshot) => snapshot,
         Err(err) => return rpc_shell_error(id, err),
     };
-    match account.handle_deep_link(url).await {
-        Ok(handled_by_account) => RpcResponse::ok(
-            id,
-            json!({
-                "ok": true,
-                "snapshot": snapshot,
-                "accountHandled": handled_by_account,
-                "account": account.snapshot(),
-            }),
-        ),
-        Err(err) => rpc_shell_error(id, err),
-    }
+    let handled_by_account = match account.handle_deep_link(url).await {
+        Ok(handled) => handled,
+        Err(err) => return rpc_shell_error(id, err),
+    };
+    let workbench_outcome = if handled_by_account {
+        crate::deep_link::WorkbenchDeepLinkOutcome {
+            handled: false,
+            target: None,
+        }
+    } else {
+        match crate::deep_link::handle_workbench_deep_link(url, layout, computers, web_surface)
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(err) => return rpc_shell_error(id, err),
+        }
+    };
+    RpcResponse::ok(
+        id,
+        json!({
+            "ok": true,
+            "snapshot": snapshot,
+            "accountHandled": handled_by_account,
+            "workbenchHandled": workbench_outcome.handled,
+            "workbenchTarget": workbench_outcome.target,
+            "account": account.snapshot(),
+            "layout": layout.snapshot(),
+            "webSurface": web_surface.snapshot(),
+        }),
+    )
 }
 
 fn handle_set_confirm_answer(id: Value, params: Value, account: &AccountController) -> RpcResponse {
@@ -2480,6 +2504,59 @@ mod tests {
             )
             .await;
             assert_eq!(web_eval["error"]["data"]["code"], "webview_not_mounted");
+
+            // Workbench deep links (`sigo://open`, space, terminal) are routed and reported.
+            let deep_open = rpc_call(
+                &mut stream,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 11,
+                    "token": "test-secret",
+                    "method": "test.deepLink.inject",
+                    "params": { "url": "sigo://open" }
+                }),
+            )
+            .await;
+            assert_eq!(deep_open["result"]["accountHandled"], false);
+            assert_eq!(deep_open["result"]["workbenchHandled"], true);
+            assert_eq!(deep_open["result"]["workbenchTarget"]["kind"], "open");
+
+            let deep_space = rpc_call(
+                &mut stream,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 12,
+                    "token": "test-secret",
+                    "method": "test.deepLink.inject",
+                    "params": {
+                        "url": "sigo://workbench/computers/env-1?core=core-local&space=space-2"
+                    }
+                }),
+            )
+            .await;
+            assert_eq!(deep_space["result"]["workbenchHandled"], true);
+            assert_eq!(deep_space["result"]["workbenchTarget"]["kind"], "space");
+            assert_eq!(
+                deep_space["result"]["workbenchTarget"]["spaceId"],
+                "space-2"
+            );
+
+            let deep_term = rpc_call(
+                &mut stream,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 13,
+                    "token": "test-secret",
+                    "method": "test.deepLink.inject",
+                    "params": {
+                        "url": "sigo://workbench/computers/env-1/terminals/core-1/t7"
+                    }
+                }),
+            )
+            .await;
+            assert_eq!(deep_term["result"]["workbenchHandled"], true);
+            assert_eq!(deep_term["result"]["workbenchTarget"]["kind"], "terminal");
+            assert_eq!(deep_term["result"]["workbenchTarget"]["terminalId"], "t7");
         });
 
         runtime.request_shutdown();
