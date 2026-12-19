@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { inboxEntryIdentity } from "../../contexts/terminals/src/contract.ts";
+import { inboxEntryIdentity, type InboxEntry } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, seedSinglePaneSpace, startCore, type FixtureAgent } from "./core-fixture.ts";
 import {
   findLocalTerminal,
@@ -128,9 +128,9 @@ test("desktop and local browser share one Host daemon for control arbitration an
     const loopbackProbeRead = async () => {
       const response = await loopbackOwner("/api/inbox", {});
       const inbox = (await response.json()) as {
-        entries: { reference: { address: string }; mark: { read: boolean } }[];
+        entries: Pick<InboxEntry, "reference" | "mark">[];
       };
-      return inbox.entries.find(({ reference }) => reference.address === "t7")?.mark.read;
+      return inbox.entries.find(({ reference }) => reference.terminalId === "t7")?.mark.read;
     };
     await expect.poll(() => probeRead(join(root, "state")), { timeout: 15_000 }).toBe(false);
     await expect.poll(loopbackProbeRead, { timeout: 15_000 }).toBe(false);
