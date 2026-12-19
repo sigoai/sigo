@@ -60,11 +60,13 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=label-picker / labels-more-focus, platform=desktop, width=wide | desktop | partial | 1 |
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| tab=tasks, state=drag-manual / drag-sorted / drag-denied, width=wide, platform=desktop | desktop | partial | 1 |
+| tab=tasks, state=drag-manual / drag-sorted, width=wide, platform=desktop | desktop | partial | 0 |
+| tab=tasks, state=drag-denied, width=wide, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=drag-multi / swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=desktop | desktop | not-started | 0 |
 | tab=tasks, state=display-board, width=wide, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=move-menu, width=wide, platform=desktop | desktop | partial | 1 |
-| tab=tasks, state=drag-manual / drag-sorted / drag-denied, width=wide, platform=web | web | partial | 1 |
+| tab=tasks, state=drag-manual / drag-sorted, width=wide, platform=web | web | partial | 0 |
+| tab=tasks, state=drag-denied, width=wide, platform=web | web | partial | 0 |
 | tab=tasks, state=drag-multi / swimlanes / keyboard-lift / keyboard-moved / list-drag, width=wide, platform=web | web | not-started | 0 |
 | tab=tasks, state=display-board, width=wide, platform=web | web | partial | 1 |
 | tab=tasks, state=move-menu, width=wide, platform=web | web | partial | 1 |

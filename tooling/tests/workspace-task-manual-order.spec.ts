@@ -162,14 +162,6 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
       cards.filter({ hasText: second.title }),
     );
     await expect(planned.getByText("Sorted by Priority", { exact: true })).toBeVisible();
-    await captureProjectDesign(
-      page,
-      platform,
-      "DeskTaskList",
-      { tab: "tasks", state: "drag-denied" },
-      ["wide"],
-      { includeTaskToast: true },
-    );
     await page.mouse.up();
     await expect.poll(titles).toEqual([first.title, third.title, second.title]);
     await dragTaskPointer(

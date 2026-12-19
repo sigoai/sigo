@@ -11998,7 +11998,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-denied",
+        "state": "drag-manual|drag-sorted",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12007,15 +12007,15 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop",
-      "exceptions": [
-        {
-          "state": { "state": "drag-denied" },
-          "what": "Status column drag shows a sorted-column denial in the fixture",
-          "reason": "The board depicts a closed Project target. Project columns are implemented by SIGO-1084.",
-          "ticket": "SIGO-1084"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo in Electron @desktop"
     },
     {
       "board": "DeskTaskList",
@@ -12085,7 +12085,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-denied",
+        "state": "drag-manual|drag-sorted",
         "width": "wide",
         "platform": "web"
       },
@@ -12094,15 +12094,15 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
-      "exceptions": [
-        {
-          "state": { "state": "drag-denied" },
-          "what": "Status column drag shows a sorted-column denial in the fixture",
-          "reason": "The board depicts a closed Project target. Project columns are implemented by SIGO-1084.",
-          "ticket": "SIGO-1084"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo"
     },
     {
       "board": "DeskTaskList",

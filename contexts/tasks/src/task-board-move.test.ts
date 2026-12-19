@@ -1,8 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TASK_STATUSES, planTaskBoardMove, type TaskRow } from "./contract.ts";
+import {
+  DEFAULT_TASK_STATUSES,
+  planTaskBoardMove,
+  type TaskBoardGroup,
+  type TaskLabelRow,
+  type TaskRow,
+} from "./contract.ts";
 
 const [source, target] = DEFAULT_TASK_STATUSES;
+const makeLabel = (id: string, name: string): TaskLabelRow => ({
+  id,
+  name,
+  nameKey: name.toLowerCase(),
+  description: "",
+  color: "label-gray",
+  groupId: null,
+  mergedIntoId: null,
+  archivedAt: null,
+  deletedAt: null,
+  createdBy: "ada",
+  updatedBy: "ada",
+  createdAt: 1,
+  updatedAt: 1,
+});
 function task(id: string, key: string, statusId = source.id): TaskRow {
   return {
     id,
@@ -86,5 +107,76 @@ describe("Task board moves", () => {
       positions: [{ id: moving.id, priority: "none", ownerId: null }],
       lines: ["Priority \u2192 No priority", "Owner \u2192 No owner", "Placed by Priority"],
     });
+  });
+
+  const bug = makeLabel("bug", "Bug");
+  const copy = makeLabel("copy", "Copy");
+  const existing = makeLabel("existing", "Existing");
+  const assigned = {
+    ...moving,
+    ownerId: "ada",
+    projectId: "active",
+    labelIds: [bug.id, existing.id],
+  };
+  const groupMove = (column: TaskBoardGroup, source?: TaskBoardGroup, task = assigned) =>
+    planTaskBoardMove({
+      tasks: [task],
+      destination: { column },
+      destinationTasks: [],
+      statuses: DEFAULT_TASK_STATUSES,
+      canMutate: true,
+      ordering: "priority",
+      members: [
+        { accountId: "ada", name: "Ada", role: "owner" },
+        { accountId: "bea", name: "Bea", role: "member" },
+        { accountId: "guest", name: "Guest", role: "guest" },
+      ],
+      projects: new Map([
+        ["active", { name: "Active", status: "planned", deletedAt: null }],
+        ["another", { name: "Another", status: "paused", deletedAt: null }],
+        ["closed", { name: "Closed", status: "completed", deletedAt: null }],
+      ]),
+      labels: new Map([
+        [bug.id, bug],
+        [copy.id, copy],
+        [existing.id, existing],
+      ]),
+      ...(source && { sourceGroups: new Map([[task.id, { column: source }]]) }),
+    });
+
+  it.each([
+    [{ dimension: "priority", value: "urgent" }, { priority: "urgent" }],
+    [{ dimension: "owner", value: "bea" }, { ownerId: "bea" }],
+    [{ dimension: "owner", value: null }, { ownerId: null }],
+    [{ dimension: "project", value: "another" }, { projectId: "another" }],
+    [{ dimension: "project", value: null }, { projectId: null }],
+    [
+      { dimension: "label", value: "copy" },
+      { addLabelIds: ["copy"], removeLabelIds: ["bug"] },
+    ],
+    [{ dimension: "label", value: null }, { removeLabelIds: ["bug"] }],
+  ] as const)("plans a property move to %j", (column, patch) => {
+    expect(groupMove(column, { dimension: "label", value: "bug" })).toMatchObject({
+      allowed: true,
+      positions: [{ id: assigned.id, ...patch }],
+    });
+  });
+
+  it.each([
+    [{ dimension: "status", value: null }, "Status is no longer available"],
+    [{ dimension: "owner", value: "guest" }, "Owner is no longer available"],
+    [{ dimension: "project", value: "closed" }, "Project is Completed"],
+    [{ dimension: "label", value: "unknown" }, "Label is no longer available"],
+  ] as const)("denies an unavailable target %j", (column, reason) => {
+    expect(groupMove(column)).toEqual({ allowed: false, reason });
+  });
+
+  it("denies moving a sub-task to a different Project", () => {
+    expect(
+      groupMove({ dimension: "project", value: null }, undefined, {
+        ...assigned,
+        parentTaskId: "parent",
+      }),
+    ).toEqual({ allowed: false, reason: "A sub-task follows its parent's Project" });
   });
 });
