@@ -24,7 +24,6 @@ import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
   type CoreLostPhase,
   DEFAULT_RIGHT_RAIL_WIDTH,
-  DefaultSidebarSpaces,
   DeskMainStage,
   DeskRightRailHost,
   type DeskShellChromeContext,
@@ -39,6 +38,7 @@ import {
   SettingsPlaceholderDialog,
 } from "./shell/index.ts";
 import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
+import { SpacesSection } from "./sidebar/index.ts";
 import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
@@ -221,7 +221,13 @@ export function DesktopShell(props: DesktopShellProps) {
     ...(props.slots?.sidebar?.bots ? { bots: props.slots.sidebar.bots } : {}),
     spaces:
       props.slots?.sidebar?.spaces ??
-      (() => (props.sidebarSpaces ? <DefaultSidebarSpaces spaces={props.sidebarSpaces} /> : null)),
+      (() =>
+        props.sidebarSpaces ? (
+          <SpacesSection
+            spaces={props.sidebarSpaces}
+            {...(props.computers ? { computers: props.computers } : {})}
+          />
+        ) : null),
     inbox:
       props.slots?.sidebar?.inbox ??
       (() =>

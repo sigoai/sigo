@@ -399,6 +399,18 @@
       "status": "over-threshold"
     },
     {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.light.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "PaneCard",
       "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",

@@ -3216,8 +3216,21 @@
         "pins": "pinned|menu"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/inbox/InboxPanel.tsx#InboxPanel"
+      },
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pins": "menu"
+          },
+          "what": "Row action menu opens as a native macOS NSMenu popup rather than an inline popover box.",
+          "reason": "Desktop action menus use native macOS NSMenu (Decision 0156).",
+          "ticket": "SIGO-1105"
+        }
+      ]
     },
     {
       "board": "MainInboxPins",

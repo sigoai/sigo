@@ -1,6 +1,6 @@
 import { computed, effect, LayoutAnimation, reduceMotion, Text, View } from "nsh";
 
-import { Icon, IconButton, Scroll } from "../ui/index.ts";
+import { Icon, IconButton } from "../ui/index.ts";
 import { SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
 import type { DeskShellChromeContext, DeskShellSidebarSlots } from "./slots.ts";
 
@@ -57,44 +57,62 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
         width: SIDEBAR_OPEN_WIDTH,
       }}
     >
-      <View testID="desk-sidebar-search-slot" class="px-3 pb-2">
+      <View testID="desk-sidebar-search-slot" class="px-3 pb-2 shrink-0">
         {props.slots?.search ? (
           props.slots.search(props.context)
         ) : (
           <View
             testID="workbench-sidebar-search"
             role="button"
+            accessible={true}
+            focusable={true}
             accessibilityLabel="Jump to terminal or Space"
             class="h-[32px] px-2.5 flex-row items-center justify-between bg-fill-regular hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
             onPress={props.context.onOpenSearch}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                props.context.onOpenSearch();
+              }
+            }}
           >
             <View class="flex-row items-center gap-2">
               <Icon name="search" size="xs" tone="subtle" />
               <Text class="text-(--text-body-sm) text-fg-muted select-none">Search</Text>
             </View>
-            <Text class="text-(--text-label) text-fg-subtle select-none">Cmd+K</Text>
+            <Text class="text-(--text-label) text-fg-subtle select-none">⌘K</Text>
           </View>
         )}
       </View>
 
-      <Scroll testID="desk-sidebar-scroll" class="flex-1 px-2">
-        <View class="flex-col gap-3 pb-3">
-          {props.slots?.bots ? (
-            <View testID="desk-sidebar-bots-slot">{props.slots.bots(props.context)}</View>
-          ) : null}
-          {props.slots?.spaces ? (
-            <View testID="desk-sidebar-spaces-slot">{props.slots.spaces(props.context)}</View>
-          ) : null}
-          {props.slots?.inbox ? (
-            <View testID="desk-sidebar-inbox-slot">{props.slots.inbox(props.context)}</View>
-          ) : null}
-          {props.slots?.explainers ? (
-            <View testID="desk-sidebar-explainers-slot">
-              {props.slots.explainers(props.context)}
-            </View>
-          ) : null}
-        </View>
-      </Scroll>
+      <View
+        testID="desk-sidebar-scroll"
+        class="flex-1 min-h-0 flex-col gap-3 px-2 pb-2 overflow-hidden"
+      >
+        {props.slots?.bots ? (
+          <View testID="desk-sidebar-bots-slot" class="shrink-0">
+            {props.slots.bots(props.context)}
+          </View>
+        ) : null}
+        {props.slots?.spaces ? (
+          <View
+            testID="desk-sidebar-spaces-slot"
+            class="shrink-0 flex-col overflow-hidden"
+            style={{ maxHeight: "45%" }}
+          >
+            {props.slots.spaces(props.context)}
+          </View>
+        ) : null}
+        {props.slots?.inbox ? (
+          <View testID="desk-sidebar-inbox-slot" class="flex-1 min-h-0 flex-col overflow-hidden">
+            {props.slots.inbox(props.context)}
+          </View>
+        ) : null}
+        {props.slots?.explainers ? (
+          <View testID="desk-sidebar-explainers-slot" class="shrink-0">
+            {props.slots.explainers(props.context)}
+          </View>
+        ) : null}
+      </View>
 
       <View
         testID="desk-sidebar-footer-slot"
