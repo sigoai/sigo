@@ -857,8 +857,8 @@ pub async fn handle_automation_method(
             Ok(json!(outcome))
         }
         "chat.decideOperationApproval" => {
-            let request_id = opt_str("requestId")
-                .ok_or_else(|| (-32602, String::from("missing requestId")))?;
+            let request_id =
+                opt_str("requestId").ok_or_else(|| (-32602, String::from("missing requestId")))?;
             let decision =
                 opt_str("decision").ok_or_else(|| (-32602, String::from("missing decision")))?;
             let approval = chat
