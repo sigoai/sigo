@@ -355,6 +355,22 @@ _Avoid_: Archived status, merged status
 A Task that is part of another Task, its parent. It is a full Task with its own number, status, and Task owner; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).
 _Avoid_: Child issue, step, stage, checklist item
 
+**Manual order**:
+The one order of all Tasks on a Workspace that people set by moving Tasks, shared by every member and every view. A list or Kanban shows it when its ordering is `Manual`; any other ordering sorts by a property and leaves Manual order untouched. It is separate from **Sub-task order**: moving a Task in Manual order never changes its place among its siblings, and the reverse.
+_Avoid_: Rank, position, sort order, custom order
+
+**Sub-task order**:
+The place of a Sub-task among the other sub-tasks of the same parent, shared by everyone and shown wherever a parent lists its sub-tasks.
+_Avoid_: Sibling order, sort key
+
+**Kanban column**:
+One value of the Kanban grouping property, such as one status, priority, owner, label, or Project, plus a `No <property>` column where the property can be empty. Moving a Task to another column sets that property; the label column swaps one label for another.
+_Avoid_: Lane, bucket, board column
+
+**Swimlane**:
+A horizontal band of a Kanban for one value of a second grouping property. Moving a Task to another swimlane sets that property too.
+_Avoid_: Row group, sub-group
+
 **Sub-task progress**:
 The completed direct sub-tasks of a Task out of those that are not canceled, for example `2/4`.
 _Avoid_: Completion percentage, roll-up

@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:a0e62dea2756dd6a`
+- Source hash: `sha256:e42f4ec15c236b33`
 - Page title: Desktop · Workspace · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900

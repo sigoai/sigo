@@ -155,7 +155,7 @@ body{margin:0}
         </sc-if>
         <div aria-hidden="true" style="{{listScroll}}"></div>
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
-          <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 1px">
+          <section aria-label="{{g.label}}" style="{{g.sectionStyle}}">
             <!-- The gutter left of every row holds the checkbox and the sub-task disclosure, so selecting never moves a column. A group header has the same checkbox for all of its rows -->
             <h2 style="position: relative; margin: 0; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 40px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
               <sc-if value="{{bulk}}" hint-placeholder-val="{{ false }}">
@@ -170,11 +170,13 @@ body{margin:0}
               </sc-if>
               <span style="{{g.labelStyle}}">{{g.label}}</span>
               <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.count}}</span>
-              <span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.note}}</span>
+              <span style="{{g.noteStyle}}">{{g.note}}</span>
             </h2>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px">
               <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-                <li aria-level="{{r.level}}">
+                <li aria-level="{{r.level}}" style="{{r.liStyle}}">
+                  <!-- Manual (decision 0155): the gap where the dragged row lands; the lifted row floats over it -->
+                  <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{r.gapStyle}}"></div></sc-if>
                   <!-- Nested (decision 0145): a sub-task is indented under its parent only when the parent is in the same group and also matches the filters; siblings keep their own order. The indent stops growing after three levels, the level is still announced. The disclosure sits in the row's left padding, so columns of unnested rows do not move -->
                   <!-- The link covers the row from behind; the controls on it are its siblings, so each one is a real button and none is nested in a link -->
                   <div style="{{r.rowStyle}}">
@@ -280,24 +282,48 @@ body{margin:0}
     <!-- Kanban layout (decisions 0073 / 0147): one column per open status in settings order (decision 0154), or per label when grouped by label. Status columns keep a width that fits a card and scroll sideways; each Completed and Canceled status is a narrow column that stays at the right edge, so a card can be dropped on it from anywhere. Label columns keep their width and scroll under No labels, which stays at the right edge so a label can always be dragged off -->
     <sc-if value="{{isBoard}}" hint-placeholder-val="{{ false }}">
       <section aria-label="Kanban" style="position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 8px; padding: 0 12px 12px">
-        <div style="flex: 1; min-width: 0; min-height: 0; display: flex; gap: 8px; {{columnsClip}}">
-        <sc-for list="{{columns}}" as="c" hint-placeholder-count="5">
+        <!-- Lanes (decision 0155): the plain board is one lane of columns. With Swimlanes the first lane holds only the column titles and every lane below starts with a full-width header, so a cell sets both properties in one move -->
+        <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; {{columnsClip}}">
+        <sc-for list="{{lanes}}" as="ln" hint-placeholder-count="1">
+        <sc-if value="{{ln.hasHead}}" hint-placeholder-val="{{ false }}">
+          <h2 style="margin: -4px 0 -2px; height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 13px; line-height: 20px; font-weight: 600">
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+            <span role="img" aria-label="{{ln.p.label}}" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{ln.p.urgent}}"></rect><path d="M8 4.5v4.5M8 11.4v.1" fill="none" stroke-width="2" stroke-linecap="round" style="{{ln.p.bang}}"></path><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{ln.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{ln.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{ln.p.b3}}"></rect></svg></span>
+            <span>{{ln.label}}</span>
+            <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{ln.count}}</span>
+          </h2>
+        </sc-if>
+        <div style="{{ln.style}}">
+        <sc-for list="{{ln.cells}}" as="c" hint-placeholder-count="5">
           <section aria-label="{{c.aria}}" style="{{c.style}}">
-            <h2 style="margin: 0; height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600">
+            <sc-if value="{{c.hasHead}}" hint-placeholder-val="{{ true }}">
+            <h2 style="margin: 0; height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; {{c.headStyle}}">
+              <sc-if value="{{c.hasAvatar}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{c.avatar}}">{{c.avatarLetter}}</span></sc-if>
+              <sc-if value="{{c.hasIcon}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="{{c.iconStyle}}"><path d="{{c.icon}}"></path></svg></sc-if>
               <sc-if value="{{c.hasStatus}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{c.s.ring}}" stroke-width="1.5" stroke-dasharray="{{c.s.dash}}"></circle><path d="{{c.s.pie}}" style="{{c.s.pieStyle}}"></path><path d="{{c.s.mark}}" fill="none" style="{{c.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
               <sc-if value="{{c.hasDot}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{c.dot}}"></span></sc-if>
               <span title="{{c.label}}" style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.label}}</span>
               <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{c.count}}</span>
               <!-- New Task in this column appears on column hover only, so long names keep their full width (the first column shows the hovered state) -->
+              <sc-if value="{{c.isDenied}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: auto; color: var(--fg-subtle)"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg></sc-if>
               <button type="button" aria-label="New Task in {{c.label}}" style="{{c.addStyle}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
             </h2>
+            </sc-if>
+            <!-- Any ordering but Manual (decision 0155): the column a drag started from says why its cards cannot be reordered, with the way out. Quiet inline text, never a toast -->
+            <sc-if value="{{c.hasNote}}" hint-placeholder-val="{{ false }}">
+              <p style="margin: -2px 0 0; min-height: 28px; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; padding: 0 6px; font-size: 12px; line-height: 16px; color: var(--fg-muted); text-align: center">Sorted by {{c.note}}<button type="button" style="height: 24px; padding: 0 4px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--accent); font: inherit; font-weight: 500">Switch to Manual</button></p>
+            </sc-if>
+            <!-- A column the move cannot enter dims while dragging and says why, in place -->
+            <sc-if value="{{c.isDenied}}" hint-placeholder-val="{{ false }}">
+              <p role="note" style="margin: 0; min-height: 32px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 10px; font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg-muted)">{{c.denied}}</p>
+            </sc-if>
             <!-- The slot says what dropping does to the Task's labels, before it happens -->
             <sc-if value="{{c.hasSlot}}" hint-placeholder-val="{{ false }}">
-              <div style="height: 64px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 12px; border: 1px dashed var(--accent); border-radius: var(--radius-inner); background: var(--accent-dim); font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg)">{{c.slot}}</div>
+              <div style="{{c.slotStyle}}"><span>{{c.slot}}</span><sc-if value="{{c.hasSlotSub}}" hint-placeholder-val="{{ false }}"><span style="{{c.slotSubStyle}}">{{c.slotSub}}</span></sc-if></div>
             </sc-if>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
               <sc-for list="{{c.cards}}" as="r" hint-placeholder-count="2">
-                <li>
+                <li style="{{r.liStyle}}">
                   <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{r.gapStyle}}"></div></sc-if>
                   <sc-if value="{{r.isCard}}" hint-placeholder-val="{{ true }}">
                   <div style="{{r.cardStyle}}">
@@ -350,12 +376,41 @@ body{margin:0}
                       </sc-if>
                     </span>
                     </sc-if>
+                    <!-- Several selected Tasks travel as one stack with their count (decision 0155) -->
+                    <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span aria-label="{{r.countLabel}}" style="position: absolute; top: -9px; right: -9px; min-width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); box-shadow: 0 0 0 2px var(--surface-card); font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
                   </div>
+                  </sc-if>
+                  <!-- Card menu (decision 0155): Move to… lists the targets of the current grouping; drag, keyboard, this menu, and the bulk bar run the same Move command -->
+                  <sc-if value="{{r.menuOpen}}" hint-placeholder-val="{{ false }}">
+                    <div role="menu" aria-label="{{r.num}}" style="position: absolute; z-index: 6; top: 30px; left: 56px; width: 224px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+                      <sc-for list="{{cardMenu}}" as="m" hint-placeholder-count="8">
+                        <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay)"></div></sc-if>
+                        <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                          <div role="menuitem" aria-haspopup="{{m.popup}}" aria-expanded="{{m.expanded}}" aria-keyshortcuts="{{m.keys}}" style="{{m.style}}"><span style="flex: 1">{{m.label}}</span><kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd><sc-if value="{{m.hasSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if></div>
+                        </sc-if>
+                      </sc-for>
+                      <div role="menu" aria-label="Move to" style="position: absolute; top: 137px; left: calc(100% - 4px); width: 236px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
+                        <div style="padding: 8px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Status</div>
+                        <sc-for list="{{moveTargets}}" as="m" hint-placeholder-count="10">
+                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay)"></div></sc-if>
+                          <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                            <div role="menuitem" aria-disabled="{{m.disabled}}" aria-keyshortcuts="{{m.keys}}" style="{{m.style}}">
+                              <sc-if value="{{m.hasGlyph}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{m.s.ring}}" stroke-width="1.5" stroke-dasharray="{{m.s.dash}}"></circle><path d="{{m.s.pie}}" style="{{m.s.pieStyle}}"></path><path d="{{m.s.mark}}" fill="none" style="{{m.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+                              <span style="flex: 1">{{m.label}}</span>
+                              <span style="font-size: 12px; color: var(--fg-subtle)">{{m.hint}}</span>
+                              <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd>
+                            </div>
+                          </sc-if>
+                        </sc-for>
+                      </div>
+                    </div>
                   </sc-if>
                 </li>
               </sc-for>
             </ul>
           </section>
+        </sc-for>
+        </div>
         </sc-for>
         </div>
         <!-- The status columns are wider than the window: a scrollbar under them shows where the view is -->
@@ -400,7 +455,7 @@ body{margin:0}
               </button>
               <!-- Sub-tasks (decision 0145): Hidden leaves sub-tasks out of rows, cards, and counts only; search, the Command palette, the Task page, and progress ignore it. Grouping (decision 0147) lists Label and each label group by name -->
               <sc-if value="{{d.isOpen}}" hint-placeholder-val="{{ false }}">
-              <div role="menu" aria-label="{{d.label}}" style="position: absolute; z-index: 5; top: 30px; right: 0; width: {{d.menuWidth}}; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+              <div role="menu" aria-label="{{d.label}}" style="position: absolute; z-index: 5; {{d.menuPlace}} width: {{d.menuWidth}}; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
                 <sc-for list="{{d.menu}}" as="m" hint-placeholder-count="3">
                   <sc-if value="{{m.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{m.label}}</div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
@@ -418,7 +473,7 @@ body{margin:0}
             </div>
             </sc-if>
             <sc-if value="{{d.isSwitch}}" hint-placeholder-val="{{ false }}">
-              <button type="button" role="switch" aria-checked="false" aria-label="{{d.label}}" style="width: 30px; height: 18px; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off)"><span style="display: block; width: 14px; height: 14px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb)"></span></button>
+              <button type="button" role="switch" aria-checked="{{d.on}}" aria-label="{{d.label}}" style="{{d.switchStyle}}"><span style="display: block; width: 14px; height: 14px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb)"></span></button>
             </sc-if>
           </div>
         </sc-for>
@@ -448,6 +503,16 @@ body{margin:0}
         <span aria-hidden="true" style="width: 1px; height: 20px; margin: 0 6px; background: var(--line-overlay)"></span>
         <button type="button" aria-keyshortcuts="Meta+Backspace" style="height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; color: var(--danger)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.5 8.500h6l.5-8.500M7 7v3.500M9 7v3.500"></path></svg>Delete<kbd style="font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-subtle)">⌘⌫</kbd></button>
         <button type="button" aria-label="Clear selection" aria-keyshortcuts="Escape" title="Clear selection (Esc)" style="width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
+      </div>
+    </sc-if>
+
+    <!-- Keyboard move (decision 0155): while a card is lifted with Space, the keys stay in view. Screen readers hear each step instead ("Moved to In progress, position 2 of 3"); that announcement is not drawn -->
+    <sc-if value="{{hasKeyHint}}" hint-placeholder-val="{{ false }}">
+      <div aria-hidden="true" style="position: absolute; z-index: 4; bottom: 20px; left: 0; right: 0; width: fit-content; margin: 0 auto; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); color: var(--fg-on-popover); font-size: 12px; line-height: 16px; white-space: nowrap">
+        <span style="font-weight: 600">Moving PAY-41</span>
+        <sc-for list="{{keyHints}}" as="k" hint-placeholder-count="3">
+          <span style="display: inline-flex; align-items: center; gap: 6px; color: var(--fg-muted)"><kbd style="{{kbd}}">{{k.key}}</kbd>{{k.label}}</span>
+        </sc-for>
       </div>
     </sc-if>
 
@@ -550,7 +615,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted","label-picker","labels-more","labels-more-focus","labels-more-card","labels-changed","labels-changed-many","label-not-added","labels-undo-refused","filter-any","filter-all","filter-none","filter-combined","filter-group","filter-no-labels","filter-search","filter-closed","filter-empty","label-group","label-group-type","label-display","label-board","label-board-drag","label-board-drag-on","label-board-drag-off","bulk-labels","status-filter","scrolled-end","board-scrolled"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted","label-picker","labels-more","labels-more-focus","labels-more-card","labels-changed","labels-changed-many","label-not-added","labels-undo-refused","filter-any","filter-all","filter-none","filter-combined","filter-group","filter-no-labels","filter-search","filter-closed","filter-empty","label-group","label-group-type","label-display","label-board","label-board-drag","label-board-drag-on","label-board-drag-off","bulk-labels","status-filter","scrolled-end","board-scrolled","drag-manual","drag-sorted","drag-multi","drag-denied","swimlanes","keyboard-lift","keyboard-moved","list-drag","display-board","move-menu"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -575,14 +640,18 @@ class Component extends DCLogic {
     const mine = state === 'mine' || state === 'parent-filtered';
     const isEmpty = state === 'empty';
     const labelBoard = state.startsWith('label-board');
-    const isBoard = state === 'board' || state === 'board-scrolled' || state === 'sub-tasks-board' || state === 'labels-more-card' || labelBoard;
+    // Drag and drop (decision 0155): every board state but list-drag is a Kanban
+    const DND_BOARD = ['drag-manual', 'drag-sorted', 'drag-multi', 'drag-denied', 'swimlanes', 'keyboard-lift', 'keyboard-moved', 'display-board', 'move-menu'];
+    const dnd = DND_BOARD.includes(state) ? state : '';
+    const listDrag = state === 'list-drag';
+    const isBoard = state === 'board' || state === 'board-scrolled' || state === 'sub-tasks-board' || state === 'labels-more-card' || labelBoard || !!dnd;
     const bulk = state === 'bulk' || state === 'bulk-labels' || state === 'labels-changed-many';
     // Label grouping (decision 0147): flat, every Task under each of its labels, No labels last, closed Tasks left out
     const labelGroup = { 'label-group': 'Label', 'label-display': 'Label', 'label-group-type': 'Type' }[state] ?? '';
     const projectFilter = state === 'project-filter';
     const projectGroup = state === 'project-group';
-    const showProjects = projectFilter || projectGroup;
-    const displayOpen = state === 'display' || state === 'sub-tasks-display' || state === 'label-display' || projectGroup;
+    const showProjects = projectFilter || projectGroup || state === 'drag-denied';
+    const displayOpen = state === 'display' || state === 'sub-tasks-display' || state === 'label-display' || projectGroup || state === 'display-board';
     // First-release states (decision 0124): a just-created Task with its pending number, offline with changes waiting to sync, the undo toast after a status move, and a Guest's view
     const pendingNumber = state === 'pending-number';
     const offlinePending = state === 'offline-pending';
@@ -710,7 +779,7 @@ class Component extends DCLogic {
         parentNum: o.parent || 0, n: num, hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
         labelNames, ...shown(labelNames), moreOpen, pickerOpen,
         moreStyle: chipBase + ' padding: 0 7px; border: 0; background: ' + (moreOpen ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted); font-family: inherit; font-weight: inherit; font-variant-numeric: tabular-nums;' + (moreOpen && state !== 'labels-more' ? ' box-shadow: 0 0 0 2px var(--line-focus);' : ''),
-        hasCardMeta: !!(o.blocked || o.subs || due), isCard: true, isGap: false, gapStyle: '',
+        hasCardMeta: !!(o.blocked || o.subs || due), isCard: true, isGap: false, gapStyle: '', liStyle: 'position: relative;', hasCount: false, count: '', countLabel: '', menuOpen: false,
         cardStyle: 'position: relative; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); text-decoration: none; color: var(--fg);',
         isBlocked: !!o.blocked, blocked: String(o.blocked || ''), blockedLabel: 'Blocked by ' + (o.blocked || 0) + ' open Task' + (o.blocked > 1 ? 's' : ''),
         hasSubs: !!o.subs, ring: o.subs ? ringOf(o.subs) : { text: '', label: '', solid: '', light: '' }, tipOpen: tipState && num === 40,
@@ -770,15 +839,15 @@ class Component extends DCLogic {
     }
     // The 16 completed and canceled Tasks behind the folded lines. With the open ones they add up to the counts in DeskWorkspaceLabels
     const closed = [
-      task(37, 'accepted', 'Checkout button redesign', 'You', '', '2d', { prio: 'high' }),
-      task(34, 'accepted', 'Check the pay window with pop-ups blocked', 'Mei', '', '3d', { prio: 'high', parent: 40 }),
-      task(50, 'accepted', 'Reproduce in Safari 17 with a WebKit trace', 'Mei', 'Ada', '3d', { prio: 'high', parent: 40 }),
-      task(33, 'accepted', 'Reproduce the reports on Safari 16 and 17', 'Mei', '', '5d', { prio: 'high', parent: 40 }),
-      task(59, 'accepted', 'Refund a whole order', 'Leen', 'Ada', '5d', { prio: 'high', parent: 39 }),
-      task(35, 'accepted', 'Read the saved card aloud in the card menu', 'You', '', '6d', { prio: 'medium' }),
+      task(37, 'accepted', 'Checkout button redesign', 'You', '', '2d', { prio: 'high', project: 'payments' }),
+      task(34, 'accepted', 'Check the pay window with pop-ups blocked', 'Mei', '', '3d', { prio: 'high', parent: 40, project: 'payments' }),
+      task(50, 'accepted', 'Reproduce in Safari 17 with a WebKit trace', 'Mei', 'Ada', '3d', { prio: 'high', parent: 40, project: 'payments' }),
+      task(33, 'accepted', 'Reproduce the reports on Safari 16 and 17', 'Mei', '', '5d', { prio: 'high', parent: 40, project: 'payments' }),
+      task(59, 'accepted', 'Refund a whole order', 'Leen', 'Ada', '5d', { prio: 'high', parent: 39, project: 'payments' }),
+      task(35, 'accepted', 'Read the saved card aloud in the card menu', 'You', '', '6d', { prio: 'medium', project: 'payments' }),
       task(32, 'accepted', 'Move webhooks to the new queue', 'You', 'PR acceptance', '8d', { prio: 'medium' }),
       task(30, 'accepted', 'Download the payout report by month', 'Mei', 'Iris', '9d', { prio: 'medium' }),
-      task(29, 'accepted', 'Pay button text wraps in German', 'You', '', '11d', { prio: 'medium' }),
+      task(29, 'accepted', 'Pay button text wraps in German', 'You', '', '11d', { prio: 'medium', project: 'payments' }),
       task(28, 'accepted', 'Receipts arrive twice after a webhook retry', 'Leen', '', '12d', { prio: 'medium' }),
       task(31, 'accepted', 'Remove the old deploy script', 'You', '', '12d', { prio: 'low' }),
       task(27, 'accepted', 'Archive the 2024 invoices', 'Mei', '', '13d', { prio: 'low' }),
@@ -844,15 +913,15 @@ class Component extends DCLogic {
           })
           .filter((group) => group.rows.length))
       .map((g) => { const n = g.rows.filter((row) => row.selected).length, all = n > 0 && n === g.rows.length;
-        return { hasDot: false, dot: '', note: '', ...g, checked: n && !all ? 'mixed' : String(all), isChecked: n > 0, checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', checkStyle: 'position: absolute; top: 8px; left: 10px; ' + checkBox(n > 0),
+        return { hasDot: false, dot: '', note: '', sectionStyle: 'display: flex; flex-direction: column; gap: 1px;', noteStyle: 'flex: 1; min-width: 0; text-align: right; font-size: 12px; font-weight: 400; color: var(--fg-subtle);', ...g, checked: n && !all ? 'mixed' : String(all), isChecked: n > 0, checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', checkStyle: 'position: absolute; top: 8px; left: 10px; ' + checkBox(n > 0),
           labelStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (ARCHIVED.includes(g.label) ? ' color: var(--fg-subtle);' : '') }; });
     // Every Task counts once, also when it is under several labels
     const open = onlyClosed ? 0 : labelGroup ? tasks.length : groups.reduce((n, g) => n + (g.total ?? g.rows.length), 0);
     // The 12 Accepted include PAY-33, PAY-34 and PAY-50 under PAY-40 and one sub-task of PAY-39, and one of the 3 Canceled is PAY-47, so the folded counts follow Hidden and the deletion too
     const acceptedCount = mine ? 4 : undoToast ? 13 : subtaskMode === 'hidden' ? 8 : state === 'parent-deleted' ? 9 : 12;
     const canceledCount = subtaskMode === 'hidden' || state === 'parent-deleted' ? 2 : 3;
-    // A filter counts the closed Tasks that match it, and a line with none is left out. Payments v2 has 12 of its 18 Tasks completed, as in DeskProjectList
-    const closedCount = { accepted: acceptedCount, canceled: canceledCount, duplicate: 1, ...(FILTER ? Object.fromEntries(['accepted', 'canceled', 'duplicate'].map((st) => [st, closedMatches.filter((t) => t.status === st).length])) : projectFilter ? { canceled: 0, duplicate: 0 } : {}) };
+    // A filter counts the closed Tasks that match it, and a line with none is left out. Payments v2 holds 14 Tasks: the 7 open ones and 7 Accepted (PAY-37, 34, 50, 33, 59, 35, 29), so 7 of 14 as in DeskProjectList and DeskProjectDetail
+    const closedCount = { accepted: acceptedCount, canceled: canceledCount, duplicate: 1, ...(FILTER ? Object.fromEntries(['accepted', 'canceled', 'duplicate'].map((st) => [st, closedMatches.filter((t) => t.status === st).length])) : projectFilter ? { accepted: closed.filter((t) => t.status === 'accepted' && t.project === projects.payments.name).length, canceled: 0, duplicate: 0 } : {}) };
     // Each Completed and Canceled status folds into a line of its own, in the list and as a narrow column on Kanban. A Status filter without them leaves them out
     const folded = (projectGroup || labelGroup || onlyClosed || statusFilter ? [] : CLOSED.map((st) => [st, S[st][0], closedCount[st]]))
       .filter(([, , count]) => count).map(([st, label, count]) => ({ label, s: S[st][1], count: String(count) }));
@@ -860,15 +929,18 @@ class Component extends DCLogic {
     // Kanban columns follow settings order, Backlog to Staging, at a width that keeps cards readable; the board scrolls sideways under the closed columns, which stay at the right edge. Or one column per label, with No labels last and always in view
     const statusColumn = 'width: 200px; flex: none;', labelColumn = 'width: 236px; flex: none;';
     const boardScrolled = state === 'board-scrolled';
-    const column = (label, cards, o) => ({ label, aria: spoken(label), cards, count: String(cards.length), hasStatus: false, s: S.planned[1], hasDot: false, dot: '', hasSlot: false, slot: '', ...o,
+    const column = (label, cards, o) => ({ label, aria: spoken(label), cards, count: String(cards.length), hasStatus: false, s: S.planned[1], hasDot: false, dot: '', hasSlot: false, slot: '',
+      hasHead: true, headStyle: '', hasAvatar: false, avatar: '', avatarLetter: '', hasIcon: false, icon: '', iconStyle: '', hasNote: false, note: '', isDenied: false, denied: '',
+      slotStyle: 'height: 64px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 12px; border: 1px dashed var(--accent); border-radius: var(--radius-inner); background: var(--accent-dim); font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg);',
+      hasSlotSub: false, slotSub: '', slotSubStyle: 'font-weight: 400; color: var(--fg-muted);', ...o,
       style: o.size + ' display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint);' + (o.extra ?? ''),
       addStyle: (o.hovered ? 'display: grid;' : 'display: none;') + ' width: 22px; height: 22px; flex: none; margin-left: auto; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);' });
-    const gap = (height) => ({ isCard: false, isGap: true, gapStyle: 'height: ' + height + 'px; box-sizing: border-box; border-radius: var(--radius-inner); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-hair);' });
+    const gap = (height) => ({ isCard: false, isGap: true, liStyle: '', gapStyle: 'height: ' + height + 'px; box-sizing: border-box; border-radius: var(--radius-inner); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-hair);' });
     // Dragging between label columns: the card leaves a gap where it was, the column under it is outlined, and the slot names the change
     const DRAG = { 'label-board-drag': { num: 44, from: 'Bug', to: 'Improvement', slot: 'Swap Bug for Improvement', gap: 121, left: 544, top: 238, scroll: 0 },
       'label-board-drag-on': { num: 42, from: 'No labels', to: 'Bug', slot: 'Add Bug', gap: 65, left: 62, top: 100, scroll: 0 },
       'label-board-drag-off': { num: 38, from: 'Copy', to: 'No labels', slot: 'Remove Copy', gap: 121, left: 884, top: 276, scroll: -854 } }[state];
-    const lifted = (t) => ({ ...t, cardStyle: t.cardStyle.replace(/box-shadow:[^;]*;[^;]*;/, '') + ' position: absolute; z-index: 5; top: ' + DRAG.top + 'px; left: ' + DRAG.left + 'px; width: 224px; box-sizing: border-box; background: var(--surface-float); box-shadow: var(--elevation-lift); transform: rotate(2deg); text-decoration: none; cursor: grabbing;' });
+    const lifted = (t) => ({ ...t, liStyle: '', cardStyle: t.cardStyle.replace(/box-shadow:[^;]*;[^;]*;/, '') + ' position: absolute; z-index: 5; top: ' + DRAG.top + 'px; left: ' + DRAG.left + 'px; width: 224px; box-sizing: border-box; background: var(--surface-float); box-shadow: var(--elevation-lift); transform: rotate(2deg); text-decoration: none; cursor: grabbing;' });
     // The lifted card is placed on the whole board, so it is drawn from the first column: No labels would clip it
     const pinnedColumn = ' position: sticky; right: 0; z-index: 1; margin-left: auto; background: linear-gradient(var(--fill-faint), var(--fill-faint)), var(--surface-card);';
     const outlined = ' outline: 1px solid var(--accent); outline-offset: -1px;';
@@ -879,6 +951,95 @@ class Component extends DCLogic {
               extra: (last ? pinnedColumn : '') + (target ? outlined : '') + (last ? ' box-shadow: -8px 0 0 var(--surface-card), -9px 0 0 var(--line-hair);' : '') + (i === 0 && DRAG ? ' margin-left: ' + DRAG.scroll + 'px;' : '') }); })
       : STATUSES.map((st) => st[0]).filter((st) => !CLOSED.includes(st)).map((st, i) => column(S[st][0], tasks.filter((t) => t.status === st), { size: statusColumn, hasStatus: true, s: S[st][1], hovered: i === 0 && !boardScrolled,
           extra: i === 0 && boardScrolled ? ' margin-left: -368px;' : '' }));
+
+    // Drag and drop (decision 0155, ADR-0089). One look on every grouping: the lifted card (shadow, 1.03, no tilt), its origin as a 25% ghost,
+    // the target column outlined with its change line at the top, and in Manual a live gap where the card lands
+    const byNum = (num) => tasks.find((t) => t.n === num);
+    const STACK = '0 10px 0 -4px var(--surface-float), 0 10px 0 -3.5px var(--line-control), 0 20px 0 -8px var(--surface-float), 0 20px 0 -7.5px var(--line-control), ';
+    const liftCss = (o) => 'position: relative; display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-float); color: var(--fg); text-decoration: none; transform: scale(1.03); box-shadow: '
+      + (o.stack ? STACK : '') + (o.focus ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-lift);' + (o.focus ? '' : ' cursor: grabbing;');
+    // A card under the pointer floats over its li, offset where it was grabbed
+    const floating = (o) => liftCss(o).replace('position: relative;', 'position: absolute; z-index: 5; top: ' + o.top + 'px; left: ' + o.left + 'px; right: ' + (-o.left) + 'px;');
+    const ghost = (t) => ({ ...t, cardStyle: t.cardStyle + ' opacity: .25;' });
+    const dropGap = (h) => 'height: ' + h + 'px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-inner);';
+    const landing = (t, h, o) => ({ ...t, isGap: true, gapStyle: dropGap(h), cardStyle: floating({ top: 12, left: 14, ...o }) });
+    const hovering = (t, o) => ({ ...t, isGap: true, gapStyle: 'height: 0;', cardStyle: floating(o) });
+    const focused = (t) => ({ ...t, cardStyle: t.cardStyle.replace('box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest);', 'box-shadow: 0 0 0 2px var(--line-focus), var(--elevation-rest);') });
+    const changeLine = 'min-height: 32px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 10px; border-radius: var(--radius-inner); background: var(--accent-dim); font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg);';
+    const target = (slot, o) => ({ hasSlot: true, slot, slotStyle: changeLine, extra: outlined, ...o });
+    const OPEN_COLS = STATUSES.map((st) => st[0]).filter((st) => !CLOSED.includes(st));
+    const statusBoard = (fill) => OPEN_COLS.map((st) => { const own = tasks.filter((t) => t.status === st), o = fill(st, own) ?? {};
+      return column(S[st][0], o.cards ?? own, { size: statusColumn, hasStatus: true, s: S[st][1], count: String(own.length), ...o }); });
+    const avatar = (letter) => 'width: 18px; height: 18px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-capsule); font-size: 10px; font-weight: 600; '
+      + (letter ? 'background: var(--fill-strong); color: var(--fg);' : 'border: 1px dashed var(--fg-subtle);');
+    const ownerName = (t) => t.ownerLabel === 'Unassigned' ? '' : t.ownerLabel.slice('Owner: '.length);
+    const DND_COLUMNS = {
+      // Manual: PAY-46 leaves Next up for In review; the gap opens between PAY-36 and PAY-41
+      'drag-manual': () => statusBoard((st, own) => st === 'next' ? { cards: own.map((t) => t.n === 46 ? ghost(t) : t) }
+        : st === 'review' ? target('Status → In review', { cards: [own[0], landing(byNum(46), 139), own[1]] }) : null),
+      // Sorted by Priority: no gap, the card lands where the ordering puts it; the column it came from says why it will not reorder
+      'drag-sorted': () => statusBoard((st, own) => st === 'planned' ? { cards: own.map((t) => t.n === 44 ? ghost(t) : t), hasNote: true, note: 'Priority' }
+        : st === 'progress' ? target('Status → In progress', { hasSlotSub: true, slotSub: 'Placed by Priority', cards: [...own, hovering(byNum(44), { top: -70, left: 20 })] }) : null),
+      // Keyboard: Space lifted PAY-41 and → moved it to In progress, position 2 of 3; the card itself stands in the gap with its focus ring
+      'keyboard-lift': () => statusBoard((st, own) => st === 'review' ? { cards: own.map((t) => t.n === 41 ? ghost(t) : t) }
+        : st === 'progress' ? target('Status → In progress', { cards: [own[0], { ...byNum(41), cardStyle: liftCss({ focus: true }) }, own[1]] }) : null),
+      // Enter dropped it: the card keeps focus in its new place and the move can be undone
+      'keyboard-moved': () => statusBoard((st, own) => st === 'review' ? { cards: own.filter((t) => t.n !== 41), count: '1' }
+        : st === 'progress' ? { cards: [own[0], focused(byNum(41)), own[1]], count: '3' } : null),
+      'move-menu': () => statusBoard((st, own) => st === 'next' ? { cards: own.map((t) => t.n === 46 ? { ...focused(t), menuOpen: true } : t) } : null),
+      'display-board': () => statusBoard(() => null),
+      // Columns: Owner. PAY-38 and PAY-74 (You) and PAY-48 (No owner) travel as one stack and land together in their previous order
+      'drag-multi': () => [['You', 'Z'], ['Leen', 'L'], ['Mei', 'M'], ['', '']].map(([name, letter]) => {
+        const own = tasks.filter((t) => ownerName(t) === name).map((t) => ({ ...t, ownerSmall: 'display: none;' }));
+        const cards = name === 'Leen' ? [...own, { ...landing(byNum(74), 299, { stack: true }), ownerSmall: 'display: none;', hasCount: true, count: '3', countLabel: '3 Tasks' }]
+          : own.map((t) => [38, 74, 48].includes(t.n) ? ghost(t) : t);
+        return column(name || 'No owner', cards, { size: labelColumn, count: String(own.length), hasAvatar: true, avatar: avatar(letter), avatarLetter: letter,
+          ...(name === 'Leen' ? target('Owner → Leen · 3 Tasks') : {}) }); }),
+      // Columns: Project. Apple Pay is Completed, so it dims and says why; Instant payouts takes PAY-42
+      'drag-denied': () => [projects.payments, projects.payouts, { name: 'Apple Pay', icon: projects.payments.icon, iconStyle: 'color: var(--fg-on-tile-1);', done: true }, { name: 'No project' }].map((p) => {
+        const own = tasks.filter((t) => t.project === (p.icon ? p.name : ''));
+        const cards = p.name === 'Instant payouts' ? [own[0], landing(byNum(42), 65), ...own.slice(1)] : own.map((t) => t.n === 42 ? ghost(t) : t);
+        return column(p.name, cards, { size: labelColumn, count: String(own.length), hasIcon: !!p.icon, icon: p.icon ?? '', iconStyle: 'flex: none; ' + (p.iconStyle ?? ''),
+          ...(p.done ? { isDenied: true, denied: 'Project is Completed', headStyle: 'opacity: .5;', extra: ' background: transparent; box-shadow: inset 0 0 0 1px var(--line-hair);' } : {}),
+          ...(p.name === 'Instant payouts' ? target('Project → Instant payouts') : {}) }); })
+    };
+    // Swimlanes: Columns Status, Swimlanes Priority. The first lane only names the columns; a cell sets both properties
+    const LANE_ROW = 'flex: none; display: flex; gap: 8px;';
+    const laneCells = (prio) => OPEN_COLS.map((st) => {
+      const own = tasks.filter((t) => t.status === st && t.p.label === 'Priority: ' + PRIO[prio]);
+      const hit = prio === 'urgent' && st === 'progress';
+      const cards = hit ? [landing(byNum(46), 139)] : own.map((t) => t.n === 46 ? ghost(t) : t);
+      return column(S[st][0], cards, { size: statusColumn, hasHead: false, extra: ' padding-top: 6px; min-height: 52px;',
+        ...(hit ? target('Priority → Urgent', { hasSlotSub: true, slotSub: 'Status → In progress', slotSubStyle: '', extra: ' padding-top: 6px; min-height: 52px;' + outlined }) : {}) }); });
+    const swimlanes = state === 'swimlanes' ? [
+      { hasHead: false, label: '', count: '', p: prio('none'), style: LANE_ROW, cells: OPEN_COLS.map((st, i) => column(S[st][0], [], { size: statusColumn, hasStatus: true, s: S[st][1], count: String(tasks.filter((t) => t.status === st).length), hovered: false, extra: ' background: transparent; padding-bottom: 0;' + (i < 0 ? '' : '') })) },
+      ...['urgent', 'high', 'medium', 'low', 'none'].map((p) => ({ hasHead: true, label: PRIO[p], count: String(tasks.filter((t) => t.p.label === 'Priority: ' + PRIO[p]).length), p: prio(p), style: LANE_ROW, cells: laneCells(p) }))
+    ] : null;
+    const boardCells = DND_COLUMNS[dnd] ? DND_COLUMNS[dnd]() : columns;
+    const lanes = swimlanes ?? [{ hasHead: false, label: '', count: '', p: prio('none'), style: 'flex: 1; min-height: 0; display: flex; gap: 8px;', cells: boardCells }];
+    // List, Manual: PAY-44 leaves Planned for Next up; the group says the change and the gap opens between PAY-46 and PAY-45
+    if (listDrag) groups.forEach((g) => {
+      if (g.label === 'Planned') g.rows = g.rows.map((r) => r.n === 44 ? { ...r, rowStyle: r.rowStyle + ' opacity: .25;' } : r);
+      if (g.label === 'Next up') {
+        const row = groups.flatMap((x) => x.rows).find((r) => r.n === 44);
+        g.rows = [g.rows[0], { ...row, isGap: true, gapStyle: 'height: 36px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-row);',
+          rowStyle: row.rowStyle + ' position: absolute; z-index: 5; top: 8px; left: 12px; right: -12px; background: var(--surface-float); box-shadow: var(--elevation-lift); cursor: grabbing;' }, ...g.rows.slice(1)];
+        g.sectionStyle = 'display: flex; flex-direction: column; gap: 1px; border-radius: var(--radius-card);' + outlined.replace('-1px', '2px');
+        g.note = 'Status → Next up';
+        g.noteStyle = 'flex: 1; min-width: 0; text-align: right; font-size: 12px; font-weight: 500; color: var(--accent);';
+      }
+    });
+    // Card menu: Move to… lists the targets of the current grouping (Status here), and in Manual the top and bottom of the column
+    const menuRow = (on) => 'height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row);' + (on ? ' background: var(--fill-selected);' : '');
+    const cardMenu = [['Status', 'S'], ['Priority', 'P'], ['Owner', 'A'], ['Labels', 'L'], null, ['Move to…', '', true], null, ['Copy link', ''], ['Delete', '⌘⌫']].map((m) => m
+      ? { isItem: true, isSep: false, label: m[0], key: m[1], keys: m[1] === '⌘⌫' ? 'Meta+Backspace' : m[1], hasSub: m[0] !== 'Copy link' && m[0] !== 'Delete', popup: m[0] === 'Copy link' || m[0] === 'Delete' ? 'false' : 'menu',
+          expanded: String(!!m[2]), style: menuRow(!!m[2]) + (m[0] === 'Delete' ? ' color: var(--danger);' : '') }
+      : { isItem: false, isSep: true, label: '', key: '', keys: '', hasSub: false, popup: 'false', expanded: 'false', style: '' });
+    const moveTargets = [...STATUSES.map(([st, name]) => ({ isItem: true, isSep: false, hasGlyph: true, s: S[st][1], label: name, hint: st === 'next' ? 'Current' : '', key: '', keys: '', disabled: String(st === 'next'),
+        style: menuRow(false) + (st === 'next' ? ' color: var(--fg-subtle);' : '') })),
+      { isItem: false, isSep: true },
+      ...[['Move to top', '⌥⇧↑', 'Alt+Shift+ArrowUp'], ['Move to bottom', '⌥⇧↓', 'Alt+Shift+ArrowDown']].map(([label, key, keys]) => ({ isItem: true, isSep: false, hasGlyph: false, s: S.planned[1], label, hint: '', key, keys, disabled: 'false', style: menuRow(false) }))]
+      .map((m) => m.isSep ? { ...m, isItem: false, hasGlyph: false, s: S.planned[1], label: '', hint: '', key: '', keys: '', disabled: 'false', style: '' } : m);
 
     const seg = (on) => 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
     const iconSeg = (on) => 'width: 28px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); ' + (on ? 'background: var(--fill-segment-on); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);');
@@ -930,12 +1091,17 @@ class Component extends DCLogic {
     const item = (label, isOn, hint) => ({ isItem: true, isTitle: false, label, hint: hint ?? '', hasHint: !!hint, isOn, on: String(isOn), labelStyle: hint ? 'font-weight: 500;' : '',
       style: 'width: 100%; min-height: ' + (hint ? 44 : 32) + 'px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); color: inherit; font: inherit; text-align: left; background: ' + (isOn ? 'var(--fill-hover)' : 'transparent') + ';' });
     const heading = (label) => ({ ...item(label, false), isItem: false, isTitle: true });
-    const menu = (label, value, options, menuWidth) => ({ label, value, isMenu: true, isSwitch: false, isOpen: !!options, expanded: String(!!options), menu: options ?? [], menuWidth: menuWidth ?? '200px',
+    const menu = (label, value, options, menuWidth, menuPlace) => ({ label, value, isMenu: true, isSwitch: false, isOpen: !!options, expanded: String(!!options), menu: options ?? [], menuWidth: menuWidth ?? '200px', menuPlace: menuPlace ?? 'top: 30px; right: 0;',
+      on: 'false', switchStyle: 'width: 30px; height: 18px; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off);',
       btn: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-inner); background: ' + (options ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: inherit; font: inherit; font-size: 12px; font-weight: 500;' });
-    const toggle = (label) => ({ ...menu(label, ''), isMenu: false, isSwitch: true });
+    const toggle = (label, on) => ({ ...menu(label, ''), isMenu: false, isSwitch: true, ...(on ? { on: 'true', switchStyle: 'width: 30px; height: 18px; box-sizing: border-box; display: flex; justify-content: flex-end; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-on);' } : {}) });
+    // Kanban display options (decision 0155): Columns and Swimlanes offer the same properties as List grouping; Ordering lists Manual first and opens beside the popover, so every row stays readable
+    const ORDERINGS = [item('Manual', true, 'Drag to arrange. Shared with everyone'), item('Priority', false), item('Due date', false), item('Last updated', false), item('Created', false)];
     const SUBTASK_OPTIONS = [item('Nested', true, 'Indented under their parent'), item('Flat', false, "One row each, with the parent's title"), item('Hidden', false, 'Only top-level Tasks')];
     const GROUPINGS = [...['Status', 'Priority', 'Owner', 'Project', 'Label'].map((name) => item(name, name === 'Label')), item('No grouping', false), heading('One label group'), ...Object.keys(GROUPS).map((name) => item(name, false))];
-    const displayRows = labelGroup
+    const displayRows = state === 'display-board'
+      ? [menu('Columns', 'Status'), menu('Swimlanes', 'None'), menu('Ordering', 'Manual', ORDERINGS, '252px', 'top: -6px; right: 322px;'), toggle('Show empty columns', true)]
+      : labelGroup
       ? [menu('Grouping', 'Label', GROUPINGS), menu('Ordering', 'Priority'), toggle('Show completed')]
       : [menu('Grouping', projectGroup ? 'Project' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display' ? SUBTASK_OPTIONS : undefined, '268px'), menu('Completed Tasks', 'All')];
     const displayProps = [['Priority', true], ['Labels', true], ['Due date', true], ['Sub-task progress', true], ['Links', false], ['Owner', true], ['Bot', true], ['Updated', true]]
@@ -949,7 +1115,7 @@ class Component extends DCLogic {
 
     // Notices with the copy of decisions 0124, 0145, and 0147
     const NOTICE = {
-      'undo-toast': ['PAY-38 moved to Accepted'], 'parent-deleted': ['PAY-40 and 10 sub-tasks deleted'],
+      'undo-toast': ['PAY-38 moved to Accepted'], 'keyboard-moved': ['Moved PAY-41 to In progress'], 'parent-deleted': ['PAY-40 and 10 sub-tasks deleted'],
       'labels-changed': ['PAY-41 labels changed'], 'labels-changed-many': ['Labels changed on 8 Tasks'],
       'label-not-added': ['Triage was not added to PAY-41', 'Mei deleted it. Your other changes were saved.', false],
       'labels-undo-refused': ['Could not undo', 'Mei changed labels on PAY-41 after you did. Nothing was changed.', false]
@@ -969,11 +1135,13 @@ class Component extends DCLogic {
       operators: MATCH.map((m) => { const on = m === matching, n = (FILTER?.[m] ?? []).length, label = m + ' of';
         return { label, count: String(n), hasCount: n > 0, checked: String(on), aria: label + (n ? ', ' + n + (n === 1 ? ' label' : ' labels') : ''), style: 'height: 24px; padding: 0; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);') }; }),
       // The end of the list, scrolled: the last open groups and one folded line per closed status
-      hasBoardThumb: isBoard && !labelBoard,
+      hasBoardThumb: isBoard && !labelBoard && dnd !== 'drag-multi' && dnd !== 'drag-denied', lanes, cardMenu, moveTargets,
+      hasKeyHint: state === 'keyboard-lift', keyHints: [['← →', 'Column'], ['↑ ↓', 'Position'], ['↵', 'Drop'], ['Esc', 'Cancel']].map(([key, label]) => ({ key, label })),
+      kbd: 'min-width: 18px; height: 18px; box-sizing: border-box; display: inline-grid; place-items: center; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-on-popover);',
       boardThumb: 'position: absolute; bottom: 3px; height: 5px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover); left: ' + (boardScrolled ? 283 : 12) + 'px; width: 815px;',
       listScroll: state === 'scrolled-end' ? 'flex: none; margin-top: -170px;' : 'flex: none; display: none;',
       closedHidden: !!labelGroup, isNoMatch: state === 'filter-empty',
-      columnsClip: 'overflow: hidden;' + (labelBoard ? ' clip-path: inset(0 round 0 var(--radius-card) var(--radius-card) 0);' : ''), collapsed: folded, hasCollapsed: !labelBoard,
+      columnsClip: 'overflow: hidden;' + (labelBoard ? ' clip-path: inset(0 round 0 var(--radius-card) var(--radius-card) 0);' : ''), collapsed: folded, hasCollapsed: !labelBoard && dnd !== 'drag-multi' && dnd !== 'drag-denied',
        isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
       isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
       hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',

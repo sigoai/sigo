@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:6b235f87aac3ce97`
+- Source hash: `sha256:a328ae0a53c494a1`
 - Page title: Desktop · Workspace · Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | overview / tasks / documents / all-done / all-done-member / deleted / guest | "overview" |
+| `state` | enum | overview / tasks / documents / all-done / all-done-member / deleted / guest / drag-manual | "overview" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -36,6 +36,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=documents, width=wide / narrow, platform=web | web | partial | 0 |
 | state=all-done / all-done-member, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted, width=wide / narrow, platform=web | web | partial | 0 |
+| state=drag-manual, width=wide, platform=desktop | desktop | not-started | 0 |
+| state=drag-manual, width=wide, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):
 
@@ -97,6 +99,10 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=web, state=deleted, width=wide | light | `DeskProjectDetail/platform-web__state-deleted__width-wide.light.png` |
 | platform=web, state=deleted, width=narrow | dark | `DeskProjectDetail/platform-web__state-deleted__width-narrow.dark.png` |
 | platform=web, state=deleted, width=narrow | light | `DeskProjectDetail/platform-web__state-deleted__width-narrow.light.png` |
+| platform=desktop, state=drag-manual, width=wide | dark | `DeskProjectDetail/platform-desktop__state-drag-manual__width-wide.dark.png` |
+| platform=desktop, state=drag-manual, width=wide | light | `DeskProjectDetail/platform-desktop__state-drag-manual__width-wide.light.png` |
+| platform=web, state=drag-manual, width=wide | dark | `DeskProjectDetail/platform-web__state-drag-manual__width-wide.dark.png` |
+| platform=web, state=drag-manual, width=wide | light | `DeskProjectDetail/platform-web__state-drag-manual__width-wide.light.png` |
 
 ## Shared components
 
@@ -105,7 +111,7 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-ground`, `--tile-1`
+`--accent`, `--accent-dim`, `--elevation-lift`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-green`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-float`, `--surface-ground`, `--tile-1`
 
 ## Structure
 
@@ -189,7 +195,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - li “3DS2 challenges must open in the checkout sheet, not a new tab.”
             - li
               - “Keep Apple Pay on the old path until”
-              - a “PAY-52”
+              - a “PAY-46”
               - “lands.”
           - h2 “Out of scope”
           - p “Refunds and disputes stay on the old ledger for now.”
@@ -202,24 +208,57 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{a.when}}”
     - if `{{isTasks}}`
       - div role=“radiogroup” aria-label=“Layout”
-        - button role=“radio” aria-checked=“true” type=“button” “List”
-        - button role=“radio” aria-checked=“false” type=“button” “Kanban”
+        - button role=“radio” aria-checked=“{{listChecked}}” type=“button” “List”
+        - button role=“radio” aria-checked=“{{kanbanChecked}}” type=“button” “Kanban”
       - button type=“button”
         - svg
         - “Filter”
-      - div role=“list” aria-label=“Tasks in Payments v2”
-        - each `{{taskGroups}}` as `g`
-          - svg
-          - “{{g.name}}”
-          - “{{g.count}}”
-          - each `{{g.rows}}` as `r`
-            - a role=“listitem” aria-label=“{{r.aria}}”
-              - svg
-              - “{{r.id}}”
-              - “{{r.title}}”
-              - if `{{r.hasBot}}` “{{r.bot}}”
-              - “{{r.owner}}”
-              - “{{r.when}}”
+      - if `{{isKanban}}`
+        - section aria-label=“Kanban”
+          - each `{{kanban}}` as `c`
+            - section aria-label=“{{c.label}}”
+              - h2
+                - svg
+                - “{{c.label}}”
+                - “{{c.count}}”
+              - if `{{c.hasSlot}}` “{{c.slot}}”
+              - ul
+                - each `{{c.cards}}` as `r`
+                  - li
+                    - if `{{r.isGap}}`
+                    - a aria-label=“{{r.aria}}”
+                    - span role=“img” aria-label=“{{r.p.label}}”
+                      - svg
+                    - “{{r.id}}”
+                    - if `{{r.hasBot}}`
+                      - svg role=“img” aria-label=“Bot: {{r.bot}}”
+                    - span role=“img” aria-label=“{{r.ownerLabel}}” “{{r.owner}}”
+                    - if `{{r.hasParent}}` “{{r.parentTitle}}”
+                    - “{{r.title}}”
+                    - if `{{r.hasLabels}}`
+                      - each `{{r.labels}}` as `l` “{{l.name}}”
+                      - if `{{r.hasMore}}` “{{r.more}}”
+                    - if `{{r.hasMeta}}`
+                      - if `{{r.hasSubs}}`
+                        - svg
+                        - “{{r.subs}}”
+                      - if `{{r.hasDue}}`
+                        - svg
+                        - “{{r.due}}”
+      - if `{{isList}}`
+        - div role=“list” aria-label=“Tasks in Payments v2”
+          - each `{{taskGroups}}` as `g`
+            - svg
+            - “{{g.name}}”
+            - “{{g.count}}”
+            - each `{{g.rows}}` as `r`
+              - a role=“listitem” aria-label=“{{r.aria}}”
+                - svg
+                - “{{r.id}}”
+                - “{{r.title}}”
+                - if `{{r.hasBot}}` “{{r.bot}}”
+                - “{{r.owner}}”
+                - “{{r.when}}”
     - if `{{isDocuments}}`
       - “Documents in this Project”
       - button type=“button” “Add existing…”
@@ -267,7 +306,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “; never write balances directly.”
 - “3DS2 challenges must open in the checkout sheet, not a new tab.”
 - “Keep Apple Pay on the old path until”
-- “PAY-52”
+- “PAY-46”
 - “lands.”
 - “Out of scope”
 - “Refunds and disputes stay on the old ledger for now.”
@@ -277,6 +316,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “List”
 - “Kanban”
 - “Filter”
+- “Bot: {{r.bot}}”
 - “Tasks in Payments v2”
 - “Documents in this Project”
 - “Add existing…”
@@ -298,37 +338,68 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tasks done”
 - “Repositories: github.com/acme/pay (default), github.com/acme/ledger”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
+- “Backlog”
+- “Planned”
+- “Next up”
+- “In review”
+- “Changes requested”
+- “Staging”
+- “High”
+- “Medium”
+- “No priority”
+- “Needs reproduction on a physical iPhone or iPad”
+- “L”
+- “PAY-”
+- “Unassigned”
+- “Fix Safari pay click”
+- “Mei”
+- “Ada”
+- “Safari checkout fixes”
+- “Bug”
+- “Safari”
+- “Dec 12”
+- “Checkout”
+- “Refund flow for partial captures”
+- “Leen”
+- “Feature”
+- “Payouts”
+- “Refund”
+- “Show 3-D Secure errors next to the card field”
+- “Apple Pay on web checkout”
+- “You”
+- “Dec 8”
+- “Safari 16 Apple Pay sheet fallback”
+- “Saved cards for returning customers”
+- “Status → In review”
 - “Accepted”
 - “PAY-41”
-- “Route card payments through LedgerClient”
-- “L”
-- “PAY-44”
-- “Open 3DS2 challenges in the checkout sheet”
-- “PAY-47”
-- “Switch off the old checkout”
-- “In review”
-- “Ada”
-- “Iris”
-- “PAY-46”
-- “Retry ledger posts on timeout”
-- “Planned”
-- “PAY-48”
-- “Dashboard for 3DS2 drop-off”
-- “PAY-49”
-- “Document the ledger posting rules”
+- “PAY-37”
+- “Checkout button redesign”
+- “PAY-34”
+- “Check the pay window with pop-ups blocked”
+- “PAY-50”
+- “Reproduce in Safari 17 with a WebKit trace”
+- “PAY-33”
+- “Reproduce the reports on Safari 16 and 17”
+- “PAY-59”
+- “Refund a whole order”
+- “PAY-35”
+- “Read the saved card aloud in the card menu”
+- “PAY-29”
+- “Pay button text wraps in German”
 - “, delegated to”
-- “PAY-47 was accepted by zio-314”
+- “PAY-41 was accepted by zio-314”
 - “4m ago”
 - “Ada sent a delivery for PAY-41”
 - “8m ago”
-- “PAY-38 was accepted by zio-314”
-- “1h ago”
 - “Mei set the lead to zio-314”
 - “10h ago”
-- “Lead cleared: Leen left the Workspace”
-- “11h ago”
 - “Mei added github.com/acme/ledger”
 - “Yesterday”
+- “PAY-37 was accepted by zio-314”
+- “Dec 17”
+- “Lead cleared: Rui was removed from the Workspace”
+- “Dec 5”
 - “Sigo moved to In progress”
 - “Dec 2”
 - “zio-314 created the Project”
