@@ -1,0 +1,115 @@
+import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+
+export interface PaneFixtureBoot {
+  readonly interactive: boolean;
+  readonly theme: "dark" | "light";
+  readonly status: "attention" | "active" | "idle" | "exited";
+  readonly focused: boolean;
+  readonly chatAvailable: boolean;
+  readonly agent: "claude" | "codex" | "agy" | "shell";
+}
+
+export const DEFAULT_PANE_FIXTURE_BOOT: PaneFixtureBoot = {
+  interactive: true,
+  theme: "dark",
+  status: "attention",
+  focused: true,
+  chatAvailable: true,
+  agent: "claude",
+};
+
+export function makeFixturePaneSlice(overrides: Partial<PaneChromeSliceVm>): PaneChromeSliceVm {
+  return {
+    paneId: "p1",
+    environmentId: "env-local",
+    coreId: "core-1",
+    terminalId: "t1",
+    title: "SIGO-1118 refactor",
+    cwd: "/Users/sigo/repos/sigo",
+    progress: null,
+    programKey: "claude",
+    programName: "Claude Code",
+    isAgent: true,
+    agentState: "Needs you",
+    chatAvailable: true,
+    controlState: "Controlling",
+    otherHolder: "",
+    viewerPresence: "",
+    viewers: [],
+    attentionMessage: "Waiting for reply",
+    isRemoteMachine: false,
+    machineName: null,
+    filePath: null,
+    cols: 100,
+    rows: 28,
+    visible: true,
+    focused: true,
+    zoomed: false,
+    solo: false,
+    exited: false,
+    exitCode: null,
+    fitLocked: false,
+    ...overrides,
+  };
+}
+
+export function mapBootToFixtureSlice(boot: PaneFixtureBoot): PaneChromeSliceVm {
+  const agents = {
+    claude: { key: "claude", name: "Claude Code", isAgent: true },
+    codex: { key: "codex", name: "Codex", isAgent: true },
+    agy: { key: "agy", name: "Antigravity", isAgent: true },
+    shell: { key: null, name: "zsh", isAgent: false },
+  } as const;
+  const info = agents[boot.agent];
+  const agentState =
+    boot.status === "attention"
+      ? "Needs you"
+      : boot.status === "active"
+        ? "In progress"
+        : boot.status === "exited"
+          ? "Error"
+          : "Idle";
+  return makeFixturePaneSlice({
+    paneId: "p1",
+    title: boot.agent === "shell" ? "zsh" : "SIGO-1118 refactor",
+    programKey: info.key,
+    programName: info.name,
+    isAgent: info.isAgent,
+    agentState,
+    chatAvailable: boot.chatAvailable,
+    focused: boot.focused,
+    exited: boot.status === "exited",
+    exitCode: boot.status === "exited" ? 1 : null,
+    attentionMessage: boot.status === "attention" ? "Waiting for reply · 4 min" : null,
+  });
+}
+
+export function makeFixtureLivePane(overrides: Partial<PaneSummarySnapshot>): PaneSummarySnapshot {
+  return {
+    paneId: "p1",
+    terminalId: "t1",
+    title: "SIGO-1118 refactor",
+    cols: 100,
+    rows: 28,
+    visible: true,
+    focused: true,
+    controlState: "Controlling",
+    otherHolder: "",
+    viewers: [],
+    viewerPresenceLabel: "",
+    scrollbackRowsFromBottom: 0,
+    atBottom: true,
+    searchOpen: false,
+    searchQuery: "",
+    searchCaseSensitive: false,
+    searchMatchTotal: 0,
+    searchActiveIndex: 0,
+    fontFamily: "JetBrains Mono",
+    fontSizePx: 13,
+    passwordInput: false,
+    keyboardAccess: "input",
+    isRemoteMachine: false,
+    kittyPlacementCount: 0,
+    ...overrides,
+  };
+}
