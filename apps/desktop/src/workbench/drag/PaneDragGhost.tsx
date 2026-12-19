@@ -23,11 +23,7 @@ export function PaneDragGhost(props: PaneDragGhostProps) {
       accessibilityLabel={props.title}
       class="h-[28px] max-w-[220px] flex-row items-center gap-2 pl-2 pr-3 rounded-(--radius-capsule) bg-surface-popover border border-line-overlay shadow-md pointer-events-none select-none"
     >
-      <AgentMark
-        agent={props.agentKey}
-        fallback={props.isAgent ? "agent" : "shell"}
-        size="md"
-      />
+      <AgentMark agent={props.agentKey} fallback={props.isAgent ? "agent" : "shell"} size="md" />
       <Text class="text-(--text-caption) font-medium text-fg truncate min-w-0 shrink">
         {props.title}
       </Text>

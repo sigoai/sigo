@@ -74,7 +74,11 @@ const VALID_DRAG_STATES = new Set<PaneDragBoardState>([
   "dropOuter",
 ]);
 
-function dropZoneForState(drag: PaneDragBoardState, width: number, height: number): ResolvedDropZone | null {
+function dropZoneForState(
+  drag: PaneDragBoardState,
+  width: number,
+  height: number,
+): ResolvedDropZone | null {
   const inset = 6;
   const innerW = Math.max(0, width - inset * 2);
   const innerH = Math.max(0, height - inset * 2);
@@ -271,7 +275,11 @@ mount(() => (
           <Button testID="btn-drag-grip" size="sm" onPress={() => setBoardDragState("grip")}>
             grip
           </Button>
-          <Button testID="btn-drag-source" size="sm" onPress={() => setBoardDragState("dragSource")}>
+          <Button
+            testID="btn-drag-source"
+            size="sm"
+            onPress={() => setBoardDragState("dragSource")}
+          >
             source
           </Button>
           <Button testID="btn-drag-ghost" size="sm" onPress={() => setBoardDragState("ghost")}>
@@ -286,7 +294,11 @@ mount(() => (
           <Button testID="btn-drop-top" size="sm" onPress={() => setBoardDragState("dropTop")}>
             top
           </Button>
-          <Button testID="btn-drop-bottom" size="sm" onPress={() => setBoardDragState("dropBottom")}>
+          <Button
+            testID="btn-drop-bottom"
+            size="sm"
+            onPress={() => setBoardDragState("dropBottom")}
+          >
             bottom
           </Button>
           <Button testID="btn-drop-swap" size="sm" onPress={() => setBoardDragState("dropSwap")}>
@@ -385,10 +397,7 @@ mount(() => (
 
         {() =>
           dragState() === "ghost" ? (
-            <View
-              class="absolute pointer-events-none"
-              style={{ left: 416, top: 124 }}
-            >
+            <View class="absolute pointer-events-none" style={{ left: 416, top: 124 }}>
               <PaneDragGhost
                 testID="pane-drag-ghost-preview"
                 title="Codex review"

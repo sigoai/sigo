@@ -2,11 +2,7 @@ import type { ViewRef } from "nsh";
 import { SigoLayout } from "sigo-native";
 
 import { toast } from "../../ui/index.ts";
-import {
-  type CachedTabRect,
-  type PaneDragPayload,
-  type TabBarDropRects,
-} from "../drag/index.ts";
+import { type CachedTabRect, type PaneDragPayload, type TabBarDropRects } from "../drag/index.ts";
 import { isRemoteVersionConflict } from "./tab-bar-model.ts";
 
 /**

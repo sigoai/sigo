@@ -34,41 +34,41 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 
 ## Props mapping
 
-| Board           | Code                                                       | Notes                                                                        |
-| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `status`        | `PaneChromeSliceVm.agentState` + `exited`                  | Real Inbox state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`)       |
-| `focused`       | `PaneChromeSliceVm.focused`                                | Drives `surface-pane` vs. `surface-pane-dim` and suppresses attention ring   |
-| `solo`          | `PaneChromeSliceVm.solo`                                   | Switches card surface to `surface-pane-solo` and hides drag grip             |
-| `view`          | `SigoChat.viewModes()`                                     | Toggles visibility between `sigo.pane` and `ChatPane` without unmounting     |
-| `chatAvailable` | `PaneChromeSliceVm.chatAvailable`                          | Gates `Terminal \| Chat` segmented toggle and View / Chat view menu items    |
-| `requestMode`   | `ChatPane` internals (SIGO-1108)                           | Handled inside same-pane `ChatPane`                                          |
-| `title`         | `PaneChromeSliceVm.title`                                  | Displayed in 32px header; double-click enters inline rename                  |
-| `meta`          | `formatPaneSubtitle(slice)`                                | Priority-truncated `agent · cwd · machine` or `<Device> just typed`          |
-| `agent`         | `PaneChromeSliceVm.programKey` / `programName` / `isAgent` | Routed through `AgentMark`                                                   |
-| `lines`         | Native `sigo.pane` Metal surface                           | Rendered directly by Rust `sigo-terminal-renderer`                           |
-| `footer`        | `PaneBottomBar` (`Waiting for reply`)                      | Shown when `agentState === "Needs you"`                                      |
-| `note`          | `PaneChromeSliceVm.viewerPresence`                         | Viewer presence metadata                                                     |
-| `ptySize`       | `PaneChromeSliceVm.cols` / `rows`                          | Kept accessible without cluttering visual header (Decision 0115 / SIGO-529)  |
-| `notice`        | `PaneObservingBar` / `PaneOtherInputBar`                   | Shown for `Observing` takeover or `<Device> just typed`                      |
-| `fitCols`       | `PaneChromeSliceVm.fitLocked`                              | Surfaced in `Observing` takeover banner                                      |
-| `exit`          | `PaneBottomBar` (`exited` / `exitCode`)                    | Renders `Rerun` and `Close pane` actions                                     |
-| `offline`       | `PaneChromeProps.offline`                                  | Renders hollow status circle and offline `Retry` bar                         |
-| `summary`       | Out of scope (SIGO-1101)                                   | Narrow summary view remains `not-started`                                    |
-| `footerMore`    | `PaneChromeProps.needsYouCount`                            | Renders `+N more` beside `Waiting for reply` and `Next`                      |
-| `diffStat`      | Out of scope (SIGO-1101)                                   | Inline diff summary belongs to `view=changes`                                |
-| `changes`       | Out of scope (SIGO-1101)                                   | Embedded diff view remains `not-started`                                     |
-| `changesState`  | Out of scope (SIGO-1101)                                   | Embedded diff view remains `not-started`                                     |
-| `menu`          | `buildPaneMenuItems` + `popupMenu`                         | Native macOS `NSMenu` via `...` button or header right-click (Decision 0156) |
-| `terminalId`    | `formatCopyTerminalId(...)`                                | Prefixes `<machine>/` for remote machines (`DeskPaneName`)                   |
-| `renaming`      | `PaneChromeHeader` inline `Input`                          | Triggered by double-click on title or `Rename pane` menu item                |
-| `drop`          | Native `sigo.pane` `NSDraggingDestination`                 | File drop handled in Rust AppKit view                                        |
-| `transfer`      | `PaneChromeProps.transfer` -> `PaneUploadBar`              | Shows file upload progress, retry, cancel, and dismiss actions               |
-| `marks`         | Native `sigo.pane`                                         | Command position marks rendered on terminal surface                          |
-| `interrupted`   | `PaneBottomBar`                                            | Handled via exit/offline recovery strips                                     |
+| Board           | Code                                                                       | Notes                                                                        |
+| --------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `status`        | `PaneChromeSliceVm.agentState` + `exited`                                  | Real Inbox state (`Needs you`, `In progress`, `Done`, `Idle`, `Error`)       |
+| `focused`       | `PaneChromeSliceVm.focused`                                                | Drives `surface-pane` vs. `surface-pane-dim` and suppresses attention ring   |
+| `solo`          | `PaneChromeSliceVm.solo`                                                   | Switches card surface to `surface-pane-solo` and hides drag grip             |
+| `view`          | `SigoChat.viewModes()`                                                     | Toggles visibility between `sigo.pane` and `ChatPane` without unmounting     |
+| `chatAvailable` | `PaneChromeSliceVm.chatAvailable`                                          | Gates `Terminal \| Chat` segmented toggle and View / Chat view menu items    |
+| `requestMode`   | `ChatPane` internals (SIGO-1108)                                           | Handled inside same-pane `ChatPane`                                          |
+| `title`         | `PaneChromeSliceVm.title`                                                  | Displayed in 32px header; double-click enters inline rename                  |
+| `meta`          | `formatPaneSubtitle(slice)`                                                | Priority-truncated `agent · cwd · machine` or `<Device> just typed`          |
+| `agent`         | `PaneChromeSliceVm.programKey` / `programName` / `isAgent`                 | Routed through `AgentMark`                                                   |
+| `lines`         | Native `sigo.pane` Metal surface                                           | Rendered directly by Rust `sigo-terminal-renderer`                           |
+| `footer`        | `PaneBottomBar` (`Waiting for reply`)                                      | Shown when `agentState === "Needs you"`                                      |
+| `note`          | `PaneChromeSliceVm.viewerPresence`                                         | Viewer presence metadata                                                     |
+| `ptySize`       | `PaneChromeSliceVm.cols` / `rows`                                          | Kept accessible without cluttering visual header (Decision 0115 / SIGO-529)  |
+| `notice`        | `PaneObservingBar` / `PaneOtherInputBar`                                   | Shown for `Observing` takeover or `<Device> just typed`                      |
+| `fitCols`       | `PaneChromeSliceVm.fitLocked`                                              | Surfaced in `Observing` takeover banner                                      |
+| `exit`          | `PaneBottomBar` (`exited` / `exitCode`)                                    | Renders `Rerun` and `Close pane` actions                                     |
+| `offline`       | `PaneChromeProps.offline`                                                  | Renders hollow status circle and offline `Retry` bar                         |
+| `summary`       | Out of scope (SIGO-1101)                                                   | Narrow summary view remains `not-started`                                    |
+| `footerMore`    | `PaneChromeProps.needsYouCount`                                            | Renders `+N more` beside `Waiting for reply` and `Next`                      |
+| `diffStat`      | Out of scope (SIGO-1101)                                                   | Inline diff summary belongs to `view=changes`                                |
+| `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
+| `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
+| `menu`          | `buildPaneMenuItems` + `popupMenu`                                         | Native macOS `NSMenu` via `...` button or header right-click (Decision 0156) |
+| `terminalId`    | `formatCopyTerminalId(...)`                                                | Prefixes `<machine>/` for remote machines (`DeskPaneName`)                   |
+| `renaming`      | `PaneChromeHeader` inline `Input`                                          | Triggered by double-click on title or `Rename pane` menu item                |
+| `drop`          | Native `sigo.pane` `NSDraggingDestination`                                 | File drop handled in Rust AppKit view                                        |
+| `transfer`      | `PaneChromeProps.transfer` -> `PaneUploadBar`                              | Shows file upload progress, retry, cancel, and dismiss actions               |
+| `marks`         | Native `sigo.pane`                                                         | Command position marks rendered on terminal surface                          |
+| `interrupted`   | `PaneBottomBar`                                                            | Handled via exit/offline recovery strips                                     |
 | `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 10 drag-to-rearrange states (Decision 0082, `SIGO-1110`)                 |
 | `dragLabel`     | `PaneDragGhost` (`title`, `agentKey`, `isAgent`)                           | 28px follow-the-pointer capsule (`bg-surface-popover`, `SIGO-1110`)          |
-| `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`               | Focuses pane and `sigo.pane` first responder                                 |
-| `onView`        | `SigoChat.setViewMode(...)`                                | Switches between `terminal` and `chat` without unmounting `sigo.pane`        |
+| `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`                               | Focuses pane and `sigo.pane` first responder                                 |
+| `onView`        | `SigoChat.setViewMode(...)`                                                | Switches between `terminal` and `chat` without unmounting `sigo.pane`        |
 
 ## Tokens
 

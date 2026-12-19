@@ -209,8 +209,7 @@ export function PaneChrome(props: PaneChromeProps) {
   });
 
   const isDragSource = computed(
-    () =>
-      Boolean(props.dragSourceOverride?.()) || activePaneDrag()?.paneId === props.paneId,
+    () => Boolean(props.dragSourceOverride?.()) || activePaneDrag()?.paneId === props.paneId,
   );
 
   const paneDragPayload = computed<PaneDragPayload | undefined>(() => {
