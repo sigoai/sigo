@@ -122,7 +122,9 @@ async function compactDocumentRoomViaInflation(
     await clientB.destroy();
   }
 
-  // Server compacts asynchronously once close events leave the room empty; retry a fresh probe until gen-2 lands.
+  // Server compacts asynchronously once close events leave the room empty; give the close handler a
+  // brief quiet window before probing so aggressive reconnects cannot starve empty-room compaction.
+  await new Promise<void>((resolve) => setTimeout(resolve, 250));
   const readGeneration = async () => {
     const candidate = openCollabDocument({
       workspaceId,
@@ -138,7 +140,7 @@ async function compactDocumentRoomViaInflation(
       await candidate.destroy();
     }
   };
-  await expect.poll(readGeneration, { timeout: 10_000, intervals: [50, 100, 200] }).toBe(2);
+  await expect.poll(readGeneration, { timeout: 15_000, intervals: [250, 500, 1_000] }).toBe(2);
 
   // Confirm room compacted to generation 2 on empty.
   const probe = openCollabDocument({
