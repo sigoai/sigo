@@ -102,7 +102,19 @@ async function verifyMultiDrag(
       .first()
       .evaluate((node) => node.getBoundingClientRect().height);
     expect(gapHeight).toBeGreaterThan(sourceHeight * 2);
-    if (grouping === "Owner")
+    if (grouping === "Owner") {
+      const gap = await target.locator("[data-active-board-gap]").boundingBox();
+      if (!gap) throw new Error("Expected a visible landing gap");
+      await page.mouse.move(gap.x + gap.width / 2, gap.y + sourceHeight / 2 + 8);
+      await expect
+        .poll(async () => {
+          const overlay = await page.locator("[data-dnd-overlay]").boundingBox();
+          if (!overlay) return false;
+          const x = overlay.x + overlay.width / 2;
+          const y = overlay.y + overlay.height / 2;
+          return x >= gap.x && x <= gap.x + gap.width && y >= gap.y && y <= gap.y + gap.height;
+        })
+        .toBe(true);
       await captureProjectDesign(
         page,
         platform,
@@ -110,6 +122,7 @@ async function verifyMultiDrag(
         { tab: "tasks", state: "drag-multi" },
         ["wide"],
       );
+    }
     await page.mouse.up();
     await expect
       .poll(() => titles(target))
