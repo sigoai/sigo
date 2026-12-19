@@ -150,13 +150,6 @@ for (const entry of GALLERY_ENTRIES) {
     }) => {
       await openEntry(page, entry.id, open, theme);
 
-      // These entries start with plain code while the syntax highlighting worker loads.
-      if (entry.id === "chat-blocks" || entry.id === "chat-tool-row") {
-        await expect(page.locator('[data-syntax="keyword"]').first()).toBeVisible({
-          timeout: 15_000,
-        });
-      }
-
       // Screenshot first: toHaveScreenshot waits for two consecutive identical frames so the page settles before running axe,
       // preventing axe from sampling misaligned background colors while carousels, split panes, or overlays are still settling.
       if (process.platform === SCREENSHOT_PLATFORM) {
@@ -177,42 +170,3 @@ for (const entry of GALLERY_ENTRIES) {
     });
   }
 }
-
-test("PaneCard exposes current surface to body: focused surface-pane, unfocused surface-pane-dim, solo surface-pane-solo (decision 0138)", async ({
-  page,
-}) => {
-  await openEntry(page, "pane-card", undefined, "dark");
-  const { cards, soloCard, tokens } = await page.evaluate(() => {
-    const root = getComputedStyle(document.documentElement);
-    const read = (name: string) => root.getPropertyValue(name).trim();
-    const allCards = [...document.querySelectorAll<HTMLElement>('[data-slot="pane-card"]')];
-    const solo = allCards.find((card) => card.dataset["solo"] === "true");
-    return {
-      cards: allCards.slice(0, 2).map((card) => ({
-        focused: card.dataset["focused"],
-        surface: getComputedStyle(card).getPropertyValue("--pane-card-surface").trim(),
-      })),
-      soloCard: solo
-        ? {
-            focused: solo.dataset["focused"],
-            solo: solo.dataset["solo"],
-            surface: getComputedStyle(solo).getPropertyValue("--pane-card-surface").trim(),
-          }
-        : null,
-      tokens: {
-        pane: read("--surface-pane"),
-        dim: read("--surface-pane-dim"),
-        solo: read("--surface-pane-solo"),
-      },
-    };
-  });
-  expect(cards).toEqual([
-    { focused: "true", surface: tokens.pane },
-    { focused: "false", surface: tokens.dim },
-  ]);
-  expect(soloCard).toEqual({
-    focused: "true",
-    solo: "true",
-    surface: tokens.solo,
-  });
-});

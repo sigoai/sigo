@@ -51,7 +51,7 @@ After finding the terminal to pick up from Inbox, users can type right away whil
 
 ## Corresponding check rules
 
-Sidebar sectioning relies on design review. Inbox navigation is checked by [workbench route acceptance](../../../tooling/tests/workbench-routes.spec.ts).
+Sidebar sectioning relies on design review. Inbox navigation lives in the Desktop workbench (browser workbench routes were retired in SIGO-1063).
 
 ## Revision
 

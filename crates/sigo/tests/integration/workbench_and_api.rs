@@ -402,7 +402,10 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     reader.read_line(&mut ready_line).unwrap();
     let _daemon_guard = ChildGuard(daemon_child);
     let ready: Value = serde_json::from_str(&ready_line).expect("parse daemon_ready");
-    assert!(ready["origin"].as_str().is_some(), "expected daemon_ready origin");
+    assert!(
+        ready["origin"].as_str().is_some(),
+        "expected daemon_ready origin"
+    );
 
     let env: Vec<(&str, String)> = vec![
         ("HOME", local_dir.to_string_lossy().into_owned()),

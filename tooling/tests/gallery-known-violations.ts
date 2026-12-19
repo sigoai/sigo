@@ -64,14 +64,6 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
       "Sign in required, Key rejected, and Out of credit rows use status-attention/danger text on fill-regular (4.27, board DeskModels; same token pair as access-tokens and number-field)",
   },
   {
-    entry: "chat-tool-row",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 1,
-    reason:
-      "Edit row's removed count uses danger text on the expanded row's fill-hover (4.46; token, as alert)",
-  },
-  {
     entry: "number-field",
     rule: "color-contrast",
     themes: light,
