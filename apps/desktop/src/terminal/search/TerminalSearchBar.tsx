@@ -2,18 +2,17 @@ import { type Accessor, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
-import { formatSearchStatus, terminalVisualTokens } from "../tokens.ts";
+import { Button, Icon, IconButton } from "../../ui/index.ts";
+import { formatSearchStatus } from "../tokens.ts";
 
 export interface TerminalSearchBarProps {
   readonly pane: Accessor<PaneSummarySnapshot | undefined>;
   readonly onFocusTerminal?: () => void;
 }
 
-const tokens = terminalVisualTokens("dark");
-
 /**
- * In-pane terminal search bar (`Cmd+F`) backed by native `sigo-vt` search (`TerminalSearch.dc.html`,
- * `NT-04`, `DP-103`). Only renders search metadata and dispatches typed intents to Rust.
+ * Floating top-right in-pane terminal search bar (`Cmd+F`) backed by native `sigo-vt` search
+ * (`TerminalSearch.dc.html`, `NT-04`, `DP-103`, `DU-008`). Never changes terminal height.
  */
 export function TerminalSearchBar(props: TerminalSearchBarProps) {
   return (
@@ -33,19 +32,18 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
           <View
             testID={`terminal-search-${paneId}`}
             role="search"
-            class="flex-row items-center gap-2 rounded-md px-3 py-1"
-            style={{
-              backgroundColor: tokens.surfaceCard,
-              borderColor: tokens.lineHair,
-            }}
+            accessibilityLabel="Find in terminal"
+            class="flex-row items-center gap-1.5 px-2.5 py-1.5 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
           >
-            <View testID={`terminal-search-input-${paneId}`} class="flex-1">
+            <Icon name="search" size="xs" tone="subtle" />
+            <View testID={`terminal-search-input-${paneId}`} class="w-44">
               <Input
                 value={current.searchQuery}
-                placeholder="Find terminal content"
+                placeholder="Find in terminal"
+                accessibilityLabel="Search terminal text"
                 autoFocus
                 submitBehavior="submit"
-                class="flex-1 px-2 py-1"
+                class="h-6 px-1.5 text-(--text-body-sm) text-fg bg-transparent"
                 onChange={({ value: nextQuery }: { value: string }) => {
                   void SigoShell.dispatch(
                     JSON.stringify({
@@ -54,7 +52,9 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                       query: nextQuery,
                       caseSensitive: current.searchCaseSensitive,
                     }),
-                  );
+                  ).catch(() => {
+                    // Non-fatal in standalone fixtures.
+                  });
                 }}
                 onSubmit={() => {
                   void SigoShell.dispatch(
@@ -63,7 +63,9 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                       paneId,
                       direction: 1,
                     }),
-                  );
+                  ).catch(() => {
+                    // Non-fatal in standalone fixtures.
+                  });
                 }}
                 onKeyPress={({ key }: { key: string }) => {
                   if (key === "Escape") {
@@ -73,21 +75,28 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                         paneId,
                         open: false,
                       }),
-                    );
+                    ).catch(() => {
+                      // Non-fatal in standalone fixtures.
+                    });
                     props.onFocusTerminal?.();
                   }
                 }}
               />
             </View>
-            <View
+            <Text
+              testID={`terminal-search-status-${paneId}`}
+              role="status"
+              class="text-(--text-caption) text-fg-subtle shrink-0 select-none"
+            >
+              {statusText}
+            </Text>
+            <Button
               testID={`terminal-search-case-${paneId}`}
-              role="button"
-              class="rounded-full px-2 py-1"
-              style={{
-                backgroundColor: current.searchCaseSensitive
-                  ? tokens.fillSelected
-                  : tokens.surfaceFloat,
-              }}
+              variant={current.searchCaseSensitive ? "secondary" : "ghost"}
+              size="sm"
+              selected={current.searchCaseSensitive}
+              label="Aa"
+              accessibilityLabel="Match case"
               onPress={() => {
                 void SigoShell.dispatch(
                   JSON.stringify({
@@ -96,15 +105,17 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                     query: current.searchQuery,
                     caseSensitive: !current.searchCaseSensitive,
                   }),
-                );
+                ).catch(() => {
+                  // Non-fatal in standalone fixtures.
+                });
               }}
-            >
-              <Text>Match case</Text>
-            </View>
-            <View
+            />
+            <IconButton
               testID={`terminal-search-prev-${paneId}`}
-              role="button"
-              class="rounded-full px-2 py-1"
+              icon="arrow-up"
+              size="sm"
+              variant="ghost"
+              accessibilityLabel="Previous match"
               onPress={() => {
                 void SigoShell.dispatch(
                   JSON.stringify({
@@ -112,15 +123,17 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                     paneId,
                     direction: -1,
                   }),
-                );
+                ).catch(() => {
+                  // Non-fatal in standalone fixtures.
+                });
               }}
-            >
-              <Text>Previous match</Text>
-            </View>
-            <View
+            />
+            <IconButton
               testID={`terminal-search-next-${paneId}`}
-              role="button"
-              class="rounded-full px-2 py-1"
+              icon="arrow-down"
+              size="sm"
+              variant="ghost"
+              accessibilityLabel="Next match"
               onPress={() => {
                 void SigoShell.dispatch(
                   JSON.stringify({
@@ -128,18 +141,17 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                     paneId,
                     direction: 1,
                   }),
-                );
+                ).catch(() => {
+                  // Non-fatal in standalone fixtures.
+                });
               }}
-            >
-              <Text>Next match</Text>
-            </View>
-            <Text testID={`terminal-search-status-${paneId}`} role="status">
-              {statusText}
-            </Text>
-            <View
+            />
+            <IconButton
               testID={`terminal-search-close-${paneId}`}
-              role="button"
-              class="rounded-full px-2 py-1"
+              icon="x"
+              size="sm"
+              variant="ghost"
+              accessibilityLabel="Close search"
               onPress={() => {
                 void SigoShell.dispatch(
                   JSON.stringify({
@@ -147,12 +159,12 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
                     paneId,
                     open: false,
                   }),
-                );
+                ).catch(() => {
+                  // Non-fatal in standalone fixtures.
+                });
                 props.onFocusTerminal?.();
               }}
-            >
-              <Text>Close search</Text>
-            </View>
+            />
           </View>
         );
       }}
@@ -165,7 +177,7 @@ export interface ViewportScrollPillProps {
 }
 
 /**
- * Floating "Back to latest" pill aligned with `TerminalViewport.dc.html` (`state=history`, `NT-01`).
+ * Floating "Back to latest" pill aligned with `TerminalViewport.dc.html` (`state=history`, `NT-01`, `DU-008`).
  */
 export function ViewportScrollPill(props: ViewportScrollPillProps) {
   return (
@@ -177,25 +189,25 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
         }
         const paneId = current.paneId;
         return (
-          <View
+          <Button
             testID={`terminal-scroll-latest-${paneId}`}
-            role="button"
-            class="rounded-full px-3 py-1"
-            style={{
-              backgroundColor: tokens.surfaceFloat,
-              borderColor: tokens.lineHair,
-            }}
+            variant="secondary"
+            size="sm"
+            icon="arrow-down"
+            label="Back to latest"
+            accessibilityLabel="Back to latest"
+            class="rounded-(--radius-capsule) bg-surface-float border-line-hair"
             onPress={() => {
               void SigoShell.dispatch(
                 JSON.stringify({
                   type: "scrollPaneToBottom",
                   paneId,
                 }),
-              );
+              ).catch(() => {
+                // Non-fatal in standalone fixtures.
+              });
             }}
-          >
-            <Text>Back to latest</Text>
-          </View>
+          />
         );
       }}
     </View>
