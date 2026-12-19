@@ -59,10 +59,35 @@ impl PaneRenderMetrics {
 struct ManagedDaemon {
     child: Child,
     state_dir: PathBuf,
+    replacement_pid: Option<u64>,
 }
 
 impl ManagedDaemon {
+    fn pid(&self) -> u64 {
+        self.replacement_pid
+            .unwrap_or_else(|| u64::from(self.child.id()))
+    }
+
     fn stop(&mut self) {
+        if let Some(rep_pid) = self.replacement_pid.take()
+            && let Ok(pid_u32) = u32::try_from(rep_pid)
+            && sigo_platform::process::is_process_alive(pid_u32)
+        {
+            let _ = sigo_platform::process::signal_process(
+                pid_u32,
+                sigo_platform::process::Signal::Terminate,
+            );
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline && sigo_platform::process::is_process_alive(pid_u32) {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            if sigo_platform::process::is_process_alive(pid_u32) {
+                let _ = sigo_platform::process::signal_process(
+                    pid_u32,
+                    sigo_platform::process::Signal::Kill,
+                );
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -154,14 +179,150 @@ impl WorkbenchManager {
             .clone()
     }
 
-    /// Returns the active local `EnvironmentClient`, if connected.
+    /// Returns the active [`EnvironmentClient`] handle, if connected or connecting.
     #[must_use]
-    pub fn local_environment(&self) -> Option<EnvironmentClient> {
+    pub fn active_environment(&self) -> Option<EnvironmentClient> {
         self.inner
             .environment
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Returns the active local `EnvironmentClient`, if connected.
+    #[must_use]
+    pub fn local_environment(&self) -> Option<EnvironmentClient> {
+        self.active_environment()
+    }
+
+    /// Returns the PID of the Desktop-spawned managed Host daemon, if any.
+    #[must_use]
+    pub fn managed_daemon_pid(&self) -> Option<u64> {
+        self.inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(ManagedDaemon::pid)
+    }
+
+    /// Reaps a Desktop-managed daemon child if it exited so zombie PIDs are never reported alive.
+    #[must_use]
+    pub fn try_reap_managed_daemon(&self, pid: u64) -> Option<bool> {
+        let mut guard = self
+            .inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let managed = guard.as_mut()?;
+        if u64::from(managed.child.id()) == pid {
+            if managed.child.try_wait().ok().flatten().is_some() {
+                if managed.replacement_pid.is_none() {
+                    *guard = None;
+                }
+                return Some(false);
+            }
+            return Some(true);
+        }
+        None
+    }
+
+    /// Updates the tracked Desktop-managed daemon PID after a `PrepareRestart` handoff (`DP-023`).
+    pub fn adopt_managed_daemon_pid(&self, new_pid: u64) {
+        let mut guard = self
+            .inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(managed) = guard.as_mut() {
+            managed.replacement_pid = Some(new_pid);
+        }
+    }
+
+    /// Gates or ungates input across all currently mounted panes (`DP-001`, `DP-024`).
+    pub fn set_all_pane_input_gated(&self, gated: bool) {
+        if let Some(session) = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            session.set_all_input_gated(gated);
+        }
+    }
+
+    /// Seamlessly reconnects the active [`TerminalSession`] onto the reconnected
+    /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
+    pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
+        let env = self.require_env()?;
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(session) = session {
+            session
+                .reconnect_on(&env)
+                .await
+                .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            let _ = self.sync_store_snapshot();
+        }
+        Ok(())
+    }
+
+    /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
+    pub async fn stop_managed_daemon_only(&self) {
+        let session = self
+            .inner
+            .session
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(session) = session {
+            session.shutdown().await;
+        }
+        let env = self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(env) = env {
+            env.shutdown().await;
+        }
+        let daemon = self
+            .inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(mut child) = daemon {
+            child.stop();
+        }
+    }
+
+    /// Closes client connections without stopping an external CLI or OS-service daemon on quit.
+    pub async fn detach_without_stopping_daemon(&self) {
+        let session = self
+            .inner
+            .session
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(session) = session {
+            session.shutdown().await;
+        }
+        let env = self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(env) = env {
+            env.shutdown().await;
+        }
     }
 
     /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
@@ -734,6 +895,7 @@ impl WorkbenchManager {
         *guard = Some(ManagedDaemon {
             child,
             state_dir: state_dir.to_path_buf(),
+            replacement_pid: None,
         });
         Ok(())
     }

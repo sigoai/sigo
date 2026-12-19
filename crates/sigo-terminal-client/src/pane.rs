@@ -6,16 +6,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_records::records::{
-    ControlHolder, ControlOwner, MAX_TERMINAL_IMAGE_BYTES, MountMode, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, UnmountReason,
+    ControlHolder, ControlOwner, MAX_TERMINAL_IMAGE_BYTES, PasteResult, TERMINAL_IMAGE_CHUNK_BYTES,
+    TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor, UnmountReason,
     UpstreamRecord,
 };
 use sigo_terminal_machine::{
     CellSize, GridSize, LeaseOwner, TakeOutcome, TerminalAction, TerminalEvent, TerminalMachine,
 };
-use sigo_vt::{KeyEncoder, KeyInput, OptionAsAlt, RenderState, Terminal, TerminalEvent as VtEvent};
+use sigo_vt::{
+    KeyEncoder, KeyInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
+    TerminalEvent as VtEvent,
+};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::types::{
     PaneGridText, TerminalAddress, TerminalClientError, TerminalPaneConfig, TerminalViewModel,
     WakeSink,
@@ -23,8 +27,11 @@ use crate::types::{
 
 struct PaneCore {
     vt: Terminal,
+    scrollback: ScrollbackConfig,
     key_encoder: KeyEncoder,
     machine: TerminalMachine,
+    resume: PaneResumeState,
+    auto_take: bool,
     title: String,
     bell_count: u64,
     synchronized_output: bool,
@@ -41,11 +48,12 @@ pub struct TerminalPane {
     pane_id: String,
     mount_id: u32,
     address: TerminalAddress,
-    upstream_tx: mpsc::UnboundedSender<UpstreamRecord>,
+    upstream_tx: Mutex<mpsc::UnboundedSender<UpstreamRecord>>,
     core: Mutex<PaneCore>,
     wake_sink: Mutex<Option<Arc<dyn WakeSink>>>,
     visible: AtomicBool,
     focused: AtomicBool,
+    input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
     dirty_generation: AtomicU64,
     output_bytes: AtomicU64,
@@ -105,6 +113,8 @@ impl TerminalPane {
             bell_count: 0,
             output_bytes: 0,
             input_bytes: 0,
+            resumed_count: 0,
+            input_gated: false,
             unmounted_reason: None,
         };
         let (view_model_tx, _) = watch::channel(initial_vm);
@@ -113,11 +123,14 @@ impl TerminalPane {
             pane_id: config.pane_id.clone(),
             mount_id,
             address: config.address.clone(),
-            upstream_tx,
+            upstream_tx: Mutex::new(upstream_tx),
             core: Mutex::new(PaneCore {
                 vt,
+                scrollback: config.scrollback,
                 key_encoder,
                 machine,
+                resume: PaneResumeState::default(),
+                auto_take: config.auto_take,
                 title: String::new(),
                 bell_count: 0,
                 synchronized_output: false,
@@ -127,6 +140,7 @@ impl TerminalPane {
             wake_sink: Mutex::new(None),
             visible: AtomicBool::new(config.visible),
             focused: AtomicBool::new(config.focused),
+            input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
             dirty_generation: AtomicU64::new(1),
             output_bytes: AtomicU64::new(0),
@@ -173,6 +187,36 @@ impl TerminalPane {
     #[must_use]
     pub fn has_pending_key_echo(&self) -> bool {
         self.pending_key_echo.load(Ordering::Acquire)
+    }
+
+    /// Returns the active rev-7 resume cursor for this pane, if one has been negotiated.
+    #[must_use]
+    pub fn resume_cursor(&self) -> Option<TerminalResumeCursor> {
+        self.core
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .resume
+            .cursor()
+    }
+
+    /// Gates or ungates user input delivery (e.g. while local core or Host daemon is disconnected,
+    /// DP-001 / DP-024). While gated, keys are dropped without leaking to the PTY.
+    pub fn set_input_gated(&self, gated: bool) {
+        let prev = self.input_gated.swap(gated, Ordering::AcqRel);
+        if prev == gated {
+            return;
+        }
+        let core = self
+            .core
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.publish_view_model_locked(&core);
+    }
+
+    /// Whether user input is currently gated.
+    #[must_use]
+    pub fn is_input_gated(&self) -> bool {
+        self.input_gated.load(Ordering::Acquire)
     }
 
     /// Monotonic counter incremented whenever VT content or visibility requires redraw.
@@ -289,6 +333,9 @@ impl TerminalPane {
     /// Encodes a native keyboard event via `sigo-vt::KeyEncoder` against this terminal's live
     /// modes and sends it upstream (taking control if currently `Observing`).
     pub fn send_key(&self, input: &KeyInput<'_>, option_as_alt: OptionAsAlt) -> usize {
+        if self.input_gated.load(Ordering::Acquire) {
+            return 0;
+        }
         let (encoded, actions) = {
             let mut core = self
                 .core
@@ -323,7 +370,7 @@ impl TerminalPane {
 
     /// Sends raw encoded input bytes to the terminal.
     pub fn send_raw_bytes(&self, bytes: &[u8]) -> usize {
-        if bytes.is_empty() {
+        if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
         self.input_bytes
@@ -416,7 +463,13 @@ impl TerminalPane {
                 bracketed,
                 data: bytes[offset..end].to_vec(),
             };
-            if self.upstream_tx.send(record).is_err() {
+            let send_failed = self
+                .upstream_tx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .send(record)
+                .is_err();
+            if send_failed {
                 self.pending_pastes
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -548,6 +601,7 @@ impl TerminalPane {
                 .core
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            core.resume.on_output_bytes(bytes.len());
             core.vt.feed(bytes);
             let events = core.vt.take_events();
             let mut vm_changed = false;
@@ -584,6 +638,49 @@ impl TerminalPane {
         }
         self.dirty_generation.fetch_add(1, Ordering::AcqRel);
         self.notify_render_if_visible();
+    }
+
+    pub(crate) fn on_resume_started(&self, cursor: TerminalResumeCursor, snapshot: bool) {
+        let mut core = self
+            .core
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let disposition = core.resume.on_resume_started(cursor, snapshot);
+        if disposition == ResumeDisposition::ResetForFreshSnapshot {
+            let grid = core.machine.grid();
+            if let Ok(fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback) {
+                core.vt = fresh_vt;
+                core.needs_full_render = true;
+            }
+        }
+        self.publish_view_model_locked(&core);
+    }
+
+    pub(crate) fn reattach_and_remount(&self, new_tx: mpsc::UnboundedSender<UpstreamRecord>) {
+        *self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = new_tx;
+        let actions = {
+            let mut core = self
+                .core
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let grid = core.machine.grid();
+            let auto_take = core.auto_take;
+            let _ = core.machine.transition(TerminalEvent::StreamReset);
+            let actions = core.machine.transition(TerminalEvent::MountRequested {
+                grid,
+                cell: None,
+                visible: true,
+                auto_take,
+            });
+            core.unmounted_reason = None;
+            core.needs_full_render = true;
+            self.publish_view_model_locked(&core);
+            actions
+        };
+        self.dispatch_actions(actions);
     }
 
     pub(crate) fn on_mounted(&self) {
@@ -686,21 +783,37 @@ impl TerminalPane {
     }
 
     fn dispatch_actions(&self, actions: Vec<TerminalAction>) {
+        let tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         for action in actions {
             let record = match action {
                 TerminalAction::SendMount {
                     visible,
                     initial_grid,
-                } => UpstreamRecord::Mount {
-                    mount_id: self.mount_id,
-                    visible,
-                    screen_only: false,
-                    reference: self.address.to_record_reference(),
-                    mode: MountMode::InitialGrid(TerminalGrid {
-                        cols: initial_grid.cols,
-                        rows: initial_grid.rows,
-                    }),
-                },
+                } => {
+                    let mode = self
+                        .core
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .resume
+                        .mount_mode(
+                            true,
+                            TerminalGrid {
+                                cols: initial_grid.cols,
+                                rows: initial_grid.rows,
+                            },
+                        );
+                    UpstreamRecord::Mount {
+                        mount_id: self.mount_id,
+                        visible,
+                        screen_only: false,
+                        reference: self.address.to_record_reference(),
+                        mode,
+                    }
+                }
                 TerminalAction::SendVisibility { visible } => UpstreamRecord::Visibility {
                     mount_id: self.mount_id,
                     visible,
@@ -744,7 +857,7 @@ impl TerminalPane {
                     mount_id: self.mount_id,
                 },
             };
-            let _ = self.upstream_tx.send(record);
+            let _ = tx.send(record);
         }
     }
 
@@ -768,6 +881,8 @@ impl TerminalPane {
             bell_count: core.bell_count,
             output_bytes: self.output_bytes.load(Ordering::Relaxed),
             input_bytes: self.input_bytes.load(Ordering::Relaxed),
+            resumed_count: core.resume.resumed_count(),
+            input_gated: self.input_gated.load(Ordering::Acquire),
             unmounted_reason: core.unmounted_reason,
         };
         let _ = self.view_model_tx.send_replace(vm);

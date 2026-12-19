@@ -1,6 +1,7 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import {
   type AccountSnapshot,
+  type ComputerSnapshot,
   type ComputersSnapshot,
   type ShellSnapshot,
   SigoShell,
@@ -8,6 +9,7 @@ import {
 } from "sigo-native";
 
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
+import { ComputerServiceCard, CoreLostBanner } from "./computer/index.ts";
 import { ComputersPanel } from "./computers/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
@@ -20,6 +22,7 @@ export interface DesktopShellProps {
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
+  readonly computerSnapshot?: Accessor<ComputerSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -27,6 +30,7 @@ export function DesktopShell(props: DesktopShellProps) {
 
   return (
     <View testID="desktop-shell-root" class="flex-1">
+      {props.computerSnapshot ? <CoreLostBanner snapshot={props.computerSnapshot} /> : null}
       {() =>
         hasPanes() ? (
           <WorkbenchView snapshot={props.snapshot} />
@@ -55,6 +59,9 @@ export function DesktopShell(props: DesktopShellProps) {
               <Text>Increment</Text>
             </View>
             {props.account ? <AccountPanel account={props.account} /> : null}
+            {props.computerSnapshot ? (
+              <ComputerServiceCard snapshot={props.computerSnapshot} />
+            ) : null}
             {props.computers ? <ComputersPanel computers={props.computers} /> : null}
           </View>
         )

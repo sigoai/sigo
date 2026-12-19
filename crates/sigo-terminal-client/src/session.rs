@@ -21,13 +21,19 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 struct StreamLane {
     tx: mpsc::UnboundedSender<UpstreamRecord>,
     stream: Arc<dyn RecordsStreamPort>,
+    cancel: CancellationToken,
+}
+
+struct ActiveLanes {
+    interactive: StreamLane,
+    background: Option<StreamLane>,
 }
 
 struct SessionInner {
-    interactive: StreamLane,
-    background: Option<StreamLane>,
+    lanes: Mutex<ActiveLanes>,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
     panes_by_name: Mutex<HashMap<String, Arc<TerminalPane>>>,
+    pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
     next_mount_id: AtomicU32,
     tracker: TaskTracker,
     shutdown: CancellationToken,
@@ -67,7 +73,7 @@ impl TerminalSession {
             "interactive",
             Arc::clone(&mounts_by_id),
             &tracker,
-            &shutdown,
+            shutdown.child_token(),
         )
         .await?;
 
@@ -78,7 +84,7 @@ impl TerminalSession {
                     "background",
                     Arc::clone(&mounts_by_id),
                     &tracker,
-                    &shutdown,
+                    shutdown.child_token(),
                 )
                 .await?,
             ),
@@ -87,15 +93,130 @@ impl TerminalSession {
 
         Ok(Self {
             inner: Arc::new(SessionInner {
-                interactive: interactive_lane,
-                background: background_lane,
+                lanes: Mutex::new(ActiveLanes {
+                    interactive: interactive_lane,
+                    background: background_lane,
+                }),
                 mounts_by_id,
                 panes_by_name: Mutex::new(HashMap::new()),
+                pane_priorities: Mutex::new(HashMap::new()),
                 next_mount_id: AtomicU32::new(1),
                 tracker,
                 shutdown,
             }),
         })
+    }
+
+    /// Reopens interactive and background rev-7 `TerminalRecords` streams on `env` after a daemon
+    /// restart or reconnect and seamlessly resumes every mounted [`TerminalPane`] via
+    /// `MountMode::Resume(TerminalResumeCursor)` without losing terminal history (DP-023..025).
+    pub async fn reconnect_on(&self, env: &EnvironmentClient) -> Result<(), TerminalClientError> {
+        let interactive = env
+            .open_terminal_records_stream(TerminalStreamPriority::Interactive)
+            .await?;
+        let background = env
+            .open_terminal_records_stream(TerminalStreamPriority::Background)
+            .await
+            .ok();
+        self.reattach_streams(interactive, background).await
+    }
+
+    /// Replaces the underlying rev-7 stream lanes in place and re-mounts every surviving pane with
+    /// its saved [`sigo_records::records::TerminalResumeCursor`] (S2 fake-port seam).
+    pub async fn reattach_streams(
+        &self,
+        interactive: Box<dyn RecordsStreamPort>,
+        background: Option<Box<dyn RecordsStreamPort>>,
+    ) -> Result<(), TerminalClientError> {
+        if self.inner.shutdown.is_cancelled() {
+            return Err(TerminalClientError::StreamClosed);
+        }
+        let new_interactive = spawn_lane(
+            Arc::from(interactive),
+            "interactive",
+            Arc::clone(&self.inner.mounts_by_id),
+            &self.inner.tracker,
+            self.inner.shutdown.child_token(),
+        )
+        .await?;
+        let new_background = match background {
+            Some(stream) => Some(
+                spawn_lane(
+                    Arc::from(stream),
+                    "background",
+                    Arc::clone(&self.inner.mounts_by_id),
+                    &self.inner.tracker,
+                    self.inner.shutdown.child_token(),
+                )
+                .await?,
+            ),
+            None => None,
+        };
+
+        let interactive_tx = new_interactive.tx.clone();
+        let background_tx = new_background
+            .as_ref()
+            .map_or_else(|| interactive_tx.clone(), |b| b.tx.clone());
+
+        let old_lanes = {
+            let mut lanes = self
+                .inner
+                .lanes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::replace(
+                &mut *lanes,
+                ActiveLanes {
+                    interactive: new_interactive,
+                    background: new_background,
+                },
+            )
+        };
+        old_lanes.interactive.cancel.cancel();
+        old_lanes.interactive.stream.close();
+        if let Some(bg) = old_lanes.background {
+            bg.cancel.cancel();
+            bg.stream.close();
+        }
+
+        let panes_and_priorities: Vec<(Arc<TerminalPane>, TerminalStreamPriority)> = {
+            let by_name = self
+                .inner
+                .panes_by_name
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let priorities = self
+                .inner
+                .pane_priorities
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            by_name
+                .iter()
+                .map(|(id, pane)| {
+                    let prio = priorities
+                        .get(id)
+                        .copied()
+                        .unwrap_or(TerminalStreamPriority::Interactive);
+                    (Arc::clone(pane), prio)
+                })
+                .collect()
+        };
+
+        for (pane, priority) in panes_and_priorities {
+            let tx = match priority {
+                TerminalStreamPriority::Interactive => interactive_tx.clone(),
+                TerminalStreamPriority::Background => background_tx.clone(),
+            };
+            pane.reattach_and_remount(tx);
+        }
+        Ok(())
+    }
+
+    /// Gates or ungates input across all mounted panes (DP-001, DP-024).
+    pub fn set_all_input_gated(&self, gated: bool) {
+        for pane in self.panes() {
+            pane.set_input_gated(gated);
+        }
     }
 
     /// Mounts a terminal pane on the chosen priority lane and returns its [`TerminalPane`] handle.
@@ -118,13 +239,19 @@ impl TerminalSession {
             }
         }
         let mount_id = self.inner.next_mount_id.fetch_add(1, Ordering::Relaxed);
-        let tx = match priority {
-            TerminalStreamPriority::Interactive => self.inner.interactive.tx.clone(),
-            TerminalStreamPriority::Background => self
+        let tx = {
+            let lanes = self
                 .inner
-                .background
-                .as_ref()
-                .map_or_else(|| self.inner.interactive.tx.clone(), |b| b.tx.clone()),
+                .lanes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match priority {
+                TerminalStreamPriority::Interactive => lanes.interactive.tx.clone(),
+                TerminalStreamPriority::Background => lanes
+                    .background
+                    .as_ref()
+                    .map_or_else(|| lanes.interactive.tx.clone(), |b| b.tx.clone()),
+            }
         };
 
         let pane = Arc::new(TerminalPane::new(mount_id, &config, tx)?);
@@ -133,6 +260,11 @@ impl TerminalSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(mount_id, Arc::clone(&pane));
+        self.inner
+            .pane_priorities
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(config.pane_id.clone(), priority);
         self.inner
             .panes_by_name
             .lock()
@@ -178,6 +310,11 @@ impl TerminalSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&pane.mount_id());
+        self.inner
+            .pane_priorities
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(pane_id);
         pane.send_unmount();
         Ok(())
     }
@@ -197,14 +334,28 @@ impl TerminalSession {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clear();
+            self.inner
+                .pane_priorities
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
             list
         };
         for pane in panes {
             pane.on_stream_reset();
         }
-        self.inner.interactive.stream.close();
-        if let Some(bg) = &self.inner.background {
-            bg.stream.close();
+        {
+            let lanes = self
+                .inner
+                .lanes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            lanes.interactive.cancel.cancel();
+            lanes.interactive.stream.close();
+            if let Some(bg) = &lanes.background {
+                bg.cancel.cancel();
+                bg.stream.close();
+            }
         }
         self.inner.tracker.close();
         self.inner.tracker.wait().await;
@@ -216,7 +367,7 @@ async fn spawn_lane(
     label: &'static str,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
     tracker: &TaskTracker,
-    shutdown: &CancellationToken,
+    cancel: CancellationToken,
 ) -> Result<StreamLane, TerminalClientError> {
     let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
     let hello_notify = Arc::new(Notify::new());
@@ -226,7 +377,7 @@ async fn spawn_lane(
     let reader_mounts = Arc::clone(&mounts_by_id);
     let reader_hello = Arc::clone(&hello_notify);
     let reader_hello_seen = Arc::clone(&hello_seen);
-    let reader_shutdown = shutdown.clone();
+    let reader_shutdown = cancel.clone();
 
     drop(tracker.spawn(async move {
         let mut decoder = RecordDecoder::downstream();
@@ -296,6 +447,15 @@ async fn spawn_lane(
                         tracing::debug!(lane = label, ?reason, "terminal records channel ended");
                         break;
                     }
+                    DownstreamRecord::ResumeStarted {
+                        mount_id,
+                        cursor,
+                        snapshot,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_resume_started(cursor, snapshot);
+                        }
+                    }
                     DownstreamRecord::Paste {
                         mount_id,
                         paste_id,
@@ -306,7 +466,6 @@ async fn spawn_lane(
                         }
                     }
                     DownstreamRecord::Size { .. }
-                    | DownstreamRecord::ResumeStarted { .. }
                     | DownstreamRecord::InputReceipt { .. }
                     | DownstreamRecord::FileUploaded { .. } => {}
                 }
@@ -330,7 +489,7 @@ async fn spawn_lane(
     }
 
     let writer_stream = Arc::clone(&stream);
-    let writer_shutdown = shutdown.clone();
+    let writer_shutdown = cancel.clone();
     drop(tracker.spawn(async move {
         loop {
             let record = tokio::select! {
@@ -354,7 +513,7 @@ async fn spawn_lane(
         }
     }));
 
-    Ok(StreamLane { tx, stream })
+    Ok(StreamLane { tx, stream, cancel })
 }
 
 fn lookup_mount(

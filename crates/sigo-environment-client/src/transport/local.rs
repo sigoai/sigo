@@ -14,15 +14,29 @@ use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, DenyOwnerDeviceRequest, ListOwnerDevicesRequest,
     OwnerAccessServiceClient,
 };
-use sigo_protocol::environment::v1::{CoreManagementServiceClient, LinkAccountRequest};
+use sigo_protocol::environment::v1::{
+    CoreManagementServiceClient, EnvironmentServiceClient, EnvironmentStreamServiceClient,
+    GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreStateRequest,
+    GetHostDaemonStatusRequest, GetLocalEnvironmentRequest, LinkAccountRequest, PingRequest,
+    PrepareRestartRequest, ReportCorePowerRequest, SelectCoreRequest, StreamEnvironmentRequest,
+    StreamEnvironmentResponse,
+};
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::terminals::v1::{GetInboxRequest, InboxServiceClient};
-use sigo_rpc::RpcCallOptions;
+use sigo_rpc::{RpcCallOptions, ServerResponseStream};
+use tokio::sync::Mutex as AsyncMutex;
 
+use crate::core_mgmt::{
+    AccountLinkStatusInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
+    CoreSelectOutcomeInfo, CoreStateSnapshot, EnvironmentStreamCursor, EnvironmentStreamEvent,
+    EnvironmentStreamPort, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
+};
 use crate::proto_edge::{
-    build_create_terminal_request, build_rename_space_request, map_catalog, map_diagnostics,
-    map_edit_layout, map_hello, map_inbox, map_link_account, map_local_error, map_owner_devices,
-    map_read_layout, map_rpc_error, map_status,
+    build_create_terminal_request, build_rename_space_request, map_account_link_status,
+    map_catalog, map_core_log, map_core_state, map_diagnostics, map_edit_layout, map_hello,
+    map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
+    map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
+    map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
@@ -350,6 +364,176 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         Ok(Box::new(MuxRecordsStream { stream }))
     }
 
+    fn ping(&self, timeout: Duration) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let _ = EnvironmentServiceClient::new(rpc)
+                .ping(&PingRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn prepare_restart(
+        &self,
+        next_executable: Option<String>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<PrepareRestartInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = EnvironmentServiceClient::new(rpc)
+                .prepare_restart(
+                    &PrepareRestartRequest {
+                        next_executable: next_executable.unwrap_or_default(),
+                    },
+                    rpc_options(timeout),
+                )
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_prepare_restart(resp))
+        })
+    }
+
+    fn get_local_environment(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .get_local_environment(&GetLocalEnvironmentRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_local_environment(resp))
+        })
+    }
+
+    fn get_account_link_status(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<AccountLinkStatusInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .get_account_link_status(&GetAccountLinkStatusRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_account_link_status(resp))
+        })
+    }
+
+    fn get_core_state(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<CoreStateSnapshot, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .get_core_state(&GetCoreStateRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_core_state(resp))
+        })
+    }
+
+    fn select_core<'a>(
+        &'a self,
+        socket: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<CoreSelectOutcomeInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let socket = socket.to_owned();
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .select_core(&SelectCoreRequest { socket }, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_select_core(resp))
+        })
+    }
+
+    fn get_core_log(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Vec<CoreLogEntryInfo>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .get_core_log(&GetCoreLogRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_core_log(resp))
+        })
+    }
+
+    fn report_core_power(
+        &self,
+        event: CorePowerEvent,
+        at_ms: i64,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<CorePowerReport, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let proto_event = to_proto_power_event(event);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .report_core_power(
+                    &ReportCorePowerRequest {
+                        event: proto_event,
+                        at_ms,
+                    },
+                    rpc_options(timeout),
+                )
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_power_report(resp))
+        })
+    }
+
+    fn get_host_daemon_status(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<HostDaemonStatusInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .get_host_daemon_status(&GetHostDaemonStatusRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_host_daemon_status(resp))
+        })
+    }
+
+    fn stream_environment(
+        &self,
+        resume_cursor: Option<EnvironmentStreamCursor>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let req = StreamEnvironmentRequest {
+                resume_cursor: to_proto_stream_cursor(resume_cursor),
+            };
+            let stream = EnvironmentStreamServiceClient::new(rpc)
+                .stream_environment(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(Box::new(LocalEnvironmentStream {
+                stream: AsyncMutex::new(Some(stream)),
+            }) as Box<dyn EnvironmentStreamPort>)
+        })
+    }
+
     fn close(&self) {
         let client = self
             .client
@@ -387,5 +571,39 @@ impl RecordsStreamPort for MuxRecordsStream {
 
     fn close(&self) {
         self.stream.reset();
+    }
+}
+
+struct LocalEnvironmentStream {
+    stream: AsyncMutex<Option<ServerResponseStream<StreamEnvironmentResponse>>>,
+}
+
+impl EnvironmentStreamPort for LocalEnvironmentStream {
+    fn next_event(
+        &self,
+    ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
+        Box::pin(async move {
+            let mut guard = self.stream.lock().await;
+            let Some(stream) = guard.as_mut() else {
+                return Ok(None);
+            };
+            loop {
+                match stream.recv().await {
+                    Ok(Some(resp)) => {
+                        if let Some(event) = map_stream_event(resp) {
+                            return Ok(Some(event));
+                        }
+                    }
+                    Ok(None) => return Ok(None),
+                    Err(err) => return Err(map_rpc_error(err)),
+                }
+            }
+        })
+    }
+
+    fn close(&self) {
+        if let Ok(mut guard) = self.stream.try_lock() {
+            let _ = guard.take();
+        }
     }
 }
