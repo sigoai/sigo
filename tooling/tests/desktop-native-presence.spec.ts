@@ -329,7 +329,6 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
         takeId: 1,
         cols: 72,
         rows: 22,
-        resume: false,
       });
       await expect.poll(() => phoneMount.state.control?.owner, { timeout: 10_000 }).toBe("self");
       const phoneEpoch1 = phoneMount.state.control!.epoch;
@@ -386,7 +385,7 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
         mountId: 1,
         epoch: phoneEpoch1,
         seq: 1,
-        data: Buffer.from("STALE_PHONE_MUST_NOT_LAND").toString("base64"),
+        data: Buffer.from("STALE_PHONE_MUST_NOT_LAND"),
       });
 
       const readProbeText = async () =>
@@ -408,7 +407,6 @@ test("SIGO-1056: two-client Take control vs Observing contention enforces presiz
         takeId: 2,
         cols: 64,
         rows: 20,
-        resume: false,
       });
       await expect.poll(() => phoneMount.state.control?.owner, { timeout: 10_000 }).toBe("self");
       await expect

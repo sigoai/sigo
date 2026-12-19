@@ -545,7 +545,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     expect(beforePid).toBeGreaterThan(0);
 
     process.kill(beforePid, "SIGKILL");
-    await waitForProcessesExit([beforePid], 15_000);
+    await waitForProcessesExit([beforePid], "managed host daemon SIGKILL");
 
     await expect
       .poll(

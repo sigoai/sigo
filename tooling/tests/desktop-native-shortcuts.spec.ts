@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { resolveShortcutBindings, type ShortcutOverride } from "../../packages/keymap/src/index.ts";
+import {
+  resolveShortcutBindings,
+  type ShortcutOverride,
+  type ShortcutTrigger,
+} from "../../packages/keymap/src/index.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
@@ -563,7 +567,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
 
     // DP-115: Cross-scope pass-to-terminal detects conflict with `command-palette` sharing `F8`
     // across `workbench`/`terminal`, requiring confirmation to unbind `command-palette`.
-    const f8Trigger = { kind: "named", key: "F8", modifiers: [] } as const;
+    const f8Trigger: ShortcutTrigger = { kind: "named", key: "F8", modifiers: [] };
     const crossScopeBeforeConfirm: ShortcutOverride[] = [
       { action: "toggle-sidebar", scope: "terminal", kind: "terminal", triggers: [f8Trigger] },
       {
