@@ -5,7 +5,7 @@ component: apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome
 
 # PaneChrome (Native macOS NSH)
 
-Native macOS workbench pane card ([PaneCard.dc.html](../../../../docs/design/PaneCard.dc.html), [DeskPaneName.dc.html](../../../../docs/design/DeskPaneName.dc.html), Decisions 0115 / 0138 / 0156 / 0157, `DU-008`, `SIGO-1118`).
+Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/PaneCard.dc.html), [DeskPaneName.dc.html](../../../../../docs/design/DeskPaneName.dc.html), Decisions 0115 / 0138 / 0156 / 0157, `DU-008`, `SIGO-1118`).
 
 ## Structure
 
