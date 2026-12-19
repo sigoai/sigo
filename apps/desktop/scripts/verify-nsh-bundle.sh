@@ -142,6 +142,8 @@ verify_bundle_dir() {
   if [[ "$MODE" == "release" ]]; then
     for forbidden in \
       "sigo.automation.v1" \
+      "window.screenshot" \
+      "window.setSize" \
       "SIGO_AUTOMATION_SOCKET" \
       "SIGO_TEST_UPDATE_FEED_URL" \
       "SIGO_TEST_UPDATE_PUBLIC_KEY" \

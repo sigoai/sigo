@@ -55,10 +55,10 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | desktop | partial | 0 |
-| view=chat, chatAvailable=true, requestMode=options / terminal | desktop | implemented | 0 |
+| view=chat, chatAvailable=true, requestMode=options / terminal | desktop | partial | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | implemented | 0 |
+| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 

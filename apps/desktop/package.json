@@ -10,6 +10,7 @@
     "build": "node scripts/nsh-cli.mjs build",
     "types:check": "tsc --noEmit",
     "test:nsh": "node scripts/nsh-cli.mjs test",
+    "capture:fixtures": "node scripts/capture-fixtures.mjs",
     "package:mac": "node scripts/nsh-cli.mjs package",
     "package:automation": "node scripts/nsh-cli.mjs package-automation"
   },

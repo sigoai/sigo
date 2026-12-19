@@ -351,3 +351,29 @@ export const windowPlacementSnapshotSchema = z.object({
 });
 
 export type WindowPlacementSnapshot = z.infer<typeof windowPlacementSnapshotSchema>;
+
+export const windowSizeSnapshotSchema = z.object({
+  visible: z.boolean(),
+  contentWidth: z.number(),
+  contentHeight: z.number(),
+  frameWidth: z.number(),
+  frameHeight: z.number(),
+  backingScaleFactor: z.number(),
+  pixelWidth: z.number(),
+  pixelHeight: z.number(),
+});
+
+export type WindowSizeSnapshot = z.infer<typeof windowSizeSnapshotSchema>;
+
+export const windowScreenshotResultSchema = z.object({
+  path: z.string().optional(),
+  pngBase64: z.string().optional(),
+  bytes: z.number(),
+  pixelWidth: z.number(),
+  pixelHeight: z.number(),
+  scale: z.number(),
+  method: z.enum(["composited", "drawn"]),
+  region: screenRectSchema.nullable().optional(),
+});
+
+export type WindowScreenshotResult = z.infer<typeof windowScreenshotResultSchema>;

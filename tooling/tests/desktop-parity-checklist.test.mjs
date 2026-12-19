@@ -36,6 +36,28 @@ const VALID_TICKETS = new Set([
   "SIGO-1069",
 ]);
 
+const VALID_DU_TICKETS = new Set([
+  "SIGO-1102",
+  "SIGO-1103",
+  "SIGO-1104",
+  "SIGO-1105",
+  "SIGO-1106",
+  "SIGO-1107",
+  "SIGO-1108",
+  "SIGO-1109",
+  "SIGO-1110",
+  "SIGO-1111",
+  "SIGO-1112",
+  "SIGO-1113",
+  "SIGO-1114",
+  "SIGO-1115",
+  "SIGO-1116",
+  "SIGO-1117",
+  "SIGO-1118",
+  "SIGO-1119",
+  "SIGO-1120",
+]);
+
 const EXPECTED_NT_IDS = Array.from(
   { length: 11 },
   (_, index) => `NT-${String(index + 1).padStart(2, "0")}`,
@@ -65,6 +87,9 @@ const NT_ITEM_PATTERN =
   /^- \[([ x])\] \*\*(NT-\d{2})\*\* \| `([^`]+)` \| `(SIGO-\d+)` \| `([^`]+)` -- (.+)$/;
 
 const DF_ITEM_PATTERN = /^- \[([ x])\] \*\*(DF-\d{2})\*\* \| `(SIGO-\d+)` \| `([^`]+)` -- (.+)$/;
+
+const DU_ITEM_PATTERN =
+  /^- \[([ x])\] \*\*(DU-\d{3})\*\* \| `([^`]+)` \| `(SIGO-\d+)` \| `([^`]+)` -- (.+)$/;
 
 const TICKET_ROW_PATTERN =
   /^\|\s*`(SIGO-\d+)`\s*\|[^|]+\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|$/;
@@ -97,6 +122,7 @@ export function validateParityChecklist(markdown, desktopSpecs = null) {
   const dpItems = [];
   const ntItems = [];
   const dfItems = [];
+  const duItems = [];
   const ticketSummaryRows = new Map();
   const surfaceSummaryRows = new Map();
 
@@ -147,6 +173,13 @@ export function validateParityChecklist(markdown, desktopSpecs = null) {
     if (dfMatch) {
       const [, checkbox, id, ticket, status, body] = dfMatch;
       dfItems.push({ checkbox, id, ticket, status, body });
+      continue;
+    }
+
+    const duMatch = DU_ITEM_PATTERN.exec(line);
+    if (duMatch) {
+      const [, checkbox, id, surface, ticket, status, body] = duMatch;
+      duItems.push({ checkbox, id, surface, ticket, status, body });
       continue;
     }
 
@@ -293,6 +326,25 @@ export function validateParityChecklist(markdown, desktopSpecs = null) {
     }
   }
 
+  // 4b. Validate UI-level parity items (DU-NNN, SIGO-1101) when present.
+  const seenDuIds = new Set();
+  for (const item of duItems) {
+    if (seenDuIds.has(item.id)) errors.push(`duplicate DU id: ${item.id}`);
+    seenDuIds.add(item.id);
+    if (!VALID_SURFACES.has(item.surface)) {
+      errors.push(`${item.id}: unknown surface "${item.surface}"`);
+    }
+    if (!VALID_DU_TICKETS.has(item.ticket)) {
+      errors.push(`${item.id}: unknown SIGO-1101 owning ticket "${item.ticket}"`);
+    }
+    checkCheckboxAndStatus(item.id, item.checkbox, item.status, errors);
+    if (item.status === "not-applicable" && !/\bReason:\s+\S/.test(item.body)) {
+      errors.push(
+        `${item.id}: "not-applicable" item must include an explicit "Reason:" justification`,
+      );
+    }
+  }
+
   // 5. Validate Section 1 summary tables match actual parsed items.
   if (ticketSummaryRows.size > 0) {
     const computed = new Map();
@@ -366,6 +418,7 @@ export function validateParityChecklist(markdown, desktopSpecs = null) {
       dp: dpItems.length,
       nt: ntItems.length,
       df: dfItems.length,
+      du: duItems.length,
     },
   };
 }
@@ -384,6 +437,7 @@ test("Post-cutover archived Desktop NSH parity checklist is 100% complete with z
   assert.equal(counts.nt, 11);
   assert.equal(counts.df, 8);
   assert.equal(counts.dp + counts.nt + counts.df, 188);
+  assert.ok(counts.du >= 16, `expected at least 16 DU- UI-level parity items, got ${counts.du}`);
 });
 
 test("parity checklist validator flags missing specs, stale paths, unjustified Not ported items, and checkbox mismatches", () => {

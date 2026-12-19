@@ -258,7 +258,7 @@ describe("design:check", () => {
     manifest.entries[2].fixture = "gallery:thing";
     write(root, "docs/design/manifest.json", JSON.stringify(manifest));
     expect(fixtureMessages(root)).toEqual([
-      "entries[0] (DeskThing · desktop): status is implemented, fixture must point to an implementation screenshot source (gallery: / mobile-gallery: / e2e: / manual:)",
+      "entries[0] (DeskThing · desktop): status is implemented, fixture must point to an implementation screenshot source (gallery: / mobile-gallery: / desktop-native: / e2e: / manual:)",
       "entries[2] (IOSPlain · ios): status is not-started, fixture must not be set (gallery:thing); point it at the implementation once it exists",
     ]);
   });
@@ -273,10 +273,10 @@ describe("design:check", () => {
       return fixtureMessages(root);
     };
     expect(setFixture("gallery")).toEqual([
-      "entries[0] (DeskThing · desktop): fixture must be written as <gallery|mobile-gallery|e2e|manual>:<value> (got gallery)",
+      "entries[0] (DeskThing · desktop): fixture must be written as <gallery|mobile-gallery|desktop-native|e2e|manual>:<value> (got gallery)",
     ]);
     expect(setFixture("storefront:thing")).toEqual([
-      "entries[0] (DeskThing · desktop): unknown fixture prefix storefront (available: gallery, mobile-gallery, e2e, manual) (got storefront:thing)",
+      "entries[0] (DeskThing · desktop): unknown fixture prefix storefront (available: gallery, mobile-gallery, desktop-native, e2e, manual) (got storefront:thing)",
     ]);
     expect(setFixture("gallery:ghost")).toEqual([
       expect.stringMatching(

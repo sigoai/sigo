@@ -50,11 +50,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 1 |
-| platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | implemented | 0 |
+| platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | partial | 0 |
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
-| tabCreateOpen=true / false, platform=desktop | desktop | implemented | 0 |
+| tabCreateOpen=true / false, platform=desktop | desktop | partial | 0 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
 | bots=signedOut, platform=desktop | desktop | implemented | 0 |

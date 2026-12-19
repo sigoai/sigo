@@ -6,6 +6,8 @@
 pub mod divider;
 pub mod glyph_cache;
 pub mod pane;
+#[cfg(feature = "automation")]
+pub(crate) mod screenshot;
 pub mod webview;
 pub(crate) mod window_placement;
 

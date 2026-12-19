@@ -49,7 +49,7 @@
       "board": "DeskUpdateComplete",
       "state": {},
       "platform": "desktop",
-      "status": "implemented",
+      "status": "partial",
       "target": {
         "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
       },
@@ -69,7 +69,7 @@
       "state": {
         "state": "offline|attention|startFailed|updateDesktop|updateComputer"
       },
-      "status": "implemented",
+      "status": "partial",
       "target": {
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
@@ -93,7 +93,7 @@
       "state": {
         "state": "online|local-only|signed-out|offline|starting|attention|removed"
       },
-      "status": "implemented",
+      "status": "partial",
       "target": {
         "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
       },
@@ -433,7 +433,7 @@
         "component": "apps/desktop/src/workbench/tabs/Sidebar.tsx#Sidebar"
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -496,7 +496,7 @@
         "component": "apps/desktop/src/workbench/tabs/TabBar.tsx#TabBar"
       },
       "fixture": "e2e:tooling/tests/desktop-native-shortcuts.spec.ts#DP-107, DP-108, DP-109, DP-110, DP-111: immediate rebind, held-key single New Space, unified creation shortcuts, shared sidebar action, and stale menu target rejection",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "PaneCard",
@@ -553,7 +553,7 @@
         "component": "apps/web/src/ui/pane-card.tsx#PaneCard"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "PaneCard",
@@ -581,23 +581,8 @@
         "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/ui/pane-card.tsx#PaneCard"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The 55% surface-ground dim wash on the dragged source pane (drag=dragSource) is painted in the workbench single canvas via CanvasStage.setDimmedPane (renderer-drawn dims, SIGO-529) rather than as a DOM overlay inside PaneCard.",
-          "reason": "Decision 0082 and ADR-0028: painting the dim wash in the single canvas keeps it pixel-aligned with canvas-rendered terminal content and title bars without adding an extra stacking context or DOM repaint lag.",
-          "ticket": "SIGO-439"
-        },
-        {
-          "what": "Drop-zone overlays (dropLeft, dropRight, dropTop, dropBottom, dropSwap, dropOuter) and the follow-the-pointer ghost label (ghost) render in PaneDragOverlay at the tab stage layer (apps/web/src/features/workbench/pane-drag-overlay.tsx) rather than as props on PaneCard; PaneCard exposes draggable, dragging, and onHeaderPointerDown for the title-bar hover grip (grip) and drag initiation.",
-          "reason": "Decision 0082: a single shared overlay morphs smoothly across sibling panes and outer layout edges with the snappy spring without unmounting per card, while PaneCard stays a stateless UI primitive.",
-          "ticket": "SIGO-439"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "RequestCard",
@@ -1741,29 +1726,14 @@
         "component": "apps/desktop/src/workbench/worktree/WorktreePickerOverlay.tsx#WorktreePickerOverlay"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskNewTerminal",
       "state": {},
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "New tab (Cmd+T or Terminal in the tab bar Create menu) and splits (toolbar and shortcut) directly open a login shell in the source terminal's directory (direct tabs fall back to the Space checkout/folder, then home); on success focus moves to the new pane. Sidebar +, Command Palette, and Desktop menu open the New terminal dialog; on creation failure the reason shows in the dialog and input is kept",
-          "reason": "The board only describes the default state and does not draw the shortcut entry or failure state",
-          "ticket": "SIGO-235"
-        },
-        {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
-          "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
-          "ticket": "SIGO-309"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskAppearance",
@@ -1947,7 +1917,7 @@
         "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskPaneName",
@@ -1972,7 +1942,7 @@
         "component": "apps/desktop/src/computer/CoreLostBanner.tsx#CoreLostBanner"
       },
       "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -2985,7 +2955,7 @@
         "component": "apps/desktop/src/workbench/TerminalPaneView.tsx#TerminalPaneView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "TerminalKeyboardAccess",
@@ -3195,7 +3165,7 @@
         "component": "apps/desktop/ext/sigo-native/src/menu_bar.rs#MenuBarController"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "BrandHalftone",
@@ -3358,7 +3328,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "ticket": "SIGO-600",
@@ -3377,7 +3347,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "ticket": "SIGO-600",
@@ -3396,7 +3366,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "ticket": "SIGO-602",
@@ -3415,7 +3385,7 @@
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "ticket": "SIGO-602",
@@ -5135,7 +5105,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "drag-nest" },
+          "state": {
+            "state": "drag-nest"
+          },
           "what": "Dragging into a different parent is no longer available.",
           "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
           "ticket": "SIGO-1088"
@@ -5349,7 +5321,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "drag-nest" },
+          "state": {
+            "state": "drag-nest"
+          },
           "what": "Dragging into a different parent is no longer available.",
           "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
           "ticket": "SIGO-1088"
@@ -8026,7 +8000,7 @@
       "target": {
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions"
     },
     {
@@ -8053,7 +8027,7 @@
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "platform": "desktop",
@@ -8067,7 +8041,7 @@
         "component": "apps/desktop/src/account/AccountPanel.tsx#AccountPanel"
       },
       "fixture": "e2e:tooling/tests/desktop-native-agent-self-host.spec.ts#DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "platform": "desktop",
@@ -8105,8 +8079,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals"
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
     },
     {
       "platform": "desktop",
@@ -8117,8 +8091,8 @@
       "target": {
         "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
       },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals"
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
     },
     {
       "board": "DeskFiles",
@@ -8127,11 +8101,8 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskFiles",
@@ -8140,11 +8111,8 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskFiles",
@@ -8153,11 +8121,8 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskFiles",
@@ -8166,11 +8131,8 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskFiles",
@@ -8179,11 +8141,8 @@
         "titlebar": "mac"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskFiles",
@@ -8192,9 +8151,7 @@
         "titlebar": "windows"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
+      "target": {},
       "status": "not-started"
     },
     {
@@ -8203,11 +8160,8 @@
         "peek": "file|markdown|loading|gone|image|binary|oversized"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "FilePeek",
@@ -8234,11 +8188,8 @@
         "peek": "selection"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "FilePeek",
@@ -8246,18 +8197,8 @@
         "peek": "pane"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop",
-      "legacyDeviations": [
-        {
-          "what": "Public release of File panes waits on upstream herdr-app schema coordination so older herdr-app builds accept { file: { path } } blocks",
-          "reason": "ADR-0039 gates public release of File panes until upstream herdr-app accepts { file: { path } } block content without dropping nodes.",
-          "ticket": "SIGO-432"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "FilePeek",
@@ -8265,11 +8206,8 @@
         "peek": "fromTerminal"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "FilePeekWide",
@@ -8296,11 +8234,8 @@
         "peek": "selection"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "TerminalPeek",
@@ -8311,7 +8246,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
     },
     {
@@ -8323,7 +8258,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
@@ -8342,7 +8277,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
@@ -8361,7 +8296,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
@@ -8380,7 +8315,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity",
       "legacyDeviations": [
         {
@@ -8399,7 +8334,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-053..057, DP-064..072: Terminal Peek (Observing sizing, Escape take-control, pin, exited frame, immediate header, nested helpers in dark & light) and TUI/scene continuity"
     },
     {
@@ -8412,7 +8347,7 @@
         "component": "apps/desktop/src/workbench/peek/TerminalPeekOverlay.tsx#TerminalPeekOverlay"
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskPlanUsage",
@@ -9201,7 +9136,7 @@
         "component": "apps/desktop/src/inbox/InboxPanel.tsx#InboxPanel"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSWorkspaceJoin",
@@ -9284,7 +9219,7 @@
       "target": {
         "component": "apps/desktop/src/workbench/scratch/ScratchSheet.tsx#ScratchSheet"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "manual:verify-desktop",
       "legacyDeviations": [
         {
@@ -9309,7 +9244,7 @@
       "target": {
         "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -10081,9 +10016,16 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "desktop" },
+      "state": {
+        "tab": "tasks",
+        "state": "drag-denied",
+        "width": "wide",
+        "platform": "desktop"
+      },
       "platform": "desktop",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "manual:verify-desktop"
     },
@@ -10103,7 +10045,9 @@
       "fixture": "manual:verify-desktop",
       "exceptions": [
         {
-          "state": { "state": "swimlanes" },
+          "state": {
+            "state": "swimlanes"
+          },
           "what": "Collapsed closed statuses are shown once per expanded swimlane.",
           "reason": "Each closed status needs its own drop target for the second grouping property."
         }
@@ -10111,9 +10055,16 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "desktop" },
+      "state": {
+        "tab": "tasks",
+        "state": "list-drag",
+        "width": "wide",
+        "platform": "desktop"
+      },
       "platform": "desktop",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "manual:verify-desktop"
     },
@@ -10126,15 +10077,24 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "desktop" },
+      "state": {
+        "tab": "tasks",
+        "state": "drag-multi",
+        "width": "wide",
+        "platform": "desktop"
+      },
       "platform": "desktop",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "manual:verify-desktop"
     },
@@ -10205,9 +10165,16 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "drag-denied", "width": "wide", "platform": "web" },
+      "state": {
+        "tab": "tasks",
+        "state": "drag-denied",
+        "width": "wide",
+        "platform": "web"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo"
     },
@@ -10227,7 +10194,9 @@
       "fixture": "e2e:tooling/tests/workspace-task-swimlanes.spec.ts#Kanban swimlanes move across two dimensions and undo atomically",
       "exceptions": [
         {
-          "state": { "state": "swimlanes" },
+          "state": {
+            "state": "swimlanes"
+          },
           "what": "Collapsed closed statuses are shown once per expanded swimlane.",
           "reason": "Each closed status needs its own drop target for the second grouping property."
         }
@@ -10235,9 +10204,16 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "web" },
+      "state": {
+        "tab": "tasks",
+        "state": "list-drag",
+        "width": "wide",
+        "platform": "web"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order"
     },
@@ -10250,15 +10226,24 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu"
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "drag-multi", "width": "wide", "platform": "web" },
+      "state": {
+        "tab": "tasks",
+        "state": "drag-multi",
+        "width": "wide",
+        "platform": "web"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Owner columns and undo together"
     },

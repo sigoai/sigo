@@ -15,7 +15,7 @@ import { HostFontError } from "./render-shots.ts";
 export const CONFORMANCE_USAGE =
   "conformance [board...] [--json] [--record] [--platform p[,p...]] [--out dir] [--shots dir] [--gallery-origin URL] [--simulator UDID|name] [--metro-port port] [--root dir]";
 
-const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Implementation screenshots come from the Gallery (gallery: fixtures), a booted iOS simulator (mobile-gallery: fixtures; --simulator, --metro-port) or the design shot store (e2e: and manual:verify-web|verify-desktop fixtures; --shots, default $${DESIGN_SHOTS_ENV} or ${DEFAULT_DESIGN_SHOTS}). Reports only: exit 0 whatever the outcomes. --record also writes the compared outcomes into ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate afterwards to compute manifest statuses.`;
+const USAGE = `Usage: ${CONFORMANCE_USAGE}. Compares each manifest state with an implementation target and a fixture against its board render; without boards, every board. Implementation screenshots come from the Gallery (gallery: fixtures), a booted iOS simulator (mobile-gallery: fixtures; --simulator, --metro-port), or the design shot store (desktop-native:, e2e:, and manual:verify-web|verify-desktop fixtures; --shots, default $${DESIGN_SHOTS_ENV} or ${DEFAULT_DESIGN_SHOTS}). Reports only: exit 0 whatever the outcomes. --record also writes the compared outcomes into ${CONFORMANCE_RECORD_PATH}; run pnpm design:generate afterwards to compute manifest statuses.`;
 
 /** Default output directory, relative to the root. */
 export const DEFAULT_CONFORMANCE_OUT = ".scratch/design-conformance";

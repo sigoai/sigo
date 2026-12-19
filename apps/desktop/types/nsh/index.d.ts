@@ -73,6 +73,13 @@ export const Clipboard: {
   writeText(text: string): Promise<void>;
 };
 
+export const Storage: {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+  keys(): Promise<string[]>;
+};
+
 export interface ViewStyle {
   readonly flex?: number;
   readonly flexDirection?: "row" | "column";
