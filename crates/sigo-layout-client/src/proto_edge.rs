@@ -496,7 +496,7 @@ mod tests {
         .to_string();
 
         let mut repos = HashMap::new();
-        repos.insert(String::from("sp-1"), valid_json.clone());
+        repos.insert(String::from("sp-1"), valid_json);
         repos.insert(String::from("sp-bad"), String::from("{not-valid-json"));
 
         let read_resp = ReadLayoutResponse {
