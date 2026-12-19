@@ -64,7 +64,13 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
                       item: upgrade.upgradeRow(op.collection, op.item),
                     }
                   : op.op === "patch" && upgrade
-                    ? { ...op, patch: upgrade.upgradePatch(op.collection, op.patch) }
+                    ? {
+                        op: "patch",
+                        collection: op.collection,
+                        id: op.id,
+                        patch: upgrade.upgradePatch(op.collection, op.patch),
+                        when: op.when,
+                      }
                     : op,
               ),
             );
