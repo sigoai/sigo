@@ -83,6 +83,8 @@ pub struct ComputerEntrySnapshot {
     pub status: String,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
+    pub last_seen_at_ms: Option<i64>,
+    pub latency_ms: Option<u64>,
     pub generation: String,
     pub verification_code: String,
     pub pending_expires_at_ms: i64,
@@ -323,6 +325,8 @@ struct ComputerSessionEntry {
     name: String,
     is_self: bool,
     service_online: bool,
+    last_seen_at_ms: Option<i64>,
+    latency_ms: Option<u64>,
     generation: String,
     status: String,
     verification_code: String,
@@ -373,6 +377,8 @@ impl ComputerSessionEntry {
             is_self: self.is_self,
             status: self.status.clone(),
             service_online: self.service_online,
+            last_seen_at_ms: self.last_seen_at_ms,
+            latency_ms: self.latency_ms,
             generation: self.generation.clone(),
             verification_code: self.verification_code.clone(),
             pending_expires_at_ms: self.pending_expires_at_ms,
@@ -772,6 +778,8 @@ impl ComputersManager {
                             name: local_name.clone(),
                             is_self: true,
                             service_online: false,
+                            last_seen_at_ms: None,
+                            latency_ms: None,
                             generation: String::new(),
                             status: "online".to_owned(),
                             verification_code: String::new(),
@@ -860,6 +868,8 @@ impl ComputersManager {
                         name: local_name.clone(),
                         is_self: true,
                         service_online: false,
+                        last_seen_at_ms: None,
+                        latency_ms: None,
                         generation: String::new(),
                         status: "online".to_owned(),
                         verification_code: String::new(),
@@ -890,6 +900,10 @@ impl ComputersManager {
                             name: env_info.name.clone(),
                             is_self: true,
                             service_online: env_info.online,
+                            last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
+                                env_info.last_seen_at.as_ref(),
+                            ),
+                            latency_ms: env_info.latency_ms,
                             generation: env_info.generation.clone().unwrap_or_default(),
                             status: "online".to_owned(),
                             verification_code: String::new(),
@@ -904,6 +918,9 @@ impl ComputersManager {
                     entry.is_self = true;
                     entry.name = env_info.name.clone();
                     entry.service_online = env_info.online;
+                    entry.last_seen_at_ms =
+                        sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
+                    entry.latency_ms = env_info.latency_ms;
                     entry.generation = env_info.generation.clone().unwrap_or_default();
                     entry.status = "online".to_owned();
                     entry.status_message = "Online".to_owned();
@@ -921,6 +938,9 @@ impl ComputersManager {
                 if let Some(entry) = existing {
                     entry.name = env_info.name.clone();
                     entry.service_online = env_info.online;
+                    entry.last_seen_at_ms =
+                        sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
+                    entry.latency_ms = env_info.latency_ms;
                     entry.generation = env_info.generation.clone().unwrap_or_default();
                     if let Some(client) = entry.client.clone() {
                         let snap = client.snapshot();
@@ -958,6 +978,10 @@ impl ComputersManager {
                             name: env_info.name.clone(),
                             is_self: false,
                             service_online: env_info.online,
+                            last_seen_at_ms: sigo_shell_client::parse_last_seen_at_ms(
+                                env_info.last_seen_at.as_ref(),
+                            ),
+                            latency_ms: env_info.latency_ms,
                             generation: env_info.generation.clone().unwrap_or_default(),
                             status,
                             verification_code: String::new(),
@@ -2102,6 +2126,8 @@ mod tests {
             name: "Studio MacBook".to_owned(),
             is_self: true,
             service_online: false,
+            last_seen_at_ms: None,
+            latency_ms: None,
             generation: "g1".to_owned(),
             status: "online".to_owned(),
             verification_code: String::new(),
@@ -2121,6 +2147,8 @@ mod tests {
             name: "vps-tokyo".to_owned(),
             is_self: false,
             service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
             generation: "g2".to_owned(),
             status: "online".to_owned(),
             verification_code: String::new(),
@@ -2140,6 +2168,8 @@ mod tests {
             name: "studio-linux".to_owned(),
             is_self: false,
             service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
             generation: "g3".to_owned(),
             status: "pending_approval".to_owned(),
             verification_code: "K7QM-2XFD".to_owned(),
@@ -2159,6 +2189,8 @@ mod tests {
             name: "home-mini".to_owned(),
             is_self: false,
             service_online: false,
+            last_seen_at_ms: None,
+            latency_ms: None,
             generation: "g4".to_owned(),
             status: "offline".to_owned(),
             verification_code: String::new(),
