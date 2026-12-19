@@ -20,6 +20,7 @@ export function useTaskListSelection(
   enabled: boolean,
   groups: readonly TaskCategoryGroup[],
   getRowOrder: () => TaskListRowOrder,
+  eligibleIds?: ReadonlySet<string>,
 ) {
   const [selection, setSelection] = useState(emptySelection);
   const tasks = new Map<string, TaskRow>();
@@ -27,7 +28,8 @@ export function useTaskListSelection(
   if (hasSelection) {
     for (const group of groups) {
       for (const task of group.tasks) {
-        if (selection.ids.has(task.id)) tasks.set(task.id, task);
+        if (selection.ids.has(task.id) && (!eligibleIds || eligibleIds.has(task.id)))
+          tasks.set(task.id, task);
       }
       if (tasks.size === selection.ids.size) break;
     }

@@ -94,6 +94,7 @@ message TaskEntry {
   bool has_sub_task_order_key = 26;
   string sub_task_order_key = 27;
   string manual_order_key = 28;
+  repeated string label_ids = 29;
 }
 
 message TaskCommentEntry {

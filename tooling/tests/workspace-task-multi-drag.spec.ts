@@ -61,7 +61,10 @@ async function verifyMultiDrag(
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("radio", { name: "Kanban" }).click();
     await setDisplay(page, "Ordering", "Manual");
-    if (grouping === "Owner") await setDisplay(page, "Columns", "Owner");
+    if (grouping === "Owner") {
+      await page.getByRole("button", { name: "Display", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "Owner", exact: true }).click();
+    }
     const board = page.getByRole("region", { name: "Task Kanban" });
     const you = board.getByRole("region", {
       name: grouping === "Owner" ? "You" : "Planned",

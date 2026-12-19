@@ -1,6 +1,7 @@
 import { compareManualTaskOrder, type TaskOrdering, type TaskRow } from "@sigo/tasks/contract";
 
 import type { DragLocation } from "../../ui/drag-and-drop.tsx";
+import { taskBoardOccurrenceId, type TaskBoardColumn } from "./task-board-projection.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 
 export type TaskBoardSelection = ReturnType<typeof useTaskListSelection>;
@@ -9,6 +10,16 @@ export interface BoardTaskOccurrence {
   readonly id: string;
   readonly task: TaskRow;
   readonly columnId: string;
+}
+
+export function boardTaskOccurrences(columns: readonly TaskBoardColumn[]): BoardTaskOccurrence[] {
+  return columns.flatMap((column) =>
+    column.tasks.map((task) => ({
+      id: taskBoardOccurrenceId(task.id, column),
+      task,
+      columnId: column.id,
+    })),
+  );
 }
 
 export interface BoardDragSelection {
@@ -72,17 +83,17 @@ export function boardCardSelection(
 /** Snapshot one source occurrence per selected Task, independent of gesture order. */
 export function liftBoardSelection(
   id: string,
-  visible: readonly BoardTaskOccurrence[],
+  projected: readonly BoardTaskOccurrence[],
   selection: TaskBoardSelection | undefined,
   ordering: TaskOrdering,
   root: HTMLElement | null,
   bounds: DOMRect | undefined,
 ): BoardDragSelection | null {
-  const source = visible.find((occurrence) => occurrence.id === id);
+  const source = projected.find((occurrence) => occurrence.id === id);
   if (!source) return null;
   const taskIds = selection?.ids.has(source.task.id) ? selection.ids : new Set([source.task.id]);
   const byTaskId = new Map<string, BoardTaskOccurrence>();
-  for (const occurrence of visible) {
+  for (const occurrence of projected) {
     const taskId = occurrence.task.id;
     if (!taskIds.has(taskId)) continue;
     if (!byTaskId.has(taskId) || selection?.occurrences.get(taskId) === occurrence.id)
@@ -97,7 +108,7 @@ export function liftBoardSelection(
   let gap = 0;
   for (const card of root?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? []) {
     const occurrenceId = card.dataset.taskBoardCard;
-    if (!occurrenceId) continue;
+    if (!occurrenceId || !taskIds.has(card.dataset.taskId ?? "")) continue;
     heights.set(occurrenceId, card.getBoundingClientRect().height);
     if (occurrenceId === id && card.parentElement)
       gap = Number.parseFloat(getComputedStyle(card.parentElement).rowGap) || 0;

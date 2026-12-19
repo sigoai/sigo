@@ -25,6 +25,7 @@ fn sample_task(
         parent_task_id: parent.map(ToOwned::to_owned),
         sub_task_order_key: sub_task_order_key.map(ToOwned::to_owned),
         manual_order_key: "aV".to_owned(),
+        label_ids: vec![],
         created_by: "acct-1".to_owned(),
         created_at: 100,
         updated_at: 100,

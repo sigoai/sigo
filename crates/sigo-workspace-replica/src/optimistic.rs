@@ -58,6 +58,56 @@ pub fn optimistic_task_rows(
                             task.status_id = status_id.to_owned();
                             task.updated_at = entry.queued_at;
                         }
+                        if let Some(priority) = position
+                            .get("priority")
+                            .and_then(Value::as_str)
+                            .and_then(TaskPriority::parse)
+                        {
+                            task.priority = priority;
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(owner) = position.get("ownerId") {
+                            task.owner_id = owner.as_str().map(ToOwned::to_owned);
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(project) = position.get("projectId") {
+                            task.project_id = project.as_str().map(ToOwned::to_owned);
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(removes) =
+                            position.get("removeLabelIds").and_then(Value::as_array)
+                        {
+                            task.label_ids.retain(|id| {
+                                !removes
+                                    .iter()
+                                    .any(|value| value.as_str() == Some(id.as_str()))
+                            });
+                            task.updated_at = entry.queued_at;
+                        }
+                        if let Some(adds) = position.get("addLabelIds").and_then(Value::as_array) {
+                            for label in adds.iter().filter_map(Value::as_str) {
+                                if !task.label_ids.iter().any(|id| id == label) {
+                                    task.label_ids.push(label.to_owned());
+                                }
+                            }
+                            task.label_ids.sort();
+                            task.updated_at = entry.queued_at;
+                        }
+                    }
+                }
+                let project_moves: Vec<(String, Option<String>)> = rows
+                    .values()
+                    .filter(|task| task.parent_task_id.is_some())
+                    .map(|task| {
+                        (
+                            task.id.clone(),
+                            effective_task_project_id(task, |id| rows.get(id).cloned()),
+                        )
+                    })
+                    .collect();
+                for (id, project_id) in project_moves {
+                    if let Some(task) = rows.get_mut(&id) {
+                        task.project_id = project_id;
                     }
                 }
             }
@@ -199,6 +249,16 @@ pub fn optimistic_task_rows(
                         parent_task_id,
                         sub_task_order_key,
                         manual_order_key,
+                        label_ids: obj
+                            .get("labelIds")
+                            .and_then(Value::as_array)
+                            .map(|ids| {
+                                ids.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToOwned::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                         created_by: account_id.to_owned(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,

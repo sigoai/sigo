@@ -21,6 +21,7 @@ export {
 export {
   moveManualTaskOrderOptimistically,
   moveTaskBoardOptimistically,
+  inverseTaskBoardPositions,
 } from "./client/task-manual-order-mutations.ts";
 export {
   getDeletedTaskInfo,

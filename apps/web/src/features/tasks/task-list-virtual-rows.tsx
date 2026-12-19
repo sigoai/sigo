@@ -123,7 +123,9 @@ export function TaskListVirtualRows({
                   selection={
                     selection.enabled
                       ? selection.groupToggle(
-                          item.kind === "project-header" || item.kind === "label-header"
+                          item.kind === "project-header" ||
+                            item.kind === "label-header" ||
+                            item.kind === "property-header"
                             ? item.taskIds
                             : item.group.tasks.map(({ id }) => id),
                         )

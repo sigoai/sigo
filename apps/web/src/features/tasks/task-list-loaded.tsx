@@ -13,7 +13,6 @@ import {
   useTaskOrdering,
 } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
-import { useTaskLabelSections } from "./task-label-grouping.ts";
 import { TaskListEmptyState, WorkspaceTaskListEmptyState } from "./task-list-first-load.tsx";
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
@@ -26,8 +25,8 @@ import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
+import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
-import { useTaskListRows } from "./use-task-list-rows.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useTaskListState } from "./use-task-list-state.ts";
 import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
@@ -81,8 +80,20 @@ export function TaskListLoaded({
     linkedLabelId,
     labels,
   });
-  const { grouping, labelGroup, groupByLabel, availableLabelGroups, showCompleted, saveGrouping } =
-    useTaskGrouping(currentAccountId, workspace.id, fixedProjectId, labels.groups);
+  const groupingPreferences = useTaskGrouping(
+    currentAccountId,
+    workspace.id,
+    fixedProjectId,
+    labels.groups,
+  );
+  const {
+    grouping,
+    groupByLabel,
+    availableLabelGroups,
+    showCompleted,
+    showEmptyColumns,
+    saveGrouping,
+  } = groupingPreferences;
   const display = useTaskDisplayPreferences();
   const { ordering, setOrdering } = useTaskOrdering(currentAccountId, workspace.id);
   const { projects, projectsById, filterId } = useTaskListProjects(
@@ -142,37 +153,21 @@ export function TaskListLoaded({
   const { tasksById, progressByParent, statusById } = filtered;
   const hasFilters = hasActiveTaskFilters(displayFilters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
-  // Keep the virtual row projection stable across selection and picker state changes.
-  const expandedClosed = useMemo(
-    () =>
-      new Set(
-        filtered.groups
-          .filter((group) => group.isClosed && (closedOverrides.get(group.statusId) ?? onlyClosed))
-          .map((group) => group.statusId),
-      ),
-    [filtered.groups, closedOverrides, onlyClosed],
-  );
-  const labelSections = useTaskLabelSections(
-    filtered.groups,
-    labels,
-    labelGroup,
-    groupByLabel,
-    showCompleted,
-    layout === "kanban",
-    ordering,
-  );
   const closedCount = filtered.totalCount - filtered.openCount;
-  const rows = useTaskListRows({
-    groups: filtered.groups,
-    grouping,
+  const { columns, rows } = useTaskListProjection({
+    filtered,
+    preferences: groupingPreferences,
     ordering,
-    labelSections: layout === "list" ? labelSections : undefined,
+    layout,
+    labels,
+    members,
+    currentAccountId,
+    projectsById,
+    closedOverrides,
+    onlyClosed,
     isProjectList,
     hasFilters,
-    expandedClosed,
-    projectsById,
     selectedTaskId,
-    members,
   });
   const { flatItems, activeTaskId, memberNameById } = rows;
 
@@ -184,7 +179,14 @@ export function TaskListLoaded({
     memberNameById,
   });
 
-  const selection = useTaskListSelection(canMutate, filtered.groups, rows.getRowOrder);
+  const selection = useTaskListSelection(
+    canMutate,
+    filtered.groups,
+    rows.getRowOrder,
+    layout === "kanban"
+      ? new Set(columns.flatMap(({ tasks }) => tasks.map(({ id }) => id)))
+      : undefined,
+  );
   const manualOrder = taskManualOrderActions({
     session,
     enabled: canMutate && ordering === "manual",
@@ -277,6 +279,8 @@ export function TaskListLoaded({
         onGroupingChange={(next) => saveGrouping({ grouping: next })}
         labelGroups={availableLabelGroups}
         showCompleted={groupByLabel ? showCompleted : undefined}
+        showEmptyColumns={showEmptyColumns}
+        onShowEmptyColumnsChange={(next) => saveGrouping({ showEmptyColumns: next })}
         onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
         isProjectList={isProjectList}
         layout={layout}
@@ -313,8 +317,10 @@ export function TaskListLoaded({
           viewKey={JSON.stringify([effectiveScope, projectId, displayFilters])}
           groupKey={grouping}
           groups={filtered.groups}
-          labelSections={labelSections}
-          scopeId={labelGroup?.id}
+          columns={columns}
+          grouping={grouping}
+          members={members}
+          projects={projectsById}
           tasksById={tasksById}
           progressByParent={progressByParent}
           statuses={filtered.statuses}

@@ -38,6 +38,9 @@ export function TaskDisplayMenu({
   onOrderingChange,
   groups,
   showProject,
+  layout,
+  showEmptyColumns,
+  onShowEmptyColumnsChange,
   showCompleted,
   onShowCompletedChange,
   onGroupingChange,
@@ -49,6 +52,9 @@ export function TaskDisplayMenu({
   readonly onOrderingChange: (ordering: TaskOrdering) => void;
   readonly groups?: readonly TaskLabelGroupRow[] | undefined;
   readonly showProject?: boolean | undefined;
+  readonly layout?: "list" | "kanban" | undefined;
+  readonly showEmptyColumns?: boolean | undefined;
+  readonly onShowEmptyColumnsChange?: ((next: boolean) => void) | undefined;
   readonly showCompleted?: boolean | undefined;
   readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
   readonly onGroupingChange: (grouping: TaskGrouping) => void;
@@ -69,10 +75,16 @@ export function TaskDisplayMenu({
       <DropdownMenuContent align="end" aria-label="Display">
         {grouping && (
           <>
-            <DropdownMenuLabel>Grouping</DropdownMenuLabel>
+            <DropdownMenuLabel>{layout === "kanban" ? "Columns" : "Grouping"}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={grouping}>
               <DropdownMenuRadioItem value="status" onSelect={() => onGroupingChange("status")}>
                 Status
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="priority" onSelect={() => onGroupingChange("priority")}>
+                Priority
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="owner" onSelect={() => onGroupingChange("owner")}>
+                Owner
               </DropdownMenuRadioItem>
               {showProject && (
                 <DropdownMenuRadioItem value="project" onSelect={() => onGroupingChange("project")}>
@@ -94,6 +106,14 @@ export function TaskDisplayMenu({
               ))}
             </DropdownMenuRadioGroup>
           </>
+        )}
+        {layout === "kanban" && showEmptyColumns !== undefined && (
+          <DropdownMenuCheckboxItem
+            checked={showEmptyColumns}
+            onCheckedChange={onShowEmptyColumnsChange}
+          >
+            Show empty columns
+          </DropdownMenuCheckboxItem>
         )}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>

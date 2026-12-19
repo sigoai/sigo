@@ -1,9 +1,17 @@
-import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import { PROJECT_STATUS_LABELS } from "@sigo/workspaces/contract";
+import {
+  WorkspaceStoreError,
+  readActiveProject,
+  type WorkspaceMutationContext,
+} from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import type { TaskStatusMoveNotice } from "../contract.ts";
+import { taskPrioritySchema, type TaskStatusMoveNotice } from "../contract.ts";
 import { taskBoardMoveInputSchema, type TaskBoardMoveResult } from "../contract/task-board-move.ts";
 import { allocateManualOrderKeys } from "../contract/task-manual-order.ts";
+import { resolveTaskLabel } from "../domain/task-labels.ts";
+import { readTaskLabels } from "./task-label-records.ts";
+import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { emitTask, projectForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
@@ -14,6 +22,13 @@ const receiptPositionSchema = z.object({
   previousOperationId: z.string().nullable().optional(),
   previousStatusId: z.string().optional(),
   nextStatusId: z.string().optional(),
+  previousPriority: taskPrioritySchema.optional(),
+  nextPriority: taskPrioritySchema.optional(),
+  previousOwnerId: z.string().nullable().optional(),
+  nextOwnerId: z.string().nullable().optional(),
+  previousProjectId: z.string().nullable().optional(),
+  nextProjectId: z.string().nullable().optional(),
+  changedLabels: z.boolean().optional(),
 });
 const receiptSchema = z.object({
   actor_id: z.string(),
@@ -101,25 +116,74 @@ export function handleTaskManualOrder(
     }
     const receipt: z.infer<typeof receiptPositionSchema>[] = [];
     for (const position of input.positions) {
-      const { id, manualOrderKey, statusId } = position;
-      if (manualOrderKey === undefined && statusId === undefined)
+      const { id, manualOrderKey, ...properties } = position;
+      const hasProperties = Object.values(properties).some((value) => value !== undefined);
+      if (manualOrderKey === undefined && !hasProperties)
         throw new WorkspaceStoreError("INVALID_MUTATION", "Choose a Task property or position.");
       const previous = readLiveTask(ctx, id);
-      const status =
-        statusId === undefined
-          ? undefined
-          : applyTaskUpdate(ctx, { id, statusId }, { statusMoves });
+      const previousProjectId = projectForTask(ctx.tx, previous);
+      if (properties.projectId != null && properties.projectId !== previousProjectId) {
+        const target = readActiveProject(ctx.tx, properties.projectId);
+        if (target?.status === "completed" || target?.status === "canceled")
+          throw new WorkspaceStoreError(
+            "CONFLICT",
+            `Project is ${PROJECT_STATUS_LABELS[target.status]}.`,
+          );
+      }
+      if (properties.addLabelIds?.length) {
+        const labels = new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label]));
+        for (const labelId of properties.addLabelIds) {
+          const label = resolveTaskLabel(labelId, labels);
+          if (!label || label.archivedAt !== null)
+            throw new WorkspaceStoreError("CONFLICT", "This label is no longer available.");
+        }
+      }
+      let changedLabels = false;
+      const updated = hasProperties
+        ? applyTaskUpdate(
+            ctx,
+            {
+              id,
+              ...properties,
+              ...(properties.addLabelIds?.length || properties.removeLabelIds?.length
+                ? { labelOperationId: ctx.mutationId }
+                : {}),
+            },
+            {
+              statusMoves,
+              onLabelChanges: () => {
+                changedLabels = true;
+              },
+            },
+          )
+        : undefined;
       receipt.push({
         id,
         ...(manualOrderKey !== undefined && {
           previousKey: previous.manual_order_key,
           previousOperationId: operationId(ctx, id),
         }),
-        ...(status &&
-          status.statusId !== previous.status_id && {
+        ...(updated &&
+          updated.statusId !== previous.status_id && {
             previousStatusId: previous.status_id,
-            nextStatusId: status.statusId,
+            nextStatusId: updated.statusId,
           }),
+        ...(updated &&
+          updated.priority !== previous.priority && {
+            previousPriority: previous.priority,
+            nextPriority: updated.priority,
+          }),
+        ...(updated &&
+          updated.ownerId !== previous.owner_id && {
+            previousOwnerId: previous.owner_id,
+            nextOwnerId: updated.ownerId,
+          }),
+        ...(updated &&
+          updated.projectId !== previousProjectId && {
+            previousProjectId,
+            nextProjectId: updated.projectId,
+          }),
+        changedLabels,
       });
       if (manualOrderKey !== undefined)
         ctx.tx.run(
@@ -150,19 +214,42 @@ export function handleTaskManualOrder(
       );
     if (receipt.undone) throw new WorkspaceStoreError("CONFLICT", "This move was already undone.");
     const positions = z.array(receiptPositionSchema).parse(JSON.parse(receipt.positions_json));
-    for (const { id, previousKey, nextStatusId } of positions) {
+    for (const {
+      id,
+      previousKey,
+      nextStatusId,
+      nextPriority,
+      nextOwnerId,
+      nextProjectId,
+    } of positions) {
       const current = readLiveTask(ctx, id);
       if (
         (previousKey !== undefined && operationId(ctx, id) !== input.undoOperationId) ||
-        (nextStatusId !== undefined && current.status_id !== nextStatusId)
+        (nextStatusId !== undefined && current.status_id !== nextStatusId) ||
+        (nextPriority !== undefined && current.priority !== nextPriority) ||
+        (nextOwnerId !== undefined && current.owner_id !== nextOwnerId) ||
+        (nextProjectId !== undefined && projectForTask(ctx.tx, current) !== nextProjectId)
       )
         throw new WorkspaceStoreError("CONFLICT", "A Task has moved since this operation.");
     }
+    if (positions.some(({ changedLabels }) => changedLabels))
+      handleUndoTaskLabels(ctx, { operationId: input.undoOperationId });
     for (const position of positions) {
-      if (position.previousStatusId !== undefined)
+      const {
+        previousStatusId: statusId,
+        previousPriority: priority,
+        previousOwnerId: ownerId,
+        previousProjectId: projectId,
+      } = position;
+      if (
+        statusId !== undefined ||
+        priority !== undefined ||
+        ownerId !== undefined ||
+        projectId !== undefined
+      )
         applyTaskUpdate(
           ctx,
-          { id: position.id, statusId: position.previousStatusId },
+          { id: position.id, statusId, priority, ownerId, projectId },
           { statusMoves },
         );
       if (position.previousKey !== undefined)

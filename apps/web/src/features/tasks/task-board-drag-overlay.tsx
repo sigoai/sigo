@@ -1,15 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
-
-export function BoardGap({ height }: { height: number }) {
-  return (
-    <div
-      aria-hidden="true"
-      data-active-board-gap
-      className="h-(--drag-gap-height) shrink-0 rounded-inner border border-dashed border-accent transition-[height] duration-150 motion-reduce:transition-none starting:h-0"
-      style={{ "--drag-gap-height": String(height) + "px" } as CSSProperties}
-    />
-  );
-}
+import type { ReactNode } from "react";
 
 export function TaskBoardDragOverlay({ count, children }: { count: number; children: ReactNode }) {
   return (

@@ -1,12 +1,23 @@
-import { generateSortKeyBetween } from "@sigo/workspaces/contract";
+import {
+  generateSortKeyBetween,
+  PROJECT_STATUS_LABELS,
+  type WorkspaceProject,
+  type WorkspaceRole,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
+import { canBeTaskOwner } from "../domain/permissions.ts";
+import { TASK_PRIORITY_LABELS, taskPrioritySchema } from "../domain/priority.ts";
 import {
   isCanonicalTaskStatus,
   resolveTaskStatus,
   type TaskStatusRow,
 } from "../domain/statuses.ts";
+import { planTaskLabelDiff } from "../domain/task-label-diff.ts";
+import { resolveTaskLabels } from "../domain/task-labels.ts";
 import type { TaskOrdering } from "../domain/task-ordering.ts";
+import type { TaskLabelGroupRow } from "./task-label-groups.ts";
+import { TASK_LABEL_LIMIT, TASK_LABEL_LIMIT_MESSAGE, type TaskLabelRow } from "./task-labels.ts";
 import { compareManualTaskOrder, manualTaskOrderPositionSchema } from "./task-manual-order.ts";
 import {
   moveTaskResultSchema,
@@ -20,11 +31,18 @@ export const taskBoardPositionSchema: z.ZodObject<
   {
     id: z.ZodString;
     manualOrderKey: z.ZodOptional<z.ZodString>;
-    statusId: z.ZodOptional<z.ZodString>;
-  },
+  } & Pick<
+    typeof updateTaskInputSchema.shape,
+    "statusId" | "priority" | "ownerId" | "projectId" | "addLabelIds" | "removeLabelIds"
+  >,
   z.core.$strict
 > = manualTaskOrderPositionSchema.partial({ manualOrderKey: true }).extend({
   statusId: updateTaskInputSchema.shape.statusId,
+  priority: updateTaskInputSchema.shape.priority,
+  ownerId: updateTaskInputSchema.shape.ownerId,
+  projectId: updateTaskInputSchema.shape.projectId,
+  addLabelIds: updateTaskInputSchema.shape.addLabelIds,
+  removeLabelIds: updateTaskInputSchema.shape.removeLabelIds,
 });
 export type TaskBoardPosition = z.infer<typeof taskBoardPositionSchema>;
 const boardMovePositionsSchema: z.ZodObject<
@@ -71,8 +89,18 @@ export interface TaskBoardMoveRequest {
   readonly destination: TaskBoardDestination;
   readonly destinationTasks: readonly TaskRow[];
   readonly statuses: readonly TaskStatusRow[];
+  readonly sourceGroups?: ReadonlyMap<string, TaskBoardCell>;
+  readonly members?: readonly TaskBoardMember[];
+  readonly projects?: ReadonlyMap<string, Pick<WorkspaceProject, "name" | "status" | "deletedAt">>;
+  readonly labels?: ReadonlyMap<string, TaskLabelRow>;
+  readonly labelGroups?: ReadonlyMap<string, TaskLabelGroupRow>;
   readonly ordering: TaskOrdering;
   readonly canMutate: boolean;
+}
+export interface TaskBoardMember {
+  readonly accountId: string;
+  readonly name: string;
+  readonly role: WorkspaceRole;
 }
 export type TaskBoardMovePlan =
   | { readonly allowed: false; readonly reason: string }
@@ -92,32 +120,33 @@ export const TASK_ORDERING_LABELS: Readonly<Record<TaskOrdering, string>> = {
 
 /** Plan a property and position update together from the visible destination. */
 export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMovePlan {
-  const { tasks, destination, destinationTasks, statuses, ordering, canMutate } = request;
+  const { tasks, destination, destinationTasks, ordering, canMutate } = request;
   if (!canMutate) return { allowed: false, reason: "Guests can't edit" };
   if (!tasks.length || tasks.some((task) => task.deletedAt !== null))
     return { allowed: false, reason: "Task is no longer available" };
-  if (destination.column.dimension !== "status" || destination.lane)
-    return { allowed: false, reason: "This grouping cannot be moved" };
-  const statusById = new Map(statuses.map((status) => [status.id, status]));
-  const target =
-    destination.column.value === null ? undefined : statusById.get(destination.column.value);
-  if (!target || !isCanonicalTaskStatus(target))
-    return { allowed: false, reason: "Status is no longer available" };
-
   const ids = new Set(tasks.map(({ id }) => id));
+  if (ids.size > 500) return { allowed: false, reason: "Select up to 500 Tasks" };
   const moving = [...new Map(tasks.map((task) => [task.id, task])).values()];
-  const changes = moving.map((task): TaskBoardPosition => ({
-    id: task.id,
-    ...(resolveTaskStatus(task.statusId, statusById)?.id !== target.id && { statusId: target.id }),
-  }));
-  const changesStatus = changes.some(({ statusId }) => statusId !== undefined);
-  const lines = changesStatus ? [`Status \u2192 ${target.name}`] : [];
+  const changes = moving.map((task): TaskBoardPosition => ({ id: task.id }));
+  const lines: string[] = [];
+  for (const group of [destination.column, destination.lane]) {
+    if (!group) continue;
+    const previews = new Set<string>();
+    for (const [index, task] of moving.entries()) {
+      const result = planGroupChange(request, task, group, changes[index]!);
+      if (result.denied) return { allowed: false, reason: result.denied };
+      if (result.preview) previews.add(result.preview);
+    }
+    lines.push(...previews);
+  }
+  const changed = changes.filter((position) => Object.keys(position).length > 1);
+  const changesProperty = changed.length > 0;
   if (ordering !== "manual") {
-    if (!changesStatus)
+    if (!changesProperty)
       return { allowed: false, reason: `Sorted by ${TASK_ORDERING_LABELS[ordering]}` };
     return {
       allowed: true,
-      positions: changes.filter(({ statusId }) => statusId !== undefined),
+      positions: changed,
       lines: [...lines, `Placed by ${TASK_ORDERING_LABELS[ordering]}`],
     };
   }
@@ -142,7 +171,7 @@ export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMoveP
   }
   const nextOrder = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
   if (
-    !changesStatus &&
+    !changesProperty &&
     nextOrder.length === ordered.length &&
     nextOrder.every(({ id }, i) => id === ordered[i]?.id)
   )
@@ -156,4 +185,99 @@ export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMoveP
     return change;
   });
   return { allowed: true, positions, lines };
+}
+
+function planGroupChange(
+  request: TaskBoardMoveRequest,
+  task: TaskRow,
+  group: TaskBoardGroup,
+  patch: TaskBoardPosition,
+): { denied?: string; preview?: string } {
+  const { dimension, value } = group;
+  if (dimension === "status") {
+    const byId = new Map(request.statuses.map((status) => [status.id, status]));
+    const target = value === null ? undefined : byId.get(value);
+    if (!target || !isCanonicalTaskStatus(target))
+      return { denied: "Status is no longer available" };
+    if (resolveTaskStatus(task.statusId, byId)?.id === target.id) return {};
+    patch.statusId = target.id;
+    return { preview: `Status \u2192 ${target.name}` };
+  }
+  if (dimension === "priority") {
+    const priority = taskPrioritySchema.safeParse(value ?? "none");
+    if (!priority.success) return { denied: "Priority is no longer available" };
+    if (task.priority === priority.data) return {};
+    patch.priority = priority.data;
+    return { preview: `Priority \u2192 ${TASK_PRIORITY_LABELS[priority.data]}` };
+  }
+  if (dimension === "owner") {
+    if (task.ownerId === value) return {};
+    const member = request.members?.find((member) => member.accountId === value);
+    if (value !== null && (!member || !canBeTaskOwner(member.role)))
+      return { denied: "Owner is no longer available" };
+    patch.ownerId = value;
+    return { preview: `Owner \u2192 ${member?.name ?? "No owner"}` };
+  }
+  if (dimension === "project") {
+    if (task.projectId === value) return {};
+    if (task.parentTaskId !== null) return { denied: "A sub-task follows its parent's Project" };
+    const project = value === null ? undefined : request.projects?.get(value);
+    if (value !== null && (!project || project.deletedAt !== null))
+      return { denied: "Project is no longer available" };
+    if (project?.status === "completed" || project?.status === "canceled")
+      return { denied: `Project is ${PROJECT_STATUS_LABELS[project.status]}` };
+    patch.projectId = value;
+    return { preview: `Project \u2192 ${project?.name ?? "No project"}` };
+  }
+  const labels = request.labels ?? new Map<string, TaskLabelRow>();
+  const labelGroups = request.labelGroups ?? new Map<string, TaskLabelGroupRow>();
+  const scope = dimension === "label" ? undefined : dimension.slice("label-group:".length);
+  const target = value === null ? undefined : labels.get(value);
+  const source = request.sourceGroups?.get(task.id);
+  const sourceGroup = [source?.column, source?.lane].find(
+    (group) => group?.dimension === dimension,
+  );
+  if (sourceGroup && sourceGroup.value === value) return {};
+  if (
+    value !== null &&
+    (!target ||
+      target.archivedAt !== null ||
+      target.deletedAt !== null ||
+      target.mergedIntoId !== null ||
+      (scope !== undefined && target.groupId !== scope))
+  )
+    return { denied: "Label is no longer available" };
+  const assigned = resolveTaskLabels(task.labelIds, labels, labelGroups);
+  const current = sourceGroup?.value;
+  const exclusive = target?.groupId != null && labelGroups.get(target.groupId)?.selection === "one";
+  const removed = assigned.filter(
+    ({ id, groupId }) =>
+      id !== target?.id &&
+      (id === current ||
+        (!target && scope !== undefined && groupId === scope) ||
+        (!target && !sourceGroup) ||
+        (exclusive && groupId === target?.groupId)),
+  );
+  const added = target && !assigned.some(({ id }) => id === target.id) ? [target.id] : [];
+  if (!removed.length && !added.length) return {};
+  const names = removed.map(({ name }) => name).join(", ");
+  const removeLabelIds = removed.map(({ id }) => id);
+  const { nextIds } = planTaskLabelDiff(
+    task.labelIds,
+    { addLabelIds: added, removeLabelIds },
+    labels,
+    labelGroups,
+  );
+  if (resolveTaskLabels(nextIds, labels).length > TASK_LABEL_LIMIT)
+    return { denied: TASK_LABEL_LIMIT_MESSAGE };
+  if (added.length) patch.addLabelIds = [...(patch.addLabelIds ?? []), ...added];
+  if (removed.length) patch.removeLabelIds = [...(patch.removeLabelIds ?? []), ...removeLabelIds];
+  return {
+    preview:
+      target && added.length
+        ? removed.length
+          ? `Swap ${names} for ${target.name}`
+          : `Add ${target.name}`
+        : `Remove ${names}`,
+  };
 }
