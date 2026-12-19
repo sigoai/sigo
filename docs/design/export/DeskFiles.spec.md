@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:a68a7772e80ded09`
+- Source hash: `sha256:b0d7a21638b3f87a`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -65,7 +65,7 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 
 ## Token
 
-`--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-ground`, `--surface-popover`
+`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

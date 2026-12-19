@@ -8,6 +8,8 @@ Date: 2026-12-18 (accepted 2026-12-18 in `SIGO-1045`). Decided in `SIGO-1041` on
 
 Revised on 2026-12-18 after a design review against the code, the PoC branch, and NSH v0.10.1. The review changed the Web surface host, the credential model, the Chat view placement, the crate layout, the test seam, the platform scope, and the acceptance preconditions. "Review findings" lists what the evidence showed.
 
+Revised on 2026-12-20 (`SIGO-1114`) ahead of the full Desktop UI rebuild (`SIGO-1101`): added the Layer 3 `sigo-shell-client` workbench projection crate and its allowlisted edges, documented the `sigo-layout-client -> herdr-client` edge, banned `global::<T>()` for view-model snapshots in favor of `PartialEq` slice signals, specified the flat pane stage with `sigo-layout-machine` geometry solved off QuickJS during divider drags, added Explainer summary and palette search bridge messages plus native read-only Bots, moved Desktop Settings to 100% native NSH (hidden in `host: "desktop"` Web), and updated Gate 9 to `Pass` from `tooling/bench/desktop-nsh/BASELINE-sigo-1058.md`.
+
 The desktop workbench runs as an Electron shell around the React Web workbench, with terminals drawn by the wasm `packages/terminal-renderer` over WebGPU. [ADR-0019](./0019-macos-native-canvas-prototype.md) rejected a native Metal canvas embedded _inside_ Electron because of layering and latency, and its 2026-12-03 re-benchmark (`SIGO-318`) traced the remaining 60 Hz gap to Ghostty (57.2 ms vs 40.9 ms p50) to Chromium's BeginMainFrame -> Viz -> WindowServer pipeline, which no in-Electron change can remove. Sigo has no external users yet, so the desktop app can be rebuilt without a migration path.
 
 We will rebuild the Desktop app on [`longbridge/nsh`](https://github.com/longbridge/nsh) (native AppKit views, TSX on QuickJS, Rust `nshm` extensions and native components), keep the workbench fully native with a Rust client core, and host the Web features that do not belong to the workbench as **Web surfaces**. The Web app stops offering a workbench. This inverts the ADR-0019 topology: terminals are native and Web content is the embedded guest, so the layering and first-responder conflicts that sank ADR-0019 do not arise.
@@ -30,17 +32,18 @@ We will rebuild the Desktop app on [`longbridge/nsh`](https://github.com/longbri
 
 Desktop is layered as:
 
-| Layer                                                           | Owns                                                                                                                        | Must not                                                                 |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Rust client crates (`crates/`, no NSH dependency)               | Environment connections, account session, terminal byte path, VT, rendering, input encoding, layout, Conversations          | Depend on `nsh*` crates                                                  |
-| `apps/desktop/ext/sigo-native` (nshm binding, composition root) | Exposing Rust client APIs and signals to TSX; the Sigo-owned native components (pane surface, text input view, web surface) | Hold domain logic                                                        |
-| TSX on QuickJS (`apps/desktop/src`)                             | Shell UI only: tab bar, sidebar, pane chrome, Chat view, dialogs, Command palette, Web surface placement                    | Decode terminal bytes, speak the daemon protocol, or decide domain state |
+| Layer                                                           | Owns                                                                                                                                          | Must not                                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Rust client crates (`crates/`, no NSH dependency)               | Environment connections, account session, terminal byte path, VT, rendering, input encoding, layout, Conversations, multi-Computer projection | Depend on `nsh*` crates                                                  |
+| `apps/desktop/ext/sigo-native` (nshm binding, composition root) | Exposing Rust client APIs and equality-checked signals to TSX; the Sigo-owned native components (pane surface, text input view, web surface)  | Hold domain logic                                                        |
+| TSX on QuickJS (`apps/desktop/src`)                             | Shell UI only: tab bar, sidebar, pane chrome, Chat view, native Settings, dialogs, Command palette, Web surface placement                     | Decode terminal bytes, speak the daemon protocol, or decide domain state |
 
 Terminal bytes never enter JavaScript. QuickJS's cycle collector is stop-the-world and walks the whole live heap (13-24 ms at 80k live objects, `longbridge/nsh#5393`), and the NSH maintainers have stated that no schedule fixes it, so the input/output path cannot cross it. TSX reuses only pure shared packages: `@sigo/keymap`, `@sigo/commands`, and `@sigo/design-tokens`, so shortcuts and Commands share one definition with Mobile. The earlier idea of running `contexts/{layout,terminals,environment}` in QuickJS is rejected: they depend on `node:*`, React, and the TS secure channel, and duplicating them in the desktop process would recreate the logic this layering removes.
 
 **The shell keeps QuickJS off every continuous interaction.**
 
-- View-model snapshots are plain acyclic data, delivered as fine-grained signals, so a change re-renders one pane's chrome and not the scene.
+- View-model snapshots are plain acyclic data, delivered as fine-grained slices so a change re-renders one pane's chrome or one sidebar section and not the whole scene.
+- View models **never use NSH's `global::<T>()`**, which notifies on every write without equality deduplication. Slice types live in `sigo-shell-client`, derive `PartialEq`, and omit unconditionally changing fields (such as monotonic `revision` counters or timestamps). `sigo-native` publishes them through equality-checked signals (`signal<T: PartialEq>` via `set`, or `computed` / `Memo<T: PartialEq>`, never `update`), so unchanged slices emit zero QuickJS notifications.
 - Anything that changes per frame (split divider drags, Peek and tab transitions) is driven by NSH `AnimatedValue`s committed natively, never by JS per frame.
 - Terminal-derived values that change with output (title, working directory, progress) are coalesced in Rust before they reach a signal.
 - The JS heap has a budget, checked by gate 9.
@@ -59,14 +62,17 @@ Layer 1:
 Layer 2 (sans-IO state machines, one per context that has one):
   sigo-environment-machine  Connection and reconnect state
   sigo-terminal-machine     Attention claims, the Take control lease, presize, Observing
-  sigo-layout-machine       Scene edits and their convergence
+  sigo-layout-machine       Scene edits, their convergence, and pure pane/divider rectangle solving
 Layer 3 (client domains, mirroring GLOSSARY.md contexts):
   sigo-account-client       Account session: PKCE desktop sign-in, Keychain-backed bearer, Account JWT minting
   sigo-environment-client   Computers: local Unix mux and Relay v2 + Noise NK connections, one Secure channel per app
-                            instance and environment (ADR-0066), typed RPC clients, the environment carrier
+                            instance and environment (ADR-0066), typed RPC clients (including read-only Bots), the environment carrier
   sigo-terminal-client      Terminal views: stream subscription, sigo-vt feed, input encoding (ADR-0016, ADR-0073)
   sigo-layout-client        Tabs, panes, focus, Peek, projected from and edited through LayoutService
   sigo-conversation-client  Chat view: Conversation messages, requests, and the composer (ADR-0086)
+  sigo-shell-client         Unified multi-Computer workbench projection: Space naming, linked-worktree nesting,
+                            cross-Computer Inbox grouping and ordering, AgentState from InboxService, Command palette
+                            index, and PartialEq view-model slices
 Layer 4:
   apps/desktop/ext/sigo-native   Thin nshm composition root; the only crate allowed to depend on nsh
 ```
@@ -75,7 +81,15 @@ Layer 4:
   - the local path: `MuxSession::open_local_unix` plus `RpcClient`, as `LocalDaemonClient` in `sigo-host-core` uses them;
   - the Relay path: the Relay v2 + Noise NK initiator and its carrier adapter that live inside `sigo-peer-environment` today. They move to a lower-layer crate that both `sigo-peer-environment` (daemon) and `sigo-environment-client` (desktop) depend on;
   - the Service: PKCE exchange, sign-out, and Account JWT minting in `sigo-service-client`.
-- **Layering.** Among the Layer 3 client crates the only allowlisted edges point at `sigo-environment-client`, from `sigo-terminal-client`, `sigo-layout-client`, and `sigo-conversation-client`. Everything else crosses through port traits wired in `sigo-native`.
+- **Layering.** Among the Layer 3 client crates, the allowlisted unidirectional intra-layer edges are:
+  - `sigo-terminal-client -> sigo-environment-client`
+  - `sigo-layout-client -> sigo-environment-client`
+  - `sigo-conversation-client -> sigo-environment-client`
+  - `sigo-shell-client -> sigo-account-client`
+  - `sigo-shell-client -> sigo-environment-client`
+  - `sigo-shell-client -> sigo-layout-client`
+  - `sigo-shell-client -> sigo-conversation-client`
+    Nothing in Layer 3 may depend on `sigo-shell-client`, keeping the Cargo DAG acyclic. Across layers, `sigo-layout-client -> herdr-client` (Layer 3 -> Layer 1) is allowlisted so Tab title resolution reuses `herdr-client`'s `tab_label` as the single source of truth. Everything else crosses through port traits wired in `sigo-native`.
 - **Naming.** The layout crate is `sigo-layout-client`, not `sigo-workbench-scene`: `sigo-workbench` is the daemon crate that serves the same context, and "workbench scene" already names the handoff of [ADR-0025](./0025-unified-workbench-scene-handoff.md).
 - **Unsafe quarantine** ([ADR-0079](./0079-rust-layer0-platform-and-types.md), amended): `unsafe` is allowed only in `sigo-platform`, `sigo-vt-sys`, and `sigo-native`'s AppKit modules (pane surface, text input view, web surface). Every other client crate is `#![forbid(unsafe_code)]`.
 - **Threads have owners.** The client crates create no threads. `sigo-native` creates the render threads, the queue submitter, and the glyph workers; each is joined when its owner drops.
@@ -90,7 +104,8 @@ Layer 4:
 
 - **Pane surface.** Each pane is a Sigo-owned NSH native component whose `NSView` is backed by its own `CAMetalLayer`. A dedicated render thread per visible pane renders `sigo-terminal-renderer` on PTY wake and presents straight to that layer, at most once per display period. Neither the main thread nor NSH's display link is on the frame path. As validated in Gate 7 (`SIGO-1066`), the focused pane runs at `USER_INTERACTIVE` QoS on `StreamPriority::InteractiveTerminal` (120 Hz, 0 ms keystroke bypass, direct submit), while unfocused panes run at `DEFAULT` QoS on `StreamPriority::BackgroundTerminal` (30 Hz aligned batched submit) to prevent WindowServer saturation and head-of-line blocking.
 - **Presentation.** Gate 8 (`SIGO-1066`) established a **hybrid** mode: non-sync present (`displaySyncEnabled = NO` / `Immediate`) for the quiet keystroke echo path (0/86 windowed and 0/45 native-fullscreen display tears on Apple Silicon macOS, saving ~10 ms vs `fifo`), paired with `CAMetalDisplayLink` (vsync-aligned pacing + lower QoS) and DEC mode 2026 synchronized-output gating for sustained output.
-- **Resize.** During a live window resize or a divider drag (`sigo.divider` native AppKit handle), the pane presents inside the layer's main-thread `CATransaction` (`presentsWithTransaction = YES`), so content and bounds change in the same frame. The PTY size follows through presize ([ADR-0016](./0016-size-follows-attention.md)). Verified in Gate 8 (`SIGO-1066`) with 0 blank/stale frames and `resizePresent p95 <= 4.57 ms`.
+- **Flat pane stage and geometry.** Panes live in a flat absolutely-positioned stage rather than a nested split tree, so splitting, reordering, moving across splits, zooming, and resizing never unmount or recreate a pane's `CAMetalLayer` view. Pure functions in `sigo-layout-machine` solve the layout tree into pane and divider rectangles (gaps, minimum sizes, Zoom), and PTY presize, divider hit-testing, and drag drop zones share that single geometry solver.
+- **Resize.** Each pane's x, y, width, and height are driven by Rust-held NSH `AnimatedValue`s. During a live window resize or a divider drag (`sigo.divider` native AppKit handle), `sigo.divider` writes the solved rectangles directly on the main thread and the pane presents inside the layer's main-thread `CATransaction` (`presentsWithTransaction = YES`) without crossing QuickJS per frame, so content and bounds change in the same frame. The PTY size follows through presize ([ADR-0016](./0016-size-follows-attention.md)). Verified in Gate 8 (`SIGO-1066`) with 0 blank/stale frames and `resizePresent p95 <= 4.57 ms`.
 - **One submitter per queue.** Pane threads record command buffers and hand them to the single submitter of the process-wide `wgpu::Queue`, which submits and presents them. A pane records its next frame only after its previous one was submitted.
 - **Shared GPU resources.** Pipelines and glyph atlas pages belong to the device and are shared by every pane with the same font, size, and scale, as the wasm renderer does today. The PoC created them per pane.
 - **Async glyph cache.** Platform (CoreText) glyphs, including CJK and emoji, are rasterized off the render threads by one process-wide cache, which pre-rasterizes a common CJK set in the background. A miss draws a placeholder for at most one frame, and `sigo-terminal-renderer` never caches a placeholder in its atlas.
@@ -125,10 +140,11 @@ Layer 4:
   - The SPA keeps every open Web tab mounted, up to a bound, so switching between two Web tabs keeps scroll position, selection, and unsaved input, the same as switching to a workbench tab and back.
   - The page keeps its editor selection across re-focus, because WebKit resets a `contenteditable` caret when the view becomes first responder.
 - **Placement:** a Web surface fills a whole tab. Explainers also open as Peek over the pane grid. Web surfaces as panes inside the split tree are out of scope and not pre-modeled.
-- **Embedded mode:** `apps/web` gains `host: "desktop"`, rendering content only: no Web sidebar, tab bar, palette, or sign-in screen. It takes its token from the bridge, never from `localStorage`, and asks native to sign in when it has none. The Electron preload bridge (`window.desktopWorkbench`) is deleted.
+- **Embedded mode:** `apps/web` gains `host: "desktop"`, rendering content only: no Web sidebar, tab bar, palette, Settings routes/entries, or sign-in screen. It takes its token from the bridge, never from `localStorage`, and asks native to sign in when it has none. The Electron preload bridge (`window.desktopWorkbench`) is deleted.
+- **Desktop Settings are fully native.** Every Desktop Settings page (`General`, `Appearance`, `Shortcuts`, `Terminal`, `This computer`, `Updates`, `Account and devices`, `Plan and usage`, `Models`, `Personal access tokens`) is implemented natively in NSH inside the modal `Dialog` (never loading a Web surface and never creating or moving a `WKWebView`). Appearance changes sync to the Web surface over the bridge.
 - **Bridge.** The bridge runs between the page and Rust; TSX is not on it.
   - Its messages are Protobuf (`sigo.desktop_bridge.v1`), generated for TypeScript and Rust by the ADR-0081 toolchain, so neither side hand-copies the other. `packages/desktop-bridge` holds the generated types and pure helpers.
-  - Messages cover navigation (route, open terminal pane, open external), sync (theme, preferences, shortcuts), session (Account JWT, sign-out), sensitive account actions (below), and the environment carrier.
+  - Messages cover navigation (route, open terminal pane, open external), sync (theme, preferences, shortcuts), session (Account JWT, sign-out), sensitive account actions (below), Explainer entry summary pushes (Web -> native, for the conditional sidebar Explainers entry and unread dot), Command palette search requests and responses (native <-> Web, for Tasks, Documents, and Explainers when the SPA is ready), and the environment carrier.
   - Native accepts a message only from the main frame at the `sigo-app://web` origin. Explainer content runs in sandboxed frames and cannot reach the bridge.
   - Every intent is validated in Rust. "Open external" accepts `http` and `https` only.
 - **Environment carrier.** Web surfaces that need an Environment back `createDaemonRpcSession`'s injected opener with the carrier, multiplexed onto the Rust-held Secure channel. A Web surface never opens its own channel.
@@ -136,6 +152,7 @@ Layer 4:
   - Allowed: Bots, Bot snapshots, Live Preview, Routines, Connectors, Skills, Model access, Device access, Source comparison, and Explainer publication.
   - Native-confirmed: Owner access (approving a device). The page sends an intent and native shows the confirmation.
   - Denied: Terminals, Conversations, Layout, Files, Worktrees, Inbox, Environment streams, and Core management. Those belong to the workbench.
+  - Native also reads Bots read-only (`ListBots`, `StreamBots`, `GetBotInbox`) in `sigo-environment-client` over the Rust-held Secure channel to populate the sidebar Bots section, Inbox, and Command palette. All Bot writes and Bot conversations stay on Web surfaces, and the carrier table above is unchanged.
 - **Shortcuts:** one Command palette, native. App-global shortcuts are NSH `keymap` bindings with `when: "always"`, generated from `@sigo/commands`; editor keys such as `⌘B` and `⌘Z` are never registered globally.
 - **Auth:**
   - The Web surface never holds the long-lived bearer. It requests a 15-minute Account JWT over the bridge and keeps it in memory only.
@@ -148,7 +165,7 @@ Layer 4:
 
 ### 6. Web retires the workbench
 
-The Web app no longer has a workbench: Spaces, terminals, the Chat view, Files, Scratch, the loopback Local workbench, and Inbox agent rows are removed. Web keeps Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and keeps its Environment connection for the non-terminal features in section 5, so the TS Secure channel stays (Mobile needs it anyway).
+The Web app no longer has a workbench: Spaces, terminals, the Chat view, Files, Scratch, the loopback Local workbench, and Inbox agent rows are removed. Browser Web keeps Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and keeps its Environment connection for the non-terminal features in section 5, so the TS Secure channel stays (Mobile needs it anyway). Under `host: "desktop"`, Web hides its own Settings routes and entries because Desktop Settings are fully native (section 5).
 
 Every CLI entry that opened a browser workbench launches the Desktop app instead: `sigo open`, `sigo space open` (its `--web` flag is removed), and the terminal and agent views.
 
@@ -185,13 +202,14 @@ The tactics inside each Rust crate follow Rust idioms instead of copying the Typ
 
 - **A crate is a bounded context.** Each client crate in section 3 maps to one context:
 
-  | Rust client crate          | TypeScript context                              |
-  | -------------------------- | ----------------------------------------------- |
-  | `sigo-account-client`      | `accounts`                                      |
-  | `sigo-environment-client`  | client side of `environment`, `relay`, `access` |
-  | `sigo-terminal-client`     | client side of `terminals`                      |
-  | `sigo-layout-client`       | `layout`                                        |
-  | `sigo-conversation-client` | client side of `conversations`                  |
+  | Rust client crate          | TypeScript context                                                                        |
+  | -------------------------- | ----------------------------------------------------------------------------------------- |
+  | `sigo-account-client`      | `accounts`                                                                                |
+  | `sigo-environment-client`  | client side of `environment`, `relay`, `access`                                           |
+  | `sigo-terminal-client`     | client side of `terminals`                                                                |
+  | `sigo-layout-client`       | `layout`                                                                                  |
+  | `sigo-conversation-client` | client side of `conversations`                                                            |
+  | `sigo-shell-client`        | unified multi-Computer workbench projection, Inbox aggregation, and Command palette index |
 
   The Cargo DAG makes cycles impossible.
 
@@ -209,7 +227,7 @@ The tactics inside each Rust crate follow Rust idioms instead of copying the Typ
   - Input is parsed at boundaries into types that cannot be invalid ("parse, don't validate").
   - Each crate has its own `thiserror` error enum. `anyhow` is allowed only in the composition root and tests.
 - **Presentation is unidirectional.**
-  - `sigo-native` exposes read-only view-model snapshots as NSH signals, plus typed intents that TSX sends back.
+  - `sigo-native` exposes read-only `PartialEq` view-model slices as equality-checked NSH signals (never `global::<T>()`), plus typed intents that TSX sends back.
   - TSX renders snapshots and dispatches intents. It never mutates state or makes a domain decision.
   - The main thread never blocks. The Tokio runtime and the render threads are owned by `sigo-native`.
 - **No ceremony without a job.** There are no generic `Repository` or `Aggregate` base types, no layer folders for their own sake, and no `/contract`/`/client`/`/server` entrypoints in Rust. Crate boundaries, `pub` visibility, and Cargo features do that work.
@@ -267,7 +285,7 @@ Initial three rounds (NSH 0.10.0, MacBook Pro M2 Pro, macOS 27.2.1) plus accepta
 | 6. Maintainability       | Pass    | NSH 0.9 -> 0.10 absorbed in 10 min 25 s; NSH 0.10.1 (`b799cb0`) adopted cleanly during precondition spikes (`SIGO-1043`, `SIGO-1065`, `SIGO-1066`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 7. Latency under load    | Pass    | Product path (`SIGO-1066`) with dual-lane `InteractiveTerminal`/`BackgroundTerminal` streams on `daemon.sock`, focused pane at `USER_INTERACTIVE` QoS (120 Hz, 0 ms keystroke bypass, direct submit), and unfocused panes at `DEFAULT` QoS (30 Hz aligned batched submit, 0 GPU validation errors). Under 11 panes of 60 FPS full-screen ANSI+CJK `htop` redraws (`271.35 MB` streamed @ `28.6 FPS`), 12th pane key-to-pixel is **16.05 ms p50** (`p95 28.84 ms`, 120/120 hits, `load_before 2.64`, `during mean 3.87 / max 5.03`, `own_cpu 116.3%`, `render p95 4.04-5.32 ms <= 8.3 ms`), beating idle standalone Ghostty (`29.8 ms`). Under extreme unthrottled `mixed` (`4x cat 50MB + 4x seq 2M + 3x htop`, `2,766 MB` @ `30.0 FPS`), the client stays sub-frame (`keyToPresent p50 8.16 ms`, `present p95 <= 7.55 ms`, `render p95 <= 0.99 ms`, `SigoNSHPoC` CPU `67.5%`), while `herdr-core` + `4x seq` + `4x cat` alone burn `1,029.4%` CPU with zero UI app running, starving macOS HID/`SCStream` for both NSH (`346.52 ms`) and single-pane standalone Ghostty (`121.76 ms p50`); PTY read pacing belongs in `herdr-core` as an independent backend follow-up. |
 | 8. Resize & presentation | Pass    | (`SIGO-1066`): (a) Live window resize (`presentsWithTransaction = YES` in main-thread `CATransaction`): **0 blank, 0 stale** across 177 Retina frames (`load_before 3.83`), steady-state `resizePresent p50 1.06-1.48 ms` / `p95 2.68-4.24 ms <= 8.3 ms`; (b) Split divider live drag (`sigo.divider` AppKit handle, 220-step `CGEvent` sweep over 566 Retina px, 440 sync presents at 107/104 FPS): **0 blank, 0 stale** across 75 frames (`load_before 3.24`), `resizePresent p50 1.00-1.63 ms` / `p95 3.96-4.57 ms <= 8.3 ms`, `present p95 max 6.92 ms`; (c) Tearing audit: **0/86 windowed** (`2400x1600`, `load 3.93`) and **0/45 native fullscreen** (`3456x2234`, `load 3.42`) display tears on `Immediate` (`displaySyncEnabled = NO`), establishing hybrid non-sync echo + `CAMetalDisplayLink` sustained present with DEC 2026 gating; (d) Inertial scrollback (5,000-line CJK+ASCII buffer, 120 Hz flings, `load_before 3.74`): steady-state `present p50 0.54-0.83 ms` / `p95 1.63-1.85 ms <= 8.3 ms`, idle `0 FPS`.                                                                                                                                        |
-| 9. Shell & energy        | Open    | Full-app migration/cutover gate (`SIGO-1058`). QuickJS GC during streaming is verified below (`SIGO-1065`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 9. Shell & energy        | Pass    | Production NSH gate (`SIGO-1058`, [`tooling/bench/desktop-nsh/BASELINE-sigo-1058.md`](../../tooling/bench/desktop-nsh/BASELINE-sigo-1058.md)): 12-agent steady-state CPU **0.70 s (2.0% mean)** [run 1] / **1.90 s (6.3% mean)** [run 2] vs Electron **17.48 s (56.3%)** / **15.81 s (50.2%)** (**8.3x-25.0x lower CPU time, -88% to -96%**); 20 rapid tab switches **p50 0.24 ms / p95 0.40 ms / max 0.91 ms** (**0 stalls > 1 frame**); `sigo.divider` drag runs natively in AppKit with zero per-frame QuickJS execution (`present p50 1.72-2.50 ms`, `p95 5.59 ms`). QuickJS GC during Chat streaming is also verified below (`SIGO-1065`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 **Native Chat view (`SIGO-1065`, `REPORT-chat-poc.md`):** Connected over `daemon.sock` (`ConversationsService/Channel` + `InboxService`) to isolated `herdr-core` and the Rust Host daemon, rendered an 81-entry real-shape Claude transcript + 30 live streaming chunks + fenced Rust code block (`<TextView selectable>`) + `Edit` `structuredPatch` diff (`<DiffView>`), answered a permission card via `InboxService/ReplyInbox` (`38.9 ms`, verified in agent PTY), and delivered composer input (`215.4 ms`, verified in agent PTY). Same-pane Terminal <-> Chat toggle measured **p50 7.09 ms / p95 9.45 ms** (`n=21`, `< 100 ms`). QuickJS streaming GC stayed **<= 2.0 ms** (max JS commit `1.42 ms`, `1.6 MB` JS heap, `< 8.33 ms` 120 Hz frame budget; mounting 53 un-virtualized historical items at boot triggered a one-time pre-stream `10.3 ms` GC, so production `SIGO-1069` uses virtualized `<List>`). Native text selection and clipboard copy matched verbatim (`6,001` chars confirmed via macOS `pbpaste`).
 

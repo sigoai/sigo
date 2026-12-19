@@ -30,7 +30,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## States
 
-- `page`: general / appearance / account / plan
+- `page`: general / appearance / terminal / computer / updates / account / plan
 - `signedIn`: true / false
 - `planTag`: Free / Pro / Max
 - `platform`: desktop / web
@@ -45,7 +45,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 | `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not Signed In` and no plan tag (decision 0080); not implemented yet (SIGO-403)                                                                                                |
 | `planTag`        | —                                | Plan tag on the account card ([ADR-0046](../../../../../docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)): Free is neutral (`fill-strong` / `fg-muted`), Pro and Max use `accent-dim` / `accent`; not implemented yet |
 | `platform`       | `sections`                       | Code passes the visible section list (`settingsSections`) directly instead of platform                                                                                                                                                  |
-| `computerNotice` | `computerNotice`                 | Attention dot on General while a module of this computer is degraded (decision 0152)                                                                                                                                                    |
+| `computerNotice` | `computerNotice`                 | Attention dot on `This computer` on Desktop (decision 0152 & 0158) while a module of this computer is degraded                                                                                                                          |
 
 ## Tokens
 

@@ -42,7 +42,7 @@ export function TabBar(props: TabBarProps) {
       activeTabAnim.set(1);
     } else {
       activeTabAnim.set(0.85);
-      void activeTabAnim.spring(1, WORKBENCH_SPRING);
+      activeTabAnim.spring(1, WORKBENCH_SPRING);
     }
   });
 

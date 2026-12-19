@@ -47,7 +47,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     if (reduceMotion()) {
       opacityAnim.set(target);
     } else {
-      void opacityAnim.spring(target, WORKBENCH_SPRING);
+      opacityAnim.spring(target, WORKBENCH_SPRING);
     }
   });
 
