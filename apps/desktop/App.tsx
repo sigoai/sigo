@@ -1,11 +1,11 @@
-import { mount } from "nsh";
-import { Window } from "nsh/desktop";
+import { mount, signal } from "nsh";
+import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
   SigoComputer,
   SigoComputers,
-  SigoInbox,
   SigoLayout,
+  SigoProjection,
   SigoScratch,
   SigoShell,
   SigoShortcuts,
@@ -16,6 +16,10 @@ import {
 import { DesktopShell } from "./src/DesktopShell.tsx";
 
 const snapshot = await SigoShell.snapshot();
+const windowChrome = await SigoProjection.windowChrome();
+const sidebarSpaces = await SigoProjection.sidebarSpaces();
+const sidebarInbox = await SigoProjection.sidebarInbox();
+const tabBar = await SigoProjection.tabBar();
 const layout = await SigoLayout.snapshot();
 const account = await SigoAccount.snapshot();
 const computers = await SigoComputers.snapshot();
@@ -23,14 +27,54 @@ const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
 const shortcuts = await SigoShortcuts.snapshot();
 const scratch = await SigoScratch.snapshot();
-const inbox = await SigoInbox.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
 
+const mainWindowOpen = signal(true);
+const windowWidth = signal(1280);
+const isFullScreen = signal(false);
+
+Application.setQuitMode("platform");
+Application.on("reopen", () => {
+  const existing = Window.get("main");
+  if (existing) {
+    existing.focus();
+  } else {
+    mainWindowOpen.set(true);
+  }
+});
+
 mount(() => (
-  <Window id="main" title={snapshot().windowTitle}>
+  <Window
+    id="main"
+    open={mainWindowOpen()}
+    onOpenChange={(event) => {
+      mainWindowOpen.set(event.open);
+    }}
+    title={windowChrome().windowTitle || snapshot().windowTitle}
+    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    defaultSize={{ width: 1280, height: 900 }}
+    defaultPosition="center"
+    minSize={{ width: 640, height: 420 }}
+    restoreBounds
+    onBoundsChange={(event) => {
+      windowWidth.set(event.bounds.size.width);
+    }}
+    onModeChange={(event) => {
+      // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
+      const nextFullScreen = event.mode === "fullScreen";
+      isFullScreen.set(nextFullScreen);
+      void SigoLayout.dispatch(
+        JSON.stringify({ type: "setFullScreen", fullScreen: nextFullScreen }),
+      );
+    }}
+  >
     {() => (
       <DesktopShell
         snapshot={snapshot}
+        windowChrome={windowChrome}
+        sidebarSpaces={sidebarSpaces}
+        sidebarInbox={sidebarInbox}
+        tabBar={tabBar}
         layout={layout}
         account={account}
         computers={computers}
@@ -38,8 +82,9 @@ mount(() => (
         computerSnapshot={computerSnapshot}
         shortcuts={shortcuts}
         scratch={scratch}
-        inbox={inbox}
         webSurface={webSurface}
+        windowWidth={windowWidth}
+        fullScreen={isFullScreen}
       />
     )}
   </Window>

@@ -430,9 +430,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/tabs/Sidebar.tsx#Sidebar"
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
       "status": "partial"
     },
     {
@@ -1939,9 +1939,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/computer/CoreLostBanner.tsx#CoreLostBanner"
+        "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-core-recovery.spec.ts#DP-012, DP-013 & DP-014: first launch with 0 terminals, no core, and existing terminals",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
       "status": "partial",
       "exceptions": [
         {
@@ -8077,7 +8077,7 @@
         "kind": "noTerminals"
       },
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
       "status": "partial",
       "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"
@@ -8089,7 +8089,7 @@
         "kind": "noCore"
       },
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
       },
       "status": "partial",
       "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx"

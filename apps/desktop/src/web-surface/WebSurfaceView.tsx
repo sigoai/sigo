@@ -1,7 +1,5 @@
 import { type Accessor, computed, nativeComponent, Text, View } from "nsh";
-import { SigoWebSurface, type WebSurfaceSnapshot } from "sigo-native";
-
-import { workbenchTokens } from "../workbench/tokens.ts";
+import type { WebSurfaceSnapshot } from "sigo-native";
 
 const NativeWebView = nativeComponent<{
   readonly devOrigin?: string;
@@ -16,134 +14,42 @@ const NativeWebView = nativeComponent<{
 
 export interface WebSurfaceViewProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
-  readonly theme?: string | Accessor<string>;
-  readonly onSelectTab?: (tabId: string) => void;
-  readonly onCloseTab?: (tabId: string) => void;
-  readonly onHide?: () => void;
+  readonly active?: Accessor<boolean>;
 }
 
 /**
- * Long-lived pre-warmed `sigo.webview` host for embedded Web surfaces (ADR-0087 §5, SIGO-1059).
+ * Long-lived pre-warmed `sigo.webview` host inside `DeskShell`'s Main Stage (ADR-0087 §5,
+ * SIGO-1059, SIGO-1104).
  *
  * Mounted once per window and hidden (never unmounted) when a native Terminal or Chat workbench
- * tab is active so the SPA tab pool, scroll positions, TipTap selection, and unsaved drafts
- * survive Web <-> Terminal and Web <-> Web switches with sub-20 ms flip latency.
+ * tab is active. Does not draw its own tab strip or take over the window chrome: the persistent
+ * 44px TitleBar and 264px Sidebar remain mounted around it.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
-  const tokens = computed(() => {
-    const resolvedTheme = typeof props.theme === "function" ? props.theme() : props.theme;
-    return workbenchTokens(resolvedTheme ?? props.webSurface().resolvedTheme);
-  });
-  const isShown = computed(() => props.webSurface().visible || props.webSurface().peekOpen);
-  const isFullTab = computed(() => props.webSurface().visible && !props.webSurface().peekOpen);
+  const isShown = computed(() =>
+    props.active
+      ? props.active() || props.webSurface().peekOpen
+      : props.webSurface().visible || props.webSurface().peekOpen,
+  );
   const showSkeleton = computed(() => isShown() && !props.webSurface().ready);
-  const compact = computed(() => props.webSurface().density === "compact");
 
   return (
     <View
       testID="web-surface-host"
-      class={isFullTab() ? "flex-1 gap-1" : ""}
-      style={
-        isFullTab()
-          ? { backgroundColor: tokens().surfaceGround }
-          : isShown()
-            ? { minHeight: 360 }
-            : { height: 0 }
-      }
+      class="relative flex-1 overflow-hidden bg-surface-pane rounded-(--radius-card) corner-squircle"
     >
-      {() =>
-        isFullTab() ? (
-          <View
-            testID="web-surface-tabbar"
-            class={
-              compact()
-                ? "flex-row items-center justify-between gap-1 px-2 py-1"
-                : "flex-row items-center justify-between gap-2 px-3 py-2"
-            }
-            style={{
-              backgroundColor: tokens().surfaceCard,
-              borderColor: tokens().lineHair,
-              borderWidth: 1,
-            }}
-          >
-            <View testID="web-surface-tablist" class="flex-row items-center gap-1">
-              {props.webSurface().openTabs.map((tab) => (
-                <View
-                  testID={`web-tab-${tab.tabId}`}
-                  class={
-                    compact()
-                      ? "flex-row items-center gap-1 px-2 py-0.5"
-                      : "flex-row items-center gap-1 px-2 py-1"
-                  }
-                  style={{
-                    backgroundColor: tab.active ? tokens().fillSelected : tokens().fillRegular,
-                    borderRadius: tokens().rowRadius,
-                  }}
-                >
-                  <View
-                    role="button"
-                    onPress={() => {
-                      if (props.onSelectTab) props.onSelectTab(tab.tabId);
-                      else void SigoWebSurface.selectTab(tab.tabId);
-                    }}
-                  >
-                    <Text style={{ color: tokens().fg }}>{tab.title || "Web"}</Text>
-                  </View>
-                  <View
-                    testID={`web-tab-close-${tab.tabId}`}
-                    role="button"
-                    class="px-1"
-                    onPress={() => {
-                      if (props.onCloseTab) props.onCloseTab(tab.tabId);
-                      else void SigoWebSurface.closeTab(tab.tabId);
-                    }}
-                  >
-                    <Text style={{ color: tokens().fgMuted }}>Close</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-            <View
-              testID="web-surface-back-to-workbench"
-              role="button"
-              class="px-2 py-1"
-              style={{
-                backgroundColor: tokens().fillRegular,
-                borderRadius: tokens().rowRadius,
-              }}
-              onPress={() => {
-                if (props.onHide) {
-                  props.onHide();
-                } else {
-                  void SigoWebSurface.hide();
-                  void SigoWebSurface.focusPane("");
-                }
-              }}
-            >
-              <Text style={{ color: tokens().fgMuted }}>Workbench</Text>
-            </View>
-          </View>
-        ) : null
-      }
-
       {() =>
         showSkeleton() ? (
           <View
             testID="web-surface-skeleton"
-            class="flex-1 items-center justify-center gap-2 p-6"
-            style={{
-              backgroundColor: tokens().surfaceCard,
-              borderColor: tokens().lineHair,
-              borderWidth: 1,
-              borderRadius: tokens().panelRadius,
-            }}
+            class="absolute inset-0 z-10 items-center justify-center gap-2 p-6 bg-surface-card"
           >
-            <Text style={{ color: tokens().fg }} class="font-semibold">
+            <Text class="text-(--text-body) font-semibold text-fg">
               {props.webSurface().peekOpen
                 ? props.webSurface().peekTitle || "Loading Explainer"
                 : props.webSurface().activeTitle || "Loading Web surface"}
             </Text>
-            <Text style={{ color: tokens().fgMuted }}>Loading...</Text>
+            <Text class="text-(--text-body-sm) text-fg-muted">Loading...</Text>
           </View>
         ) : null
       }
@@ -154,8 +60,7 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
         accountId={props.webSurface().accountId}
         initialRoute={props.webSurface().activeRoute}
         visible={isShown()}
-        class={isShown() ? "flex-1" : ""}
-        style={isShown() ? { minHeight: 320 } : { height: 0, width: 0 }}
+        class="flex-1"
       />
     </View>
   );

@@ -332,7 +332,6 @@ export interface SigoScratchModule {
 }
 
 export interface SigoInboxModule {
-  snapshot(): Promise<Accessor<InboxSnapshotVm>>;
   refresh(): Promise<InboxSnapshotVm>;
   nextNeedsYou(): Promise<InboxJumpResultVm>;
   openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;

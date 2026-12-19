@@ -107,18 +107,7 @@ mount(() => (
             webState.set({ ...cur, peekOpen: false, revision: cur.revision + 1 });
           }}
         />
-        <WebSurfaceView
-          webSurface={webState}
-          onSelectTab={(tabId) => {
-            lastAction.set(`select:${tabId}`);
-          }}
-          onCloseTab={(tabId) => {
-            lastAction.set(`close:${tabId}`);
-          }}
-          onHide={() => {
-            lastAction.set("hide");
-          }}
-        />
+        <WebSurfaceView webSurface={webState} />
       </View>
     )}
   </Window>

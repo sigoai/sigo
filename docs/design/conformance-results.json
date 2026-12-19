@@ -279,6 +279,66 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-connected.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-connected.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-grace.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-grace.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-reconnecting.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-reconnecting.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskStateEmptyWork",
       "file": "kind-noCore.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",

@@ -1,11 +1,16 @@
 import { expect, open, test } from "nsh/test";
 
-test("renders the desktop shell and signed-out account panel while reacting to sigo-native signals", async () => {
+test("renders persistent DeskShell with 44px fused titlebar, 264px drawer sidebar, empty state, and native Settings dialog placeholder", async () => {
   const app = await open("../App.tsx");
-  expect(app.shows("Sigo")).toBe(true);
-  expect(app.shows("Workbench ready")).toBe(true);
-  expect(app.shows("Runtime: ready | Commands: @sigo/commands")).toBe(true);
-  expect(app.shows("Not Signed In")).toBe(true);
+  expect(app.shows("id:desktop-shell-root")).toBe(true);
+  expect(app.shows("id:desk-titlebar")).toBe(true);
+  expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.shows("id:desk-main-stage")).toBe(true);
+  expect(app.shows("id:desk-sidebar-settings-button")).toBe(true);
+
+  // Opening Settings reveals the rescued Account panel inside the native Dialog placeholder.
+  await app.press("id:desk-sidebar-settings-button");
+  await app.waitFor("Not Signed In");
   expect(app.shows("Get started")).toBe(true);
   expect(app.shows("Sign in")).toBe(true);
 });

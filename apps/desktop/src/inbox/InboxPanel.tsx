@@ -1,10 +1,16 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import { type InboxEntryVm, type InboxSnapshotVm, SigoInbox } from "sigo-native";
+import {
+  type InboxEntrySliceVm,
+  type InboxEntryVm,
+  type InboxSnapshotVm,
+  type SidebarInboxSliceVm,
+  SigoInbox,
+} from "sigo-native";
 
 import { inboxStateColor, inboxTokens } from "./inbox-tokens.ts";
 
 export interface InboxPanelProps {
-  readonly inbox: Accessor<InboxSnapshotVm>;
+  readonly inbox: Accessor<SidebarInboxSliceVm | InboxSnapshotVm>;
   readonly theme?: string;
   readonly onNextNeedsYou?: () => void;
   readonly onOpenEntry?: (coreId: string, terminalId: string) => void;
@@ -56,7 +62,7 @@ export function InboxPanel(props: InboxPanelProps) {
     }
   };
 
-  const renderEntryRow = (entry: InboxEntryVm) => {
+  const renderEntryRow = (entry: InboxEntrySliceVm | InboxEntryVm) => {
     const indent = entry.depth * HELPER_INDENT_STEP;
     return (
       <View

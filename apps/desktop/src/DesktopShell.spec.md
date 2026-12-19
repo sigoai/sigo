@@ -3,25 +3,25 @@ board: DeskShell
 component: apps/desktop/src/DesktopShell.tsx#DesktopShell
 ---
 
-# DeskShell
+# DeskShell (Native macOS NSH)
 
-> **Note (`SIGO-1114`):** The content below describes the legacy Web `DeskShell` implementation and is pending rewrite for the persistent native NSH workbench shell in `SIGO-1104`.
-
-Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab bar, and pane grid. Board [DeskShell](../../../docs/design/DeskShell.dc.html), reused by `MainCards`, `MainChat`, `DeskStatePanes`, `DeskPalette`, `DeskNewTerminal`, `DeskAddPhone`, and `DeskStateCoreLost`; design decisions [0010](../../../docs/design/decisions/0010-sidebar-inbox-spaces.md), [0149](../../../docs/design/decisions/0149-calmer-even-workbench-sidebar.md), [0021](../../../docs/design/decisions/0021-pane-card-shell.md), [0022](../../../docs/design/decisions/0022-pane-card-geometry.md), [0063](../../../docs/design/decisions/0063-remove-workbench-status-bar.md), and [0138](../../../docs/design/decisions/0138-pane-focus-by-background-only.md). In code, `DeskShell` (`desk-shell.tsx`) owns the outer grid, sidebar collapse, and main-area dimming; `WorkbenchSidebar` renders the sidebar, and `WorkbenchArea` or the standalone terminal page supplies the tab bar (with `WorkbenchTabStatus` trailing indicators) and pane area.
+Single persistent native macOS window shell for the Sigo Desktop workbench (`ADR-0087`, `SIGO-1104`).
+Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decision 0058](../../../docs/design/decisions/0058-sidebar-flat-rail.md) (flat full-height solid sidebar), [Decision 0158](../../../docs/design/decisions/0158-desktop-native-settings-sections.md) (fully native Settings dialog), and [Decision 0159](../../../docs/design/decisions/0159-desktop-narrow-window-rail-and-sidebar.md) (narrow-window degradation order and breakpoints).
 
 ## Structure
 
-- Root: full-window grid on `surface-ground`; the main area has no outer border and places the tab bar and pane grid directly on the canvas (decisions 0055 / 0058 / 0063). Without a sidebar the root acts as a transparent `contents` wrapper.
-- Sidebar: flat full-height rail (264px wide, flush with window edges, on `surface-ground`, decision 0058) with no divider line. The 44px top row holds the new-terminal (`+`) action above a full-width 32px Search field with `radius-row` corners (`⌘K`). A persistent 32px square sidebar toggle sits on the same title line. In a macOS window it sits beside the native traffic lights. In macOS full screen its icon aligns with the Search magnifier. The toggle holds its position and keyboard focus when the sidebar expands or collapses. Type and rhythm follow decision 0149: rows are 13px at height 30 and nested rows 26; the section headers (Bots, Spaces, Inbox) are 12 / 600 `fg-subtle` at height 24, 20px apart, without persistent disclosure chevrons; computer headers, Inbox group labels and all metadata (branch, times, counts, the Space or Bot before an Inbox title, behind-remote count, `⌘K`, computer filter) are 11px. Metadata is `fg-subtle` and steps up to `fg-muted` on a selected row. Header text starts 18px from the sidebar edge; row marks sit in an 18px slot at 18px so row text starts at 44px; nested marks start at 44px and their text at 66px. Spaces sits on top (capped at 45%) and Inbox fills the remaining height below. A computer header has no online dot; an offline computer says so on the same line (`Offline 12 min`). Space rows carry an 18px neutral letter tile (`fill-regular` with an `fg-muted` letter, `fill-faint` when the computer is offline) and leave out the default branch; selected rows use `radius-row` with `fill-selected`. Linked-worktree rows show one name (branch if identical to tail, otherwise name, with the other in tooltip) and an aggregated status dot. Inbox rows are single-line (leading bare 16px agent brand SVG or Bot dot-avatar on Bot task rows, the Space or Bot, title, optional pin, time, trailing Sigo status glyph that fades to `⋯` on hover/focus, decision 0062), putting the `Needs you` question in tooltip and `aria-description`; the In progress spinner keeps `status-active` in the sidebar. Nested helper rows use a leading 14px agent icon and trailing status glyph. Worktrees and helpers hang off their parent on a rounded-elbow guide in `line` (`SplitSidebarNestGuide`): the line runs under the parent's mark, each child branches in, and the last one ends in the elbow; a `Next` button (next-attention, no default chord) sits on the Inbox header right and the header count badge appears only when collapsed (decision 0051). Bottom borderless footer shows a 52px row with Labs entries (`Workspaces`) on the left and `Add phone` + `Settings` on the right when signed in (no account avatar, name, or plan tag; decision 0069), or a 60px row with `Add phone` + `Account` + `Settings` when signed out (decision 0080).
-- Tab bar: height 44, matching the sidebar header row and centered on the desktop traffic lights (decision 0084); Space tile (20px) and name appear on the left only when the sidebar is collapsed; `role="tablist"` of free-standing 32px tabs with no track: agent mark with a status badge, weight 500 for every tab, raised `surface-float` selected tab (`elevation-rest` plus a 0.5px `line-hair` ring; decision 0086), capsule radius, content width up to 220px shrinking to 120px before the strip scrolls, close button on the selected tab only; 32px Create button right after the last tab; right side stays empty by default and shows on-demand conditional indicators (`<Device> is observing`, `Directory syncing`, and dev-only instance badge; decision 0063).
-- Create menu opens below the button. `Terminal` launches a shell in a new tab within the current Space. `New Scratch Terminal` opens the Files root's Scratch shell, with the Scratch shortcut shown next to the action. `New Space` opens a separate Space and its first shell on the current target. Use the arrow keys to navigate, Enter to choose, and Escape to return to the trigger. The Desktop new-tab shortcut launches a shell directly and is shown beside `Terminal`.
-- The Create menu starts supported agents in the current Space. The target checks available agents when the menu opens. Available agents appear first in preset order. Checking and unavailable results do not block opening Terminal. Confirmed missing agents show `Not installed` and cannot be selected. The selected target and focused terminal determine the directory for both checking and launching an agent.
-- Pane area: tiles [PaneCard](../../web/src/ui/pane-card.spec.md) cards with a 6px gap, 6px from the tab bar and the window edges (decision 0084) (tightened to 4px above 4 panes); a single pane renders as a focused card with symmetric 6px margin. When `dimMain` is true, the tab bar and pane grid dim to 45%, desaturate, and ignore pointer events while the sidebar stays live; `workNotice` floats as a non-blocking alert card above the pane area.
+- **Window (`apps/desktop/App.tsx`)**: `<Window id="main" titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }} defaultSize={{ width: 1280, height: 900 }} defaultPosition="center" minSize={{ width: 640, height: 420 }} restoreBounds>` with `Application.setQuitMode("platform")` and `Application.on("reopen", ...)`. Never mutates `closable` during native full-screen (`longbridge/nsh#6743`).
+- **44px fused TitleBar (`apps/desktop/src/shell/DeskTitleBar.tsx`)**: centers macOS traffic lights (`x=18, y=15`) in the 44px `bg-surface-ground` top bar, marks blank regions `windowDrag: true` and interactive controls `windowDrag: false`, drops leading padding to `12px` in full-screen so the sidebar toggle aligns with Search (`x=18`, `DP-050`), and exposes the collapsed Space letter tile + name slot when the sidebar is collapsed.
+- **264px flat drawer Sidebar (`apps/desktop/src/shell/DeskSidebarDrawer.tsx`)**: flat solid `bg-surface-ground` rail (no border, radius, shadow, or vibrancy per Decision 0058), `LayoutAnimation` width transition (`264px <-> 0px`, instant under `reduceMotion()`), right-anchored `264px` inner track preventing text reflow, and mounted child sections while collapsed so shortcuts and live streams stay active.
+- **Persistent Main Stage (`apps/desktop/src/shell/DeskMainStage.tsx`)**: switches between Workbench (`SplitTree`), `DeskStateEmptyWorkView`, `DeskStateCoreLostView`, and resident `WebSurfaceView` (`sigo.webview`) by toggling visibility and pointer-events without unmounting (zero `sigo.pane` rebuilds).
+- **Narrow-window rules (`apps/desktop/src/shell/narrow-window.ts`, Decision 0159)**: `>= 1080px` docks both rails while stage width `>= 480px`; `820..1079px` degrades Files rail to overlay first; `< 820px` auto-collapses sidebar with manual overlay reveal and auto-restore on widening.
+- **Temporary Settings placeholder (`apps/desktop/src/shell/SettingsPlaceholderDialog.tsx`)**: native `<Dialog size="settings">` hosting Account, This computer, Computers, Terminal font, and Updates panels until `SIGO-1119` / `SIGO-1120` replace it.
+- **Slot contracts & ownership (`apps/desktop/src/shell/slots.ts`, `apps/desktop/types/sigo-native/*.d.ts`)**: `SIGO-1105` owns `sidebar.spaces` + `sidebar.inbox`; `SIGO-1106` owns `sidebar.bots` + `sidebar.explainers` + `sidebar.footer`; `SIGO-1107` owns `titleBar.leading` + `titleBar.tabs` + `titleBar.trailing`; `SIGO-1118` owns `PaneChrome`; `SIGO-1108` owns Chat view; `SIGO-1109` owns `sidebar.search` + `overlays.commandPalette`; `SIGO-1111` owns Peek/NewTerminal/WorktreePicker/ScratchSheet/Toasts; `SIGO-1112` owns `rightRail.content` (Files); `SIGO-1119`/`SIGO-1120` own `overlays.settingsDialog`.
 
 ## Variants
 
-- `platform=desktop`: draws macOS window controls; Settings entry is labeled `Settings`.
-- `platform=web`: omits window controls; otherwise identical.
+- `platform=desktop`: native macOS fused title bar with traffic lights (`x=18, y=15`), flat solid 264px drawer sidebar, and native Settings dialog.
+- `platform=web`: browser workbench shell (`apps/web`), not rendered by this native macOS component.
 
 ## States
 
@@ -29,105 +29,73 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 - `claudeView`: terminal / chat / changes
 - `requestMode`: options / terminal
 - `platform`: desktop / web
-- `fullScreen`: true / false (macOS title bar)
-- `bots`: signedOut / empty / populated / localOffline / quotaExhausted
-- `workspaces`: off / solo / shared
+- `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
 - `tabCreateOpen`: true / false
+- `bots`: signedOut / empty / populated / localOffline / quotaExhausted
+- `workspaces`: off / solo / shared
 
-`bots` controls the sidebar Bots section (decisions 0051 / 0054 / 0080): the section is always drawn. `signedOut` draws it empty with a `Sign in to create Bots` row and a `+` that open Account and devices, no bot task rows in Inbox, and the footer with the account button; the other four tiers are signed in, render the flat Bots section above Spaces, and add bot task rows in Inbox. The signed-in footer holds Labs entries on the left and `Add phone` plus Settings on the right; the account and plan tag live at the top of Settings (decision 0069). `focus` selects the focused demo pane; `claudeView` switches the claude card view; `requestMode` passes through to the chat request card. When `sidebarCollapsed` is true, the current Space name appears in the top bar beside the persistent sidebar toggle (decision 0055).
-
-`workspaces` controls the footer Workspaces entry (ADR-0033, decision 0069): `off` means `Settings > Labs > Workspaces` is off and hides the entry; `solo` (default, Labs ships on) shows the entry with only the private Personal Workspace; `shared` also adds Workspace Task rows in Inbox `Needs you` (trailing `Review` / `Delegate` / `Changes`). The entry needs a signed-in account (`bots` other than `off`). `workspacesActive` highlights the entry while a Workspace Task list or Task detail is open. The sidebar body has no Workspaces section and no Reviews row.
-
-## Motion
-
-- On wide viewports (`>720px`), toggling `sidebarCollapsed` animates the sidebar grid column between `264px` and `0px` (`--duration-moderate` `250ms` expand, `--duration-base` `200ms` collapse, `--ease-emphasized`; ADR-0010 Addendum), synchronized with the tab bar clearance for the pinned toggle and any visible macOS traffic lights so tabs glide without crossing the controls.
-- The sidebar inner track stays fixed at `264px` anchored to the moving right edge so content slides cleanly out the left window edge without wrapping; sidebar header controls fade out faster (`--duration-instant`) to clear before passing beneath macOS traffic lights.
-- Initial mount in a persisted collapsed state settles immediately with no animation; `prefers-reduced-motion: reduce` collapses transition durations to `0.01ms` via `reduced-motion.css`; narrow stacked viewports (`<=720px`) toggle instantaneously.
-- While the sidebar column is transitioning, `CanvasStage` keeps updating pane card bounds and canvas layout every frame while deferring foreground PTY grid resizes until `transitionend`, avoiding per-frame `SIGWINCH` bursts.
-- On collapse, the sidebar becomes `inert` and `aria-hidden="true"` immediately (transferring focus to the persistent toggle if focus was inside the sidebar, without disturbing terminal focus) and gains `visibility: hidden` once settled while staying mounted for `⌘J` and live layout watchers.
+`fullScreen` tracks native macOS window mode (`onModeChange`) and aligns the sidebar toggle with Search (`DP-050`). `sidebarCollapsed` collapses outer drawer width to `0px`, keeps children mounted, and reveals the Space letter tile + name in `DeskTitleBar`. Section-level states (`bots`, `workspaces`, `tabCreateOpen`, `focus`, `claudeView`, `requestMode`) are hosted in their respective Stage 4 slots.
 
 ## Props mapping
 
-| Board              | Code                               | Notes                                                                                                                     |
-| ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `focus`            | `CoreWorkbenchArea` internal state | Focused pane is local view state rather than an external prop                                                             |
-| `claudeView`       | —                                  | Chat view is not yet implemented in code (SIGO-142)                                                                       |
-| `requestMode`      | —                                  | Same as above                                                                                                             |
-| `platform`         | macOS Apple Silicon (NSH)          | Native macOS shell rather than a browser runtime prop                                                                     |
-| `fullScreen`       | `data-window-full-screen`          | Tracks the native macOS window state and controls title bar clearance.                                                    |
-| `panes`            | `directory` + `useLayout`          | Code builds panes from core directory and layout tree                                                                     |
-| `viewer`           | `WorkbenchTabStatus` (tab bar)     | Derived from live viewers and shown on demand at the right end of the tab bar                                             |
-| `filesToggle`      | Not implemented                    | Files rail toggle at the right end of the tab bar while the rail is closed (decision 0081); the Files rail is not started |
-| `sidebarCollapsed` | `DeskShell.sidebarCollapsed`       | Shows Space tile and name on the left of the top bar when collapsed                                                       |
-| `tabCreateOpen`    | `TabCreateMenu`                    | Dropdown open state for the current Space's tab bar                                                                       |
-| `scratchRunning`   | `ScratchEntry`                     | Foreground activity indicator for a hidden Scratch terminal in the Create menu                                            |
-| `offlineMachine`   | Board sample                       | A disconnected remote machine keeps its target-scoped status                                                              |
-| `offlineFor`       | Board sample                       | Target-specific interruptions use their own status and recovery controls                                                  |
-| `dimMain`          | `WorkbenchLayer`                   | The foreground panes dim when the connection notice becomes visible                                                       |
-| `workNotice`       | Workbench connection banner        | One notice above the pane area, including recovery actions for persistent failures                                        |
-| `grid`             | —                                  | Board-only overview grid helper; code renders from the layout tree                                                        |
-| `diffStats`        | —                                  | Diff stats are not yet implemented in code (decision 0038)                                                                |
-| `explainerEntry`   | Pending                            | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
-| `inbox`            | —                                  | Board-only Inbox states cover pinning and row menus (SIGO-278) and public Explainer requests under Needs you (0146).      |
-| `paneProps`        | —                                  | Board-only overlay for demo PaneCard states                                                                               |
-| `toast`            | `sonner` `toast`                   | Undo-close notice (decision 0152): `closed-notice.tsx` on the shared toast, centered on the workbench beside the sidebar  |
-| `workEmpty`        | —                                  | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
-| `bots`             | —                                  | Bots section, Inbox bot tasks, and footer are not yet implemented (SIGO-309)                                              |
-| `workspaces`       | —                                  | Footer Workspaces entry and Inbox Task rows are not yet implemented (decision 0069)                                       |
-| `workspacesActive` | —                                  | Highlights the footer Workspaces entry; not yet implemented (decision 0069)                                               |
-| `botSelected`      | —                                  | Highlighting active bot conversation in sidebar is not yet implemented (SIGO-309)                                         |
-| `botAdd`           | —                                  | Board-only helper to prepend a newly created bot                                                                          |
-| `computerNotice`   | `useDegradedModules`               | Attention dot on the footer Settings button while a module of this computer is degraded (decision 0152)                   |
+| Board              | Code                                                                  | Notes                                                        |
+| ------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `platform`         | Native macOS NSH target                                               | Always `desktop` in `apps/desktop`                           |
+| `fullScreen`       | `DesktopShellProps.fullScreen` / `layout().fullScreen`                | Synced from `<Window onModeChange>`                          |
+| `sidebarCollapsed` | `DesktopShell` `sidebarUserCollapsed` + `resolveNarrowWindowLayout`   | Auto-collapses below `820px` and auto-restores at `>= 820px` |
+| `focus`            | `SplitTree` / `PaneChrome` (`SIGO-1118`)                              | Owned by focused pane slice                                  |
+| `claudeView`       | `PaneChrome` / `ChatThread` (`SIGO-1108`)                             | Owned by per-pane chat view mode                             |
+| `requestMode`      | `ChatThread` (`SIGO-1108`)                                            | Owned by Chat request card                                   |
+| `tabCreateOpen`    | `titleBar.tabs` (`SIGO-1107`)                                         | Native `Menu.popup` in TabBar                                |
+| `scratchRunning`   | `titleBar.tabs` (`SIGO-1107`) / `overlays.scratchSheet` (`SIGO-1111`) | Driven by `SigoScratch`                                      |
+| `bots`             | `sidebar.bots` (`SIGO-1106`)                                          | Slot provided by `DeskShell`                                 |
+| `workspaces`       | `sidebar.footer` (`SIGO-1106`)                                        | Slot provided by `DeskShell`                                 |
+| `workspacesActive` | `sidebar.footer` (`SIGO-1106`)                                        | Active highlight when Web surface shows Workspaces           |
+| `botSelected`      | `sidebar.bots` (`SIGO-1106`)                                          | Active highlight when Web surface shows a Bot                |
+| `botAdd`           | Board-only helper                                                     | Demo helper on board only                                    |
+| `panes`            | `SplitTree` (`SIGO-1117`)                                             | Driven by `SigoLayout` stage geometry                        |
+| `viewer`           | `titleBar.trailing` (`SIGO-1107`)                                     | Driven by `SigoProjection.windowChrome().viewerPresence`     |
+| `filesToggle`      | `DeskTitleBar` `desk-titlebar-files-toggle`                           | Toggles `rightRail` inline/overlay slot (`SIGO-1112`)        |
+| `offlineMachine`   | `sidebar.spaces` (`SIGO-1105`)                                        | Driven by `SigoProjection.sidebarSpaces()`                   |
+| `offlineFor`       | `sidebar.spaces` (`SIGO-1105`)                                        | Computed from `lastSeenAtMs`                                 |
+| `dimMain`          | `DeskMainStage` `dimWorkbench`                                        | Dims workbench to 45% when local core is disconnected        |
+| `workEmpty`        | `DeskStateEmptyWorkView`                                              | Rendered in `DeskMainStage` when no terminals or no core     |
+| `workNotice`       | `DeskStateCoreLostView`                                               | Floats over `DeskMainStage` on disconnect                    |
+| `grid`             | Board-only helper                                                     | Overview grid helper on board only                           |
+| `diffStats`        | `PaneChrome` (`SIGO-1118`)                                            | Deferred to PaneChrome / Changes                             |
+| `inbox`            | `sidebar.inbox` (`SIGO-1105`)                                         | Driven by `SigoProjection.sidebarInbox()`                    |
+| `explainerEntry`   | `sidebar.explainers` (`SIGO-1106`)                                    | Slot provided by `DeskShell`                                 |
+| `paneProps`        | Board-only helper                                                     | Demo helper on board only                                    |
+| `toast`            | `overlays.toasts` (`SIGO-1111`)                                       | `UndoCloseToast` and `ToastViewport`                         |
+| `computerNotice`   | `sidebar.footer` (`SIGO-1106`)                                        | Driven by `computerSnapshot().degradedCount`                 |
 
 ## Tokens
 
-- `surface-ground`: window background (`#050507` dark, `#E9E9EA` light; decisions 0021 / 0138)
-- `surface-vibrancy`: floating sidebar translucent material
-- `elevation-sidebar`: sidebar hairline border and soft shadow
-- `surface-float` + `elevation-rest` + `line-hair`: selected tab (decision 0086)
-- `fill-regular`: search field background and Space tile
-- `radius-panel`: sidebar and pane card corner radius
-- `radius-row`: sidebar row corner radius
-- `radius-tile`: Space tile corner radius
-- `surface-pane`: focused pane card surface in multi-pane grids (decision 0138)
-- `surface-pane-dim`: unfocused pane card surface (decision 0138)
-- `surface-pane-solo`: sole visible pane card surface (decision 0138)
-- `surface-card`: tooltip surface
-- `elevation-lift`: `workNotice` shadow
-- `fill-selected`: selected sidebar row
-- `fill-hover`: unselected tab hover
-- `fg`: primary text
-- `fg-muted`: secondary sidebar text
-- `fg-subtle`: group headers and counts
-- `line`: keycap border and the nesting guide for worktrees and helpers
-- `accent`: primary buttons and links
-- `fg-on-accent`: primary button text
-- `tile-1`: top-bar Space tile color when the sidebar is collapsed (`tile-1`…`tile-4`)
-- `fg-on-tile-1`: top-bar Space tile initial letter
-- `fill-faint`: Space tile of an offline computer
-- `status-attention`: Inbox `Needs you` icon
-- `status-active`: `In progress` icon in tabs, pane headers, and the sidebar spinner
-- `status-done`: `Done` icon
-- `danger`: offline and error states
+- `surface-ground`: window, titlebar, and flat 264px sidebar background
+- `surface-pane`: main stage empty/workbench pane surface
+- `surface-card`: recovery and dialog card surface
+- `fg`: primary text and active labels
+- `fg-muted`: secondary labels and metadata
+- `fg-subtle`: section headers and shortcut hints
+- `fill-regular`: search trigger and Space tile background
+- `fill-hover`: interactive row hover fill
+- `fill-selected`: active Space row selection fill
+- `line-hair`: subtle hairline divider inside dialogs and recovery cards
+- `radius-row`: sidebar row and search button corner radius
+- `radius-inner`: compact Space tile and icon button radius
+- `radius-card`: main stage card corner radius
 
 ## Accessibility
 
-- Sidebar is `aside` with `aria-label="Inbox and Spaces"`; tab bar uses `role="tablist"` with `role="tab"` + `aria-selected`.
-- Each pane card follows `pane-card.spec.md`; dimmed main area is `aria-hidden` and non-focusable when `dimMain` is true.
-- `workNotice` uses `role="alert"`; icon buttons have `aria-label` (`Collapse sidebar`, `New tab`, `Settings`, `Account & devices`).
+- Every interactive control in `DeskTitleBar`, `DeskSidebarDrawer`, and the Right Rail carries `role` and `accessibilityLabel`.
+- Narrow-window overlay drawers (Sidebar and Right Rail) and `SettingsPlaceholderDialog` dismiss on `Escape` and outside scrim press.
+- Sidebar text uses `select-none` and system arrow cursor (`cursor-default`).
 
 ## Do not
 
-- Do not draw shell divider lines or add custom wallpaper behind the shell.
-- Use font weight for unread Inbox rows (decision 0009). The Explainers navigation link has its own unread dot (decision 0146).
-- `workNotice` is non-blocking: do not use `elevation-modal` or a scrim, and use `danger` (not amber) for its warning icon.
-- Do not write literal color values.
-
-## Deviations
-
-Recorded under `DeskShell` in the manifest (SIGO-141):
-
-- `DeskShell` only owns the outer grid, `sidebarCollapsed`, and `dimMain`; `focus`, `panes`, `viewer`, `offlineMachine`/`offlineFor`, and `grid` come from data/context, `platform` from `WorkbenchContext`, and `workNotice` via the `WorkbenchArea` `notices` slot.
-- Bots section, Inbox bot tasks, and plan tag are not yet implemented (SIGO-309).
-- Chat view (`claudeView=chat`, `requestMode`) is not yet implemented.
+- Do not add borders, outer radius, shadows, or native vibrancy to the 264px sidebar rail (Decision 0058).
+- Do not unmount `SplitTree` (`sigo.pane`) or `WebSurfaceView` (`sigo.webview`) when switching Main Stage views.
+- Do not mutate `<Window closable>` while in native full-screen mode (`longbridge/nsh#6743`).
+- Do not rely on `LayoutAnimation` `onEnd` callbacks for shell state transitions.
+- Do not hardcode hex colors or raw font sizes outside `apps/desktop/src/ui/`.

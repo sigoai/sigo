@@ -1,18 +1,26 @@
-//! macOS AppKit window placement centered on the cursor display's `workArea` (`DP-130`).
+//! macOS AppKit window lookup and automation placement helpers (`DP-130`, SIGO-1104).
 //!
-//! Computes `min(1280, workArea.width) x min(900, workArea.height)` centered inside the
-//! `NSScreen.visibleFrame` containing `NSEvent.mouseLocation` at both first launch and Dock
-//! `activate` reopen (margin delta `<= 1 px`).
+//! Normal window launch placement, persistence, and Dock reopen are owned by NSH
+//! (`<Window restoreBounds defaultSize defaultPosition="center">` and `Application.on("reopen")`).
+//! This module retains only the AppKit window lookup (`find_main_window_on_main`) and
+//! `automation`-gated placement probes/helpers (`placement_snapshot`, `close_main_window`,
+//! `activate_and_center_main_window`).
 
+#[cfg(feature = "automation")]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
+#[cfg(feature = "automation")]
 use dispatch2::DispatchQueue;
+#[cfg(feature = "automation")]
 use nsh_platform_macos::objc2::rc::Retained;
+#[cfg(feature = "automation")]
 use nsh_platform_macos::objc2::runtime::{AnyObject, Bool};
+#[cfg(feature = "automation")]
 use nsh_platform_macos::objc2::{class, msg_send};
+#[cfg(feature = "automation")]
 use nsh_platform_macos::objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "automation")]
 use tokio::sync::oneshot;
 
 const DEFAULT_MAX_WIDTH: f64 = 1280.0;
@@ -21,7 +29,6 @@ const DEFAULT_MAX_HEIGHT: f64 = 900.0;
 /// borderless host window (`NSWindowStyleMaskBorderless == 0`).
 const NS_WINDOW_STYLE_MASK_TITLED: usize = 1 << 0;
 
-static INITIAL_PLACEMENT_DONE: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "automation")]
 static WINDOW_CLOSED_BY_USER: AtomicBool = AtomicBool::new(false);
 
@@ -36,6 +43,7 @@ pub struct ScreenRect {
 }
 
 /// Cursor point in macOS display points.
+#[cfg(feature = "automation")]
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenPoint {
@@ -44,6 +52,7 @@ pub struct ScreenPoint {
 }
 
 /// Live window placement snapshot exposed to the `automation` seam (`DP-130`).
+#[cfg(feature = "automation")]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowPlacementSnapshot {
@@ -69,6 +78,7 @@ pub fn compute_centered_bounds(work_area: ScreenRect) -> ScreenRect {
     }
 }
 
+#[cfg(feature = "automation")]
 fn nsrect_to_screen_rect(rect: NSRect) -> ScreenRect {
     ScreenRect {
         x: rect.origin.x,
@@ -78,6 +88,7 @@ fn nsrect_to_screen_rect(rect: NSRect) -> ScreenRect {
     }
 }
 
+#[cfg(feature = "automation")]
 fn screen_rect_to_nsrect(rect: ScreenRect) -> NSRect {
     NSRect::new(
         NSPoint::new(rect.x, rect.y),
@@ -85,6 +96,7 @@ fn screen_rect_to_nsrect(rect: ScreenRect) -> NSRect {
     )
 }
 
+#[cfg(feature = "automation")]
 fn point_in_rect(point: ScreenPoint, rect: NSRect) -> bool {
     point.x >= rect.origin.x
         && point.x <= rect.origin.x + rect.size.width
@@ -97,6 +109,7 @@ fn point_in_rect(point: ScreenPoint, rect: NSRect) -> bool {
 ///
 /// # Safety
 /// Must be called on the AppKit main thread.
+#[cfg(feature = "automation")]
 unsafe fn cursor_and_work_area_on_main() -> (ScreenPoint, ScreenRect) {
     // SAFETY: `+[NSEvent mouseLocation]` is a thread-safe / main-thread AppKit class method.
     let mouse: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
@@ -156,6 +169,7 @@ fn is_primary_workbench_window(level: isize, style_mask: usize, can_become_key: 
 ///
 /// # Safety
 /// Must be called on the AppKit main thread.
+#[cfg(feature = "automation")]
 pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
     // SAFETY: `+[NSApplication sharedApplication]` returns the process singleton.
     let app: Option<Retained<AnyObject>> =
@@ -182,6 +196,7 @@ pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
 ///
 /// # Safety
 /// Must be called on the AppKit main thread.
+#[cfg(feature = "automation")]
 unsafe fn apply_center_on_main(show: bool) -> Option<WindowPlacementSnapshot> {
     // SAFETY: Caller guarantees main thread.
     let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
@@ -204,54 +219,6 @@ unsafe fn apply_center_on_main(show: bool) -> Option<WindowPlacementSnapshot> {
             work_area,
         })
     }
-}
-
-/// Schedules initial first-launch centering on the cursor display once the main `NSWindow` exists.
-/// When `show_on_launch` is `true` (normal launch, not `--hidden`), orders the centered window
-/// front so first launch is immediately visible and centered on the cursor display's `workArea`.
-pub(crate) fn schedule_initial_placement(
-    runtime: &crate::runtime::ShellRuntime,
-    show_on_launch: bool,
-) {
-    if INITIAL_PLACEMENT_DONE.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let shutdown = runtime.shutdown_token();
-    // Poll briefly on a tracked Tokio task and dispatch the actual AppKit frame adjustment onto
-    // `DispatchQueue::main()` as soon as NSH mounts the `<Window id="main">` NSWindow.
-    runtime.spawn_tracked(async move {
-        let mut applied_once = false;
-        for _ in 0..120 {
-            if shutdown.is_cancelled() {
-                break;
-            }
-            let (tx, rx) = oneshot::channel::<bool>();
-            DispatchQueue::main().exec_async(move || {
-                // SAFETY: Executing on `DispatchQueue::main()`.
-                let applied = unsafe { apply_center_on_main(show_on_launch).is_some() };
-                let _ = tx.send(applied);
-            });
-            let applied = tokio::select! {
-                () = shutdown.cancelled() => break,
-                res = rx => res.unwrap_or(false),
-            };
-            let delay = if applied {
-                if applied_once {
-                    break;
-                }
-                applied_once = true;
-                // Re-apply once after NSH finishes its first layout pass so defaultSize cannot
-                // overwrite the centered workArea frame.
-                Duration::from_millis(120)
-            } else {
-                Duration::from_millis(50)
-            };
-            tokio::select! {
-                () = shutdown.cancelled() => break,
-                () = tokio::time::sleep(delay) => {}
-            }
-        }
-    });
 }
 
 /// Returns the live `NSWindow` frame, cursor location, and cursor-screen `workArea` (`DP-130`).

@@ -9,6 +9,7 @@ pub mod pane;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 pub mod webview;
+#[cfg(any(feature = "automation", test))]
 pub(crate) mod window_placement;
 
 use nsh_platform_macos::Components;

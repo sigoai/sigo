@@ -1,11 +1,20 @@
-import { mount, Storage, Text, View } from "nsh";
+import { mount, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
+import type {
+  ComputerSnapshot,
+  ShellSnapshot,
+  SidebarInboxSliceVm,
+  SidebarSpacesSliceVm,
+  WindowChromeSliceVm,
+} from "sigo-native";
 
-import { workbenchTokens } from "./tokens.ts";
+import { DesktopShell } from "../DesktopShell.tsx";
+import type { EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
 
 /**
  * Component-state matrix fixture for `DeskStateEmptyWork` (`docs/design/DeskStateEmptyWork.dc.html`).
  *
+ * Renders the real persistent `DesktopShell` with `DeskStateEmptyWorkView` in the Main Stage.
  * Captured via `nsh test --target macos` using `app.window("fixture").screenshot()` (see
  * `apps/desktop/scripts/capture-fixtures.mjs`).
  */
@@ -15,9 +24,7 @@ export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [{ kind: "noTerminals" }, { kind: "noCore" }] as const;
 
-type FixtureKind = "noTerminals" | "noCore";
-
-async function readFixtureKind(): Promise<FixtureKind> {
+async function readFixtureKind(): Promise<EmptyWorkKind> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
     if (!raw) return "noTerminals";
@@ -29,96 +36,129 @@ async function readFixtureKind(): Promise<FixtureKind> {
   }
 }
 
-async function readFixtureTheme(): Promise<"dark" | "light"> {
-  return (await Storage.getItem("sigo_fixture_theme")) === "light" ? "light" : "dark";
-}
-
 const initialKind = await readFixtureKind();
-const initialTheme = await readFixtureTheme();
 
-export function DeskStateEmptyWorkFixture() {
-  const kind = initialKind;
-  const theme = initialTheme;
-  const tokens = workbenchTokens(theme);
+const shellSnap = signal<ShellSnapshot>({
+  windowTitle: "Sigo",
+  statusLabel: "Workbench ready",
+  counter: 0,
+  revision: 1,
+  reducedMotion: true,
+  openAtLogin: false,
+  lastDeepLink: "",
+  lastExternalUrl: "",
+  runtimeReady: true,
+  automationActive: false,
+  connectionState: initialKind === "noCore" ? "disconnected" : "connected",
+  environmentId: "local",
+  daemonPid: 0,
+  terminalFontFamily: "JetBrains Mono",
+  terminalFontSizePx: 13,
+  terminalOptionAsAlt: "false",
+  secureKeyboardEntry: false,
+  filePeekOpen: false,
+  filePeekPath: "",
+  filePeekCanOpenExternally: false,
+  panes: [],
+});
 
-  const heading = kind === "noCore" ? "herdr-core not found" : "No terminals yet";
-  const body =
-    kind === "noCore"
-      ? "Sigo looks for the default core at ~/.local/state/herdr/core.sock. Start herdr-core, or choose another core in Settings."
-      : "Terminals run on this computer and keep running when you close Sigo.";
+const windowChrome = signal<WindowChromeSliceVm>({
+  windowTitle: "Sigo",
+  activeEnvironmentId: "local",
+  activeComputerName: "This computer",
+  activeSpaceId: "",
+  activeSpaceName: "",
+  activeTabId: "",
+  activePaneId: "",
+  connectionState: initialKind === "noCore" ? "disconnected" : "connected",
+  directoryFreshness: "fresh",
+  viewerPresence: "",
+  reducedMotion: true,
+  signedIn: false,
+  computerFilter: "this",
+});
 
-  return (
-    <Window id={FIXTURE_WINDOW_ID} title="Sigo">
-      <View
-        testID="desk-state-empty-work-fixture"
-        class="flex-1 flex-row"
-        style={{ backgroundColor: tokens.surfaceGround }}
-      >
-        <View
-          class="gap-2 p-4"
-          style={{
-            width: 264,
-            backgroundColor: tokens.surfaceGround,
-            borderColor: tokens.lineHair,
-          }}
-        >
-          <Text class="text-sm font-semibold" style={{ color: tokens.fg }}>
-            Spaces
-          </Text>
-          <Text class="text-xs" style={{ color: tokens.fgMuted }}>
-            This computer
-          </Text>
-        </View>
-        <View
-          class="flex-1 items-center justify-center p-8"
-          style={{ backgroundColor: tokens.surfacePane }}
-        >
-          <View class="gap-3 p-6" style={{ width: 420 }}>
-            <Text class="text-lg font-semibold" style={{ color: tokens.fg }}>
-              {heading}
-            </Text>
-            <Text class="text-sm" style={{ color: tokens.fgMuted }}>
-              {body}
-            </Text>
-            <View class="flex-row gap-2">
-              {kind === "noCore" ? (
-                <>
-                  <View
-                    testID="empty-work-find-again"
-                    class="px-3 py-1.5"
-                    style={{ backgroundColor: tokens.accent, borderRadius: tokens.rowRadius }}
-                  >
-                    <Text class="text-sm font-medium" style={{ color: tokens.fg }}>
-                      Find again
-                    </Text>
-                  </View>
-                  <View
-                    testID="empty-work-choose-core"
-                    class="px-3 py-1.5"
-                    style={{ backgroundColor: tokens.surfaceCard, borderRadius: tokens.rowRadius }}
-                  >
-                    <Text class="text-sm font-medium" style={{ color: tokens.fg }}>
-                      Choose core in Settings
-                    </Text>
-                  </View>
-                </>
-              ) : (
-                <View
-                  testID="empty-work-new-terminal"
-                  class="px-3 py-1.5"
-                  style={{ backgroundColor: tokens.accent, borderRadius: tokens.rowRadius }}
-                >
-                  <Text class="text-sm font-medium" style={{ color: tokens.fg }}>
-                    New terminal
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-      </View>
-    </Window>
-  );
-}
+const sidebarSpaces = signal<SidebarSpacesSliceVm>({
+  filter: "this",
+  signedIn: false,
+  activeEnvironmentId: "local",
+  activeSpaceId: "",
+  computers: [
+    {
+      environmentId: "local",
+      name: "This computer",
+      isSelf: true,
+      status: initialKind === "noCore" ? "offline" : "online",
+      online: initialKind !== "noCore",
+      serviceOnline: initialKind !== "noCore",
+      lastSeenAtMs: null,
+      latencyMs: null,
+      statusMessage: "",
+      canCreate: true,
+      canRemove: false,
+      freshness: "fresh",
+      spaces: [],
+      remoteMachines: [],
+    },
+  ],
+});
 
-mount(() => <DeskStateEmptyWorkFixture />);
+const sidebarInbox = signal<SidebarInboxSliceVm>({
+  connected: initialKind !== "noCore",
+  inboxCollapsed: false,
+  needsYouCount: 0,
+  hasFallback: false,
+  fallback: [],
+  groups: [],
+  entries: [],
+  approvals: [],
+  handoff: null,
+});
+
+const computerSnap = signal<ComputerSnapshot>({
+  servicePhase: initialKind === "noCore" ? "offline" : "running",
+  daemonHolder: "desktop",
+  daemonPid: 0,
+  transportBannerVisible: false,
+  plannedRestartInFlight: false,
+  corePhase: initialKind === "noCore" ? "not_found" : "connected",
+  coreSocket: "~/.local/state/herdr/core.sock",
+  coreSourceKind: "scanned",
+  coreCount: 0,
+  directoryFreshness: "fresh",
+  powerState: "idle",
+  inputAllowed: initialKind !== "noCore",
+  startupFailureVersion: "",
+  startupFailureCode: "",
+  startupFailureMessage: "",
+  startupFailureCount: 0,
+  startupFailureAtMs: 0,
+  degradedCount: 0,
+  degradedSummary: "",
+  openAtLogin: false,
+  loginItemPolicy: "autoFollow",
+  startedHidden: false,
+  windowOpen: true,
+  trayStatus: initialKind === "noCore" ? "Offline" : "Online",
+  directoryEventCount: 0,
+  revision: 1,
+});
+
+mount(() => (
+  <Window
+    id={FIXTURE_WINDOW_ID}
+    title="Sigo"
+    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    defaultSize={{ width: 1440, height: 900 }}
+  >
+    {() => (
+      <DesktopShell
+        snapshot={shellSnap}
+        windowChrome={windowChrome}
+        sidebarSpaces={sidebarSpaces}
+        sidebarInbox={sidebarInbox}
+        computerSnapshot={computerSnap}
+      />
+    )}
+  </Window>
+));
