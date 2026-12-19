@@ -1,0 +1,79 @@
+# Sigo NSH Desktop Performance Gate Harness (ADR-0087 / SIGO-1058)
+
+Repeatable production benchmark suite for re-verifying ADR-0087 performance gates on the packaged
+macOS Apple Silicon NSH Desktop app (`apps/desktop`) over the real local product path:
+
+```text
+isolated herdr-core -> Rust sigo Host daemon -> daemon.sock -> packaged Sigo.app (sigo-native)
+```
+
+## Prerequisites
+
+1. **Apple Silicon macOS 14+** with Xcode Command Line Tools (`swiftc`), `python3`, and `hc` (`herdr-core`) on `PATH`.
+2. **macOS Permissions** granted to the terminal running the harness (checked by `node tooling/bench/key-to-pixel/cli.ts preflight`):
+   - Screen Recording (for `ScreenCaptureKit` frame capture in Gates 1, 7, 8, 9)
+   - Accessibility (for window placement, resize sweeps, and HID key/drag/scroll injection)
+3. **Packaged app and Host daemon binaries**:
+   - Host daemon: `cargo build --release -p sigo-cli` (produces `target/release/sigo`)
+   - Packaged NSH app:
+     - Automation-enabled build (recommended for per-pane telemetry, startup prompt verification, and `liveResizePresentCount`): `pnpm --filter @sigo/desktop package:automation`
+     - Pure release build: `pnpm --filter @sigo/desktop package:mac`
+   - Optional Electron comparison baseline (Gates 5 & 9, before Stage 12 deletes `apps/desktop-electron`): `pnpm build`
+   - Ghostty installed at `/Applications/Ghostty.app` for Gate 1 reference comparisons.
+
+## Quiet-Machine Measurement Rule (ADR-0087)
+
+Timing gates only count on a quiet machine:
+
+- `load_before <= 4.0` (1-minute load average before starting each run).
+- During the run, either `load_during.max <= 4.0`, or for multi-pane flood scenarios that raise load
+  by themselves, `external_cpu.max <= 400%` (where external CPU excludes `{Sigo.app, sigo-daemon, herdr-core}`
+  and their descendant process trees).
+- Every gate result records `load_before`, `load_during (mean/max)`, `load_after`, and `external_cpu (mean/max)`.
+- By default, `run.mjs` acquires `tooling/accept/device-lock.sh --display` before touching the shared macOS display and releases it on exit.
+
+## Gate Coverage
+
+| Gate               | Script                          | What It Measures                                                                                                                                           | ADR-0087 Threshold                                                       |
+| ------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `gate1`            | `gates/gate1-key-to-pixel.ts`   | Product-path key-to-pixel latency on 120 Hz and 60 Hz displays vs Ghostty `hc attach` (`--dp088` runs 200 keys for `DP-088`)                               | NSH p50 `<=` Ghostty p50 at both 60 Hz and 120 Hz                        |
+| `gate2-startup`    | `gates/gate2-startup.ts`        | Cold and warm launch to interactive terminal prompt on packaged `Sigo.app`                                                                                 | Cold `<= 4000 ms`, warm `<= 2000 ms`                                     |
+| `gate2-throughput` | `gates/gate2-throughput.ts`     | 4-pane & 12-pane `cjk`, `seq`, `htop` flood throughput, main-thread CPU, and post-stop idle FPS                                                            | Frame p95 `<= 8.3 ms`, main-thread `< 30%`, idle `0 FPS`                 |
+| `gate5`            | `gates/gate5-memory.ts`         | 12-pane idle & active physical footprint (`/usr/bin/footprint`), RSS, optional `vmmap`, and WebKit XPC helper totals (plus optional Electron baseline)     | NSH footprint `<` Electron footprint in the same scene                   |
+| `gate7`            | `gates/gate7-multiplex-load.ts` | 11-pane `htop` (60 FPS ANSI+CJK) and 11-pane `mixed` (`4x cat 50MB + 4x seq 2M + 3x htop`) with 12th interactive pane + backend `herdr-core` CPU isolation | 12th pane p50 `<=` standalone Ghostty; client render p95 `<= 8.3 ms`     |
+| `gate8`            | `gates/gate8-resize-scroll.ts`  | Live window resize, native `sigo.divider` drag, windowed & native fullscreen tearing (DEC 2026), and 120 Hz inertial scrollback                            | 0 blank / 0 stale / 0 torn frames; present p95 `<= 8.3 ms`; idle `0 FPS` |
+| `gate9`            | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag & tab switches + 12-agent steady-state (`steady-agent.py`) CPU time comparison vs `apps/desktop-electron`          | 0 stalls `> 1` frame; NSH app CPU time `<` Electron app CPU time         |
+
+## Usage
+
+```sh
+# Print all CLI flags
+node tooling/bench/desktop-nsh/run.mjs --help
+
+# Validate configuration and print execution plan without launching apps or measurements
+node tooling/bench/desktop-nsh/run.mjs --dry-run --gates all
+
+# Run the full quiet-machine suite (writes gate*.json, summary.json, and REPORT.md)
+node tooling/bench/desktop-nsh/run.mjs --gates all --out .scratch/desktop-nsh-bench/sigo-1058
+
+# Run Gate 1 in DP-088 200-key mode with both Immediate and FIFO present modes
+node tooling/bench/desktop-nsh/run.mjs --gates gate1 --dp088 --include-fifo
+
+# Run Gate 5 with an active Web surface (for SIGO-1062 cutover memory re-verification)
+node tooling/bench/desktop-nsh/run.mjs --gates gate5 --include-web-surface
+
+# Run Gate 9 comparing packaged NSH Sigo.app against apps/desktop-electron
+node tooling/bench/desktop-nsh/run.mjs --gates gate9
+
+# Re-generate summary.json and REPORT.md from existing gate*.json files
+node tooling/bench/desktop-nsh/run.mjs --report-only .scratch/desktop-nsh-bench/sigo-1058
+```
+
+## Unit Tests
+
+Pure quiet-guard, geometry, process-metric parser, threshold evaluator, CLI planner, and report
+generator tests run under Vitest's `tooling` project:
+
+```sh
+pnpm vitest run --project tooling tooling/bench/desktop-nsh
+```
