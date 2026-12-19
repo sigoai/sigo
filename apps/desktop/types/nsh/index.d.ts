@@ -136,6 +136,8 @@ export interface ViewProps {
   onBlur?: () => void;
   onKeyDown?: (event: KeyEvent) => void;
   onKeyUp?: (event: KeyEvent) => void;
+  selectable?: boolean;
+  onSelectionChange?: (event: { text: string }) => void;
   children?: JSX.Children;
 }
 

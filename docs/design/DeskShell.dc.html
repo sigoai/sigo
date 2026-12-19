@@ -202,7 +202,8 @@ body{margin:0}
                 </sc-if>
               </a>
               <sc-if value="{{a.hasMenu}}" hint-placeholder-val="{{ false }}">
-                <div role="menu" aria-label="{{a.title}} actions" style="position: relative; z-index: 3; margin: 2px 8px 4px 32px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+                <!-- Desktop action menus use native macOS NSMenu (decision 0156) -->
+                <div role="menu" aria-label="{{a.title}} actions" style="position: relative; z-index: 3; margin: 2px 8px 4px 32px; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg)">
                   <sc-for list="{{rowMenu}}" as="rm" hint-placeholder-count="4">
                     <button type="button" role="menuitem" disabled="{{rm.disabled}}" style="{{rm.style}}">
                       <span style="flex: 1">{{rm.label}}</span>
@@ -332,7 +333,8 @@ body{margin:0}
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
         </button>
         <sc-if value="{{tabCreateOpen}}" hint-placeholder-val="{{ true }}">
-          <div role="menu" aria-label="Create" style="position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; box-sizing: border-box; width: 270px; padding: 5.625px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+          <!-- Desktop TabBar Create menu uses native macOS NSMenu (decision 0156) -->
+          <div role="menu" aria-label="Create" style="position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; box-sizing: border-box; width: 270px; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg)">
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}; background: var(--fill-strong); color: var(--fg)">
               <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
               Terminal
@@ -344,13 +346,13 @@ body{margin:0}
               <span style="position: relative; display: grid; place-items: center">
                 <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
                 <sc-if value="{{scratchRunning}}" hint-placeholder-val="{{ false }}">
-                  <span aria-label="Foreground process active" style="position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-popover)"></span>
+                  <span aria-label="Foreground process active" style="position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-float)"></span>
                 </sc-if>
               </span>
               New Scratch Terminal
               <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">{{scratchShortcut}}</span>
             </button>
-            <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
+            <div role="separator" style="margin: 4px 5px; height: .5px; background: var(--line-hair)"></div>
             <div role="group" aria-label="Start an agent">
               <div style="padding: 5.625px 9.375px; font-size: 13.125px; color: var(--fg-muted)">Start an agent</div>
               <sc-for list="{{tabCreateAgents}}" as="agent" hint-placeholder-count="4">
@@ -366,7 +368,7 @@ body{margin:0}
                 </button>
               </sc-for>
             </div>
-            <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
+            <div role="separator" style="margin: 4px 5px; height: .5px; background: var(--line-hair)"></div>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
               <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"></path></svg>
               New space

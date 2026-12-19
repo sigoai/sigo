@@ -8963,6 +8963,19 @@
       "status": "not-started"
     },
     {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "terminal|computer|updates",
+        "platform": "desktop",
+        "signedIn": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "DeskAccessTokens",
       "state": {
         "platform": "desktop",
