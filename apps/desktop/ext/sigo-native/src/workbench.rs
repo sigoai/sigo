@@ -189,6 +189,12 @@ impl WorkbenchManager {
             .clone()
     }
 
+    /// Returns the active local `EnvironmentClient`, if connected.
+    #[must_use]
+    pub fn local_environment(&self) -> Option<EnvironmentClient> {
+        self.active_environment()
+    }
+
     /// Returns the PID of the Desktop-spawned managed Host daemon, if any.
     #[must_use]
     pub fn managed_daemon_pid(&self) -> Option<u64> {
@@ -317,6 +323,17 @@ impl WorkbenchManager {
         if let Some(env) = env {
             env.shutdown().await;
         }
+    }
+
+    /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
+    pub async fn ensure_local_environment(&self) -> Result<EnvironmentClient, ShellError> {
+        if let Some(env) = self.local_environment() {
+            return Ok(env);
+        }
+        let state_dir = self.state_dir();
+        self.connect_local_async(Some(state_dir)).await?;
+        self.local_environment()
+            .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
 
     /// Looks up a live [`TerminalPane`] handle by `pane_id` (used by `appkit::pane`).
@@ -1058,7 +1075,9 @@ impl WorkbenchManager {
             } else {
                 None
             },
+            folder: None,
             tab_space_id,
+            worktree: None,
             command,
             name,
         };

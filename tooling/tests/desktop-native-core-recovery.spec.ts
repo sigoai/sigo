@@ -300,7 +300,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     const emptyCoreDir = join(root, "herdr-core");
     mkdirSync(emptyCoreDir, { mode: 0o700 });
 
-    session = await launchNativeDesktop(root, {
+    session = await launchNativeDesktop(join(root, "app-no-core"), {
       env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
     });
     await expect
@@ -331,7 +331,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
       timeout: 15_000,
     });
     try {
-      session = await launchNativeDesktop(root, {
+      session = await launchNativeDesktop(join(root, "app-empty-core"), {
         coreSocket: emptyCoreSocket,
         env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
       });
@@ -360,7 +360,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     cores.push(populatedCore);
     await seedSinglePaneSpace(populatedSocket);
 
-    session = await launchNativeDesktop(root, {
+    session = await launchNativeDesktop(join(root, "app-populated-core"), {
       coreSocket: populatedSocket,
       env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
     });

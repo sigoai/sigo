@@ -1,10 +1,13 @@
 //! Single-pane VT, key encoding, and control-lease driver for `sigo-terminal-client`.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use sigo_records::records::{
-    ControlHolder, ControlOwner, TakeResult, TerminalGrid, TerminalResumeCursor, UnmountReason,
+    ControlHolder, ControlOwner, MAX_TERMINAL_IMAGE_BYTES, PasteResult, TERMINAL_IMAGE_CHUNK_BYTES,
+    TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor, UnmountReason,
     UpstreamRecord,
 };
 use sigo_terminal_machine::{
@@ -14,7 +17,7 @@ use sigo_vt::{
     KeyEncoder, KeyInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
     TerminalEvent as VtEvent,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::resume::{PaneResumeState, ResumeDisposition};
 use crate::types::{
@@ -55,6 +58,8 @@ pub struct TerminalPane {
     dirty_generation: AtomicU64,
     output_bytes: AtomicU64,
     input_bytes: AtomicU64,
+    next_paste_id: AtomicU32,
+    pending_pastes: Mutex<HashMap<u32, oneshot::Sender<PasteResult>>>,
     view_model_tx: watch::Sender<TerminalViewModel>,
 }
 
@@ -140,6 +145,8 @@ impl TerminalPane {
             dirty_generation: AtomicU64::new(1),
             output_bytes: AtomicU64::new(0),
             input_bytes: AtomicU64::new(0),
+            next_paste_id: AtomicU32::new(1),
+            pending_pastes: Mutex::new(HashMap::new()),
             view_model_tx,
         };
         pane.dispatch_actions(actions);
@@ -382,6 +389,119 @@ impl TerminalPane {
         };
         self.dispatch_actions(actions);
         bytes.len()
+    }
+
+    /// Uploads an image over rev-7 `UpstreamRecord::Image` chunks and waits for the Host daemon's
+    /// `DownstreamRecord::Paste` completion (`DP-090`). Takes control first if currently `Observing`.
+    pub async fn paste_image(
+        &self,
+        image_type: TerminalImageType,
+        bytes: Vec<u8>,
+        bracketed: bool,
+        timeout: Duration,
+    ) -> Result<PasteResult, TerminalClientError> {
+        if bytes.is_empty() || bytes.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
+            return Ok(PasteResult::Invalid);
+        }
+        let mut epoch = {
+            let core = self
+                .core
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            core.machine.state().epoch()
+        };
+        if epoch.is_none() {
+            self.request_take();
+            let mut rx = self.subscribe_view_model();
+            let deadline = tokio::time::Instant::now() + timeout;
+            loop {
+                epoch = {
+                    let core = self
+                        .core
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    core.machine.state().epoch()
+                };
+                if epoch.is_some() {
+                    break;
+                }
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Ok(PasteResult::Rejected);
+                }
+                if tokio::time::timeout(remaining, rx.changed()).await.is_err() {
+                    return Ok(PasteResult::Rejected);
+                }
+            }
+        }
+        let Some(active_epoch) = epoch else {
+            return Ok(PasteResult::Rejected);
+        };
+
+        let paste_id = self.next_paste_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending_pastes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(paste_id, tx);
+
+        let total = bytes.len() as u32;
+        let mut offset = 0usize;
+        let mut chunk_seq = 1u32;
+        while offset < bytes.len() {
+            let end = (offset + TERMINAL_IMAGE_CHUNK_BYTES).min(bytes.len());
+            let last = end == bytes.len();
+            let record = UpstreamRecord::Image {
+                mount_id: self.mount_id,
+                paste_id,
+                epoch: active_epoch,
+                seq: chunk_seq,
+                image_type,
+                total,
+                offset: offset as u32,
+                last,
+                bracketed,
+                data: bytes[offset..end].to_vec(),
+            };
+            let send_failed = self
+                .upstream_tx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .send(record)
+                .is_err();
+            if send_failed {
+                self.pending_pastes
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&paste_id);
+                return Err(TerminalClientError::StreamClosed);
+            }
+            offset = end;
+            chunk_seq = chunk_seq.saturating_add(1);
+        }
+
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(_)) => Err(TerminalClientError::StreamClosed),
+            Err(_) => {
+                self.pending_pastes
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&paste_id);
+                Ok(PasteResult::Failed)
+            }
+        }
+    }
+
+    pub(crate) fn on_paste(&self, paste_id: u32, result: PasteResult) {
+        let waiter = self
+            .pending_pastes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&paste_id);
+        if let Some(tx) = waiter {
+            let _ = tx.send(result);
+        }
     }
 
     /// Resizes the local VT grid and sends `Resize` + `Cell` upstream (presize-aware).

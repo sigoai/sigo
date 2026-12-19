@@ -2,6 +2,7 @@ import { type Accessor, computed, Text, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
+  type ComputersSnapshot,
   type ShellSnapshot,
   SigoShell,
   type UpdaterSnapshot,
@@ -9,6 +10,7 @@ import {
 
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
 import { ComputerServiceCard, CoreLostBanner } from "./computer/index.ts";
+import { ComputersPanel } from "./computers/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WorkbenchView } from "./workbench/WorkbenchView.tsx";
@@ -18,6 +20,7 @@ const metadata = desktopShellMetadata();
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
+  readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
 }
@@ -59,6 +62,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {props.computerSnapshot ? (
               <ComputerServiceCard snapshot={props.computerSnapshot} />
             ) : null}
+            {props.computers ? <ComputersPanel computers={props.computers} /> : null}
           </View>
         )
       }

@@ -18,12 +18,22 @@ use tokio_util::task::TaskTracker;
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
+use crate::transport::relay::{RelayConnector, RelayCredentialPort};
 use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot, HelloInfo,
-    LayoutEditOutcome, LayoutSnapshot, TerminalStreamPriority, TransportTarget,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, RelayTarget, TerminalStreamPriority, TransportTarget,
 };
+
+#[derive(Debug, Default, Clone)]
+struct RelayStateDetail {
+    approval_pending_code: Option<String>,
+    approval_expires_at_ms: i64,
+    revoked: bool,
+    offline: bool,
+}
 
 struct ClientInner {
     target: TransportTarget,
@@ -32,6 +42,7 @@ struct ClientInner {
     clock: Arc<dyn Clock>,
     machine: Mutex<EnvironmentMachine>,
     reconnect: Mutex<ReconnectTracker>,
+    relay_detail: std::sync::Mutex<RelayStateDetail>,
     connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
     snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
     wakeup: Notify,
@@ -64,6 +75,38 @@ impl EnvironmentClient {
         .await
     }
 
+    /// Connects to a remote Environment over Relay v2 + Noise NK using the shared Layer 2
+    /// `sigo-relay-initiator` and consumer-owned [`RelayCredentialPort`] (ADR-0066, ADR-0087).
+    pub async fn connect_relay(
+        target: RelayTarget,
+        credentials: Arc<dyn RelayCredentialPort>,
+        options: EnvironmentClientOptions,
+    ) -> Result<Self, EnvironmentClientError> {
+        Self::connect_with_ports(
+            TransportTarget::Relay(Box::new(target)),
+            Arc::new(RelayConnector::new(credentials)),
+            Arc::new(SystemClock),
+            options,
+        )
+        .await
+    }
+
+    /// Starts a background-managed Relay v2 + Noise NK connection to a remote Environment without
+    /// blocking startup when the computer is offline or awaiting approval.
+    #[must_use]
+    pub fn start_relay(
+        target: RelayTarget,
+        credentials: Arc<dyn RelayCredentialPort>,
+        options: EnvironmentClientOptions,
+    ) -> Self {
+        Self::start_with_ports(
+            TransportTarget::Relay(Box::new(target)),
+            Arc::new(RelayConnector::new(credentials)),
+            Arc::new(SystemClock),
+            options,
+        )
+    }
+
     /// Creates an `EnvironmentClient` with injected connector and clock ports (S2 fake-port seam).
     pub async fn connect_with_ports(
         target: TransportTarget,
@@ -81,6 +124,7 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
+            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -119,6 +163,7 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
+            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -185,6 +230,14 @@ impl EnvironmentClient {
         .await
     }
 
+    /// Executes `InboxService/GetInbox` (retries once after silent reconnect on drop).
+    pub async fn get_inbox(&self) -> Result<EnvironmentInbox, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.get_inbox(options.rpc_timeout).await })
+        })
+        .await
+    }
+
     /// Executes `LayoutService/ReadLayout` (retries once after silent reconnect on drop).
     pub async fn read_layout(
         &self,
@@ -210,10 +263,91 @@ impl EnvironmentClient {
         let res = conn
             .create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
             .await;
-        if let Err(ref err) = res
-            && let Some(reason) = err.as_disconnect_reason()
-        {
-            self.record_transport_lost(reason).await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
+    pub async fn rename_space(
+        &self,
+        core_id: &str,
+        version: u64,
+        space_id: &str,
+        name: &str,
+    ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .rename_space(
+                core_id,
+                version,
+                space_id,
+                name,
+                self.inner.options.rpc_timeout,
+            )
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Executes `CoreManagementService/LinkAccount` on the local Host daemon (connects the local
+    /// Host daemon to the Relay immediately after Desktop sign-in, `DP-037`/`DP-038`).
+    pub async fn link_account(
+        &self,
+        service_origin: &str,
+        bearer: Option<&str>,
+    ) -> Result<LinkAccountResult, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .link_account(service_origin, bearer, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Lists devices and pending approvals on this Environment.
+    pub async fn list_devices(&self) -> Result<EnvironmentDevicesInfo, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.list_devices(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Approves a pending device request on this Environment.
+    pub async fn approve_device(
+        &self,
+        device_id: &str,
+        expected_code: Option<&str>,
+        expected_expires_at_ms: Option<i64>,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .approve_device(
+                device_id,
+                expected_code,
+                expected_expires_at_ms,
+                self.inner.options.rpc_timeout,
+            )
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
+        }
+        res
+    }
+
+    /// Denies a pending device request on this Environment.
+    pub async fn deny_device(&self, device_id: &str) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .deny_device(device_id, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res {
+            self.record_error_if_disconnect(err).await;
         }
         res
     }
@@ -371,6 +505,24 @@ impl EnvironmentClient {
         self.call_idempotent(op).await
     }
 
+    /// Explicitly retries connecting even from a non-retryable terminal state such as
+    /// `DeviceRevoked` (`DP-032` Retry button after device access is restored).
+    pub async fn retry_connect(&self) -> Result<(), EnvironmentClientError> {
+        self.close_active_connection().await;
+        {
+            let mut detail = self
+                .inner
+                .relay_detail
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            detail.revoked = false;
+            detail.offline = false;
+        }
+        let res = self.attempt_connect_once().await;
+        self.inner.wakeup.notify_one();
+        res
+    }
+
     /// Gracefully shuts down the background reconnect task and closes the active transport.
     pub async fn shutdown(&self) {
         self.inner.shutdown.cancel();
@@ -409,7 +561,7 @@ impl EnvironmentClient {
                 let Some(reason) = err.as_disconnect_reason() else {
                     return Err(err);
                 };
-                self.record_transport_lost(reason).await;
+                self.record_error_if_disconnect(&err).await;
                 if !reason.is_retryable() {
                     return Err(err);
                 }
@@ -451,6 +603,57 @@ impl EnvironmentClient {
         }
     }
 
+    async fn record_error_if_disconnect(&self, err: &EnvironmentClientError) {
+        let Some(reason) = err.as_disconnect_reason() else {
+            return;
+        };
+        self.update_relay_detail_for_error(err);
+        self.record_transport_lost(reason).await;
+    }
+
+    fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
+        let mut detail = self
+            .inner
+            .relay_detail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match err {
+            EnvironmentClientError::ApprovalPending {
+                verification_code,
+                expires_at_ms,
+            } => {
+                detail.approval_pending_code = Some(verification_code.clone());
+                detail.approval_expires_at_ms = *expires_at_ms;
+                detail.revoked = false;
+                detail.offline = false;
+            }
+            EnvironmentClientError::DeviceRevoked => {
+                detail.approval_pending_code = None;
+                detail.approval_expires_at_ms = 0;
+                detail.revoked = true;
+                detail.offline = false;
+            }
+            EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
+                detail.approval_pending_code = None;
+                detail.approval_expires_at_ms = 0;
+                detail.revoked = false;
+                if matches!(self.inner.target, TransportTarget::Relay(_)) {
+                    detail.offline = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn clear_relay_detail(&self) {
+        let mut detail = self
+            .inner
+            .relay_detail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *detail = RelayStateDetail::default();
+    }
+
     async fn record_transport_lost(&self, reason: DisconnectReason) {
         self.close_active_connection().await;
         let now = self.inner.clock.now();
@@ -489,6 +692,7 @@ impl EnvironmentClient {
         {
             Ok(conn) => conn,
             Err(err) => {
+                self.update_relay_detail_for_error(&err);
                 let reason = err
                     .as_disconnect_reason()
                     .unwrap_or(DisconnectReason::TransportClosed);
@@ -524,7 +728,8 @@ impl EnvironmentClient {
                     .as_ref()
                     .map(|d| d.environment_id.clone())
                     .unwrap_or_default();
-                *self.inner.connection.lock().await = Some(conn);
+                *self.inner.connection.lock().await = Some(Arc::clone(&conn));
+                self.clear_relay_detail();
                 let now = self.inner.clock.now();
                 let mut machine = self.inner.machine.lock().await;
                 let _ = machine.transition(
@@ -537,10 +742,13 @@ impl EnvironmentClient {
                     0,
                 );
                 self.publish_snapshot(&machine);
+                drop(machine);
+                self.spawn_connection_close_watcher(conn);
                 Ok(())
             }
             Err(err) => {
                 conn.close();
+                self.update_relay_detail_for_error(&err);
                 let reason = err
                     .as_disconnect_reason()
                     .unwrap_or(DisconnectReason::TransportClosed);
@@ -552,6 +760,36 @@ impl EnvironmentClient {
                 Err(err)
             }
         }
+    }
+
+    fn spawn_connection_close_watcher(&self, conn: Arc<dyn EnvironmentConnectionPort>) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        drop(self.inner.tracker.spawn(async move {
+            let reason = tokio::select! {
+                () = shutdown.cancelled() => return,
+                res = conn.wait_closed() => res,
+            };
+            let Some(reason_text) = reason else {
+                return;
+            };
+            let still_current = client
+                .current_connection()
+                .await
+                .is_some_and(|current| Arc::ptr_eq(&current, &conn));
+            if !still_current {
+                return;
+            }
+            let lower = reason_text.to_lowercase();
+            let err = if lower.contains("revoked") || lower.contains("permission_denied") {
+                EnvironmentClientError::DeviceRevoked
+            } else if matches!(client.inner.target, TransportTarget::Relay(_)) {
+                EnvironmentClientError::ComputerOffline(reason_text)
+            } else {
+                EnvironmentClientError::Transport(reason_text)
+            };
+            client.record_error_if_disconnect(&err).await;
+        }));
     }
 
     fn spawn_reconnect_supervisor(&self) {
@@ -617,6 +855,12 @@ impl EnvironmentClient {
         let power_suspended = machine.is_power_suspended();
         let suppress_interruption_notice = machine.suppress_interruption_notice();
         let consecutive_failures = machine.consecutive_failures();
+        let detail = self
+            .inner
+            .relay_detail
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let snapshot = match machine.state() {
             ConnectionState::Connected {
                 generation,
@@ -634,18 +878,29 @@ impl EnvironmentClient {
                 power_suspended,
                 suppress_interruption_notice,
                 consecutive_failures,
+                approval_pending_code: None,
+                approval_expires_at_ms: 0,
+                revoked: false,
+                offline: false,
             },
             other => EnvironmentConnectionSnapshot {
                 state_label: other.label(),
                 connected: false,
                 generation: machine.generation(),
                 daemon_pid: 0,
-                environment_id: String::new(),
+                environment_id: match &self.inner.target {
+                    TransportTarget::Relay(r) => r.environment_id.clone(),
+                    TransportTarget::Local { .. } => String::new(),
+                },
                 protocol_version: 0,
                 planned_restart,
                 power_suspended,
                 suppress_interruption_notice,
                 consecutive_failures,
+                approval_pending_code: detail.approval_pending_code,
+                approval_expires_at_ms: detail.approval_expires_at_ms,
+                revoked: detail.revoked,
+                offline: detail.offline,
             },
         };
         let _ = self.inner.snapshot_tx.send_replace(snapshot);

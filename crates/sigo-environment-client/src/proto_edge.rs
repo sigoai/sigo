@@ -2,26 +2,31 @@
 //! `sigo-environment-client` domain types (ADR-0087 section 9).
 
 use sigo_host_core::{LocalClientError, SocketPermissionError};
+use sigo_protocol::access::v1::{
+    ListDevicesResponse, ListOwnerDevicesResponse, PendingApproval, TrustedDevice,
+};
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreHealthState, CoreLogEntry, CorePowerEventKind, CorePowerState, CoreReport,
     CoreSelectOutcome, DaemonDescriptor, DegradedCapability, DiagnosticsResponse,
     EnvironmentTopicCursor, GetAccountLinkStatusResponse, GetCoreLogResponse, GetCoreStateResponse,
-    GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse,
+    GetHostDaemonStatusResponse, GetLocalEnvironmentResponse, HelloResponse, LinkAccountResponse,
     PrepareRestartResponse, ReportCorePowerResponse, SelectCoreResponse, StatusResponse,
     StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::layout::v1::{
     CommandLaunch, CreateTerminalIntent, EditLayoutRequest, EditLayoutResponse, ReadLayoutResponse,
-    ShellLaunch, SpacePlacement, TabPlacement, TerminalLaunch, TerminalPlacement,
+    RenameIntent, ShellLaunch, SpacePlacement, TabPlacement, TerminalLaunch, TerminalPlacement,
     edit_layout_request, edit_layout_response, terminal_launch, terminal_placement,
 };
 use sigo_protocol::terminals::v1::{
-    CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal, DirectoryFreshness,
-    EnvironmentCatalog as ProtoCatalog, EnvironmentDirectory as ProtoEnvironmentDirectory,
-    GetCatalogResponse, LocalCoreConnectionState, LocalCoreStatus, ProjectedCoreDirectory,
+    AgentState, CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal,
+    DirectoryFreshness, EnvironmentCatalog as ProtoCatalog,
+    EnvironmentDirectory as ProtoEnvironmentDirectory, GetCatalogResponse, GetInboxResponse,
+    InboxEntry, InboxGroup, LocalCoreConnectionState, LocalCoreStatus, ProjectedCoreDirectory,
     ProjectedTerminal,
 };
 use sigo_rpc::{RpcError, StatusCode};
+use sigo_types::error::codes;
 
 use crate::core_mgmt::{
     AccountLinkStatusInfo, CoreCandidateInfo, CoreLogEntryInfo, CorePowerEvent, CorePowerReport,
@@ -33,8 +38,9 @@ use crate::core_mgmt::{
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    DegradedCapabilityInfo, EnvironmentCatalog, EnvironmentClientError, HelloInfo,
-    LayoutEditOutcome, LayoutSnapshot,
+    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
+    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo,
 };
 
 pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
@@ -68,6 +74,17 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
 
 pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
     match err {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if domain_code == codes::DEVICE_REVOKED
+            || domain_code == codes::SESSION_REQUIRED
+            || status == StatusCode::Unauthenticated as i32
+            || status == StatusCode::PermissionDenied as i32 =>
+        {
+            EnvironmentClientError::DeviceRevoked
+        }
         RpcError::Status {
             status,
             domain_code,
@@ -238,7 +255,7 @@ pub(crate) fn build_create_terminal_request(
         None => TerminalPlacement {
             kind: Some(terminal_placement::Kind::Space(SpacePlacement {
                 name: spec.space_name,
-                folder: None,
+                folder: spec.folder,
             })),
         },
     };
@@ -258,11 +275,145 @@ pub(crate) fn build_create_terminal_request(
                 id: spec.intent_id,
                 placement: Some(placement),
                 run: Some(run),
-                worktree: None,
+                worktree: spec.worktree,
                 new_worktree: None,
                 name: spec.name,
             },
         )),
+    }
+}
+
+pub(crate) fn build_rename_space_request(
+    core_id: &str,
+    version: u64,
+    space_id: &str,
+    name: &str,
+) -> EditLayoutRequest {
+    EditLayoutRequest {
+        core_id: core_id.to_owned(),
+        version,
+        intent: Some(edit_layout_request::Intent::Rename(RenameIntent {
+            space_id: space_id.to_owned(),
+            tab_id: None,
+            name: name.to_owned(),
+        })),
+    }
+}
+
+fn map_agent_state(raw: i32) -> &'static str {
+    match AgentState::try_from(raw) {
+        Ok(AgentState::NeedsYou) => "Needs you",
+        Ok(AgentState::InProgress) => "In progress",
+        Ok(AgentState::Done) => "Done",
+        Ok(AgentState::Idle) => "Idle",
+        Ok(AgentState::Error) => "Error",
+        _ => "Idle",
+    }
+}
+
+fn map_inbox_group(raw: i32) -> &'static str {
+    match InboxGroup::try_from(raw) {
+        Ok(InboxGroup::NeedsYou) => "Needs you",
+        Ok(InboxGroup::Done) => "Done",
+        Ok(InboxGroup::InProgress) => "In progress",
+        Ok(InboxGroup::Idle) => "Idle",
+        _ => "Idle",
+    }
+}
+
+fn map_inbox_entry(entry: InboxEntry) -> InboxEntryInfo {
+    let (environment_id, core_id, terminal_id) = match entry.reference {
+        Some(r) => (r.environment_id, r.core_id, r.terminal_id),
+        None => (String::new(), String::new(), String::new()),
+    };
+    InboxEntryInfo {
+        environment_id,
+        core_id,
+        terminal_id,
+        title: entry.title,
+        agent: entry.agent,
+        state: map_agent_state(entry.state).to_owned(),
+        group: map_inbox_group(entry.group).to_owned(),
+        cwd: entry.cwd,
+    }
+}
+
+pub(crate) fn map_inbox(resp: GetInboxResponse) -> EnvironmentInbox {
+    let entries = resp
+        .inbox
+        .map(|snap| snap.entries.into_iter().map(map_inbox_entry).collect())
+        .unwrap_or_default();
+    EnvironmentInbox { entries }
+}
+
+pub(crate) fn map_link_account(resp: LinkAccountResponse) -> LinkAccountResult {
+    let (linked_service, linked_account_id, linked_account_name) = match resp.linked {
+        Some(linked) => (
+            Some(linked.service),
+            Some(linked.account_id),
+            linked.account_name,
+        ),
+        None => (None, None, None),
+    };
+    let (login_state, login_reason) = match resp.login {
+        Some(login) => (Some(login.state), login.reason),
+        None => (None, None),
+    };
+    LinkAccountResult {
+        linked_service,
+        linked_account_id,
+        linked_account_name,
+        login_state,
+        login_reason,
+    }
+}
+
+fn map_trusted_device(d: TrustedDevice) -> DeviceAccessInfo {
+    DeviceAccessInfo {
+        id: d.id,
+        name: if d.has_name { d.name } else { String::new() },
+        kind: if d.has_kind { d.kind } else { String::new() },
+        added_via: d.added_via,
+        online: d.online,
+        confirmed: d.confirmed,
+    }
+}
+
+fn map_pending_approval(a: PendingApproval) -> PendingDeviceApprovalInfo {
+    PendingDeviceApprovalInfo {
+        device_id: a.device_id,
+        name: if a.has_name { a.name } else { String::new() },
+        kind: if a.has_kind { a.kind } else { String::new() },
+        code: a.code,
+        expires_at_ms: a.expires_at_ms,
+    }
+}
+
+pub(crate) fn map_owner_devices(resp: ListOwnerDevicesResponse) -> EnvironmentDevicesInfo {
+    EnvironmentDevicesInfo {
+        policy: resp.policy,
+        current_device_id: None,
+        approvals: resp
+            .approvals
+            .into_iter()
+            .map(map_pending_approval)
+            .collect(),
+        devices: resp.devices.into_iter().map(map_trusted_device).collect(),
+        revoked_ids: resp.revoked.into_iter().map(|r| r.id).collect(),
+    }
+}
+
+pub(crate) fn map_remote_devices(resp: ListDevicesResponse) -> EnvironmentDevicesInfo {
+    EnvironmentDevicesInfo {
+        policy: resp.policy,
+        current_device_id: (!resp.current_device_id.is_empty()).then_some(resp.current_device_id),
+        approvals: resp
+            .approvals
+            .into_iter()
+            .map(map_pending_approval)
+            .collect(),
+        devices: resp.devices.into_iter().map(map_trusted_device).collect(),
+        revoked_ids: Vec::new(),
     }
 }
 

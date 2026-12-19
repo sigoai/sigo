@@ -38,13 +38,16 @@ pub use sigo_host_core::SocketEndpoint;
 pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
+pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
 };
 pub use types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
     CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
-    DegradedCapabilityInfo, EnvironmentCatalog, EnvironmentClientError, EnvironmentClientOptions,
-    EnvironmentConnectionSnapshot, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    TerminalStreamPriority, TransportTarget,
+    DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
+    EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
+    LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, TerminalStreamPriority,
+    TransportTarget,
 };

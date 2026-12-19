@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason};
+use sigo_service_client::ServiceOrigin;
+use sigo_service_client::signing::ChannelKeyCertificate;
 use thiserror::Error;
 
 /// Typed errors returned by `sigo-environment-client` operations.
@@ -22,6 +24,25 @@ pub enum EnvironmentClientError {
     /// Protocol version mismatch requiring a client or daemon update.
     #[error("protocol mismatch: {0}")]
     ProtocolMismatch(String),
+
+    /// Remote computer is currently offline or unreachable through the Relay.
+    #[error("computer offline: {0}")]
+    ComputerOffline(String),
+
+    /// Remote computer explicitly revoked or refused access for this device.
+    #[error("this computer refused access")]
+    DeviceRevoked,
+
+    /// Remote computer requires new-device approval matching `verification_code`.
+    #[error("waiting for approval on this computer (verification code {verification_code})")]
+    ApprovalPending {
+        verification_code: String,
+        expires_at_ms: i64,
+    },
+
+    /// Account sign-in or credential refresh is required before connecting over Relay.
+    #[error("account sign-in is required")]
+    SignInRequired,
 
     /// Underlying transport connection closed or could not be established.
     #[error("environment transport error: {0}")]
@@ -46,9 +67,13 @@ impl EnvironmentClientError {
     pub fn as_disconnect_reason(&self) -> Option<DisconnectReason> {
         match self {
             Self::SocketMissing => Some(DisconnectReason::SocketMissing),
-            Self::PermissionDenied(_) => Some(DisconnectReason::PermissionDenied),
+            Self::PermissionDenied(_) | Self::DeviceRevoked | Self::SignInRequired => {
+                Some(DisconnectReason::PermissionDenied)
+            }
             Self::ProtocolMismatch(_) => Some(DisconnectReason::ProtocolMismatch),
-            Self::Transport(_) => Some(DisconnectReason::TransportClosed),
+            Self::ComputerOffline(_) | Self::ApprovalPending { .. } | Self::Transport(_) => {
+                Some(DisconnectReason::TransportClosed)
+            }
             Self::Domain { .. } | Self::NotConnected | Self::Closed => None,
         }
     }
@@ -90,11 +115,28 @@ impl Default for EnvironmentClientOptions {
     }
 }
 
-/// Target describing how to reach an Environment (extensible for Relay in `SIGO-1055`).
+/// Target parameters for connecting to a remote Environment over Relay v2 + Noise NK (ADR-0066).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayTarget {
+    /// Target Environment identifier.
+    pub environment_id: String,
+    /// User-facing Computer display name.
+    pub environment_name: String,
+    /// Service-advertised Relay origin (`/.well-known/sigo`).
+    pub relay_origin: ServiceOrigin,
+    /// Pinned base64url uncompressed P-256 identity key of the target Environment.
+    pub public_key: String,
+    /// Signed Noise NK static channel key certificate advertised by Service.
+    pub channel_key_certificate: Option<ChannelKeyCertificate>,
+}
+
+/// Target describing how to reach an Environment (local Unix mux or Relay v2 + Noise NK).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransportTarget {
     /// Local Host daemon reachable via Unix domain socket resolved from `state_dir`.
     Local { state_dir: PathBuf },
+    /// Remote Host daemon reachable over Relay v2 + Noise NK (ADR-0066).
+    Relay(Box<RelayTarget>),
 }
 
 /// Observable connection snapshot published by [`crate::EnvironmentClient`].
@@ -120,6 +162,14 @@ pub struct EnvironmentConnectionSnapshot {
     pub suppress_interruption_notice: bool,
     /// Consecutive transport/handshake failures since last `Hello`.
     pub consecutive_failures: u32,
+    /// Active verification code when awaiting new-device approval on a remote computer.
+    pub approval_pending_code: Option<String>,
+    /// Expiration timestamp (Unix ms) for the pending approval code, if any.
+    pub approval_expires_at_ms: i64,
+    /// `true` when the remote computer explicitly refused/revoked this device.
+    pub revoked: bool,
+    /// `true` when the remote computer is currently offline (`Computer offline`).
+    pub offline: bool,
 }
 
 impl Default for EnvironmentConnectionSnapshot {
@@ -135,6 +185,10 @@ impl Default for EnvironmentConnectionSnapshot {
             power_suspended: false,
             suppress_interruption_notice: false,
             consecutive_failures: 0,
+            approval_pending_code: None,
+            approval_expires_at_ms: 0,
+            revoked: false,
+            offline: false,
         }
     }
 }
@@ -264,8 +318,12 @@ pub struct CreateTerminalSpec {
     pub intent_id: String,
     /// Optional space name (creates a new Space if `tab_space_id` is `None`).
     pub space_name: Option<String>,
+    /// Optional initial folder for a newly created Space.
+    pub folder: Option<String>,
     /// Existing space id to place the new terminal tab in, if any.
     pub tab_space_id: Option<String>,
+    /// Optional git worktree path inside the Space's repository.
+    pub worktree: Option<String>,
     /// Optional shell command to run (default interactive shell when `None`).
     pub command: Option<String>,
     /// Optional display name for the new terminal.
@@ -287,4 +345,64 @@ pub enum LayoutEditOutcome {
     Rejected {
         code: String,
     },
+}
+
+/// Pure domain projection of an Inbox agent entry (`InboxService/GetInbox`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxEntryInfo {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub agent: String,
+    pub state: String,
+    pub group: String,
+    pub cwd: String,
+}
+
+/// Pure domain view of `InboxService/GetInbox`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnvironmentInbox {
+    pub entries: Vec<InboxEntryInfo>,
+}
+
+/// Pure domain view of `CoreManagementService/LinkAccount`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkAccountResult {
+    pub linked_service: Option<String>,
+    pub linked_account_id: Option<String>,
+    pub linked_account_name: Option<String>,
+    pub login_state: Option<String>,
+    pub login_reason: Option<String>,
+}
+
+/// Trusted device record surfaced by `OwnerAccessService` or `DeviceAccessService`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceAccessInfo {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub added_via: String,
+    pub online: bool,
+    pub confirmed: bool,
+}
+
+/// Pending new-device approval entry surfaced by `OwnerAccessService` or `DeviceAccessService`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDeviceApprovalInfo {
+    pub device_id: String,
+    pub name: String,
+    pub kind: String,
+    pub code: String,
+    pub expires_at_ms: i64,
+}
+
+/// Pure domain view of device access state on an Environment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnvironmentDevicesInfo {
+    pub policy: String,
+    pub current_device_id: Option<String>,
+    pub approvals: Vec<PendingDeviceApprovalInfo>,
+    pub devices: Vec<DeviceAccessInfo>,
+    pub revoked_ids: Vec<String>,
 }

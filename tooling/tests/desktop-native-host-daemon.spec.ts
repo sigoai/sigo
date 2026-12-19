@@ -210,6 +210,13 @@ time.sleep(600)
     expect(rendered).toContain(expected);
     expect(await comp.computerInterruptionNotices()).toEqual([]);
 
+    // Wait for pane-1's post-restart remount ack before delivering input.
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("pane-1")).controlState, {
+        timeout: 10_000,
+      })
+      .toMatch(/^(Controlled|Observing)$/);
+
     // Post-restart input still reaches the same PTY probe.
     await session.client.dispatchIntent({
       type: "sendPaneInput",

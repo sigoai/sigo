@@ -456,9 +456,17 @@ async fn spawn_lane(
                             pane.on_resume_started(cursor, snapshot);
                         }
                     }
+                    DownstreamRecord::Paste {
+                        mount_id,
+                        paste_id,
+                        result,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_paste(paste_id, result);
+                        }
+                    }
                     DownstreamRecord::Size { .. }
                     | DownstreamRecord::InputReceipt { .. }
-                    | DownstreamRecord::Paste { .. }
                     | DownstreamRecord::FileUploaded { .. } => {}
                 }
             }
@@ -774,6 +782,58 @@ mod tests {
                 visible: false
             }
         ));
+
+        // Multi-chunk image upload over rev-7 `UpstreamRecord::Image` -> `DownstreamRecord::Paste(Done)`.
+        let image_bytes = vec![0x89_u8; sigo_records::records::TERMINAL_IMAGE_CHUNK_BYTES + 128];
+        let paste_pane = Arc::clone(&pane);
+        let paste_task = tokio::spawn(async move {
+            paste_pane
+                .paste_image(
+                    sigo_records::records::TerminalImageType::Png,
+                    image_bytes,
+                    true,
+                    Duration::from_secs(2),
+                )
+                .await
+                .unwrap()
+        });
+        let chunk1 = read_upstream_record(&mut up_rx, &mut up_dec).await;
+        let chunk2 = read_upstream_record(&mut up_rx, &mut up_dec).await;
+        let paste_id = match chunk1 {
+            UpstreamRecord::Image {
+                mount_id: 1,
+                paste_id,
+                epoch: 5,
+                offset: 0,
+                last: false,
+                ..
+            } => paste_id,
+            other => panic!("expected first image chunk, got {other:?}"),
+        };
+        assert!(matches!(
+            chunk2,
+            UpstreamRecord::Image {
+                mount_id: 1,
+                paste_id: pid,
+                epoch: 5,
+                last: true,
+                ..
+            } if pid == paste_id
+        ));
+        down_tx
+            .send(
+                encode_downstream(&DownstreamRecord::Paste {
+                    mount_id: 1,
+                    paste_id,
+                    result: sigo_records::records::PasteResult::Done,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            paste_task.await.unwrap(),
+            sigo_records::records::PasteResult::Done
+        );
 
         session.shutdown().await;
     }

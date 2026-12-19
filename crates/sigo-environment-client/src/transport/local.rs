@@ -10,13 +10,19 @@ use sigo_channel::session::MuxStream;
 use sigo_host_core::{
     LocalDaemonClient, SocketEndpoint, default_state_dir, resolve_socket_endpoint,
 };
+use sigo_protocol::access::v1::{
+    ApproveOwnerDeviceRequest, DenyOwnerDeviceRequest, ListOwnerDevicesRequest,
+    OwnerAccessServiceClient,
+};
 use sigo_protocol::environment::v1::{
     CoreManagementServiceClient, EnvironmentServiceClient, EnvironmentStreamServiceClient,
     GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreStateRequest,
-    GetHostDaemonStatusRequest, GetLocalEnvironmentRequest, PingRequest, PrepareRestartRequest,
-    ReportCorePowerRequest, SelectCoreRequest, StreamEnvironmentRequest, StreamEnvironmentResponse,
+    GetHostDaemonStatusRequest, GetLocalEnvironmentRequest, LinkAccountRequest, PingRequest,
+    PrepareRestartRequest, ReportCorePowerRequest, SelectCoreRequest, StreamEnvironmentRequest,
+    StreamEnvironmentResponse,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
+use sigo_protocol::terminals::v1::{GetInboxRequest, InboxServiceClient};
 use sigo_rpc::{RpcCallOptions, ServerResponseStream};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -26,19 +32,19 @@ use crate::core_mgmt::{
     EnvironmentStreamPort, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
 use crate::proto_edge::{
-    build_create_terminal_request, map_account_link_status, map_catalog, map_core_log,
-    map_core_state, map_diagnostics, map_edit_layout, map_hello, map_host_daemon_status,
-    map_local_environment, map_local_error, map_power_report, map_prepare_restart, map_read_layout,
-    map_rpc_error, map_select_core, map_status, map_stream_event, to_proto_power_event,
-    to_proto_stream_cursor,
+    build_create_terminal_request, build_rename_space_request, map_account_link_status,
+    map_catalog, map_core_log, map_core_state, map_diagnostics, map_edit_layout, map_hello,
+    map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
+    map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
+    map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
     BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
 };
 use crate::types::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentClientError, HelloInfo, LayoutEditOutcome, LayoutSnapshot, TerminalStreamPriority,
-    TransportTarget,
+    EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
+    LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 
 /// Resolves the canonical local Host daemon state directory (`SIGO_STATE_DIR` or `~/.sigo-host`).
@@ -67,7 +73,11 @@ impl EnvironmentConnector for LocalUnixConnector {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>> {
         Box::pin(async move {
-            let TransportTarget::Local { state_dir } = target;
+            let TransportTarget::Local { state_dir } = target else {
+                return Err(EnvironmentClientError::Transport(String::from(
+                    "LocalUnixConnector only supports local Unix targets",
+                )));
+            };
             let client = LocalDaemonClient::connect(state_dir, timeout)
                 .await
                 .map_err(map_local_error)?;
@@ -188,6 +198,21 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn get_inbox(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<EnvironmentInbox, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = InboxServiceClient::new(rpc)
+                .get_inbox(&GetInboxRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_inbox(resp))
+        })
+    }
+
     fn read_layout<'a>(
         &'a self,
         core_id: &'a str,
@@ -221,6 +246,105 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             map_edit_layout(resp)
+        })
+    }
+
+    fn rename_space<'a>(
+        &'a self,
+        core_id: &'a str,
+        version: u64,
+        space_id: &'a str,
+        name: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_rename_space_request(core_id, version, space_id, name);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = LayoutServiceClient::new(rpc)
+                .edit_layout(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            map_edit_layout(resp)
+        })
+    }
+
+    fn link_account<'a>(
+        &'a self,
+        service_origin: &'a str,
+        bearer: Option<&'a str>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<LinkAccountResult, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = LinkAccountRequest {
+            service: service_origin.to_owned(),
+            bearer: bearer.map(str::to_owned),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = CoreManagementServiceClient::new(rpc)
+                .link_account(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_link_account(resp))
+        })
+    }
+
+    fn list_devices(
+        &self,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<EnvironmentDevicesInfo, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .list_owner_devices(&ListOwnerDevicesRequest {}, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_owner_devices(resp))
+        })
+    }
+
+    fn approve_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        expected_code: Option<&'a str>,
+        expected_expires_at_ms: Option<i64>,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = ApproveOwnerDeviceRequest {
+            device_id: device_id.to_owned(),
+            expected_code: expected_code.unwrap_or_default().to_owned(),
+            has_expected_approval: expected_code.is_some(),
+            expected_expires_at_ms: expected_expires_at_ms.unwrap_or(0),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .approve_owner_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.done)
+        })
+    }
+
+    fn deny_device<'a>(
+        &'a self,
+        device_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = DenyOwnerDeviceRequest {
+            device_id: device_id.to_owned(),
+        };
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = OwnerAccessServiceClient::new(rpc)
+                .deny_owner_device(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.done)
         })
     }
 
