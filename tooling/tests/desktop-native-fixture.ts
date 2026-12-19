@@ -64,6 +64,19 @@ export const paneSummarySchema = z.object({
   visible: z.boolean(),
   focused: z.boolean(),
   controlState: z.string(),
+  scrollbackRowsFromBottom: z.number().optional(),
+  atBottom: z.boolean().optional(),
+  searchOpen: z.boolean().optional(),
+  searchQuery: z.string().optional(),
+  searchCaseSensitive: z.boolean().optional(),
+  searchMatchTotal: z.number().optional(),
+  searchActiveIndex: z.number().optional(),
+  fontFamily: z.string().optional(),
+  fontSizePx: z.number().optional(),
+  passwordInput: z.boolean().optional(),
+  keyboardAccess: z.string().optional(),
+  isRemoteMachine: z.boolean().optional(),
+  kittyPlacementCount: z.number().optional(),
 });
 
 export type PaneSummary = z.infer<typeof paneSummarySchema>;
@@ -82,6 +95,13 @@ export const shellSnapshotSchema = z.object({
   connectionState: z.string(),
   environmentId: z.string(),
   daemonPid: z.number(),
+  terminalFontFamily: z.string().optional(),
+  terminalFontSizePx: z.number().optional(),
+  terminalOptionAsAlt: z.string().optional(),
+  secureKeyboardEntry: z.boolean().optional(),
+  filePeekOpen: z.boolean().optional(),
+  filePeekPath: z.string().optional(),
+  filePeekCanOpenExternally: z.boolean().optional(),
   panes: z.array(paneSummarySchema),
 });
 

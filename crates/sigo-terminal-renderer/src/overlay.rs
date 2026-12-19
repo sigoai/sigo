@@ -404,6 +404,42 @@ impl Overlay {
         self.history.get(..usize::from(grid.cols()))
     }
 
+    /// Sets a single above-viewport row for native sub-row scrolling (`sigo-vt` already renders
+    /// scrolled rows `0..rows` directly into `Grid`, so only the one row above viewport row 0 is
+    /// needed during fractional-pixel scroll). Passing `None` or `pixels <= 0.0` clears it.
+    pub fn set_native_above_row(
+        &mut self,
+        cols: u16,
+        row: Option<Vec<Cell>>,
+        pixels: f32,
+        cell_height: f32,
+    ) {
+        if let Some(cells) = row
+            && pixels.is_finite()
+            && pixels > 0.0
+            && cols > 0
+            && cells.len() == usize::from(cols)
+        {
+            self.history = cells;
+            self.history_rows = 1;
+            self.history_cols = cols;
+            self.scroll = pixels.min(cell_height * 0.999);
+        } else {
+            self.history.clear();
+            self.history_rows = 0;
+            self.history_cols = 0;
+            self.scroll = 0.0;
+        }
+    }
+
+    /// Replaces search matches directly from typed viewport [`Span`]s (native Rust caller).
+    pub fn set_match_spans(&mut self, spans: Vec<Span>, active: Option<usize>) {
+        let mut bounded = spans;
+        bounded.truncate(MAX_MATCHES);
+        self.active_match = active.filter(|index| *index < bounded.len());
+        self.matches = bounded;
+    }
+
     /// Replaces search matches (SIGO-192): 4 words per match `[start_row, start_col, end_row, end_col]`
     /// (viewport coordinates, inclusive); `active` is the active match index. Keeps existing state
     /// and returns an error on invalid input.

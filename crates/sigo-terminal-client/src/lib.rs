@@ -1,26 +1,44 @@
-//! Layer 3 desktop client for Sigo terminal streams, VT feeding, and native key encoding (ADR-0087).
-//!
-//! Subscribes to rev-7 `TerminalService/Records` streams through `sigo-environment-client`, drives
-//! `sigo-terminal-machine` for control leases and presize, feeds `sigo-vt::Terminal`, encodes keys
-//! with `sigo-vt::KeyEncoder`, and emits pure view-model snapshots without exposing terminal bytes
-//! to JS.
+//! Layer 3 desktop client for Sigo terminal streams, VT feeding, native input encoding,
+//! scrollback, selection, search, hyperlinks, mouse reporting, Kitty graphics, and file upload
+//! (ADR-0087, SIGO-1049, SIGO-1068).
 
 #![forbid(unsafe_code)]
 
+pub mod file_drop;
+pub mod links;
+pub mod mouse;
 mod pane;
+pub mod paste;
 pub mod resume;
+pub mod scrollback;
+pub mod search;
+pub mod selection;
 mod session;
 mod types;
 
+pub use file_drop::{
+    FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
+};
+pub use links::{DetectedLink, LinkTarget, is_allowed_external_url};
+pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::TerminalPane;
+pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
 pub use resume::{PaneResumeState, ResumeDisposition};
+pub use scrollback::{ScrollbackSnapshot, ScrollbarGeometry, WheelScrollAction};
+pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
+pub use selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 pub use session::TerminalSession;
 pub use sigo_environment_client::TerminalStreamPriority;
-pub use sigo_records::records::{PasteResult, TerminalImageType, TerminalResumeCursor};
+pub use sigo_records::records::{
+    FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
+};
 pub use sigo_vt::{
-    CursorStyle, KeyAction, KeyInput, KeyMods, OptionAsAlt, RenderState, ScrollbackConfig, keys,
+    CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,
+    MouseModes, MouseTracking, OptionAsAlt, RenderState, ScrollbackConfig, keys,
 };
 pub use types::{
-    PaneGridText, TerminalAddress, TerminalClientError, TerminalPaneConfig, TerminalViewModel,
-    WakeSink,
+    AboveViewportRow, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, KeyboardAccessMode,
+    KittyImageUpload, MAX_FONT_SIZE_PX, MIN_FONT_SIZE_PX, PaneAccessibilitySnapshot,
+    PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
+    TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
 };

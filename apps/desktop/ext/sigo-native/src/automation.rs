@@ -60,6 +60,8 @@ const CAPABILITIES: &[&str] = &[
     "layout.clipboard",
     "pane.gridText",
     "pane.metrics",
+    "pane.interactions",
+    "test.clipboard",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -1031,7 +1033,17 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, err),
             }
         }
-        other => RpcResponse::err(id, -32601, format!("unknown method: {other}"), None),
+        other => match crate::automation_terminal::dispatch(other, &params, workbench) {
+            crate::automation_terminal::DispatchResult::Handled(Ok(result)) => {
+                RpcResponse::ok(id, result)
+            }
+            crate::automation_terminal::DispatchResult::Handled(Err((code, msg))) => {
+                RpcResponse::err(id, code, msg, None)
+            }
+            crate::automation_terminal::DispatchResult::NotTerminalMethod => {
+                RpcResponse::err(id, -32601, format!("unknown method: {other}"), None)
+            }
+        },
     }
 }
 

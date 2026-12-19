@@ -7,11 +7,16 @@
 //! - `submitter.rs`: process-wide Metal device, shared `DeviceGlyphPool`, and single `wgpu::Queue` submitter thread.
 //! - `input.rs`: child `NSView` owning first-responder keyboard input (`SIGO-1052` extends with `ime.rs`, `SIGO-1068` adds pointer/clipboard/drag/AX).
 
+pub(crate) mod accessibility;
+pub(crate) mod clipboard;
+pub(crate) mod drag_drop;
 pub(crate) mod ime;
 mod input;
 mod layer;
+pub(crate) mod pointer;
 mod render_thread;
 pub(crate) mod resize_tx;
+pub(crate) mod secure_input;
 mod submitter;
 
 use std::ffi::c_void;
@@ -46,7 +51,7 @@ impl PaneComponent {
     fn new(mtm: MainThreadMarker) -> Self {
         let shared = Arc::new(PaneRenderShared::new());
         let surface_view = SigoPaneSurfaceView::new(mtm, Arc::clone(&shared));
-        let input_view = SigoPaneInputView::new(mtm);
+        let input_view = SigoPaneInputView::new(mtm, Arc::clone(&shared));
         let ime_view = SigoPaneImeView::new(mtm, Arc::clone(&shared));
         let resize_mask = NSAutoresizingMaskOptions::ViewWidthSizable
             | NSAutoresizingMaskOptions::ViewHeightSizable;

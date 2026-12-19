@@ -15,8 +15,10 @@ pub fn register(components: &Components) {
     divider::register(components);
 }
 
-/// Gracefully joins background GPU submitter and glyph cache worker threads owned by AppKit modules.
+/// Gracefully joins background GPU submitter and glyph cache worker threads and disables Secure
+/// Keyboard Entry on shutdown.
 pub fn shutdown() {
+    pane::secure_input::disable_if_active();
     pane::GpuContext::shutdown_global();
     glyph_cache::AsyncGlyphCache::shutdown_global();
 }

@@ -13,6 +13,7 @@ import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
 import { ComputerServiceCard, CoreLostBanner } from "./computer/index.ts";
 import { ComputersPanel } from "./computers/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
+import { TerminalSettingsControls } from "./terminal/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WorkbenchView } from "./workbench/WorkbenchView.tsx";
 
@@ -44,7 +45,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(props.layout ? { layout: props.layout } : {})}
           />
         ) : (
-          <View class="flex-1 items-center justify-center gap-3 p-6">
+          <View class="flex-1 items-center justify-start gap-2 p-3">
             <Text testID="desktop-shell-title" class="font-semibold">
               {() => props.snapshot().windowTitle}
             </Text>
@@ -72,6 +73,7 @@ export function DesktopShell(props: DesktopShellProps) {
               <ComputerServiceCard snapshot={props.computerSnapshot} />
             ) : null}
             {props.computers ? <ComputersPanel computers={props.computers} /> : null}
+            <TerminalSettingsControls snapshot={props.snapshot} />
           </View>
         )
       }

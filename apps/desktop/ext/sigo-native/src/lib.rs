@@ -12,6 +12,8 @@ pub mod account;
 mod appkit;
 #[cfg(feature = "automation")]
 pub mod automation;
+#[cfg(feature = "automation")]
+mod automation_terminal;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
@@ -22,6 +24,7 @@ pub mod menu_bar;
 pub mod power;
 pub mod runtime;
 pub mod state;
+pub mod terminal_interactions;
 pub mod updater;
 pub mod workbench;
 

@@ -211,6 +211,17 @@ pub struct RowSpan {
     pub value: String,
 }
 
+/// One decoded terminal cell with column index, display width, and grapheme text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedCell {
+    /// 0-based column index.
+    pub col: u16,
+    /// Display width in cells (`1` narrow, `2` wide head, `0` wide/spacer tail).
+    pub width: u8,
+    /// Decoded UTF-8 grapheme text (`""` for empty cell or wide tail).
+    pub text: String,
+}
+
 /// One Kitty graphics placement packed during [`Terminal::capture`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KittyPlacement {
@@ -418,6 +429,15 @@ impl<'a> RenderState<'a> {
         decode_row_text(cells, extras, self.cols)
     }
 
+    /// Column-indexed decoded cells of `row` (preserving wide-cell heads, tails, and graphemes).
+    pub fn row_cells_decoded(&self, row: u16) -> Vec<DecodedCell> {
+        let Some(cells) = self.row_cells(row) else {
+            return Vec::new();
+        };
+        let extras = self.row_extras(row).unwrap_or(&[]);
+        decode_row_cells(cells, extras, self.cols)
+    }
+
     /// OSC 8 hyperlink spans recorded on `row`.
     pub fn row_hyperlinks(&self, row: u16) -> Vec<RowSpan> {
         let Some(extras) = self.row_extras(row) else {
@@ -472,6 +492,50 @@ impl<'a> HistoryChunk<'a> {
         };
         let extras = row_slice(self.extras, usize::from(row), EXTRA_WORDS).unwrap_or(&[]);
         decode_row_text(cells, extras, self.cols)
+    }
+
+    /// Column-indexed decoded cells of `row` within this history chunk.
+    pub fn row_cells_decoded(&self, row: u16) -> Vec<DecodedCell> {
+        let Some(cells) = row_slice(
+            self.cells,
+            usize::from(row),
+            usize::from(self.cols) * CELL_WORDS,
+        ) else {
+            return Vec::new();
+        };
+        let extras = row_slice(self.extras, usize::from(row), EXTRA_WORDS).unwrap_or(&[]);
+        decode_row_cells(cells, extras, self.cols)
+    }
+
+    /// Whether `row` soft-wrapped into the next row.
+    pub fn row_wrapped(&self, row: u16) -> bool {
+        row_slice(self.extras, usize::from(row), EXTRA_WORDS)
+            .and_then(|extra| extra.first().copied())
+            .is_some_and(|header| (header & EXTRA_WRAP_BIT) != 0)
+    }
+
+    /// OSC 8 hyperlink spans recorded on history `row`.
+    pub fn row_hyperlinks(&self, row: u16) -> Vec<RowSpan> {
+        let Some(extras) = row_slice(self.extras, usize::from(row), EXTRA_WORDS) else {
+            return Vec::new();
+        };
+        decode_row_spans(extras, EXTRA_KIND_HYPERLINK)
+    }
+
+    /// OSC 7 output directory spans recorded on history `row`.
+    pub fn row_output_cwds(&self, row: u16) -> Vec<RowSpan> {
+        let Some(extras) = row_slice(self.extras, usize::from(row), EXTRA_WORDS) else {
+            return Vec::new();
+        };
+        decode_row_spans(extras, EXTRA_KIND_OUTPUT_CWD)
+    }
+
+    /// Output working directory attached to `(col, row)` in this history chunk, if any.
+    pub fn output_cwd_at(&self, col: u16, row: u16) -> Option<String> {
+        self.row_output_cwds(row)
+            .into_iter()
+            .find(|span| col >= span.start_col && col <= span.end_col)
+            .map(|span| span.value)
     }
 }
 
@@ -650,8 +714,7 @@ fn row_slice(buf: &[u32], row: usize, stride: usize) -> Option<&[u32]> {
     buf.get(start..end)
 }
 
-fn decode_row_text(cells: &[u32], extras: &[u32], cols: u16) -> String {
-    let col_count = usize::from(cols);
+fn decode_row_graphemes(extras: &[u32]) -> Vec<(u16, Vec<char>)> {
     let mut graphemes: Vec<(u16, Vec<char>)> = Vec::new();
     if let Some(&header) = extras.first() {
         let used = usize::try_from(header & EXTRA_USED_MASK).unwrap_or(0);
@@ -683,6 +746,51 @@ fn decode_row_text(cells: &[u32], extras: &[u32], cols: u16) -> String {
             cursor = payload_end;
         }
     }
+    graphemes
+}
+
+fn decode_row_cells(cells: &[u32], extras: &[u32], cols: u16) -> Vec<DecodedCell> {
+    let col_count = usize::from(cols);
+    let graphemes = decode_row_graphemes(extras);
+    let mut out = Vec::with_capacity(col_count);
+    for x in 0..col_count {
+        let base = x * CELL_WORDS;
+        let Some(&cp) = cells.get(base) else {
+            break;
+        };
+        let style = cells.get(base + 3).copied().unwrap_or(0);
+        let width_bits = (style >> 8) & 3;
+        let col = u16::try_from(x).unwrap_or(u16::MAX);
+        if width_bits == 2 || width_bits == 3 {
+            out.push(DecodedCell {
+                col,
+                width: 0,
+                text: String::new(),
+            });
+            continue;
+        }
+        let width = if width_bits == 1 { 2 } else { 1 };
+        let mut text = String::new();
+        if cp != 0
+            && let Some(ch) = char::from_u32(cp)
+        {
+            text.push(ch);
+            if (style & (1 << 11)) != 0
+                && let Some((_, extra)) = graphemes.iter().find(|(gx, _)| *gx == col)
+            {
+                for &extra_ch in extra {
+                    text.push(extra_ch);
+                }
+            }
+        }
+        out.push(DecodedCell { col, width, text });
+    }
+    out
+}
+
+fn decode_row_text(cells: &[u32], extras: &[u32], cols: u16) -> String {
+    let col_count = usize::from(cols);
+    let graphemes = decode_row_graphemes(extras);
 
     let mut out = String::new();
     for x in 0..col_count {

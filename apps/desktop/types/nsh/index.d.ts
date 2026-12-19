@@ -80,6 +80,7 @@ export interface TextProps {
   testID?: string;
   class?: string;
   style?: TextStyle;
+  role?: string;
   children?: JSX.Children;
 }
 

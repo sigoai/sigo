@@ -254,7 +254,13 @@ impl TerminalSession {
             }
         };
 
-        let pane = Arc::new(TerminalPane::new(mount_id, &config, tx)?);
+        let pane = Arc::new(TerminalPane::new(
+            mount_id,
+            &config,
+            tx,
+            self.inner.tracker.clone(),
+            self.inner.shutdown.clone(),
+        )?);
         self.inner
             .mounts_by_id
             .lock()
@@ -294,6 +300,20 @@ impl TerminalSession {
             .values()
             .cloned()
             .collect()
+    }
+
+    /// Applies updated font family & size immediately to every mounted pane (`NT-08`, `DP-080`).
+    pub fn set_font_all(&self, settings: crate::types::TerminalFontSettings) {
+        for pane in self.panes() {
+            pane.set_font(settings.clone());
+        }
+    }
+
+    /// Applies updated macOS Option-as-Alt mode immediately to every mounted pane (`DP-102`).
+    pub fn set_option_as_alt_all(&self, mode: sigo_vt::OptionAsAlt) {
+        for pane in self.panes() {
+            pane.set_option_as_alt(mode);
+        }
     }
 
     /// Unmounts `pane_id`, sending `UpstreamRecord::Unmount` and detaching it from the session.
@@ -462,12 +482,19 @@ async fn spawn_lane(
                         result,
                     } => {
                         if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
-                            pane.on_paste(paste_id, result);
+                            pane.on_paste_result(paste_id, result);
                         }
                     }
-                    DownstreamRecord::Size { .. }
-                    | DownstreamRecord::InputReceipt { .. }
-                    | DownstreamRecord::FileUploaded { .. } => {}
+                    DownstreamRecord::FileUploaded {
+                        mount_id,
+                        paste_id,
+                        status,
+                    } => {
+                        if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
+                            pane.on_file_uploaded(paste_id, status);
+                        }
+                    }
+                    DownstreamRecord::Size { .. } | DownstreamRecord::InputReceipt { .. } => {}
                 }
             }
         }

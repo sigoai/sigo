@@ -121,6 +121,53 @@ fn tracks_osc7_output_cwd_and_osc8_hyperlink_precedence() {
     assert_eq!(links[0].start_col, 11);
     assert_eq!(links[0].end_col, 14);
     assert_eq!(cap.output_cwd_at(0, 1), None);
+
+    // Verify OSC 7 & OSC 8 survive scrollback, search, history reads, and subsequent feeds.
+    for i in 0..40 {
+        term.feed(format!("HISTORY-{i:03}\r\n").as_bytes());
+    }
+    term.feed(b"\x1b]7;file:///tmp/demo\x07src/lib.rs:1 \x1b]8;;https://sigo.ai/docs\x07the docs\x1b]8;;\x07 LINK_A\r\n");
+    term.scroll_viewport(ScrollViewport::Top);
+    let _ = term.capture(true).expect("cap top");
+    let _ = term.search("HISTORY", false).expect("search");
+    term.clear_search().expect("clear search");
+    term.scroll_viewport(ScrollViewport::Bottom);
+    let _ = term.read_history(0, 4).expect("read history");
+    let cap2 = term.capture(true).expect("cap bottom");
+    let row_a = (0..cap2.rows)
+        .find(|&r| cap2.row_text(r).contains("LINK_A"))
+        .expect("LINK_A row");
+    assert_eq!(
+        cap2.row_hyperlinks(row_a).len(),
+        1,
+        "post-scroll hyperlinks"
+    );
+    assert_eq!(
+        cap2.output_cwd_at(2, row_a).as_deref(),
+        Some("file:///tmp/demo"),
+        "post-scroll cwd"
+    );
+
+    // Also verify after Kitty graphics APC + resizing wider (139x25) + feeding OSC 7 + OSC 8.
+    term.feed(b"\x1b_Gi=42,f=32,s=1,v=1,a=T;/wAA/w==\x1b\\\r\n");
+    assert!(term.resize(139, 25, 16, 36));
+    term.scroll_viewport(ScrollViewport::Top);
+    let _ = term.capture(true).expect("cap top 2");
+    term.scroll_viewport(ScrollViewport::Bottom);
+    let _ = term.read_history(0, 4).expect("read history 2");
+    term.feed(b"\r\n\x1b]7;file:///tmp/demo\x07src/lib.rs:1 \x1b]8;;https://sigo.ai/docs\x07the docs\x1b]8;;\x07 \x1b]8;;javascript:alert(1)\x07bad\x1b]8;;\x07 LINK_LIVE\r\n");
+    let cap3 = term.capture(true).expect("cap resized");
+    let row_b = (0..cap3.rows)
+        .find(|&r| cap3.row_text(r).contains("LINK_LIVE"))
+        .expect("LINK_LIVE row");
+    let links_b = cap3.row_hyperlinks(row_b);
+    assert_eq!(links_b.len(), 2, "post-resize hyperlinks: {links_b:?}");
+    assert_eq!(links_b[0].value, "https://sigo.ai/docs");
+    assert_eq!(
+        cap3.output_cwd_at(2, row_b).as_deref(),
+        Some("file:///tmp/demo"),
+        "post-resize cwd"
+    );
 }
 
 #[test]

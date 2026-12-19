@@ -141,6 +141,60 @@ fn write_packed_row(grid: &mut Grid, y: u16, cells: &[u32], extras: &[u32], scra
     grid.mark_row_dirty(y);
 }
 
+/// Decodes a packed row (`cols * 4` words) into standalone [`Cell`] entries (used for native
+/// sub-row scrollback above-viewport rows without overwriting the active grid).
+pub fn decode_packed_cells(
+    grid: &mut Grid,
+    cols: u16,
+    cells: &[u32],
+    extras: &[u32],
+) -> Result<Vec<Cell>, RowError> {
+    let expected = usize::from(cols) * CELL_WORDS;
+    if cells.len() != expected {
+        return Err(RowError(format!(
+            "packed row has {} words, expected {expected}",
+            cells.len()
+        )));
+    }
+    let mut scratch = String::new();
+    let mut out = Vec::with_capacity(usize::from(cols));
+    for (x, &[codepoint, fg, bg, style]) in cells.as_chunks::<CELL_WORDS>().0.iter().enumerate() {
+        let width = match (style >> 8) & 3 {
+            1 => 2,
+            2 => 0,
+            _ => 1,
+        };
+        let text = if codepoint == 0 {
+            TextKey::BLANK
+        } else if let Some(first) = char::from_u32(codepoint) {
+            if style & STYLE_GRAPHEME == 0 {
+                TextKey(u32::from(first))
+            } else {
+                let extra = extra_codepoints(extras, x);
+                if extra.is_empty() {
+                    TextKey(u32::from(first))
+                } else {
+                    scratch.clear();
+                    scratch.push(first);
+                    scratch.extend(extra.iter().filter_map(|&cp| char::from_u32(cp)));
+                    grid.intern_text(&scratch)
+                }
+            }
+        } else {
+            TextKey::BLANK
+        };
+        out.push(Cell {
+            text,
+            width,
+            attrs: (style & 0xff) as u8,
+            underline: UnderlineStyle::from_code((style >> 13) & 7),
+            fg: color(fg),
+            bg: color(bg),
+        });
+    }
+    Ok(out)
+}
+
 /// Writes a packed row (`cells` is exactly `cols * 4` u32s; `extras` is this row's extras section).
 pub fn apply_packed_row(
     grid: &mut Grid,

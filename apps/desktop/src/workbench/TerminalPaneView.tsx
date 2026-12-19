@@ -1,6 +1,8 @@
 import { type Accessor, computed, nativeComponent, signal, Text, View } from "nsh";
 import type { PaneSummarySnapshot, ShellSnapshot } from "sigo-native";
 
+import { TerminalSearchBar, ViewportScrollPill } from "../terminal/index.ts";
+
 interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
 }
@@ -62,18 +64,22 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
           }}
         </Text>
       </View>
-      <PaneSurface
-        ref={(node: PaneSurfaceHandle) => {
-          surfaceRef.set(node);
-          if (focused()) {
-            node.command("focus", {});
-          }
-        }}
-        paneId={props.paneId}
-        visible={visible()}
-        focused={focused()}
-        class="flex-1"
-      />
+      <View class="relative flex-1">
+        <PaneSurface
+          ref={(node: PaneSurfaceHandle) => {
+            surfaceRef.set(node);
+            if (focused()) {
+              node.command("focus", {});
+            }
+          }}
+          paneId={props.paneId}
+          visible={visible()}
+          focused={focused()}
+          class="flex-1"
+        />
+        <TerminalSearchBar pane={pane} onFocusTerminal={focusSurface} />
+        <ViewportScrollPill pane={pane} />
+      </View>
     </View>
   );
 }
