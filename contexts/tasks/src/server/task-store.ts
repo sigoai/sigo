@@ -47,6 +47,7 @@ import {
   type TaskStatusMoveNotice,
   type UpdateTaskResult,
 } from "../contract.ts";
+import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
@@ -190,6 +191,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
         [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
+        [MOVE_TASK_BOARD_MUTATION]: handleTaskManualOrder,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [COMMENT_TASK_MUTATION]: handleCommentTask,

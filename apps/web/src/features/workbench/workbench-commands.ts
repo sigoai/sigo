@@ -94,6 +94,7 @@ export interface WorkbenchCommandContext extends ExecutionContext {
   readonly items?: PaletteItemHandlers;
   readonly taskParentCommands?: TaskParentCommands | undefined;
   readonly moveFocusedSubTask?: (direction: -1 | 1) => void;
+  readonly moveBoardTasks?: () => void;
   readonly namedPane?: NamedPanePreference;
 }
 

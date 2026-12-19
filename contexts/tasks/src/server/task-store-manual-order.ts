@@ -1,18 +1,19 @@
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import type { MoveTaskResult } from "../contract.ts";
-import {
-  allocateManualOrderKeys,
-  manualTaskOrderInputSchema,
-} from "../contract/task-manual-order.ts";
+import type { TaskStatusMoveNotice } from "../contract.ts";
+import { taskBoardMoveInputSchema, type TaskBoardMoveResult } from "../contract/task-board-move.ts";
+import { allocateManualOrderKeys } from "../contract/task-manual-order.ts";
+import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { emitTask, projectForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
 
 const receiptPositionSchema = z.object({
   id: z.string(),
-  previousKey: z.string(),
-  previousOperationId: z.string().nullable(),
+  previousKey: z.string().optional(),
+  previousOperationId: z.string().nullable().optional(),
+  previousStatusId: z.string().optional(),
+  nextStatusId: z.string().optional(),
 });
 const receiptSchema = z.object({
   actor_id: z.string(),
@@ -50,7 +51,8 @@ function rebalanceTaskManualOrder(ctx: WorkspaceMutationContext): string[] {
     }));
   const keys = new Set(tasks.map((task) => task.manual_order_key));
   for (const receipt of receipts)
-    for (const position of receipt.positions) keys.add(position.previousKey);
+    for (const position of receipt.positions)
+      if (position.previousKey !== undefined) keys.add(position.previousKey);
   const orderedKeys = [...keys].sort();
   const replacements = allocateManualOrderKeys(orderedKeys.length);
   const next = new Map(orderedKeys.map((key, index) => [key, replacements[index]!]));
@@ -63,7 +65,7 @@ function rebalanceTaskManualOrder(ctx: WorkspaceMutationContext): string[] {
   for (const receipt of receipts) {
     const positions = receipt.positions.map((position) => ({
       ...position,
-      previousKey: next.get(position.previousKey)!,
+      ...(position.previousKey !== undefined && { previousKey: next.get(position.previousKey)! }),
     }));
     ctx.tx.run(
       "UPDATE task_manual_order_operations SET positions_json = ? WHERE id = ?",
@@ -84,27 +86,48 @@ export function emitRebalancedTaskManualOrder(ctx: WorkspaceMutationContext): st
   return ids;
 }
 
-export function handleTaskManualOrder(ctx: WorkspaceMutationContext, raw: unknown): MoveTaskResult {
-  const parsed = manualTaskOrderInputSchema.safeParse(raw);
-  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Manual order.");
+export function handleTaskManualOrder(
+  ctx: WorkspaceMutationContext,
+  raw: unknown,
+): TaskBoardMoveResult {
+  const parsed = taskBoardMoveInputSchema.safeParse(raw);
+  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task move.");
   const input = parsed.data;
   const changed: string[] = [];
+  const statusMoves: TaskStatusMoveNotice[] = [];
   if ("positions" in input) {
     if (new Set(input.positions.map(({ id }) => id)).size !== input.positions.length) {
       throw new WorkspaceStoreError("INVALID_MUTATION", "Choose each Task only once.");
     }
-    const receipt = input.positions.map(({ id }) => ({
-      id,
-      previousKey: readLiveTask(ctx, id).manual_order_key,
-      previousOperationId: operationId(ctx, id),
-    }));
+    const receipt: z.infer<typeof receiptPositionSchema>[] = [];
     for (const position of input.positions) {
-      ctx.tx.run(
-        "UPDATE tasks SET manual_order_key = ?, manual_order_operation_id = ? WHERE id = ?",
-        position.manualOrderKey,
-        ctx.mutationId,
-        position.id,
-      );
+      const { id, manualOrderKey, statusId } = position;
+      if (manualOrderKey === undefined && statusId === undefined)
+        throw new WorkspaceStoreError("INVALID_MUTATION", "Choose a Task property or position.");
+      const previous = readLiveTask(ctx, id);
+      const status =
+        statusId === undefined
+          ? undefined
+          : applyTaskUpdate(ctx, { id, statusId }, { statusMoves });
+      receipt.push({
+        id,
+        ...(manualOrderKey !== undefined && {
+          previousKey: previous.manual_order_key,
+          previousOperationId: operationId(ctx, id),
+        }),
+        ...(status &&
+          status.statusId !== previous.status_id && {
+            previousStatusId: previous.status_id,
+            nextStatusId: status.statusId,
+          }),
+      });
+      if (manualOrderKey !== undefined)
+        ctx.tx.run(
+          "UPDATE tasks SET manual_order_key = ?, manual_order_operation_id = ? WHERE id = ?",
+          manualOrderKey,
+          ctx.mutationId,
+          id,
+        );
       changed.push(position.id);
     }
     ctx.tx.run(
@@ -127,18 +150,28 @@ export function handleTaskManualOrder(ctx: WorkspaceMutationContext, raw: unknow
       );
     if (receipt.undone) throw new WorkspaceStoreError("CONFLICT", "This move was already undone.");
     const positions = z.array(receiptPositionSchema).parse(JSON.parse(receipt.positions_json));
-    for (const { id } of positions) {
-      readLiveTask(ctx, id);
-      if (operationId(ctx, id) !== input.undoOperationId)
+    for (const { id, previousKey, nextStatusId } of positions) {
+      const current = readLiveTask(ctx, id);
+      if (
+        (previousKey !== undefined && operationId(ctx, id) !== input.undoOperationId) ||
+        (nextStatusId !== undefined && current.status_id !== nextStatusId)
+      )
         throw new WorkspaceStoreError("CONFLICT", "A Task has moved since this operation.");
     }
     for (const position of positions) {
-      ctx.tx.run(
-        "UPDATE tasks SET manual_order_key = ?, manual_order_operation_id = ? WHERE id = ?",
-        position.previousKey,
-        position.previousOperationId,
-        position.id,
-      );
+      if (position.previousStatusId !== undefined)
+        applyTaskUpdate(
+          ctx,
+          { id: position.id, statusId: position.previousStatusId },
+          { statusMoves },
+        );
+      if (position.previousKey !== undefined)
+        ctx.tx.run(
+          "UPDATE tasks SET manual_order_key = ?, manual_order_operation_id = ? WHERE id = ?",
+          position.previousKey,
+          position.previousOperationId ?? null,
+          position.id,
+        );
       changed.push(position.id);
     }
     ctx.tx.run(
@@ -155,5 +188,5 @@ export function handleTaskManualOrder(ctx: WorkspaceMutationContext, raw: unknow
     emitTask(ctx, task);
     if (changed.includes(id)) tasks.push(task);
   }
-  return { operationId: ctx.mutationId, tasks };
+  return { operationId: ctx.mutationId, tasks, ...(statusMoves.length > 0 && { statusMoves }) };
 }

@@ -155,6 +155,7 @@ export {
 } from "./task-search.ts";
 
 export * from "./contract/task-manual-order.ts";
+export * from "./contract/task-board-move.ts";
 export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
 export { previewTaskMove } from "./contract/task-move-preview.ts";
 export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";

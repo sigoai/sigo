@@ -34,7 +34,10 @@ pub fn optimistic_task_rows(
 
     for entry in entries {
         let mutation = &entry.mutation;
-        if mutation.mutation_type == "tasks.manualOrder" {
+        if matches!(
+            mutation.mutation_type.as_str(),
+            "tasks.manualOrder" | "tasks.boardMove"
+        ) {
             if let Some(tasks) = entry.result.as_ref().and_then(|result| result.get("tasks"))
                 && let Ok(confirmed) = serde_json::from_value::<Vec<TaskRow>>(tasks.clone())
             {
@@ -45,12 +48,16 @@ pub fn optimistic_task_rows(
                 mutation.payload.get("positions").and_then(Value::as_array)
             {
                 for position in positions {
-                    if let (Some(id), Some(key)) = (
-                        position.get("id").and_then(Value::as_str),
-                        position.get("manualOrderKey").and_then(Value::as_str),
-                    ) && let Some(task) = rows.get_mut(id)
+                    if let Some(id) = position.get("id").and_then(Value::as_str)
+                        && let Some(task) = rows.get_mut(id)
                     {
-                        task.manual_order_key = key.to_owned();
+                        if let Some(key) = position.get("manualOrderKey").and_then(Value::as_str) {
+                            task.manual_order_key = key.to_owned();
+                        }
+                        if let Some(status_id) = position.get("statusId").and_then(Value::as_str) {
+                            task.status_id = status_id.to_owned();
+                            task.updated_at = entry.queued_at;
+                        }
                     }
                 }
             }

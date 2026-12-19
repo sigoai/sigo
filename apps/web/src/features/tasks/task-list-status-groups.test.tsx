@@ -1,7 +1,7 @@
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { DEFAULT_TASK_STATUSES } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -12,28 +12,6 @@ import {
   NOW,
   renderList,
 } from "./task-list-test-fixture.tsx";
-
-function dragEvent(type: string): Event {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  const store = new Map<string, string>();
-  Object.defineProperty(event, "dataTransfer", {
-    value: {
-      effectAllowed: "",
-      dropEffect: "",
-      setData: (key: string, value: string) => {
-        store.set(key, value);
-      },
-      getData: (key: string) => store.get(key) ?? "",
-    },
-  });
-  return event;
-}
-
-function dragElementTo(source: Element, target: Element) {
-  fireEvent(source, dragEvent("dragstart"));
-  fireEvent(target, dragEvent("dragover"));
-  fireEvent(target, dragEvent("drop"));
-}
 
 const PAYMENTS_STATUSES = [
   ...DEFAULT_TASK_STATUSES,
@@ -188,7 +166,7 @@ describe("TaskListView status groups", () => {
     expect(within(otherRow).getByText("Parent in staging")).toBeVisible();
   });
 
-  it("shows one Kanban column per live status, keeps open columns fixed width, and drags cards to change status with Undo", async () => {
+  it("shows one Kanban column per live status, keeps open columns fixed width, and updates status with Undo", async () => {
     const { session } = await createSeededSession({
       statuses: PAYMENTS_STATUSES,
       tasks: [
@@ -216,7 +194,8 @@ describe("TaskListView status groups", () => {
     expect(stagingColumn).toHaveClass("w-[13.333333rem]");
     const plannedColumn = within(board).getByRole("region", { name: "Planned" });
     const card = within(plannedColumn).getByRole("article");
-    dragElementTo(card, stagingColumn);
+    await user.click(within(card).getByRole("button", { name: "Status: Planned" }));
+    await user.click(screen.getByRole("option", { name: /^Staging$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("planned")?.statusId).toBe(
       "status_staging",
     );
@@ -228,13 +207,14 @@ describe("TaskListView status groups", () => {
     );
     expect(within(plannedColumn).getByText("Planned card")).toBeVisible();
 
-    // Narrow closed columns stay pinned at the right edge and accept a dropped card.
+    // Narrow closed columns stay pinned at the right edge when their count changes.
     const closedColumns = within(board).getByRole("group", { name: "Closed columns" });
     const acceptedButton = within(closedColumns).getByRole("button", {
       name: /Accepted\s*1\s*Task/,
     });
     expect(acceptedButton).toHaveAttribute("aria-expanded", "false");
-    dragElementTo(within(plannedColumn).getByRole("article"), acceptedButton);
+    await user.click(within(plannedColumn).getByRole("button", { name: "Status: Planned" }));
+    await user.click(screen.getByRole("option", { name: /^Accepted$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("planned")?.statusId).toBe(
       "status_accepted",
     );
@@ -279,7 +259,8 @@ describe("TaskListView status groups", () => {
     expect(within(scroller).queryByRole("region", { name: "Accepted" })).toBeNull();
 
     const backlogColumn = within(board).getByRole("region", { name: "Backlog" });
-    dragElementTo(within(backlogColumn).getByRole("article"), acceptedColumn);
+    await user.click(within(backlogColumn).getByRole("button", { name: "Status: Backlog" }));
+    await user.click(screen.getByRole("option", { name: /^Accepted$/ }));
     expect(session.getCollection(tasksCollectionDescriptor).get("backlog-card")?.statusId).toBe(
       "status_accepted",
     );

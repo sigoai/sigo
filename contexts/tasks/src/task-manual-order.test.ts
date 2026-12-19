@@ -10,6 +10,8 @@ import {
   taskRowSchema,
   MOVE_TASK_MUTATION,
   MANUAL_ORDER_TASKS_MUTATION,
+  MOVE_TASK_BOARD_MUTATION,
+  UPDATE_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
 } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
@@ -110,6 +112,69 @@ it("migrates Manual order to the previous Priority ordering", async () => {
     );
     expect(priority).toEqual(["four", "three", "two", "one"]);
     expect(manual).toEqual(priority);
+  } finally {
+    store.close();
+  }
+});
+
+it("moves status and Manual order atomically, including undo after an unrelated edit", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [
+        { accountId: "ada", role: "owner", name: "Ada" },
+        { accountId: "bea", role: "member", name: "Bea" },
+      ],
+    });
+    const mutation = (type: string, mutationId: string, payload: unknown, accountId = "ada") =>
+      kernel.executeMutation({ accountId, mutationId, type, payload });
+    const original = createTaskResultSchema.parse(
+      (
+        await mutation(CREATE_TASK_MUTATION, "create", {
+          id: "task",
+          title: "First",
+          statusId: "status_planned",
+        })
+      ).result,
+    ).task;
+    const move = await mutation(MOVE_TASK_BOARD_MUTATION, "board", {
+      positions: [{ id: "task", statusId: "status_in_progress", manualOrderKey: "zV" }],
+    });
+    expect(move.result).toMatchObject({
+      tasks: [{ id: "task", statusId: "status_in_progress", manualOrderKey: "zV" }],
+    });
+    await mutation(UPDATE_TASK_MUTATION, "rename", { id: "task", title: "Renamed" }, "bea");
+    const undo = await mutation(MOVE_TASK_BOARD_MUTATION, "undo", { undoOperationId: "board" });
+    expect(undo.result).toMatchObject({
+      tasks: [
+        {
+          id: "task",
+          title: "Renamed",
+          statusId: original.statusId,
+          manualOrderKey: original.manualOrderKey,
+        },
+      ],
+    });
+    await expect(
+      mutation(MOVE_TASK_BOARD_MUTATION, "invalid-board", {
+        positions: [
+          { id: "task", statusId: "status_in_progress", manualOrderKey: "zV" },
+          { id: "missing", manualOrderKey: "yV" },
+        ],
+      }),
+    ).rejects.toThrow("no longer available");
+    const snapshot = await kernel.pull({ accountId: "bea", sinceSeq: 0 });
+    if (snapshot.mode !== "snapshot") throw new Error("Expected snapshot");
+    expect(
+      snapshot.collections.find(({ collection }) => collection === "tasks")?.items,
+    ).toMatchObject([
+      { id: "task", statusId: original.statusId, manualOrderKey: original.manualOrderKey },
+    ]);
   } finally {
     store.close();
   }

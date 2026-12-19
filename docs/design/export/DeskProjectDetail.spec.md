@@ -36,8 +36,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=documents, width=wide / narrow, platform=web | web | partial | 0 |
 | state=all-done / all-done-member, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted, width=wide / narrow, platform=web | web | partial | 0 |
-| state=drag-manual, width=wide, platform=desktop | desktop | not-started | 0 |
-| state=drag-manual, width=wide, platform=web | web | not-started | 0 |
+| state=drag-manual, width=wide, platform=desktop | desktop | partial | 0 |
+| state=drag-manual, width=wide, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):
 

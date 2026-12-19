@@ -9121,7 +9121,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
     },
     {
       "board": "DeskProjectDetail",
@@ -9134,7 +9135,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
     },
     {
       "board": "DeskNewProject",
@@ -11996,7 +11998,30 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "drag-manual|drag-sorted|drag-denied",
+        "width": "wide",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop",
+      "exceptions": [
+        {
+          "state": { "state": "drag-denied" },
+          "what": "Status column drag shows a sorted-column denial in the fixture",
+          "reason": "The board depicts a closed Project target. Project columns are implemented by SIGO-1084.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "drag-multi|swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12060,7 +12085,30 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "drag-manual|drag-sorted|drag-multi|drag-denied|swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "drag-manual|drag-sorted|drag-denied",
+        "width": "wide",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "exceptions": [
+        {
+          "state": { "state": "drag-denied" },
+          "what": "Status column drag shows a sorted-column denial in the fixture",
+          "reason": "The board depicts a closed Project target. Project columns are implemented by SIGO-1084.",
+          "ticket": "SIGO-1084"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "drag-multi|swimlanes|keyboard-lift|keyboard-moved|list-drag",
         "width": "wide",
         "platform": "web"
       },

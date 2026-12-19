@@ -33,6 +33,8 @@ export function TaskKanbanCard({
   onChangeStatus,
   onDragStart,
   onDragEnd,
+  dragRef,
+  ghost,
   labels,
   excludedLabelId,
   moveMenu,
@@ -48,14 +50,16 @@ export function TaskKanbanCard({
   readonly now: number;
   readonly onOpen: () => void;
   readonly onChangeStatus: (id: string) => void;
-  readonly onDragStart: DragEventHandler<HTMLElement>;
+  readonly onDragStart?: DragEventHandler<HTMLElement>;
+  readonly dragRef?: (element: HTMLElement | null) => void;
+  readonly ghost?: boolean;
   readonly labels?: WorkspaceTaskLabels | undefined;
   readonly excludedLabelId?: string | undefined;
   readonly moveMenu?: ReactNode;
   readonly onMoveToEdge?:
     | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
     | undefined;
-  readonly onDragEnd: DragEventHandler<HTMLElement>;
+  readonly onDragEnd?: DragEventHandler<HTMLElement>;
 }) {
   const due =
     task.dueDate && shouldShowDueDateInRow(task.dueDate, now)
@@ -64,10 +68,16 @@ export function TaskKanbanCard({
   const [labelsOpen, setLabelsOpen] = useState(false);
   return (
     <article
-      draggable={canMutate}
+      ref={dragRef}
+      data-task-board-card={task.id}
+      draggable={!!onDragStart && canMutate}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className="ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair"
+      className={cn(
+        "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
+        canMutate && "cursor-grab",
+        ghost && "opacity-25",
+      )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <TaskPriorityIcon priority={task.priority} size="sm" />
@@ -95,6 +105,7 @@ export function TaskKanbanCard({
       </div>
       {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
       <a
+        draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
         aria-label={task.identifier ? `${task.identifier} ${task.title}` : task.title}
         onClick={(event) => {

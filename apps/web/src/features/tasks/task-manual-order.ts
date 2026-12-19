@@ -1,4 +1,3 @@
-import { moveManualTaskOrderOptimistically, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   planManualOrderEdge,
   type ManualOrderEdge,
@@ -7,6 +6,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 
+import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import type { VirtualListItem } from "./task-list-items.ts";
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.ts";
 
@@ -95,20 +95,6 @@ export function moveWorkspaceTasksToEdge(
   }
   const positions = [...positionsById.values()];
   if (!positions.length) return;
-  const collection = session.getCollection(tasksCollectionDescriptor);
-  const previous = positions.flatMap(({ id }) => {
-    const task = collection.get(id);
-    return task ? [{ id, manualOrderKey: task.manualOrderKey }] : [];
-  });
-  if (previous.length !== positions.length) return;
-  const move = moveManualTaskOrderOptimistically(session, { positions });
   const label = positions.length === 1 ? "Task" : `${positions.length} Tasks`;
-  recordUndo(move.mutationId, `${label} moved to ${edge}`, () => {
-    void moveManualTaskOrderOptimistically(
-      session,
-      { undoOperationId: move.mutationId },
-      previous,
-    ).confirmed.catch(() => undefined);
-  });
-  void move.confirmed.catch(() => undefined);
+  moveWorkspaceBoardTasks(session, positions, recordUndo, `${label} moved to ${edge}`);
 }

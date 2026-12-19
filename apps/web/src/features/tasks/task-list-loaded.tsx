@@ -5,6 +5,7 @@ import {
 } from "@sigo/tasks/contract";
 import { useEffect, useMemo, useState } from "react";
 
+import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import {
   useTaskGrouping,
@@ -330,6 +331,11 @@ export function TaskListLoaded({
           onOpenTask={onOpenTask}
           onChangeStatus={rowActions.handleChangeStatus}
           onMoveToEdge={manualOrder.moveToEdge}
+          ordering={ordering}
+          onSwitchToManual={() => setOrdering("manual")}
+          onBoardMove={(positions) =>
+            moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo)
+          }
         />
       ) : flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState

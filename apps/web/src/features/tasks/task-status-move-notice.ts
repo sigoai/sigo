@@ -1,6 +1,7 @@
 import {
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_MUTATION,
+  MOVE_TASK_BOARD_MUTATION,
   UNDO_TASK_BULK_MUTATION,
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -13,6 +14,7 @@ import { z } from "zod";
 import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 
 const TASK_STATUS_MOVE_MUTATIONS = [
+  MOVE_TASK_BOARD_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   UPDATE_TASK_MUTATION,
@@ -49,6 +51,7 @@ function readCreateManyStatusMoves(result: unknown): readonly TaskStatusMoveNoti
 const statusMoveReaders: Readonly<
   Record<TaskStatusMoveMutationType, (result: unknown) => readonly TaskStatusMoveNotice[]>
 > = {
+  [MOVE_TASK_BOARD_MUTATION]: readStatusMoves,
   [CREATE_TASK_MUTATION]: readStatusMoves,
   [CREATE_MANY_TASKS_MUTATION]: readCreateManyStatusMoves,
   [UPDATE_TASK_MUTATION]: readStatusMoves,
