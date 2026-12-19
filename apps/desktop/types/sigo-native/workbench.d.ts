@@ -1,0 +1,274 @@
+import type { Accessor } from "../nsh/index.d.ts";
+
+export interface PaneSummarySnapshot {
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly visible: boolean;
+  readonly focused: boolean;
+  readonly controlState: string;
+  readonly otherHolder: string;
+  readonly viewers: readonly string[];
+  readonly viewerPresenceLabel: string;
+  readonly scrollbackRowsFromBottom: number;
+  readonly atBottom: boolean;
+  readonly searchOpen: boolean;
+  readonly searchQuery: string;
+  readonly searchCaseSensitive: boolean;
+  readonly searchMatchTotal: number;
+  readonly searchActiveIndex: number;
+  readonly fontFamily: string;
+  readonly fontSizePx: number;
+  readonly passwordInput: boolean;
+  readonly keyboardAccess: string;
+  readonly isRemoteMachine: boolean;
+  readonly kittyPlacementCount: number;
+}
+
+export interface ShellSnapshot {
+  readonly windowTitle: string;
+  readonly statusLabel: string;
+  readonly counter: number;
+  readonly revision: number;
+  readonly reducedMotion: boolean;
+  readonly openAtLogin: boolean;
+  readonly lastDeepLink: string;
+  readonly lastExternalUrl: string;
+  readonly runtimeReady: boolean;
+  readonly automationActive: boolean;
+  readonly connectionState: string;
+  readonly environmentId: string;
+  readonly daemonPid: number;
+  readonly terminalFontFamily: string;
+  readonly terminalFontSizePx: number;
+  readonly terminalOptionAsAlt: string;
+  readonly secureKeyboardEntry: boolean;
+  readonly filePeekOpen: boolean;
+  readonly filePeekPath: string;
+  readonly filePeekCanOpenExternally: boolean;
+  readonly panes: readonly PaneSummarySnapshot[];
+}
+
+export interface SigoShellModule {
+  snapshot(): Promise<Accessor<ShellSnapshot>>;
+  dispatch(intentJson: string): Promise<ShellSnapshot>;
+  increment(): Promise<ShellSnapshot>;
+  runtimeReady(): boolean;
+  automationEnabled(): boolean;
+}
+
+export interface SpaceSummaryVm {
+  readonly id: string;
+  readonly name: string;
+  readonly folder: string;
+  readonly tabCount: number;
+  readonly active: boolean;
+}
+
+export interface TabSummaryVm {
+  readonly id: string;
+  readonly name: string;
+  readonly paneCount: number;
+  readonly available: boolean;
+  readonly active: boolean;
+}
+
+export interface PaneChromeVm {
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agentState: string;
+  readonly controlState: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly visible: boolean;
+  readonly focused: boolean;
+  readonly zoomed: boolean;
+  readonly solo: boolean;
+  readonly exited: boolean;
+  readonly fitLocked: boolean;
+}
+
+export interface PeekHelperVm {
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agentState: string;
+}
+
+export interface PeekSnapshotVm {
+  readonly open: boolean;
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly parentTerminalId: string;
+  readonly parentTitle: string;
+  readonly agentState: string;
+  readonly controlMode: string;
+  readonly fitMode: string;
+  readonly boardState: string;
+  readonly loading: boolean;
+  readonly exited: boolean;
+  readonly exitCode: number;
+  readonly hasExitCode: boolean;
+  readonly cols: number;
+  readonly rows: number;
+  readonly menuOpen: boolean;
+  readonly depth: number;
+  readonly helpers: readonly PeekHelperVm[];
+}
+
+export interface UndoToastVm {
+  readonly visible: boolean;
+  readonly variant: string;
+  readonly text: string;
+  readonly detail: string;
+  readonly canUndo: boolean;
+}
+
+export interface LayoutShellSnapshot {
+  readonly connected: boolean;
+  readonly coreId: string;
+  readonly version: number;
+  readonly revision: number;
+  readonly windowTitle: string;
+  readonly theme: string;
+  readonly fullScreen: boolean;
+  readonly sidebarCollapsed: boolean;
+  readonly sidebarToggleX: number;
+  readonly searchIconX: number;
+  readonly sidebarToggleAlignedWithSearch: boolean;
+  readonly activeSpaceId: string;
+  readonly activeTabId: string;
+  readonly focusedPaneId: string;
+  readonly zoomedPaneId: string;
+  readonly spaces: readonly SpaceSummaryVm[];
+  readonly tabs: readonly TabSummaryVm[];
+  readonly panes: readonly PaneChromeVm[];
+  readonly activeTreeJson: string;
+  readonly peek: PeekSnapshotVm;
+  readonly undoToast: UndoToastVm;
+  readonly closedHistoryLen: number;
+  readonly editWriteCount: number;
+  readonly liveResizePresentCount: number;
+  readonly lastCopiedTerminalId: string;
+}
+
+export interface SigoLayoutModule {
+  snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
+  dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
+}
+
+export interface ChatViewModesSnapshot {
+  readonly paneModesJson: string;
+  readonly terminalPrefsJson: string;
+  readonly revision: number;
+}
+
+export interface SigoChatModule {
+  viewModes(): Promise<Accessor<ChatViewModesSnapshot>>;
+  getViewMode(paneId: string, terminalId: string): string;
+  setViewMode(paneId: string, terminalId: string, mode: string): Promise<ChatViewModesSnapshot>;
+  open(paneId: string, terminalId: string, coreId: string, envId: string): string;
+  snapshot(sessionId: string): string;
+  nextSnapshot(sessionId: string, afterVersion: number): Promise<string>;
+  sendMessage(sessionId: string, text: string, replaceDraft: boolean): Promise<string>;
+  answerPermission(
+    sessionId: string,
+    entryId: string,
+    keysJson: string,
+    label: string,
+  ): Promise<string>;
+  stopTurn(sessionId: string): Promise<string>;
+  loadOlder(sessionId: string): Promise<string>;
+  setConfig(sessionId: string, configId: string, value: string): Promise<string>;
+  clearDraftConflict(sessionId: string): boolean;
+  retry(sessionId: string): boolean;
+  close(sessionId: string): boolean;
+  nowMs(): number;
+}
+
+export interface InboxEntryVm {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly group: string;
+  readonly state: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly kind: string;
+  readonly cwd: string;
+  readonly parentTerminalId: string;
+  readonly depth: number;
+  readonly unread: boolean;
+  readonly muted: boolean;
+  readonly snoozed: boolean;
+  readonly pinned: boolean;
+  readonly since: number;
+  readonly turn: number;
+}
+
+export interface InboxGroupVm {
+  readonly label: string;
+  readonly count: number;
+  readonly collapsed: boolean;
+}
+
+export interface InboxFallbackVm {
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+}
+
+export interface InboxJumpResultVm {
+  readonly jumped: boolean;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly paneId: string;
+  readonly isPeek: boolean;
+}
+
+export interface InboxSnapshotVm {
+  readonly connected: boolean;
+  readonly inboxCollapsed: boolean;
+  readonly needsYouCount: number;
+  readonly hasFallback: boolean;
+  readonly fallback: readonly InboxFallbackVm[];
+  readonly groups: readonly InboxGroupVm[];
+  readonly entries: readonly InboxEntryVm[];
+  readonly handoffActive: boolean;
+  readonly handoffTerminalId: string;
+  readonly handoffTitle: string;
+  readonly handoffLeftAt: number;
+  readonly handoffExpiresAt: number;
+  readonly revision: number;
+}
+
+export interface HandoffStateVm {
+  readonly phase: string;
+  readonly away: boolean;
+  readonly focusedCoreId: string;
+  readonly focusedTerminalId: string;
+  readonly focusedSinceMs: number;
+  readonly handoffActive: boolean;
+  readonly handoffTerminalId: string;
+  readonly handoffTitle: string;
+  readonly handoffLeftAt: number;
+  readonly handoffExpiresAt: number;
+  readonly focusReportsSent: number;
+  readonly presenceReportsSent: number;
+  readonly revision: number;
+}
+
+export interface SigoInboxModule {
+  snapshot(): Promise<Accessor<InboxSnapshotVm>>;
+  refresh(): Promise<InboxSnapshotVm>;
+  nextNeedsYou(): Promise<InboxJumpResultVm>;
+  openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
+  markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
+  toggleCollapsed(): Promise<InboxSnapshotVm>;
+  toggleGroup(group: string): Promise<InboxSnapshotVm>;
+  handoffState(): Promise<HandoffStateVm>;
+}
