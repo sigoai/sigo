@@ -32,6 +32,7 @@ sigo-platform = { workspace = true, features = ["keychain"] }
 sigo-relay-initiator = { workspace = true }
 sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
+sigo-shell-client = { workspace = true }
 sigo-terminal-client = { workspace = true }
 sigo-terminal-renderer = { workspace = true }
 sigo-types = { workspace = true }

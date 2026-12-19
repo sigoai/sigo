@@ -495,6 +495,7 @@ struct LayoutControllerInner {
     workbench: WorkbenchManager,
     client: RwLock<Option<LayoutClient>>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
+    scene_tx: watch::Sender<Option<LayoutSceneView>>,
     revision: AtomicU64,
     live_resize_presents: AtomicU64,
     clipboard: Mutex<String>,
@@ -566,11 +567,13 @@ impl LayoutController {
     #[must_use]
     pub fn new(workbench: WorkbenchManager) -> Self {
         let (snapshot_tx, _) = watch::channel(LayoutShellSnapshot::default());
+        let (scene_tx, _) = watch::channel(None);
         Self {
             inner: Arc::new(LayoutControllerInner {
                 workbench,
                 client: RwLock::new(None),
                 snapshot_tx,
+                scene_tx,
                 revision: AtomicU64::new(0),
                 live_resize_presents: AtomicU64::new(0),
                 clipboard: Mutex::new(String::new()),
@@ -622,6 +625,12 @@ impl LayoutController {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<LayoutShellSnapshot> {
         self.inner.snapshot_tx.subscribe()
+    }
+
+    /// Subscribes to raw `LayoutSceneView` updates for `sigo-shell-client` projection.
+    #[must_use]
+    pub fn subscribe_scene(&self) -> watch::Receiver<Option<LayoutSceneView>> {
+        self.inner.scene_tx.subscribe()
     }
 
     /// Returns the latest clipboard text written by `CopyTerminalId` (`DP-049`).
@@ -1952,6 +1961,7 @@ impl LayoutController {
     fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
         let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let next = self.build_snapshot(view, rev);
+        let _ = self.inner.scene_tx.send_replace(Some(view.clone()));
         let _ = self.inner.snapshot_tx.send_replace(next.clone());
         next
     }

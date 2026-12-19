@@ -1,0 +1,39 @@
+//! Layer 3 unified multi-Computer workbench projection crate for Sigo Desktop (ADR-0087, SIGO-1116).
+//!
+//! Pure Rust with zero `nsh` dependencies and `#![forbid(unsafe_code)]`. Consumes directory,
+//! layout, Inbox, and account/service metadata across local and remote Computers, and emits
+//! fine-grained `PartialEq` view-model slices without monotonic `revision` counters or
+//! unconditionally changing timestamps.
+
+#![forbid(unsafe_code)]
+
+mod coalesce;
+mod error;
+mod inbox;
+mod ports;
+mod projection;
+mod slices;
+
+pub use coalesce::{
+    FRAME_COALESCE_INTERVAL_MS, MetadataCoalescer, TITLE_COALESCE_INTERVAL_MS,
+    TerminalCoalescedMetadata,
+};
+pub use error::ShellClientError;
+pub use inbox::{
+    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
+};
+pub use ports::{
+    BoxFuture, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot,
+};
+pub use projection::{
+    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
+    parse_last_seen_at_ms,
+};
+pub use slices::{
+    ComputerGroupSlice, ExplainerOperationApprovalSlice, InboxAgentRequestSlice, InboxEntrySlice,
+    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxPermissionOptionSlice,
+    InboxPermissionPromptSlice, OperationApprovalSlice, PaletteComputerItem, PaletteInboxItem,
+    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice,
+    RemoteMachineGroupSlice, SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, TabBarSlice,
+    TabItemSlice, WindowChromeSlice,
+};
