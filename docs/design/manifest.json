@@ -8164,10 +8164,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+        "component": "apps/desktop/src/settings/PlanAndUsageSettingsPage.tsx#PlanAndUsageSettingsPage"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskPlanUsage.fixture.tsx",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -8322,18 +8322,19 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+        "component": "apps/desktop/src/settings/ModelsSettingsPage.tsx#ModelsSettingsPage"
       },
-      "fixture": "gallery:models-page",
-      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
             "platform": "desktop",
             "view": "connected|attention"
           },
-          "what": "Row text actions are 28px high instead of 26px",
-          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+          "what": "Row text actions use the shared NSH sm button height (28px)",
+          "reason": "Shared house Button sizing keeps native Settings rows consistent across sections",
+          "ticket": "SIGO-1120"
         }
       ]
     },
@@ -8369,10 +8370,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+        "component": "apps/desktop/src/settings/AddProviderInlinePanel.tsx#AddProviderInlinePanel"
       },
-      "fixture": "gallery:add-provider",
-      "status": "implemented"
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskAddProvider",
@@ -8383,10 +8384,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
+        "component": "apps/desktop/src/settings/AddProviderInlinePanel.tsx#AddProviderInlinePanel"
       },
-      "fixture": "gallery:add-provider",
-      "status": "implemented"
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskAddProvider",
@@ -8780,10 +8781,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+        "component": "apps/desktop/src/settings/AccessTokensSettingsPage.tsx#AccessTokensSettingsPage"
       },
-      "fixture": "gallery:access-tokens",
-      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -8792,13 +8793,6 @@
           },
           "what": "A focused field shows a brighter border, not the board's 2px ring",
           "reason": "This comes from the house Input, shared by every form"
-        }
-      ],
-      "legacyDeviations": [
-        {
-          "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
-          "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
-          "ticket": "SIGO-536"
         }
       ]
     },
@@ -9053,10 +9047,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+        "component": "apps/desktop/src/settings/AccessTokensSettingsPage.tsx#AccessTokensSettingsPage"
       },
-      "fixture": "gallery:access-tokens",
-      "status": "implemented"
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskModels",
@@ -9066,10 +9060,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+        "component": "apps/desktop/src/settings/ModelsSettingsPage.tsx#ModelsSettingsPage"
       },
-      "fixture": "gallery:models-page",
-      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "partial",
       "exceptions": [
         {
           "state": {

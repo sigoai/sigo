@@ -639,6 +639,90 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-created.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-created.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-limit.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-limit.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-list.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-list.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-revoke.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-revoke.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "DeskAddPhone",
       "file": "state-connected.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
@@ -732,6 +816,222 @@
       "board": "DeskFiles",
       "file": "files-ready__titlebar-mac.light.png",
       "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connect__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connect__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connected__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connected__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-custom__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-custom__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-disconnect__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-disconnect__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-modelUnavailable.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-modelUnavailable.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-network.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-network.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-outOfCredit.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-outOfCredit.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-rateLimited.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-rateLimited.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-toolUnsupported.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-toolUnsupported.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-filled__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-filled__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-list__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-list__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-manage__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-manage__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-replace__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-replace__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-verifying__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-verifying__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-wrongProvider__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-wrongProvider__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
       "status": "over-threshold"
     },
     {

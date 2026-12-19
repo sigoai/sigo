@@ -830,6 +830,42 @@ impl AccountController {
         })
     }
 
+    /// Lists personal access token metadata for the signed-in account (never returns secrets).
+    pub async fn list_personal_access_tokens(
+        &self,
+    ) -> Result<Vec<sigo_service_client::pat::PersonalAccessTokenSummary>, ShellError> {
+        let tokens = self
+            .client
+            .list_personal_access_tokens()
+            .await
+            .map_err(map_account_error)?;
+        let _ = self.publish_now(&self.client.view_model());
+        Ok(tokens)
+    }
+
+    /// Revokes an active personal access token or deletes an expired one.
+    pub async fn revoke_personal_access_token(&self, id: &str) -> Result<(), ShellError> {
+        self.client
+            .revoke_personal_access_token(id)
+            .await
+            .map_err(map_account_error)?;
+        let _ = self.publish_now(&self.client.view_model());
+        Ok(())
+    }
+
+    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
+    pub async fn fetch_cloud_usage(
+        &self,
+    ) -> Result<sigo_service_client::cloud::CloudUsageSummary, ShellError> {
+        let summary = self
+            .client
+            .fetch_cloud_usage()
+            .await
+            .map_err(map_account_error)?;
+        let _ = self.publish_now(&self.client.view_model());
+        Ok(summary)
+    }
+
     /// Dispatches a base64-encoded `sigo.desktop_bridge.v1` `WebToNative` frame through
     /// `AccountClient` and returns the base64-encoded `NativeToWeb` response frame.
     pub async fn dispatch_bridge_frame_b64(&self, frame_b64: &str) -> Result<String, ShellError> {

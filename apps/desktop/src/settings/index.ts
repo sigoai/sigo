@@ -1,3 +1,10 @@
+export { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
+export type {
+  AccessTokensInlineView,
+  AccessTokensSettingsPageProps,
+  CreatedPersonalAccessTokenData,
+  PersonalAccessTokenSummaryData,
+} from "./AccessTokensSettingsPage.tsx";
 export { AccountDevicesSettingsPage, AccountSectionPlaceholder } from "./AccountSettingsPage.tsx";
 export type {
   AccountDevicesSettingsPageProps,
@@ -9,6 +16,8 @@ export type {
   AddPhoneDialogProps,
   AddPhonePhase,
 } from "./AddPhoneDialog.tsx";
+export { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
+export type { AddProviderInlinePanelProps } from "./AddProviderInlinePanel.tsx";
 export { DeskSettingsNav } from "./DeskSettingsNav.tsx";
 export type { DeskSettingsNavProps, SettingsPlanTag } from "./DeskSettingsNav.tsx";
 export {
@@ -29,6 +38,27 @@ export type {
   ThisComputerSettingsPageProps,
   UpdatesSettingsPageProps,
 } from "./LocalSettingsPages.tsx";
+export { ModelsSettingsPage } from "./ModelsSettingsPage.tsx";
+export type { ModelsSettingsPageProps } from "./ModelsSettingsPage.tsx";
+export type {
+  AddProviderErrorCode,
+  AddProviderStep,
+  CodingPlanReadinessData,
+  DetectedCliAgentData,
+  ModelAccessOverviewData,
+  ModelCredentialBalanceData,
+  ModelCredentialSummaryData,
+  ModelsComputerOverviewEntry,
+  ModelSlotConfigData,
+  ModelSlotTargetData,
+  QuotaWindowStateData,
+} from "./models-types.ts";
+export { PlanAndUsageSettingsPage } from "./PlanAndUsageSettingsPage.tsx";
+export type {
+  CloudEnvironmentUsageItem,
+  CloudUsageSummaryData,
+  PlanAndUsageSettingsPageProps,
+} from "./PlanAndUsageSettingsPage.tsx";
 export { SettingsDialog } from "./SettingsDialog.tsx";
 export type { DesktopSettingsPageSlots, SettingsDialogProps } from "./SettingsDialog.tsx";
 export {

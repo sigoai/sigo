@@ -29,6 +29,7 @@ pub mod layout;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
+pub mod models;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -475,6 +476,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
     registry.module::<SigoFiles>();
+    registry.module::<SigoModels>();
     registry.module::<SigoWebSurface>();
 }
 
@@ -848,6 +850,326 @@ impl SigoAccount {
         serde_json::to_string(&value).map_err(|err| {
             ShellError::InvalidIntent(format!("serialize delete-account response: {err}"))
         })
+    }
+
+    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`, SIGO-1120).
+    pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let summary = active
+            .runtime
+            .run_tracked(async move { account.fetch_cloud_usage().await })
+            .await??;
+        serde_json::to_string(&summary)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize cloud usage: {err}")))
+    }
+
+    /// Lists personal access token metadata for the signed-in account (SIGO-1120).
+    /// Never returns plaintext tokens.
+    pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let tokens = active
+            .runtime
+            .run_tracked(async move { account.list_personal_access_tokens().await })
+            .await??;
+        serde_json::to_string(&tokens)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize PAT list: {err}")))
+    }
+
+    /// Creates a personal access token through the native confirmation broker (SIGO-1120).
+    /// `expires_in_days <= 0` means no expiry. The plaintext token is returned once directly
+    /// and never written to any view-model slice, snapshot, or log.
+    pub async fn create_personal_access_token(
+        name: String,
+        expires_in_days: i32,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let days = if expires_in_days > 0 {
+            Some(expires_in_days as u32)
+        } else {
+            None
+        };
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(
+                        crate::account::SensitiveActionRequest::CreatePersonalAccessToken {
+                            name,
+                            expires_in_days: days,
+                        },
+                    )
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize created PAT: {err}")))
+    }
+
+    /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
+    pub async fn revoke_personal_access_token(id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active
+            .runtime
+            .run_tracked(async move { account.revoke_personal_access_token(&id).await })
+            .await??;
+        Ok(r#"{"revoked":true}"#.to_owned())
+    }
+}
+
+/// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
+/// (SIGO-1120). API keys are wrapped in `SecretString` immediately and never stored in any
+/// view-model slice, log, or automation snapshot.
+#[module]
+pub struct SigoModels;
+
+#[module]
+impl SigoModels {
+    pub async fn get_overview(
+        environment_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::get_overview(&computers, &environment_id, &bot_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize model overview: {err}")))
+    }
+
+    pub async fn detect_cli_agents(environment_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::detect_cli_agents(&computers, &environment_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize CLI agents: {err}")))
+    }
+
+    pub async fn update_slots(
+        environment_id: String,
+        bot_id: String,
+        brain_json: String,
+        routine_cheap_json: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::update_slots(
+                    &computers,
+                    &environment_id,
+                    &bot_id,
+                    &brain_json,
+                    &routine_cheap_json,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize updated slots: {err}")))
+    }
+
+    pub async fn connect_credential(
+        environment_id: String,
+        provider: String,
+        api_key: String,
+        model_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::connect_credential(
+                    &computers,
+                    &environment_id,
+                    &provider,
+                    api_key,
+                    &model_id,
+                    &bot_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize connect cred: {err}")))
+    }
+
+    pub async fn connect_custom_endpoint(
+        environment_id: String,
+        base_url: String,
+        protocol: String,
+        api_key: String,
+        model_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::connect_custom_endpoint(
+                    &computers,
+                    &environment_id,
+                    &base_url,
+                    &protocol,
+                    api_key,
+                    &model_id,
+                    &bot_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom endpoint: {err}")))
+    }
+
+    pub async fn replace_credential(
+        environment_id: String,
+        credential_id: String,
+        api_key: String,
+        model_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::replace_credential(
+                    &computers,
+                    &environment_id,
+                    &credential_id,
+                    api_key,
+                    &model_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize replace cred: {err}")))
+    }
+
+    pub async fn recheck_credential(
+        environment_id: String,
+        credential_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::recheck_credential(&computers, &environment_id, &credential_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize recheck cred: {err}")))
+    }
+
+    pub async fn disconnect_credential(
+        environment_id: String,
+        credential_id: String,
+        replacement_json: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::disconnect_credential(
+                    &computers,
+                    &environment_id,
+                    &credential_id,
+                    &replacement_json,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize disconnect cred: {err}")))
+    }
+
+    pub async fn get_credential_balance(
+        environment_id: String,
+        credential_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::get_credential_balance(&computers, &environment_id, &credential_id)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize balance: {err}")))
+    }
+
+    pub async fn discover_custom_models(
+        environment_id: String,
+        base_url: String,
+        protocol: String,
+        api_key: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::discover_custom_models(
+                    &computers,
+                    &environment_id,
+                    &base_url,
+                    &protocol,
+                    api_key,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom models: {err}")))
+    }
+
+    pub async fn get_quota(environment_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move { crate::models::get_quota(&computers, &environment_id).await })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize quota: {err}")))
+    }
+
+    pub async fn start_coding_plan_sign_in(
+        environment_id: String,
+        coding_plan: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::start_coding_plan_sign_in(&computers, &environment_id, &coding_plan)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize coding plan login: {err}")))
     }
 }
 

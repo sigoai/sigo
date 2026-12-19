@@ -386,6 +386,7 @@ export function DesktopShell(props: DesktopShellProps) {
         scratch={props.scratch}
         webSurface={props.webSurface}
         sidebarSpaces={props.sidebarSpaces}
+        sidebarBots={props.sidebarBots}
         sidebarInbox={props.sidebarInbox}
         paletteIndex={props.paletteIndex}
         filePeek={props.filePeek}

@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 1 |
+| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | partial | 1 |
 | platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 1 |
-| platform=desktop, view=loading / error | desktop | implemented | 0 |
+| platform=desktop, view=loading / error | desktop | partial | 0 |
 | platform=web, view=loading / error | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/export/DeskAccessTokens/`, 2×, not committed):

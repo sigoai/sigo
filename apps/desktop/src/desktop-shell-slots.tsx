@@ -238,6 +238,7 @@ export interface DeskOverlayRootProps {
   readonly scratch?: Accessor<ScratchSnapshot> | undefined;
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
+  readonly sidebarBots?: Accessor<SidebarBotsSliceVm> | undefined;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
@@ -315,6 +316,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           {...(props.account ? { account: props.account } : {})}
           {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
           {...(props.computers ? { computers: props.computers } : {})}
+          {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
           {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
           {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
           {...(props.webSurface ? { webSurface: props.webSurface } : {})}

@@ -10,10 +10,13 @@ use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
 use sigo_service_client::account::{
     AccountSession, AddDeviceLogin, BrowserTokenExchange, DeleteUserOutcome,
 };
+use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::environments::{
     AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
 };
-use sigo_service_client::pat::{CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken};
+use sigo_service_client::pat::{
+    CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken, PersonalAccessTokenSummary,
+};
 use sigo_service_client::{ServiceClient, ServiceError};
 use sigo_types::secret::SecretString;
 
@@ -243,6 +246,22 @@ pub trait ServiceAccountPort: Send + Sync {
         request: &'a CreatePersonalAccessTokenRequest,
     ) -> BoxFuture<'a, Result<CreatedPersonalAccessToken, ServiceError>>;
 
+    fn list_personal_access_tokens<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<PersonalAccessTokenSummary>, ServiceError>>;
+
+    fn revoke_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn fetch_cloud_usage<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<CloudUsageSummary, ServiceError>>;
+
     fn link_environment<'a>(
         &'a self,
         bearer: &'a str,
@@ -345,6 +364,28 @@ impl ServiceAccountPort for HttpServiceAccountPort {
                 .create_personal_access_token(bearer, request)
                 .await
         })
+    }
+
+    fn list_personal_access_tokens<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<PersonalAccessTokenSummary>, ServiceError>> {
+        Box::pin(async move { self.client.list_personal_access_tokens(bearer).await })
+    }
+
+    fn revoke_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move { self.client.revoke_personal_access_token(bearer, id).await })
+    }
+
+    fn fetch_cloud_usage<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<CloudUsageSummary, ServiceError>> {
+        Box::pin(async move { self.client.fetch_cloud_usage(bearer).await })
     }
 
     fn link_environment<'a>(
