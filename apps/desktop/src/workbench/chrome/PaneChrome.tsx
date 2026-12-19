@@ -1,15 +1,38 @@
-import { type Accessor, computed, nativeComponent, signal, Text, View } from "nsh";
+import { type Accessor, computed, nativeComponent, type Point, signal, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
-  type PaneChromeVm,
+  type PaneChromeSliceVm,
+  type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoChat,
+  SigoInbox,
   SigoLayout,
+  SigoProjection,
+  SigoShell,
 } from "sigo-native";
 
-import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../../chat/index.ts";
-import { agentStateColor, workbenchTokens } from "../tokens.ts";
+import { ChatPane, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import { TerminalSearchBar, ViewportScrollPill } from "../../terminal/index.ts";
+import { confirmAlert, popupMenu } from "../../ui/index.ts";
+import {
+  buildPaneMenuItems,
+  type ChatDetailMode,
+  fallbackPaneSliceFromLegacy,
+  formatCopyTerminalId,
+  formatPaneSubtitle,
+  paneFocusSurfaceClass,
+  type PaneTransferNotice,
+  resolvePaneFocusSurface,
+  shouldShowAttentionRing,
+} from "./pane-chrome-model.ts";
+import { PaneChromeHeader } from "./PaneChromeHeader.tsx";
+import {
+  PaneBottomBar,
+  PaneObservingBar,
+  PaneOtherInputBar,
+  PaneUploadBar,
+} from "./PaneInPaneBars.tsx";
 
 interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -26,40 +49,115 @@ export interface PaneChromeProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly snapshot?: Accessor<ShellSnapshot>;
   readonly stageHidden?: Accessor<boolean>;
+  /** Optional per-pane slice override (for isolated fixtures/tests). Defaults to `SigoProjection.paneChrome(paneId)`. */
+  readonly paneSlice?: Accessor<PaneChromeSliceVm>;
+  /** Optional total `Needs you` count across Inbox for the `Waiting for reply` remaining badge. */
+  readonly needsYouCount?: Accessor<number>;
+  /** Optional offline override for the pane's hosting computer. */
+  readonly offline?: Accessor<boolean>;
+  /** Optional active file upload / transfer notice for this pane. */
+  readonly transfer?: Accessor<PaneTransferNotice | null>;
+  /** Optional Reduce Motion override (defaults to shell snapshot's `reducedMotion`). */
+  readonly reducedMotion?: Accessor<boolean>;
+  /** Optional test hook to skip opening the modal native OS popup while still recording probe state. */
+  readonly skipNativeMenuPopup?: boolean;
+  /** Optional callback fired when hover state changes on the pane card. */
+  readonly onHoverChange?: (hovered: boolean) => void;
 }
 
 function dispatchLayout(intent: Record<string, unknown>): void {
-  void SigoLayout.dispatch(JSON.stringify(intent));
+  void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+    // Non-fatal in standalone fixtures without a connected core.
+  });
+}
+
+function dispatchShell(intent: Record<string, unknown>): void {
+  void SigoShell.dispatch(JSON.stringify(intent)).catch(() => {
+    // Non-fatal in standalone fixtures without a connected core.
+  });
+}
+
+function handleRetryOffline(): void {
+  dispatchLayout({ type: "syncLayout" });
+}
+
+function handleNextNeedsYou(): void {
+  void SigoInbox.nextNeedsYou().catch(() => {
+    // Non-fatal in standalone fixtures.
+  });
 }
 
 /**
- * Native TSX pane chrome (`PaneCard.dc.html`, decision 0115: always renders title row even when
- * solo, decision 0023: never dims unfocused panes) wrapping the Sigo-owned `sigo.pane` Metal view.
+ * Native TSX pane chrome (`PaneCard.dc.html`, `DeskPaneName.dc.html`, Decisions 0115 / 0138 /
+ * 0156 / 0157, `DU-008`, `SIGO-1118`) wrapping the Sigo-owned `sigo.pane` Metal view and
+ * same-pane `ChatPane`.
  *
- * Uses fine-grained accessors keyed by `paneId` so per-pane metadata changes never remount the
- * live `CAMetalLayer` surface or re-render sibling panes (ADR-0087 sections 2 & 4).
+ * Reads per-pane `SigoProjection.paneChrome(paneId)` slice signals so single-pane focus and
+ * status transitions re-render only the affected pane without touching sibling panes or
+ * remounting `CAMetalLayer`.
  */
 export function PaneChrome(props: PaneChromeProps) {
   const surfaceRef = signal<PaneSurfaceHandle | undefined>(undefined);
-  const menuOpen = signal(false);
+  const hovered = signal(false);
+  const renaming = signal(false);
+  const renameDraft = signal("");
+  const chatDetailMode = signal<ChatDetailMode>("normal");
+  const projectedSliceAccessor = signal<Accessor<PaneChromeSliceVm> | undefined>(undefined);
   const viewModesAccessor = signal<Accessor<ChatViewModesSnapshot> | undefined>(undefined);
-  void SigoChat.viewModes().then((sig) => {
-    viewModesAccessor.set(sig);
+
+  if (!props.paneSlice) {
+    void SigoProjection.paneChrome(props.paneId)
+      .then((sig) => {
+        projectedSliceAccessor.set(sig);
+      })
+      .catch(() => {
+        // Standalone fixtures may not boot the projection runtime; fall back to layout snapshot.
+      });
+  }
+
+  void SigoChat.viewModes()
+    .then((sig) => {
+      viewModesAccessor.set(sig);
+    })
+    .catch(() => {
+      // Standalone fixtures may not boot SigoChat; default to terminal mode.
+    });
+
+  // Per-pane slice accessor: once `paneSlice` (injected) or `SigoProjection.paneChrome(paneId)`
+  // is active, this computed does NOT subscribe to `props.layout()` so sibling pane updates do
+  // zero reactive work here.
+  const slice = computed<PaneChromeSliceVm>(() => {
+    if (props.paneSlice) {
+      return props.paneSlice();
+    }
+    const projected = projectedSliceAccessor()?.();
+    if (projected && projected.paneId === props.paneId) {
+      return projected;
+    }
+    const layoutPane = props.layout().panes.find((entry) => entry.paneId === props.paneId);
+    const livePane = props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId);
+    return fallbackPaneSliceFromLegacy(props.paneId, layoutPane, livePane);
   });
 
-  const pane = computed<PaneChromeVm | undefined>(() =>
-    props.layout().panes.find((entry) => entry.paneId === props.paneId),
-  );
-  const livePane = computed(() =>
+  const livePane = computed<PaneSummarySnapshot | undefined>(() =>
     props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId),
   );
-  const theme = computed(() => props.layout().theme);
-  const tokens = computed(() => workbenchTokens(theme()));
-  const terminalId = computed(() => pane()?.terminalId ?? livePane()?.terminalId ?? "");
+
+  const theme = computed(() => props.layout().theme || "dark");
+  const terminalId = computed(() => slice().terminalId);
   const fontSizePx = computed(
     () => livePane()?.fontSizePx ?? props.snapshot?.().terminalFontSizePx ?? 13,
   );
+  const reducedMotion = computed(
+    () => props.reducedMotion?.() ?? props.snapshot?.().reducedMotion ?? false,
+  );
+  const offline = computed(() => props.offline?.() ?? false);
+  const needsYouCount = computed(() => props.needsYouCount?.() ?? 0);
+  const transfer = computed(() => props.transfer?.() ?? null);
+
+  const chatAvailable = computed(() => slice().chatAvailable);
   const viewMode = computed<PaneViewMode>(() => {
+    if (!chatAvailable()) return "terminal";
     const modes = viewModesAccessor()?.();
     if (modes) {
       const byPane = parseViewModeMap(modes.paneModesJson)[props.paneId];
@@ -72,176 +170,201 @@ export function PaneChrome(props: PaneChromeProps) {
     }
     return "terminal";
   });
-  const layoutVisible = computed(() => pane()?.visible ?? true);
-  const surfaceVisible = computed(() => livePane()?.visible ?? true);
-  const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
-  const showTerminal = computed(
-    () => !hiddenByStage() && layoutVisible() && surfaceVisible() && viewMode() === "terminal",
-  );
-  const showChat = computed(() => !hiddenByStage() && layoutVisible() && viewMode() === "chat");
-  const paneVisible = computed(() => showTerminal() || showChat());
-  const focused = computed(() => pane()?.focused ?? livePane()?.focused ?? false);
 
-  const focusThisPane = () => {
+  const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
+  const paneVisible = computed(() => !hiddenByStage() && slice().visible);
+  const showTerminal = computed(() => paneVisible() && viewMode() === "terminal");
+  const showChat = computed(() => paneVisible() && viewMode() === "chat");
+
+  const focused = computed(() => slice().focused);
+  const solo = computed(() => slice().solo);
+  const zoomed = computed(() => slice().zoomed);
+  const exited = computed(() => slice().exited);
+  const exitCode = computed<number | null>(() => slice().exitCode ?? null);
+  const agentState = computed<string | null>(() => slice().agentState ?? null);
+  const attentionMessage = computed<string | null>(() => slice().attentionMessage ?? null);
+  const observing = computed(() => slice().controlState === "Observing");
+  const otherHolder = computed(() => slice().otherHolder);
+  const fitLocked = computed(() => slice().fitLocked);
+  const isAgent = computed(() => slice().isAgent);
+  const agentKey = computed<string | null>(() => slice().programKey ?? slice().programName ?? null);
+  const title = computed(() => {
+    const current = slice();
+    return current.title.length > 0 ? current.title : current.terminalId || props.paneId;
+  });
+  const subtitle = computed(() => formatPaneSubtitle(slice()));
+
+  const focusSurface = computed(() => resolvePaneFocusSurface(focused(), solo()));
+  const attentionRing = computed(() => shouldShowAttentionRing(focused(), agentState()));
+
+  const cardClass = computed(() => {
+    const bg = paneFocusSurfaceClass(focusSurface());
+    const ring = attentionRing() ? "border-status-attention-ring" : "";
+    return `flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle ${bg} ${ring}`.trim();
+  });
+
+  const focusTerminalSurface = () => {
     if (viewMode() === "terminal") {
       surfaceRef()?.command("focus", {});
     }
+  };
+
+  const focusThisPane = () => {
+    focusTerminalSurface();
     dispatchLayout({ type: "focusPane", paneId: props.paneId });
   };
 
   const setViewMode = (mode: PaneViewMode) => {
-    void SigoChat.setViewMode(props.paneId, terminalId(), mode);
+    if (mode === "chat" && !chatAvailable()) return;
+    void SigoChat.setViewMode(props.paneId, terminalId(), mode).catch(() => {
+      // Non-fatal in standalone fixtures.
+    });
     if (mode === "terminal") {
       surfaceRef()?.command("focus", {});
     }
   };
 
+  const startRename = () => {
+    renameDraft.set(title());
+    renaming.set(true);
+  };
+
+  const commitRename = () => {
+    if (!renaming()) return;
+    const next = renameDraft().trim();
+    renaming.set(false);
+    if (next.length > 0 && next !== title()) {
+      dispatchLayout({ type: "renamePane", paneId: props.paneId, name: next });
+    }
+  };
+
+  const cancelRename = () => {
+    renaming.set(false);
+    renameDraft.set(title());
+  };
+
+  const handleEndTerminal = () => {
+    void confirmAlert({
+      title: "End terminal?",
+      description: `This will terminate "${title()}" and stop its running process.`,
+      confirmLabel: "End terminal",
+      cancelLabel: "Cancel",
+      destructive: true,
+    }).then((confirmed) => {
+      if (!confirmed) return;
+      dispatchLayout({
+        type: "closePane",
+        paneId: props.paneId,
+        disposition: "end",
+      });
+    });
+  };
+
+  const openPaneMenu = (at?: Point) => {
+    const current = slice();
+    const copyableTerminalId = formatCopyTerminalId(
+      current.terminalId,
+      current.isRemoteMachine,
+      current.machineName,
+    );
+    const items = buildPaneMenuItems({
+      paneId: props.paneId,
+      terminalId: current.terminalId,
+      copyableTerminalId,
+      chatAvailable: current.chatAvailable,
+      viewMode: viewMode(),
+      chatDetailMode: chatDetailMode(),
+      zoomed: current.zoomed,
+      fontSizePx: fontSizePx(),
+      onSetViewMode: setViewMode,
+      onSetChatDetailMode: (mode) => chatDetailMode.set(mode),
+      onSplitRight: () => dispatchLayout({ type: "createSplit", direction: "right" }),
+      onSplitDown: () => dispatchLayout({ type: "createSplit", direction: "down" }),
+      onToggleZoom: () => dispatchLayout({ type: "toggleZoomPane" }),
+      onStepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
+      onStartRename: startRename,
+      onCopyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
+      onInsertFile: () => dispatchLayout({ type: "insertFile", paneId: props.paneId }),
+      onClosePane: () =>
+        dispatchLayout({ type: "closePane", paneId: props.paneId, disposition: "keep" }),
+      onEndTerminal: handleEndTerminal,
+    });
+    void popupMenu(items, {
+      menuId: `pane-menu-${props.paneId}`,
+      ...(at !== undefined && { at }),
+      ...(props.skipNativeMenuPopup === true && { skipNativePopup: true }),
+    });
+  };
+
+  const handleTakeControl = () => {
+    focusTerminalSurface();
+    dispatchShell({ type: "takeControl", paneId: props.paneId });
+  };
+
+  const handleRerun = () => {
+    dispatchLayout({ type: "rerunPane", paneId: props.paneId });
+  };
+
+  const handleClosePane = () => {
+    dispatchLayout({ type: "closePane", paneId: props.paneId, disposition: "keep" });
+  };
+
+  const setHoveredState = (next: boolean) => {
+    if (hovered() === next) return;
+    hovered.set(next);
+    props.onHoverChange?.(next);
+  };
+
   return (
     <View
       testID={`pane-card-${props.paneId}`}
-      class="flex-1 overflow-hidden"
+      role="region"
+      accessibilityLabel={`Pane ${title()}`}
+      class={cardClass()}
       style={{
-        backgroundColor: tokens().surfacePane,
-        borderColor: focused() ? tokens().lineFocus : tokens().lineHair,
-        borderWidth: focused() ? 2 : 1,
-        borderRadius: tokens().cardRadius,
+        borderWidth: attentionRing() ? 1.5 : 0,
         visibility: paneVisible() ? "visible" : "hidden",
         pointerEvents: paneVisible() ? "auto" : "none",
       }}
+      onMouseEnter={() => setHoveredState(true)}
+      onMouseLeave={() => setHoveredState(false)}
     >
-      <View
-        testID={`pane-chrome-header-${props.paneId}`}
-        class="flex-row items-center justify-between gap-2 px-3 py-1"
-        style={{ backgroundColor: tokens().surfaceCard }}
-        onPress={focusThisPane}
-      >
-        <View class="flex-row items-center gap-2">
-          <Text
-            testID={`pane-title-${props.paneId}`}
-            class="font-medium"
-            style={{ color: tokens().fg }}
-          >
-            {() => {
-              const current = pane();
-              if (!current) return props.paneId;
-              return current.title.length > 0 ? current.title : current.terminalId;
-            }}
-          </Text>
-          <Text
-            testID={`pane-agent-state-${props.paneId}`}
-            style={{
-              color: agentStateColor(pane()?.agentState ?? "Idle", props.layout().theme),
-            }}
-          >
-            {() => pane()?.agentState ?? "Idle"}
-          </Text>
-          <Text testID={`pane-control-state-${props.paneId}`} style={{ color: tokens().fgMuted }}>
-            {() => {
-              const current = pane();
-              if (!current) return "";
-              if (current.controlState === "Observing") {
-                return current.fitLocked ? "Observing | Fit locked" : "Observing";
-              }
-              return current.zoomed ? "Zoomed" : "";
-            }}
-          </Text>
-        </View>
-        <View class="flex-row items-center gap-2">
-          <PaneViewToggle
-            paneId={props.paneId}
-            mode={viewMode}
-            theme={theme}
-            onChange={setViewMode}
-          />
-          <Text testID={`pane-size-${props.paneId}`} style={{ color: tokens().fgSubtle }}>
-            {() => {
-              const current = pane();
-              return current ? `${current.cols}x${current.rows}` : "";
-            }}
-          </Text>
-          <View
-            testID={`pane-menu-trigger-${props.paneId}`}
-            role="button"
-            class="px-2 py-0.5"
-            onPress={() => menuOpen.set(!menuOpen())}
-          >
-            <Text style={{ color: tokens().fgMuted }}>Pane menu</Text>
-          </View>
-        </View>
-      </View>
+      <PaneChromeHeader
+        paneId={props.paneId}
+        title={title}
+        subtitle={subtitle}
+        agentKey={agentKey}
+        isAgent={isAgent}
+        agentState={agentState}
+        exited={exited}
+        offline={offline}
+        reducedMotion={reducedMotion}
+        chatAvailable={chatAvailable}
+        viewMode={viewMode}
+        theme={theme}
+        solo={solo}
+        zoomed={zoomed}
+        hovered={hovered}
+        renaming={renaming}
+        renameDraft={renameDraft}
+        onRenameDraftChange={(value) => renameDraft.set(value)}
+        onStartRename={startRename}
+        onCommitRename={commitRename}
+        onCancelRename={cancelRename}
+        onFocus={focusThisPane}
+        onSetViewMode={setViewMode}
+        onOpenMenu={openPaneMenu}
+      />
 
-      {() =>
-        menuOpen() ? (
-          <View
-            testID={`pane-menu-${props.paneId}`}
-            class="flex-row flex-wrap gap-2 px-3 py-1"
-            style={{ backgroundColor: tokens().surfacePopover }}
-          >
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({ type: "createSplit", direction: "right" });
-              }}
-            >
-              <Text style={{ color: tokens().fg }}>Split right</Text>
-            </View>
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({ type: "createSplit", direction: "down" });
-              }}
-            >
-              <Text style={{ color: tokens().fg }}>Split down</Text>
-            </View>
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({ type: "toggleZoomPane" });
-              }}
-            >
-              <Text style={{ color: tokens().fg }}>Zoom pane</Text>
-            </View>
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({ type: "copyTerminalId" });
-              }}
-            >
-              <Text style={{ color: tokens().fg }}>Copy terminal ID</Text>
-            </View>
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({
-                  type: "closePane",
-                  paneId: props.paneId,
-                  disposition: "keep",
-                });
-              }}
-            >
-              <Text style={{ color: tokens().fg }}>Close pane (keep running)</Text>
-            </View>
-            <View
-              role="button"
-              onPress={() => {
-                menuOpen.set(false);
-                dispatchLayout({
-                  type: "closePane",
-                  paneId: props.paneId,
-                  disposition: "end",
-                });
-              }}
-            >
-              <Text style={{ color: tokens().danger }}>End terminal</Text>
-            </View>
-          </View>
-        ) : null
-      }
+      <PaneUploadBar paneId={props.paneId} transfer={transfer} />
+      <PaneObservingBar
+        paneId={props.paneId}
+        observing={observing}
+        otherHolder={otherHolder}
+        fitLocked={fitLocked}
+        onTakeControl={handleTakeControl}
+      />
+      <PaneOtherInputBar paneId={props.paneId} otherHolder={otherHolder} observing={observing} />
 
       <View class="relative flex-1">
         <View
@@ -259,11 +382,14 @@ export function PaneChrome(props: PaneChromeProps) {
                 node.command("focus", {});
               }
             }}
+            testID={`pane-surface-${props.paneId}`}
             paneId={props.paneId}
             visible={showTerminal()}
             focused={focused() && showTerminal()}
             class="flex-1"
           />
+          <TerminalSearchBar pane={livePane} onFocusTerminal={focusTerminalSurface} />
+          <ViewportScrollPill pane={livePane} />
         </View>
         <View
           testID={`chat-surface-slot-${props.paneId}`}
@@ -283,6 +409,20 @@ export function PaneChrome(props: PaneChromeProps) {
           />
         </View>
       </View>
+
+      <PaneBottomBar
+        paneId={props.paneId}
+        offline={offline}
+        exited={exited}
+        exitCode={exitCode}
+        agentState={agentState}
+        attentionMessage={attentionMessage}
+        needsYouCount={needsYouCount}
+        onRetryOffline={handleRetryOffline}
+        onRerun={handleRerun}
+        onClosePane={handleClosePane}
+        onNextNeedsYou={handleNextNeedsYou}
+      />
     </View>
   );
 }
