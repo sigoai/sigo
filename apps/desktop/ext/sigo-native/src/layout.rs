@@ -12,7 +12,9 @@ use std::time::Duration;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, WorktreeCatalogKindInfo, WorktreeSourceInfo,
+    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
+    WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo,
+    WorktreeSourceInfo,
 };
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
@@ -163,11 +165,12 @@ pub struct WorktreeEntryVm {
     pub is_main: bool,
 }
 
-/// Acyclic Worktree picker view model (`DP-078`).
+/// Acyclic Worktree picker view model (`DP-078`, `DU-012`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreePickerVm {
     pub open: bool,
+    pub mode: String,
     pub loading: bool,
     pub query: String,
     pub error: String,
@@ -552,8 +555,14 @@ pub enum LayoutShellIntent {
         theme: ThemeMode,
     },
     DismissUndoToast,
-    /// Opens the header Create -> Open worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`).
-    OpenWorktreePicker,
+    /// Opens the header Create -> Open/New worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`, `DU-012`).
+    OpenWorktreePicker {
+        mode: Option<String>,
+    },
+    /// Switches the open Worktree picker between `"open"` and `"new"` modes (`DU-012`).
+    SetWorktreePickerMode {
+        mode: String,
+    },
     /// Filters visible worktrees in the open Worktree picker (`DP-078`).
     FilterWorktrees {
         query: String,
@@ -563,6 +572,10 @@ pub enum LayoutShellIntent {
     /// Opens an existing worktree checkout via `WorktreeService/EnterWorktree`, creating + activating its Space (`DP-078`).
     EnterWorktree {
         path: String,
+    },
+    /// Creates a new branch worktree via `WorktreeService/EnterWorktree` (`SIGO-1102`, `DU-012`).
+    EnterWorktreeBranch {
+        branch: String,
     },
 }
 
@@ -605,11 +618,28 @@ struct LayoutControllerInner {
 #[derive(Debug, Default, Clone)]
 struct WorktreePickerState {
     open: bool,
+    mode: String,
     loading: bool,
     query: String,
     error: String,
     source: Option<WorktreeSourceInfo>,
     all_entries: Vec<WorktreeEntryVm>,
+}
+
+fn normalize_worktree_mode(mode: Option<&str>) -> String {
+    match mode {
+        Some("new") => String::from("new"),
+        _ => String::from("open"),
+    }
+}
+
+pub(crate) fn compute_worktree_branch_path(source_checkout: &str, branch: &str) -> String {
+    let trimmed_checkout = source_checkout.trim_end_matches('/');
+    let sanitized = branch.trim().replace('/', "+");
+    if trimmed_checkout.is_empty() || sanitized.is_empty() {
+        return String::new();
+    }
+    format!("{trimmed_checkout}.worktrees/{sanitized}")
 }
 
 impl WorktreePickerState {
@@ -630,6 +660,11 @@ impl WorktreePickerState {
         };
         WorktreePickerVm {
             open: self.open,
+            mode: if self.mode == "new" {
+                String::from("new")
+            } else {
+                String::from("open")
+            },
             loading: self.loading,
             query: self.query.clone(),
             error: self.error.clone(),
@@ -1475,7 +1510,7 @@ impl LayoutController {
                 let view = client.dismiss_undo_toast();
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::OpenWorktreePicker => {
+            LayoutShellIntent::OpenWorktreePicker { mode } => {
                 let connected =
                     self.inner.workbench.connected_core().ok_or_else(|| {
                         ShellError::Workbench("local core is not connected".into())
@@ -1496,6 +1531,7 @@ impl LayoutController {
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
                 picker.open = true;
+                picker.mode = normalize_worktree_mode(mode.as_deref());
                 picker.loading = false;
                 picker.query.clear();
                 if catalog.kind != WorktreeCatalogKindInfo::Repository {
@@ -1519,6 +1555,18 @@ impl LayoutController {
                         .collect();
                 }
                 drop(picker);
+                Ok(self.publish_from_view(&client.snapshot()))
+            }
+            LayoutShellIntent::SetWorktreePickerMode { mode } => {
+                {
+                    let mut picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.mode = normalize_worktree_mode(Some(mode.as_str()));
+                    picker.error.clear();
+                }
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::FilterWorktrees { query } => {
@@ -1580,6 +1628,92 @@ impl LayoutController {
                     .enter_worktree_open(&connected.core_id, &space_id, &source, &path)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                {
+                    let mut picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.open = false;
+                    picker.query.clear();
+                    picker.error.clear();
+                }
+                let _ = client
+                    .refresh()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let view = client.select_space(&entered.space_id);
+                self.reconcile_mounted_panes(&view).await;
+                Ok(self.publish_from_view(&view))
+            }
+            LayoutShellIntent::EnterWorktreeBranch { branch } => {
+                let trimmed = branch.trim().to_owned();
+                if trimmed.is_empty() {
+                    {
+                        let mut picker = self
+                            .inner
+                            .worktree_picker
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner());
+                        picker.error = String::from("Branch name cannot be empty.");
+                    }
+                    return Ok(self.publish_from_view(&client.snapshot()));
+                }
+                let connected =
+                    self.inner.workbench.connected_core().ok_or_else(|| {
+                        ShellError::Workbench("local core is not connected".into())
+                    })?;
+                let space_id = client
+                    .snapshot()
+                    .active_space_id
+                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
+                let source = {
+                    let picker = self
+                        .inner
+                        .worktree_picker
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    picker.source.clone()
+                };
+                let source = match source {
+                    Some(src) => src,
+                    None => {
+                        let catalog = connected
+                            .env
+                            .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+                            .await
+                            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                        catalog.source.ok_or_else(|| {
+                            ShellError::Workbench("Current Space is not a Git repository.".into())
+                        })?
+                    }
+                };
+                let target_path = compute_worktree_branch_path(&source.checkout, &trimmed);
+                let choice = EnterWorktreeChoice::Branch {
+                    branch: trimmed,
+                    expected: WorktreeBranchPlanInfo {
+                        kind: WorktreeBranchPlanKindInfo::NewBranch,
+                        path: target_path,
+                    },
+                };
+                let entered = match connected
+                    .env
+                    .enter_worktree(&connected.core_id, &space_id, &source, &choice)
+                    .await
+                {
+                    Ok(info) => info,
+                    Err(err) => {
+                        {
+                            let mut picker = self
+                                .inner
+                                .worktree_picker
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner());
+                            picker.error = err.to_string();
+                        }
+                        return Ok(self.publish_from_view(&client.snapshot()));
+                    }
+                };
                 {
                     let mut picker = self
                         .inner
@@ -2353,5 +2487,45 @@ mod tests {
         assert_eq!(vm.codex, "missing");
         assert_eq!(vm.opencode, "unspecified");
         assert_eq!(vm.antigravity, "missing");
+    }
+
+    #[test]
+    fn parses_worktree_picker_modes_and_computes_branch_target_path() {
+        let default_open: LayoutShellIntent =
+            serde_json::from_str(r#"{"type":"openWorktreePicker"}"#).expect("open default");
+        assert_eq!(
+            default_open,
+            LayoutShellIntent::OpenWorktreePicker { mode: None }
+        );
+
+        let explicit_new: LayoutShellIntent =
+            serde_json::from_str(r#"{"type":"openWorktreePicker","mode":"new"}"#)
+                .expect("open new mode");
+        assert_eq!(
+            explicit_new,
+            LayoutShellIntent::OpenWorktreePicker {
+                mode: Some(String::from("new"))
+            }
+        );
+
+        let enter_branch: LayoutShellIntent = serde_json::from_str(
+            r#"{"type":"enterWorktreeBranch","branch":"feature/worktree-menu"}"#,
+        )
+        .expect("enter branch");
+        assert_eq!(
+            enter_branch,
+            LayoutShellIntent::EnterWorktreeBranch {
+                branch: String::from("feature/worktree-menu")
+            }
+        );
+
+        assert_eq!(
+            compute_worktree_branch_path("/Users/dev/Code/sigo", "feature/worktree-menu"),
+            "/Users/dev/Code/sigo.worktrees/feature+worktree-menu"
+        );
+        assert_eq!(
+            compute_worktree_branch_path("/Users/dev/Code/sigo/", "  fix/auth/login  "),
+            "/Users/dev/Code/sigo.worktrees/fix+auth+login"
+        );
     }
 }

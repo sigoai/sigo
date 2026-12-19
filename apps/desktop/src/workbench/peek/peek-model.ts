@@ -1,0 +1,99 @@
+import type { PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
+
+export interface PeekFooterHint {
+  readonly key: string;
+  readonly label: string;
+}
+
+export interface PeekStripView {
+  readonly visible: boolean;
+  readonly text: string;
+  readonly right: string;
+}
+
+export interface PeekInboxTarget {
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+}
+
+/**
+ * Returns the canonical footer hints for `TerminalPeek` (Decision 0083).
+ * While `Controlled`, `Esc` and `Up/Down` are owned by the terminal so the footer hides them
+ * and shows `Click outside` `Close` instead.
+ */
+export function resolvePeekFooterHints(peek: PeekSnapshotVm): readonly PeekFooterHint[] {
+  if (peek.controlMode === "Controlled" && !peek.exited) {
+    return [
+      { key: "Cmd+Enter", label: "Open as pane" },
+      { key: "Click outside", label: "Close" },
+    ];
+  }
+  return [
+    { key: "Esc", label: "Close" },
+    { key: "Cmd+Enter", label: "Open as pane" },
+    { key: "Up/Down", label: "Browse Inbox" },
+  ];
+}
+
+/**
+ * Computes the status strip text and right-side detail for `TerminalPeek` (Decision 0083).
+ */
+export function resolvePeekStrip(peek: PeekSnapshotVm): PeekStripView {
+  if (peek.loading) {
+    return { visible: false, text: "", right: "" };
+  }
+  if (peek.exited) {
+    const code = peek.hasExitCode ? peek.exitCode : 0;
+    return {
+      visible: true,
+      text: `Finished · exit code ${code}`,
+      right: "Last screen",
+    };
+  }
+  if (peek.controlMode === "Controlled") {
+    return { visible: false, text: "", right: "" };
+  }
+  return {
+    visible: true,
+    text: "Observing · type to take control",
+    right: peek.depth > 0 ? "" : `Size kept at ${peek.cols}x${peek.rows}`,
+  };
+}
+
+/**
+ * Finds the previous or next Inbox entry relative to the currently peeked terminal so
+ * `ArrowUp` / `ArrowDown` in `Observing` mode can browse Inbox rows (Decision 0083).
+ */
+export function resolveAdjacentInboxTarget(
+  inbox: SidebarInboxSliceVm | null | undefined,
+  currentTerminalId: string,
+  delta: -1 | 1,
+): PeekInboxTarget | null {
+  if (!inbox || inbox.entries.length === 0) return null;
+  const flat: PeekInboxTarget[] = inbox.entries.map((entry) => ({
+    coreId: entry.coreId,
+    terminalId: entry.terminalId,
+    title: entry.title,
+  }));
+  const idx = flat.findIndex((item) => item.terminalId === currentTerminalId);
+  if (idx < 0) {
+    return delta > 0 ? (flat[0] ?? null) : (flat[flat.length - 1] ?? null);
+  }
+  const nextIdx = (idx + delta + flat.length) % flat.length;
+  return flat[nextIdx] ?? null;
+}
+
+/**
+ * Decides whether an outside click in `Controlled` mode should close the peek and return
+ * focus to the previously focused pane (Decision 0083).
+ */
+export function resolveOutsideClickOutcome(targetFocusable: boolean): {
+  readonly closePeek: boolean;
+  readonly restoreFocus: boolean;
+} {
+  return {
+    closePeek: true,
+    restoreFocus: !targetFocusable,
+  };
+}

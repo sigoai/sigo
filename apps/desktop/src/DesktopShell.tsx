@@ -71,12 +71,6 @@ export interface DesktopShellProps {
   readonly settingsPageSlots?: DesktopSettingsPageSlots;
 }
 
-function dispatchNewTerminal() {
-  void SigoLayout.dispatch(JSON.stringify({ type: "createTab" })).catch(() => {
-    // Non-fatal when local core is not connected.
-  });
-}
-
 /**
  * Single persistent native `DeskShell` (`DeskShell.dc.html`, Decisions 0058 / 0158 / 0159,
  * `DU-001`, `DU-002`, SIGO-1104).
@@ -99,6 +93,7 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const settingsRestorePaneId = signal("");
   const addPhoneOpen = signal(false);
+  const newTerminalOpen = signal(false);
 
   // Sync Settings dialog visibility and target section with Rust `SigoShortcuts` state
   // (driven by Cmd+, shortcut, Command palette `open-settings-page`, and tray menu).
@@ -272,6 +267,10 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
+  const handleOpenNewTerminal = () => {
+    newTerminalOpen.set(true);
+  };
+
   const chromeContext: DeskShellChromeContext = {
     fullScreen,
     sidebarMode,
@@ -282,7 +281,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onToggleRightRail: handleToggleRightRail,
     onOpenSettings: handleOpenSettings,
     onOpenSearch: handleOpenSearch,
-    onNewTerminal: dispatchNewTerminal,
+    onNewTerminal: handleOpenNewTerminal,
   };
 
   const activeSpaceId = computed(
@@ -338,7 +337,7 @@ export function DesktopShell(props: DesktopShellProps) {
     webSurface: props.webSurface,
     emptyWorkKind,
     corePhase,
-    onNewTerminal: dispatchNewTerminal,
+    onNewTerminal: handleOpenNewTerminal,
     onOpenSettings: handleOpenSettings,
   });
 
@@ -384,12 +383,18 @@ export function DesktopShell(props: DesktopShellProps) {
         layout={props.layout}
         scratch={props.scratch}
         webSurface={props.webSurface}
+        sidebarSpaces={props.sidebarSpaces}
+        sidebarInbox={props.sidebarInbox}
         filePeek={props.filePeek}
         shortcuts={props.shortcuts}
         account={props.account}
         computerSnapshot={props.computerSnapshot}
         computers={props.computers}
         updaterSnapshot={props.updaterSnapshot}
+        sidebarCollapsed={() => sidebarMode() !== "inline"}
+        coreLost={dimWorkbench}
+        newTerminalOpen={newTerminalOpen}
+        onNewTerminalOpenChange={(next) => newTerminalOpen.set(next)}
         settingsOpen={settingsOpen}
         onSettingsOpenChange={(next) => settingsOpen.set(next)}
         settingsSection={settingsSection}

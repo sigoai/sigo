@@ -43,15 +43,11 @@ import {
 import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
 import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
 import { SpacesSection } from "./sidebar/index.ts";
-import { ToastViewport } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
-import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
-import { UndoCloseToast } from "./workbench/chrome/UndoCloseToast.tsx";
-import { TerminalPeekOverlay } from "./workbench/peek/TerminalPeekOverlay.tsx";
-import { ScratchSheet } from "./workbench/scratch/ScratchSheet.tsx";
+import { WebSurfaceView } from "./web-surface/index.ts";
+import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
 import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
-import { WorktreePickerOverlay } from "./workbench/worktree/WorktreePickerOverlay.tsx";
 
 export interface ResolveTitleBarSlotsInput {
   readonly customSlots?: DeskShellTitleBarSlots | undefined;
@@ -240,12 +236,18 @@ export interface DeskOverlayRootProps {
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
   readonly scratch?: Accessor<ScratchSnapshot> | undefined;
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
+  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
   readonly shortcuts?: Accessor<ShortcutsSnapshot> | undefined;
   readonly account?: Accessor<AccountSnapshot> | undefined;
   readonly computerSnapshot?: Accessor<ComputerSnapshot> | undefined;
   readonly computers?: Accessor<ComputersSnapshot> | undefined;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot> | undefined;
+  readonly sidebarCollapsed: Accessor<boolean>;
+  readonly coreLost: Accessor<boolean>;
+  readonly newTerminalOpen: Accessor<boolean>;
+  readonly onNewTerminalOpenChange: (open: boolean) => void;
   readonly settingsOpen: Accessor<boolean>;
   readonly onSettingsOpenChange: (open: boolean) => void;
   readonly settingsSection: Accessor<DesktopSettingsSection>;
@@ -264,40 +266,24 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       class="absolute inset-0 z-40"
       style={{ pointerEvents: "box-none" }}
     >
-      {props.overlays?.worktreePicker ? (
-        props.overlays.worktreePicker()
-      ) : props.layout ? (
-        <WorktreePickerOverlay layout={props.layout} />
+      <DeskWorkbenchOverlays
+        snapshot={props.snapshot}
+        sidebarCollapsed={props.sidebarCollapsed}
+        coreLost={props.coreLost}
+        resolvedTheme={props.resolvedTheme}
+        newTerminalOpen={props.newTerminalOpen}
+        onNewTerminalOpenChange={props.onNewTerminalOpenChange}
+        {...(props.layout ? { layout: props.layout } : {})}
+        {...(props.scratch ? { scratch: props.scratch } : {})}
+        {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+        {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+        {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
+        {...(props.overlays ? { slots: props.overlays } : {})}
+      />
+
+      {!props.overlays?.peek && props.filePeek ? (
+        <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
       ) : null}
-
-      {props.overlays?.scratchSheet ? (
-        props.overlays.scratchSheet()
-      ) : props.scratch ? (
-        <ScratchSheet
-          scratch={props.scratch}
-          snapshot={props.snapshot}
-          theme={props.resolvedTheme()}
-        />
-      ) : null}
-
-      {props.overlays?.peek ? (
-        props.overlays.peek()
-      ) : (
-        <>
-          {props.layout ? <TerminalPeekOverlay layout={props.layout} /> : null}
-          {props.webSurface ? (
-            <ExplainerPeek
-              webSurface={props.webSurface}
-              {...(props.layout ? { theme: () => props.layout!().theme } : {})}
-            />
-          ) : null}
-          {props.filePeek ? (
-            <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
-          ) : null}
-        </>
-      )}
-
-      {props.overlays?.newTerminal ? props.overlays.newTerminal() : null}
 
       {props.overlays?.commandPalette ? (
         props.overlays.commandPalette()
@@ -356,15 +342,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           {...(props.layout ? { layout: props.layout } : {})}
         />
       ) : null}
-
-      {props.overlays?.toasts ? (
-        props.overlays.toasts()
-      ) : (
-        <>
-          {props.layout ? <UndoCloseToast layout={props.layout} /> : null}
-          <ToastViewport />
-        </>
-      )}
     </View>
   );
 }
