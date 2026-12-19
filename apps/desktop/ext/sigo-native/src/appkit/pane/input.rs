@@ -87,8 +87,9 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             if let Some(window) = self.window() {
-                if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
-                    window.makeFirstResponder(Some(ime_view));
+                let ime_view = self.ivars().ime_view.borrow().clone();
+                if let Some(ime_view) = ime_view {
+                    window.makeFirstResponder(Some(&ime_view));
                 } else {
                     window.makeFirstResponder(Some(self));
                 }
@@ -273,7 +274,8 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
+            let ime_view = self.ivars().ime_view.borrow().clone();
+            if let Some(ime_view) = ime_view {
                 ime_view.handle_key_down(event);
                 return;
             }

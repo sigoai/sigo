@@ -333,7 +333,8 @@ define_class!(
 
         #[unsafe(method(resignFirstResponder))]
         fn resign_first_responder(&self) -> bool {
-            if self.ivars().session.borrow_mut().unmark_text() {
+            let unmarked = self.ivars().session.borrow_mut().unmark_text();
+            if unmarked {
                 self.ivars().shared.set_preedit(None);
             }
             self.with_pane(|pane| pane.set_focused(false));
@@ -400,7 +401,8 @@ define_class!(
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
-            if self.ivars().session.borrow_mut().unmark_text() {
+            let unmarked = self.ivars().session.borrow_mut().unmark_text();
+            if unmarked {
                 self.ivars().shared.set_preedit(None);
             }
         }
@@ -502,7 +504,8 @@ impl SigoPaneImeView {
     }
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {
-        if self.ivars().session.borrow_mut().unmark_text() {
+        let unmarked = self.ivars().session.borrow_mut().unmark_text();
+        if unmarked {
             self.ivars().shared.set_preedit(None);
         }
         *self.ivars().pane.borrow_mut() = pane;
@@ -518,7 +521,11 @@ impl SigoPaneImeView {
                 KeyAction::Press
             },
         };
-        match self.ivars().session.borrow_mut().begin_key_down(ctx) {
+        // Release the `RefMut` guard before calling into AppKit (`interpretKeyEvents:`) or
+        // `end_key_down()`, because `interpretKeyEvents:` synchronously re-enters
+        // `NSTextInputClient` callbacks (`selectedRange`, `insertText:`, etc.).
+        let decision = self.ivars().session.borrow_mut().begin_key_down(ctx);
+        match decision {
             KeyDownDecision::ForwardToSuper => {
                 // SAFETY: Forwards unhandled Command key events to `NSView`'s superclass `keyDown:`.
                 let _: () = unsafe { msg_send![super(self), keyDown: event] };
@@ -553,8 +560,9 @@ impl SigoPaneImeView {
     }
 
     fn with_pane(&self, f: impl FnOnce(&TerminalPane)) {
-        if let Some(pane) = self.ivars().pane.borrow().as_ref() {
-            f(pane);
+        let pane = self.ivars().pane.borrow().clone();
+        if let Some(pane) = pane {
+            f(&pane);
         }
     }
 }
