@@ -205,6 +205,8 @@ export function applyTaskUpdate(
     recordTaskFieldWrite(ctx, existing.id, "priority", existing.priority);
   if (nextOwnerId !== existing.owner_id)
     recordTaskFieldWrite(ctx, existing.id, "ownerId", existing.owner_id);
+  if (nextProjectId !== previousProjectId)
+    recordTaskFieldWrite(ctx, existing.id, "projectId", previousProjectId);
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {

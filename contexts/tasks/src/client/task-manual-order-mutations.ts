@@ -19,6 +19,7 @@ import {
   manualTaskOrderInputSchema,
   type ManualTaskOrderInput,
   type ManualPosition,
+  compareManualTaskOrder,
 } from "../contract/task-manual-order.ts";
 import { resolveTaskStatus } from "../domain/statuses.ts";
 import { diffTaskLabelAssignments } from "../domain/task-label-diff.ts";
@@ -37,7 +38,16 @@ export function moveManualTaskOrderOptimistically(
     .mutate({
       mutationId,
       type: MANUAL_ORDER_TASKS_MUTATION,
-      payload: manualTaskOrderInputSchema.parse(input),
+      payload: manualTaskOrderInputSchema.parse(
+        "positions" in input
+          ? {
+              positions: withManualOrderAnchors(
+                input.positions,
+                session.getCollection(tasksCollectionDescriptor).list(),
+              ),
+            }
+          : input,
+      ),
       optimistic: positions.map(({ id, manualOrderKey }) => ({
         collection: TASKS_COLLECTION,
         op: "patch",
@@ -65,7 +75,7 @@ export function moveTaskBoardOptimistically(
   );
   const now = Date.now();
   const optimistic: WorkspaceOptimisticOp[] = [];
-  for (const { id, addLabelIds, removeLabelIds, ...position } of positions) {
+  for (const { id, addLabelIds, removeLabelIds, anchors: _anchors, ...position } of positions) {
     const current = tasks.get(id);
     if (!current) continue;
     const startsTask =
@@ -111,11 +121,39 @@ export function moveTaskBoardOptimistically(
     .mutate({
       mutationId,
       type: MOVE_TASK_BOARD_MUTATION,
-      payload: taskBoardMoveInputSchema.parse(input),
+      payload: taskBoardMoveInputSchema.parse(
+        "positions" in input
+          ? {
+              positions: withManualOrderAnchors(input.positions, tasks.list()),
+            }
+          : input,
+      ),
       optimistic,
     })
     .then((ack) => taskBoardMoveResultSchema.parse(ack.result));
   return { mutationId, confirmed };
+}
+
+/** Capture the actual shared-order interval, including neighbours outside the current view. */
+function withManualOrderAnchors<T extends TaskBoardPosition>(
+  positions: readonly T[],
+  tasks: readonly ManualPosition[],
+): T[] {
+  const moved = new Set(positions.map(({ id }) => id));
+  const remaining = tasks.filter(({ id }) => !moved.has(id)).toSorted(compareManualTaskOrder);
+  return positions.map((position) => {
+    if (position.manualOrderKey === undefined || position.anchors !== undefined) return position;
+    const key = position.manualOrderKey;
+    const before = remaining.findLast((task) => task.manualOrderKey < key);
+    const after = remaining.find((task) => task.manualOrderKey > key);
+    return {
+      ...position,
+      anchors: {
+        ...(before && { before: { id: before.id, manualOrderKey: before.manualOrderKey } }),
+        ...(after && { after: { id: after.id, manualOrderKey: after.manualOrderKey } }),
+      },
+    };
+  });
 }
 
 /** Capture only the fields changed by this move, including the raw label assignment delta. */

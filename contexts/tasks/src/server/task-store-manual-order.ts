@@ -7,11 +7,24 @@ import {
 import { z } from "zod";
 
 import { taskPrioritySchema, type TaskStatusMoveNotice } from "../contract.ts";
-import { taskBoardMoveInputSchema, type TaskBoardMoveResult } from "../contract/task-board-move.ts";
-import { allocateManualOrderKeys } from "../contract/task-manual-order.ts";
+import {
+  taskBoardMoveInputSchema,
+  type TaskBoardMoveResult,
+  type TaskBoardPosition,
+} from "../contract/task-board-move.ts";
+import {
+  allocateManualOrderKeys,
+  generateManualOrderKey,
+  manualTaskOrderInputSchema,
+} from "../contract/task-manual-order.ts";
 import { resolveTaskLabel } from "../domain/task-labels.ts";
 import { readTaskLabels } from "./task-label-records.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
+import {
+  fieldWriteSchema,
+  readTaskFieldWrite,
+  restoreTaskFieldWrite,
+} from "./task-status-writes.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { emitTask, projectForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
@@ -29,7 +42,16 @@ const receiptPositionSchema = z.object({
   previousProjectId: z.string().nullable().optional(),
   nextProjectId: z.string().nullable().optional(),
   changedLabels: z.boolean().optional(),
+  previousWrites: z
+    .object({
+      statusId: fieldWriteSchema.nullable(),
+      priority: fieldWriteSchema.nullable(),
+      ownerId: fieldWriteSchema.nullable(),
+      projectId: fieldWriteSchema.nullable(),
+    })
+    .optional(),
 });
+const fields = ["statusId", "priority", "ownerId", "projectId"] as const;
 const receiptSchema = z.object({
   actor_id: z.string(),
   positions_json: z.string(),
@@ -101,7 +123,61 @@ export function emitRebalancedTaskManualOrder(ctx: WorkspaceMutationContext): st
   return ids;
 }
 
+/** Reconcile offline coordinates before writing any positions in the batch. */
+function reconcilePositions(
+  ctx: WorkspaceMutationContext,
+  positions: TaskBoardPosition[],
+): TaskBoardPosition[] {
+  const ids = new Set(positions.map(({ id }) => id));
+  const reconciled = new Map<string, string>();
+  const previousByInterval = new Map<string, string>();
+  const ordered = positions
+    .filter(({ manualOrderKey }) => manualOrderKey !== undefined)
+    .toSorted((a, b) =>
+      a.manualOrderKey! < b.manualOrderKey! ? -1 : Number(a.manualOrderKey !== b.manualOrderKey),
+    );
+  for (const { id, manualOrderKey, anchors } of ordered) {
+    if (!anchors) continue;
+    const { before, after } = anchors;
+    if (
+      (before && (ids.has(before.id) || before.manualOrderKey >= manualOrderKey!)) ||
+      (after && (ids.has(after.id) || after.manualOrderKey <= manualOrderKey!))
+    ) {
+      throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Manual order neighbours.");
+    }
+    const lower = before && readStoredTask(ctx.tx, before.id);
+    const upper = after && readStoredTask(ctx.tx, after.id);
+    const lowerKey = lower?.deleted_at === null ? lower.manual_order_key : undefined;
+    const upperKey = upper?.deleted_at === null ? upper.manual_order_key : undefined;
+    if (lowerKey === before?.manualOrderKey && upperKey === after?.manualOrderKey) continue;
+    if ((!lowerKey && !upperKey) || (lowerKey && upperKey && lowerKey >= upperKey)) {
+      throw new WorkspaceStoreError(
+        "CONFLICT",
+        "The destination Tasks have moved or are no longer available.",
+      );
+    }
+    const interval = JSON.stringify([before?.id, after?.id]);
+    const key = generateManualOrderKey(previousByInterval.get(interval) ?? lowerKey, upperKey);
+    previousByInterval.set(interval, key);
+    reconciled.set(id, key);
+  }
+  return positions.map((position) =>
+    reconciled.has(position.id)
+      ? { ...position, manualOrderKey: reconciled.get(position.id)! }
+      : position,
+  );
+}
+
 export function handleTaskManualOrder(
+  ctx: WorkspaceMutationContext,
+  raw: unknown,
+): TaskBoardMoveResult {
+  const parsed = manualTaskOrderInputSchema.safeParse(raw);
+  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task move.");
+  return handleTaskBoardMove(ctx, parsed.data);
+}
+
+export function handleTaskBoardMove(
   ctx: WorkspaceMutationContext,
   raw: unknown,
 ): TaskBoardMoveResult {
@@ -115,8 +191,13 @@ export function handleTaskManualOrder(
       throw new WorkspaceStoreError("INVALID_MUTATION", "Choose each Task only once.");
     }
     const receipt: z.infer<typeof receiptPositionSchema>[] = [];
-    for (const position of input.positions) {
-      const { id, manualOrderKey, ...properties } = position;
+    for (const position of reconcilePositions(ctx, input.positions)) {
+      const { id, manualOrderKey, anchors, ...properties } = position;
+      if (anchors !== undefined && manualOrderKey === undefined)
+        throw new WorkspaceStoreError(
+          "INVALID_MUTATION",
+          "Manual order neighbours require a position.",
+        );
       const hasProperties = Object.values(properties).some((value) => value !== undefined);
       if (manualOrderKey === undefined && !hasProperties)
         throw new WorkspaceStoreError("INVALID_MUTATION", "Choose a Task property or position.");
@@ -139,6 +220,12 @@ export function handleTaskManualOrder(
         }
       }
       let changedLabels = false;
+      const previousWrites = {
+        statusId: readTaskFieldWrite(ctx, id, "statusId"),
+        priority: readTaskFieldWrite(ctx, id, "priority"),
+        ownerId: readTaskFieldWrite(ctx, id, "ownerId"),
+        projectId: readTaskFieldWrite(ctx, id, "projectId"),
+      };
       const updated = hasProperties
         ? applyTaskUpdate(
             ctx,
@@ -159,6 +246,7 @@ export function handleTaskManualOrder(
         : undefined;
       receipt.push({
         id,
+        previousWrites,
         ...(manualOrderKey !== undefined && {
           previousKey: previous.manual_order_key,
           previousOperationId: operationId(ctx, id),
@@ -223,8 +311,19 @@ export function handleTaskManualOrder(
       nextProjectId,
     } of positions) {
       const current = readLiveTask(ctx, id);
+      const expected = {
+        statusId: nextStatusId,
+        priority: nextPriority,
+        ownerId: nextOwnerId,
+        projectId: nextProjectId,
+      };
       if (
         (previousKey !== undefined && operationId(ctx, id) !== input.undoOperationId) ||
+        fields.some(
+          (field) =>
+            expected[field] !== undefined &&
+            readTaskFieldWrite(ctx, id, field)?.operationId !== input.undoOperationId,
+        ) ||
         (nextStatusId !== undefined && current.status_id !== nextStatusId) ||
         (nextPriority !== undefined && current.priority !== nextPriority) ||
         (nextOwnerId !== undefined && current.owner_id !== nextOwnerId) ||
@@ -252,6 +351,11 @@ export function handleTaskManualOrder(
           { id: position.id, statusId, priority, ownerId, projectId },
           { statusMoves },
         );
+      const previous = { statusId, priority, ownerId, projectId };
+      for (const field of fields) {
+        if (previous[field] !== undefined)
+          restoreTaskFieldWrite(ctx, position.id, field, position.previousWrites?.[field] ?? null);
+      }
       if (position.previousKey !== undefined)
         ctx.tx.run(
           "UPDATE tasks SET manual_order_key = ?, manual_order_operation_id = ? WHERE id = ?",
@@ -267,6 +371,24 @@ export function handleTaskManualOrder(
     );
   }
   const ids = new Set([...changed, ...rebalanceTaskManualOrder(ctx)]);
+  const previousPositions =
+    "positions" in input
+      ? z
+          .array(receiptPositionSchema)
+          .parse(
+            JSON.parse(
+              receiptSchema.parse(
+                ctx.tx.get(
+                  "SELECT * FROM task_manual_order_operations WHERE id = ?",
+                  ctx.mutationId,
+                ),
+              ).positions_json,
+            ),
+          )
+          .flatMap(({ id, previousKey }) =>
+            previousKey === undefined ? [] : [{ id, manualOrderKey: previousKey }],
+          )
+      : undefined;
   const tasks = [];
   for (const id of ids) {
     const row = readStoredTask(ctx.tx, id);
@@ -275,5 +397,10 @@ export function handleTaskManualOrder(
     emitTask(ctx, task);
     if (changed.includes(id)) tasks.push(task);
   }
-  return { operationId: ctx.mutationId, tasks, ...(statusMoves.length > 0 && { statusMoves }) };
+  return {
+    operationId: ctx.mutationId,
+    tasks,
+    ...(statusMoves.length > 0 && { statusMoves }),
+    ...(previousPositions && { previousPositions }),
+  };
 }

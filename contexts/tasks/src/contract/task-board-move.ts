@@ -1,5 +1,4 @@
 import {
-  generateSortKeyBetween,
   PROJECT_STATUS_LABELS,
   type WorkspaceProject,
   type WorkspaceRole,
@@ -18,7 +17,12 @@ import { resolveTaskLabels } from "../domain/task-labels.ts";
 import type { TaskOrdering } from "../domain/task-ordering.ts";
 import type { TaskLabelGroupRow } from "./task-label-groups.ts";
 import { TASK_LABEL_LIMIT, TASK_LABEL_LIMIT_MESSAGE, type TaskLabelRow } from "./task-labels.ts";
-import { compareManualTaskOrder, manualTaskOrderPositionSchema } from "./task-manual-order.ts";
+import {
+  compareManualTaskOrder,
+  generateManualOrderKey,
+  manualTaskOrderPositionSchema,
+  manualOrderAnchorsSchema,
+} from "./task-manual-order.ts";
 import {
   moveTaskResultSchema,
   taskStatusMoveNoticeSchema,
@@ -31,6 +35,7 @@ export const taskBoardPositionSchema: z.ZodObject<
   {
     id: z.ZodString;
     manualOrderKey: z.ZodOptional<z.ZodString>;
+    anchors: z.ZodOptional<typeof manualOrderAnchorsSchema>;
   } & Pick<
     typeof updateTaskInputSchema.shape,
     "statusId" | "priority" | "ownerId" | "projectId" | "addLabelIds" | "removeLabelIds"
@@ -58,9 +63,11 @@ export type TaskBoardMoveInput = z.infer<typeof taskBoardMoveInputSchema>;
 export const taskBoardMoveResultSchema: z.ZodObject<
   typeof moveTaskResultSchema.shape & {
     statusMoves: z.ZodOptional<z.ZodArray<typeof taskStatusMoveNoticeSchema>>;
+    previousPositions: z.ZodOptional<z.ZodArray<typeof taskBoardPositionSchema>>;
   }
 > = moveTaskResultSchema.extend({
   statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
+  previousPositions: z.array(taskBoardPositionSchema).optional(),
 });
 export type TaskBoardMoveResult = z.infer<typeof taskBoardMoveResultSchema>;
 
@@ -199,7 +206,7 @@ export function planTaskBoardMove(request: TaskBoardMoveRequest): TaskBoardMoveP
   let before = rest[index - 1]?.manualOrderKey;
   const after = rest[index]?.manualOrderKey;
   const positions = changes.map((change) => {
-    const manualOrderKey = generateSortKeyBetween(before, after);
+    const manualOrderKey = generateManualOrderKey(before, after);
     before = manualOrderKey;
     change.manualOrderKey = manualOrderKey;
     return change;

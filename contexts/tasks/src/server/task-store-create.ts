@@ -1,5 +1,4 @@
 import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
-import { generateSortKeyBetween } from "@sigo/workspaces/contract";
 import {
   WorkspaceStoreError,
   startProjectForTask,
@@ -14,6 +13,7 @@ import {
   type CreateTaskResult,
   type TaskRow,
 } from "../contract.ts";
+import { generateManualOrderKey } from "../contract/task-manual-order.ts";
 import { assignNewTaskLabels } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
@@ -137,7 +137,7 @@ export function createTask(
   const firstKey = ctx.tx.get(
     "SELECT manual_order_key FROM tasks WHERE deleted_at IS NULL ORDER BY manual_order_key LIMIT 1",
   )?.["manual_order_key"];
-  let manualOrderKey = generateSortKeyBetween(null, typeof firstKey === "string" ? firstKey : null);
+  let manualOrderKey = generateManualOrderKey(null, typeof firstKey === "string" ? firstKey : null);
   const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
   const identifier = formatTaskIdentifier(ctx.workspaceKey, number);
 

@@ -349,5 +349,37 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     { version: 26, name: "rename_sub_task_order_key", sql: migrateSubTaskOrder },
     { version: 27, name: "add_manual_order_key", sql: migrateTaskManualOrder },
+    {
+      version: 28,
+      name: "protect_board_move_undo",
+      sql: `
+        CREATE TRIGGER task_manual_order_clear_on_lifecycle AFTER UPDATE OF deleted_at ON tasks
+        WHEN OLD.deleted_at IS NOT NEW.deleted_at
+        BEGIN
+          UPDATE tasks SET manual_order_operation_id = NULL WHERE id = NEW.id;
+        END;
+        CREATE TRIGGER task_batch_item_manual_move AFTER UPDATE OF manual_order_operation_id ON tasks
+        WHEN OLD.manual_order_operation_id IS NOT NEW.manual_order_operation_id
+        BEGIN
+          UPDATE task_create_batch_items SET conflict = 'moved'
+          WHERE task_id = NEW.id AND conflict IS NULL;
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_project_change AFTER UPDATE OF project_id, parent_task_id ON tasks
+        WHEN OLD.project_id IS NOT NEW.project_id OR OLD.parent_task_id IS NOT NEW.parent_task_id
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'projectId';
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_status_change AFTER UPDATE OF status_id ON tasks
+        WHEN OLD.status_id IS NOT NEW.status_id
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'statusId';
+        END;
+        CREATE TRIGGER task_field_writes_clear_on_priority_change AFTER UPDATE OF priority ON tasks
+        WHEN OLD.priority IS NOT NEW.priority
+        BEGIN
+          DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'priority';
+        END;
+      `,
+    },
   ],
 };

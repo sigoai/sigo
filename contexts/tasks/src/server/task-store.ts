@@ -97,7 +97,7 @@ import { handleCreateTask } from "./task-store-create.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
-import { handleTaskManualOrder } from "./task-store-manual-order.ts";
+import { handleTaskBoardMove, handleTaskManualOrder } from "./task-store-manual-order.ts";
 import { handleMoveTask } from "./task-store-move.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
@@ -191,7 +191,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
         [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
-        [MOVE_TASK_BOARD_MUTATION]: handleTaskManualOrder,
+        [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [COMMENT_TASK_MUTATION]: handleCommentTask,

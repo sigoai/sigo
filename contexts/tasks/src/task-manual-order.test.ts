@@ -13,6 +13,8 @@ import {
   MOVE_TASK_BOARD_MUTATION,
   UPDATE_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
+  DELETE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
 } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
@@ -74,6 +76,81 @@ it("places every new Task before the Workspace's existing Tasks", async () => {
     expect(siblingMove.result).toMatchObject({
       tasks: [{ id: second.id, manualOrderKey: second.manualOrderKey }],
     });
+  } finally {
+    store.close();
+  }
+});
+
+it("rejects stale Board Undo after ABA edits and Task restoration", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [
+        { accountId: "ada", role: "owner", name: "Ada" },
+        { accountId: "bea", role: "member", name: "Bea" },
+      ],
+    });
+    const mutate = (type: string, mutationId: string, payload: unknown, accountId = "ada") =>
+      kernel.executeMutation({ accountId, mutationId, type, payload });
+    await mutate(CREATE_TASK_MUTATION, "create", { id: "task", title: "Task" });
+    await mutate(MOVE_TASK_BOARD_MUTATION, "assigned", {
+      positions: [{ id: "task", ownerId: "bea" }],
+    });
+    await mutate(UPDATE_TASK_MUTATION, "reassign", { id: "task", ownerId: "ada" }, "bea");
+    await mutate(UPDATE_TASK_MUTATION, "return", { id: "task", ownerId: "bea" }, "bea");
+    await expect(
+      mutate(MOVE_TASK_BOARD_MUTATION, "undo-assigned", { undoOperationId: "assigned" }),
+    ).rejects.toThrow("since this operation");
+    await mutate(MANUAL_ORDER_TASKS_MUTATION, "manual", {
+      positions: [{ id: "task", manualOrderKey: "zV" }],
+    });
+    await mutate(DELETE_TASK_MUTATION, "delete", { id: "task", subtree: true });
+    await mutate(RESTORE_TASK_MUTATION, "restore", { id: "task" });
+    await expect(
+      mutate(MANUAL_ORDER_TASKS_MUTATION, "undo-manual", { undoOperationId: "manual" }),
+    ).rejects.toThrow("since this operation");
+  } finally {
+    store.close();
+  }
+});
+
+it("rejects creation Undo after a pure Manual move, and rejects property edits on the Manual command", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "ada", role: "owner", name: "Ada" }],
+    });
+    const mutate = (type: string, mutationId: string, payload: unknown) =>
+      kernel.executeMutation({ accountId: "ada", mutationId, type, payload });
+    await mutate(CREATE_MANY_TASKS_MUTATION, "create-batch", {
+      tasks: [{ id: "task", title: "Task" }],
+    });
+    await expect(
+      mutate(MANUAL_ORDER_TASKS_MUTATION, "invalid", {
+        positions: [{ id: "task", manualOrderKey: "zV", priority: "urgent" }],
+      }),
+    ).rejects.toThrow("Invalid Task move");
+    await expect(
+      mutate(MANUAL_ORDER_TASKS_MUTATION, "invalid-key", {
+        positions: [{ id: "task", manualOrderKey: "a0" }],
+      }),
+    ).rejects.toThrow("Invalid Task move");
+    await mutate(MANUAL_ORDER_TASKS_MUTATION, "manual", {
+      positions: [{ id: "task", manualOrderKey: "zV" }],
+    });
+    await expect(
+      mutate(CREATE_MANY_TASKS_MUTATION, "undo-create", { undoOperationId: "create-batch" }),
+    ).rejects.toThrow(/moved/i);
   } finally {
     store.close();
   }
@@ -251,6 +328,68 @@ it("converges equal keys in Task id order and broadcasts all rebalanced keys", a
       payload: { undoOperationId: "long" },
     });
     expect((await readRows("bea")).map(({ id }) => id)).toEqual(["three", "one", "two"]);
+  } finally {
+    store.close();
+  }
+});
+
+it("replays a queued Manual move between its original neighbours after rebalance and undoes it", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    await kernel.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [
+        { accountId: "ada", role: "owner", name: "Ada" },
+        { accountId: "bea", role: "member", name: "Bea" },
+      ],
+    });
+    const mutate = (accountId: string, mutationId: string, type: string, payload: unknown) =>
+      kernel.executeMutation({ accountId, mutationId, type, payload });
+    await mutate("ada", "create", CREATE_MANY_TASKS_MUTATION, {
+      tasks: ["first", "last", "moving", "trigger"].map((id) => ({ id, title: id })),
+    });
+    await mutate("ada", "set-order", MANUAL_ORDER_TASKS_MUTATION, {
+      positions: [
+        { id: "first", manualOrderKey: "xV" },
+        { id: "last", manualOrderKey: "yV" },
+        { id: "moving", manualOrderKey: "aV" },
+        { id: "trigger", manualOrderKey: "bV" },
+      ],
+    });
+    const pending = {
+      positions: [
+        {
+          id: "moving",
+          manualOrderKey: "xkV",
+          anchors: {
+            before: { id: "first", manualOrderKey: "xV" },
+            after: { id: "last", manualOrderKey: "yV" },
+          },
+        },
+      ],
+    };
+    await mutate("bea", "rebalance", MANUAL_ORDER_TASKS_MUTATION, {
+      positions: [{ id: "trigger", manualOrderKey: "z".repeat(65) }],
+    });
+    const order = async (accountId: string) => {
+      const snapshot = await kernel.pull({ accountId, sinceSeq: 0 });
+      if (snapshot.mode !== "snapshot") throw new Error("Expected snapshot");
+      return taskRowSchema
+        .array()
+        .parse(snapshot.collections.find(({ collection }) => collection === "tasks")?.items)
+        .sort(compareManualTaskOrder)
+        .map(({ id }) => id);
+    };
+    expect(await order("bea")).toEqual(["moving", "first", "last", "trigger"]);
+    await mutate("ada", "replay", MOVE_TASK_BOARD_MUTATION, pending);
+    expect(await order("ada")).toEqual(["first", "moving", "last", "trigger"]);
+    expect(await order("bea")).toEqual(await order("ada"));
+    await mutate("ada", "undo-replay", MOVE_TASK_BOARD_MUTATION, { undoOperationId: "replay" });
+    expect(await order("bea")).toEqual(["moving", "first", "last", "trigger"]);
   } finally {
     store.close();
   }
