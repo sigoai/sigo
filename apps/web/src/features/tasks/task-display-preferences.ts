@@ -23,11 +23,15 @@ const labelFilterSchema = z.object({
 });
 
 const groupingSchema = z.union([
-  z.enum(["status", "project", "label"]),
+  z.enum(["status", "priority", "owner", "project", "label"]),
   z.templateLiteral(["label-group:", z.string().min(1).max(64)]),
 ]);
 
-const defaultGrouping = { grouping: "status" as const, showCompleted: false };
+const defaultGrouping = {
+  grouping: "status" as const,
+  showCompleted: false,
+  showEmptyColumns: true,
+};
 
 const taskDisplay = createPersistedStore({
   key: { name: "sigo:task-display:v1", medium: "localStorage", retention: "device" },
@@ -40,6 +44,7 @@ const taskDisplay = createPersistedStore({
         z.object({
           grouping: groupingSchema,
           showCompleted: z.boolean(),
+          showEmptyColumns: z.boolean().default(true),
         }),
       )
       .default({}),
@@ -160,6 +165,7 @@ export function useTaskGrouping(
     groupByLabel: grouping === "label" || labelGroup !== undefined,
     availableLabelGroups,
     showCompleted: value.showCompleted,
+    showEmptyColumns: value.showEmptyColumns,
     saveGrouping: save,
   };
 }

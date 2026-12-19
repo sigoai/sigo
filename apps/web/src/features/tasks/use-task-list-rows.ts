@@ -2,11 +2,13 @@ import type { TaskListFilters, TaskOrdering } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
+import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { TaskGrouping, TaskLabelSection } from "./task-label-grouping.ts";
 import {
   flattenGroups,
   flattenLabelSections,
   flattenProjects,
+  flattenPropertyColumns,
   taskOccurrence,
   type VirtualListItem,
 } from "./task-list-items.ts";
@@ -40,6 +42,7 @@ function taskListRowOrder(items: readonly VirtualListItem[]): TaskListRowOrder {
 export function useTaskListRows({
   groups,
   grouping,
+  columns,
   ordering,
   labelSections,
   isProjectList,
@@ -51,6 +54,7 @@ export function useTaskListRows({
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
   readonly grouping: TaskGrouping;
+  readonly columns?: readonly TaskBoardColumn[];
   readonly ordering: TaskOrdering;
   readonly labelSections: readonly TaskLabelSection[] | undefined;
   readonly isProjectList: boolean;
@@ -66,11 +70,14 @@ export function useTaskListRows({
       ? flattenLabelSections(labelSections)
       : grouping === "project" && !isProjectList
         ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined, ordering)
-        : flattenGroups(groups, expandedClosed);
+        : columns && (grouping === "priority" || grouping === "owner")
+          ? flattenPropertyColumns(columns, groups, ordering)
+          : flattenGroups(groups, expandedClosed);
     return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };
   }, [
     groups,
     grouping,
+    columns,
     ordering,
     labelSections,
     isProjectList,

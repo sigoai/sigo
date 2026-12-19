@@ -6,7 +6,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
-import { useState, type DragEventHandler, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -31,9 +31,9 @@ export function TaskKanbanCard({
   now,
   onOpen,
   onChangeStatus,
-  onDragStart,
-  onDragEnd,
   dragRef,
+  occurrenceId,
+  hideOwner,
   ghost,
   labels,
   excludedLabelId,
@@ -50,7 +50,8 @@ export function TaskKanbanCard({
   readonly now: number;
   readonly onOpen: () => void;
   readonly onChangeStatus: (id: string) => void;
-  readonly onDragStart?: DragEventHandler<HTMLElement>;
+  readonly occurrenceId?: string | undefined;
+  readonly hideOwner?: boolean | undefined;
   readonly dragRef?: (element: HTMLElement | null) => void;
   readonly ghost?: boolean;
   readonly labels?: WorkspaceTaskLabels | undefined;
@@ -59,7 +60,6 @@ export function TaskKanbanCard({
   readonly onMoveToEdge?:
     | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
     | undefined;
-  readonly onDragEnd?: DragEventHandler<HTMLElement>;
 }) {
   const due =
     task.dueDate && shouldShowDueDateInRow(task.dueDate, now)
@@ -69,10 +69,8 @@ export function TaskKanbanCard({
   return (
     <article
       ref={dragRef}
-      data-task-board-card={task.id}
-      draggable={!!onDragStart && canMutate}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
+      data-task-board-card={occurrenceId ?? task.id}
+      data-task-id={task.id}
       className={cn(
         "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
         canMutate && "cursor-grab",
@@ -101,7 +99,7 @@ export function TaskKanbanCard({
           />
         )}
         {moveMenu}
-        <TaskOwnerAvatar name={ownerName} size="sm" />
+        {!hideOwner && <TaskOwnerAvatar name={ownerName} size="sm" />}
       </div>
       {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
       <a

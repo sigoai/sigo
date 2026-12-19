@@ -68,4 +68,23 @@ describe("Task board moves", () => {
   ] as const)("plans %s, editable=%s, target=%s", (ordering, editable, statusId, expected) => {
     expect(plan(ordering, editable, statusId)).toEqual(expected);
   });
+
+  it("changes priority and clears an owner without changing Manual order in a sorted view", () => {
+    const result = planTaskBoardMove({
+      tasks: [{ ...moving, priority: "high", ownerId: "ada" }],
+      destination: {
+        column: { dimension: "priority", value: null },
+        lane: { dimension: "owner", value: null },
+      },
+      destinationTasks: [],
+      statuses: DEFAULT_TASK_STATUSES,
+      ordering: "priority",
+      canMutate: true,
+    });
+    expect(result).toEqual({
+      allowed: true,
+      positions: [{ id: moving.id, priority: "none", ownerId: null }],
+      lines: ["Priority \u2192 No priority", "Owner \u2192 No owner", "Placed by Priority"],
+    });
+  });
 });

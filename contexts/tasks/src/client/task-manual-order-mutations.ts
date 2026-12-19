@@ -21,7 +21,10 @@ import {
   type ManualPosition,
 } from "../contract/task-manual-order.ts";
 import { resolveTaskStatus } from "../domain/statuses.ts";
+import { diffTaskLabelAssignments } from "../domain/task-label-diff.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
+import { optimisticTaskLabelDiff, previewTaskLabelIds } from "./task-label-mutations.ts";
+import { optimisticProjectMoves } from "./task-mutations.ts";
 
 export function moveManualTaskOrderOptimistically(
   session: WorkspaceSyncSession,
@@ -62,20 +65,47 @@ export function moveTaskBoardOptimistically(
   );
   const now = Date.now();
   const optimistic: WorkspaceOptimisticOp[] = [];
-  for (const { id, ...position } of positions) {
+  for (const { id, addLabelIds, removeLabelIds, ...position } of positions) {
     const current = tasks.get(id);
     if (!current) continue;
     const startsTask =
       position.statusId !== undefined &&
       resolveTaskStatus(position.statusId, statuses)?.category === "started" &&
       resolveTaskStatus(current.statusId, statuses)?.category !== "started";
+    const changedProperty =
+      Object.keys(position).some((key) => key !== "manualOrderKey") ||
+      addLabelIds?.length ||
+      removeLabelIds?.length;
     optimistic.push({
       collection: TASKS_COLLECTION,
       op: "patch",
       id,
-      patch: { ...position, ...(position.statusId !== undefined && { updatedAt: now }) },
+      patch: { ...position, ...(changedProperty && { updatedAt: now }) },
     });
-    if (startsTask) optimistic.push(...optimisticProjectAutoStart(session, current.projectId, now));
+    if ("undoOperationId" in input) {
+      if (addLabelIds?.length || removeLabelIds?.length)
+        optimistic.push({
+          collection: TASKS_COLLECTION,
+          op: "set",
+          id,
+          field: "labelIds",
+          add: addLabelIds ?? [],
+          remove: removeLabelIds ?? [],
+        });
+    } else
+      optimistic.push(
+        ...optimisticTaskLabelDiff(session, current, { addLabelIds, removeLabelIds }),
+      );
+    if (position.projectId !== undefined && position.projectId !== current.projectId)
+      optimistic.push(...optimisticProjectMoves(tasks.list(), id, position.projectId));
+    if (startsTask)
+      optimistic.push(
+        ...optimisticProjectAutoStart(
+          session,
+          position.projectId !== undefined ? position.projectId : current.projectId,
+          now,
+        ),
+      );
   }
   const confirmed = session
     .mutate({
@@ -86,4 +116,43 @@ export function moveTaskBoardOptimistically(
     })
     .then((ack) => taskBoardMoveResultSchema.parse(ack.result));
   return { mutationId, confirmed };
+}
+
+/** Capture only the fields changed by this move, including the raw label assignment delta. */
+export function inverseTaskBoardPositions(
+  session: WorkspaceSyncSession,
+  positions: readonly TaskBoardPosition[],
+): TaskBoardPosition[] {
+  const tasks = session.getCollection(tasksCollectionDescriptor);
+  return positions.flatMap(
+    ({
+      id,
+      manualOrderKey,
+      statusId,
+      priority,
+      ownerId,
+      projectId,
+      addLabelIds,
+      removeLabelIds,
+    }) => {
+      const task = tasks.get(id);
+      if (!task) return [];
+      const { added, removed } = diffTaskLabelAssignments(
+        task.labelIds,
+        previewTaskLabelIds(session, task.labelIds, { addLabelIds, removeLabelIds }),
+      );
+      return [
+        {
+          id,
+          ...(manualOrderKey !== undefined && { manualOrderKey: task.manualOrderKey }),
+          ...(statusId !== undefined && { statusId: task.statusId }),
+          ...(priority !== undefined && { priority: task.priority }),
+          ...(ownerId !== undefined && { ownerId: task.ownerId }),
+          ...(projectId !== undefined && { projectId: task.projectId }),
+          ...(removed.length > 0 && { addLabelIds: removed }),
+          ...(added.length > 0 && { removeLabelIds: added }),
+        },
+      ];
+    },
+  );
 }

@@ -148,6 +148,13 @@ it("moves status and Manual order atomically, including undo after an unrelated 
     expect(move.result).toMatchObject({
       tasks: [{ id: "task", statusId: "status_in_progress", manualOrderKey: "zV" }],
     });
+    const dimensions = await mutation(MOVE_TASK_BOARD_MUTATION, "dimensions", {
+      positions: [{ id: "task", priority: "urgent", ownerId: "bea" }],
+    });
+    expect(dimensions.result).toMatchObject({
+      tasks: [{ id: "task", priority: "urgent", ownerId: "bea" }],
+    });
+    await mutation(MOVE_TASK_BOARD_MUTATION, "undo-dimensions", { undoOperationId: "dimensions" });
     await mutation(UPDATE_TASK_MUTATION, "rename", { id: "task", title: "Renamed" }, "bea");
     const undo = await mutation(MOVE_TASK_BOARD_MUTATION, "undo", { undoOperationId: "board" });
     expect(undo.result).toMatchObject({

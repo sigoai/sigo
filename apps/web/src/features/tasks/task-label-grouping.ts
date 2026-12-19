@@ -8,12 +8,13 @@ import {
   type TaskLabelGroupRow,
   type TaskLabelRow,
   type TaskRow,
+  type TaskBoardGrouping,
 } from "@sigo/tasks/contract";
 import { useMemo } from "react";
 
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
-export type TaskGrouping = "status" | "project" | "label" | `label-group:${string}`;
+export type TaskGrouping = TaskBoardGrouping;
 
 export function labelGroupingValue(group: TaskLabelGroupRow): TaskGrouping {
   return `label-group:${group.id}`;
@@ -26,7 +27,7 @@ export interface TaskLabelSection {
   readonly tasks: readonly TaskRow[];
 }
 
-function groupTasksByLabel(
+export function groupTasksByLabel(
   groups: readonly TaskCategoryGroup[],
   vocabulary: WorkspaceTaskLabels["vocabulary"],
   labelGroups: WorkspaceTaskLabels["groups"],

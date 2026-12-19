@@ -471,6 +471,7 @@ impl Model {
                                 .map(ToOwned::to_owned),
                             sub_task_order_key: None,
                             manual_order_key,
+                            label_ids: vec![],
                             created_by: account_id.to_owned(),
                             created_at: entry.queued_at,
                             updated_at: entry.queued_at,

@@ -141,6 +141,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         has_sub_task_order_key: task.sub_task_order_key.is_some(),
         sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
         manual_order_key: task.manual_order_key.clone(),
+        label_ids: task.label_ids.clone(),
     }
 }
 
@@ -166,6 +167,7 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         } else {
             entry.manual_order_key
         },
+        label_ids: entry.label_ids,
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,

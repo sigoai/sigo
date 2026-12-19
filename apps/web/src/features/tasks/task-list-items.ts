@@ -7,6 +7,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
+import type { TaskBoardColumn } from "./task-board-projection.ts";
 import type { TaskLabelSection } from "./task-label-grouping.ts";
 
 export type VirtualListItem =
@@ -23,6 +24,11 @@ export type VirtualListItem =
       readonly kind: "project-header";
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
+      readonly taskIds: readonly string[];
+    }
+  | {
+      readonly kind: "property-header";
+      readonly column: TaskBoardColumn;
       readonly taskIds: readonly string[];
     }
   | {
@@ -53,9 +59,31 @@ export function taskOccurrence(item: Extract<VirtualListItem, { kind: "task" }>)
   return item.occurrence ?? item.task.id;
 }
 
+export function flattenPropertyColumns(
+  columns: readonly TaskBoardColumn[],
+  groups: readonly TaskCategoryGroup[],
+  ordering: TaskOrdering,
+): VirtualListItem[] {
+  const rowsById = new Map(
+    groups.flatMap((group) => (group.listRows ?? []).map((row) => [row.task.id, row] as const)),
+  );
+  return columns.flatMap((column): VirtualListItem[] => {
+    const rows = column.tasks.flatMap((task) => {
+      const row = rowsById.get(task.id);
+      return row ? [{ ...row, depth: 0 }] : [];
+    });
+    rows.sort((a, b) => compareTasksByOrdering(a.task, b.task, ordering));
+    return [
+      { kind: "property-header", column, taskIds: column.tasks.map(({ id }) => id) },
+      ...rows.map((row) => ({ kind: "task" as const, task: row.task, depth: row.depth })),
+    ];
+  });
+}
+
 export function virtualItemKey(item: VirtualListItem, index: number): string {
   if (item.kind === "task") return "task-" + taskOccurrence(item);
   if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
+  if (item.kind === "property-header") return "property-" + item.column.id;
   if (item.kind === "open-header" || item.kind === "closed-header")
     return item.kind + "-" + item.group.statusId;
   return item.kind + "-" + String(index);
@@ -122,7 +150,12 @@ export function flattenProjects(
 
 export function itemRowHeight(item: VirtualListItem | undefined): number {
   if (!item) return 36;
-  if (item.kind === "open-header" || item.kind === "project-header" || item.kind === "label-header")
+  if (
+    item.kind === "open-header" ||
+    item.kind === "project-header" ||
+    item.kind === "label-header" ||
+    item.kind === "property-header"
+  )
     return 42;
   if (item.kind === "closed-header") return 38;
   return 36;

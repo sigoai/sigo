@@ -717,6 +717,8 @@ pub struct TaskRow {
     pub sub_task_order_key: Option<String>,
     #[serde(default = "default_manual_order_key")]
     pub manual_order_key: String,
+    #[serde(default)]
+    pub label_ids: Vec<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -751,6 +753,8 @@ pub struct TaskListRow {
     pub sub_task_order_key: Option<String>,
     #[serde(default = "default_manual_order_key")]
     pub manual_order_key: String,
+    #[serde(default)]
+    pub label_ids: Vec<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -774,6 +778,7 @@ impl From<TaskRow> for TaskListRow {
             parent_task_id: task.parent_task_id,
             sub_task_order_key: task.sub_task_order_key,
             manual_order_key: task.manual_order_key,
+            label_ids: task.label_ids,
             created_by: task.created_by,
             created_at: task.created_at,
             updated_at: task.updated_at,

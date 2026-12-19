@@ -189,11 +189,11 @@ export interface UpdateTaskOptimisticallyHandle {
   readonly confirmed: Promise<TaskRow>;
 }
 
-function optimisticProjectMoves(
+export function optimisticProjectMoves(
   tasks: readonly TaskRow[],
   rootId: string,
   projectId: string | null,
-) {
+): WorkspaceOptimisticOp[] {
   const childrenByParent = new Map<string, TaskRow[]>();
   for (const task of tasks) {
     if (task.parentTaskId === null) continue;

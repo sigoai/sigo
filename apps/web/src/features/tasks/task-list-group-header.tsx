@@ -1,8 +1,8 @@
-import type { TaskStatusRow } from "@sigo/tasks/contract";
+import { taskPrioritySchema, type TaskStatusRow } from "@sigo/tasks/contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
-import { TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
@@ -25,10 +25,36 @@ export function TaskListGroupHeader({
       ? item.section.name
       : item.kind === "project-header"
         ? (item.project?.name ?? "No Project")
-        : item.group.label;
+        : item.kind === "property-header"
+          ? item.column.name
+          : item.group.label;
   const checkbox = selection && (
     <TaskSelectionCheckbox label={`Select all in ${label}`} selection={selection} visible />
   );
+  if (item.kind === "property-header") {
+    const { column } = item;
+    const priority = taskPrioritySchema.safeParse(column.group.value ?? "none");
+    return (
+      <h2
+        className={cn(
+          "relative m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg",
+          selection && "pl-10",
+        )}
+      >
+        {checkbox}
+        {column.group.dimension === "priority" && priority.success && (
+          <TaskPriorityIcon priority={priority.data} size="sm" />
+        )}
+        {column.group.dimension === "owner" && (
+          <TaskOwnerAvatar name={column.group.value === null ? null : label} size="sm" />
+        )}
+        <span className="truncate">{label}</span>
+        <span className="font-normal text-fg-subtle tabular-nums">
+          {String(column.tasks.length)}
+        </span>
+      </h2>
+    );
+  }
   if (item.kind === "label-header") {
     const { section } = item;
     return (

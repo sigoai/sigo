@@ -53,6 +53,8 @@ export interface TaskListToolbarProps {
   readonly onOrderingChange: (ordering: TaskOrdering) => void;
   readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
   readonly showCompleted?: boolean | undefined;
+  readonly showEmptyColumns?: boolean | undefined;
+  readonly onShowEmptyColumnsChange?: ((next: boolean) => void) | undefined;
   readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
   readonly onGroupingChange: (grouping: TaskGrouping) => void;
   readonly isProjectList: boolean;
@@ -79,6 +81,8 @@ export function TaskListToolbar({
   onOrderingChange,
   labelGroups,
   showCompleted,
+  showEmptyColumns,
+  onShowEmptyColumnsChange,
   onShowCompletedChange,
   onGroupingChange,
   isProjectList,
@@ -355,11 +359,12 @@ export function TaskListToolbar({
         <TaskDisplayMenu
           ordering={ordering}
           onOrderingChange={onOrderingChange}
-          grouping={grouping === "project" && layout === "kanban" ? "status" : grouping}
+          grouping={grouping}
+          layout={layout}
+          showEmptyColumns={showEmptyColumns}
+          onShowEmptyColumnsChange={onShowEmptyColumnsChange}
           groups={labelGroups}
-          showProject={
-            !isProjectList && layout === "list" && (projects.length > 0 || grouping === "project")
-          }
+          showProject={!isProjectList || layout === "kanban"}
           showCompleted={showCompleted}
           onShowCompletedChange={onShowCompletedChange}
           onGroupingChange={onGroupingChange}
