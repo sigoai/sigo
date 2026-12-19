@@ -12037,7 +12037,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "swimlanes|list-drag",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12046,6 +12046,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "keyboard-lift|keyboard-moved", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu in Electron @desktop"
     },
     {
       "board": "DeskTaskList",
@@ -12093,14 +12101,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration in Electron @desktop",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu in Electron @desktop",
       "exceptions": [
         {
           "state": {
             "state": "move-menu"
           },
-          "what": "The card menu exposes the two Manual ordering actions directly",
-          "reason": "The grouping-aware Move to submenu and remaining menu actions are implemented by SIGO-1086.",
+          "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
+          "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
           "ticket": "SIGO-1086"
         }
       ]
@@ -12132,7 +12140,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "swimlanes|keyboard-lift|keyboard-moved|list-drag",
+        "state": "swimlanes|list-drag",
         "width": "wide",
         "platform": "web"
       },
@@ -12141,6 +12149,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": { "tab": "tasks", "state": "keyboard-lift|keyboard-moved", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu"
     },
     {
       "board": "DeskTaskList",
@@ -12188,14 +12204,14 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
+      "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu",
       "exceptions": [
         {
           "state": {
             "state": "move-menu"
           },
-          "what": "The card menu exposes the two Manual ordering actions directly",
-          "reason": "The grouping-aware Move to submenu and remaining menu actions are implemented by SIGO-1086.",
+          "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
+          "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
           "ticket": "SIGO-1086"
         }
       ]
