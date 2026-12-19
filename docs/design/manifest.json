@@ -12037,7 +12037,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "swimlanes|list-drag",
+        "state": "swimlanes",
         "width": "wide",
         "platform": "desktop"
       },
@@ -12049,7 +12049,20 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "keyboard-lift|keyboard-moved", "width": "wide", "platform": "desktop" },
+      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "desktop" },
+      "platform": "desktop",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order in Electron @desktop"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "keyboard-lift|keyboard-moved",
+        "width": "wide",
+        "platform": "desktop"
+      },
       "platform": "desktop",
       "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
       "status": "partial",
@@ -12140,7 +12153,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "swimlanes|list-drag",
+        "state": "swimlanes",
         "width": "wide",
         "platform": "web"
       },
@@ -12152,7 +12165,20 @@
     },
     {
       "board": "DeskTaskList",
-      "state": { "tab": "tasks", "state": "keyboard-lift|keyboard-moved", "width": "wide", "platform": "web" },
+      "state": { "tab": "tasks", "state": "list-drag", "width": "wide", "platform": "web" },
+      "platform": "web",
+      "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "keyboard-lift|keyboard-moved",
+        "width": "wide",
+        "platform": "web"
+      },
       "platform": "web",
       "target": { "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView" },
       "status": "partial",

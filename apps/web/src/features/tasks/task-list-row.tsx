@@ -75,6 +75,7 @@ export interface TaskListRowProps {
   readonly moveMenu?: ReactNode;
   readonly moveFocusId?: string | undefined;
   readonly moveGhost?: boolean | undefined;
+  readonly movePreview?: boolean | undefined;
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
   readonly now: number;
@@ -108,6 +109,7 @@ export function TaskListRow({
   moveMenu,
   moveFocusId,
   moveGhost,
+  movePreview,
   onMoveKeyDown,
   onMoveBlur,
   now,
@@ -138,7 +140,8 @@ export function TaskListRow({
 
   return (
     <div
-      data-slot="task-row"
+      data-slot={movePreview ? undefined : "task-row"}
+      data-drag-ghost={moveGhost ? "true" : undefined}
       data-task-id={task.id}
       data-depth={depth}
       data-selected={selected ? "true" : undefined}
@@ -165,7 +168,11 @@ export function TaskListRow({
       }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
-        selected || selection?.checked === true ? "bg-fill-selected" : "hover:bg-fill-hover",
+        movePreview
+          ? "bg-surface-popover"
+          : selected || selection?.checked === true
+            ? "bg-fill-selected"
+            : "hover:bg-fill-hover",
         moveGhost && "opacity-25",
       )}
     >

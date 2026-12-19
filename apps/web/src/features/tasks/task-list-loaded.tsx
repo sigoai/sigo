@@ -345,6 +345,7 @@ export function TaskListLoaded({
             onBoardMove: (positions) =>
               moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo),
             expandClosed: (id) => setClosedOverrides((current) => new Map(current).set(id, true)),
+            onSwitchToManual: () => setOrdering("manual"),
           }}
           selection={selection}
           completedFooter={

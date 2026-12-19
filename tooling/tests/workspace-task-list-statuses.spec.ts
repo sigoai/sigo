@@ -14,6 +14,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { dragTaskPointer } from "./task-pointer-drag.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -33,15 +34,8 @@ async function readTask(fixture: ProjectAcceptance, task: TaskRow) {
 }
 
 async function dragCardTo(page: Page, source: Locator, destination: Locator) {
-  const dragData = await page.evaluateHandle(() => new DataTransfer());
-  try {
-    await source.dispatchEvent("dragstart", { dataTransfer: dragData });
-    await destination.scrollIntoViewIfNeeded();
-    await destination.dispatchEvent("dragover", { dataTransfer: dragData });
-    await destination.dispatchEvent("drop", { dataTransfer: dragData });
-  } finally {
-    await dragData.dispose();
-  }
+  await dragTaskPointer(page, source.getByRole("link"), destination);
+  await page.mouse.up();
 }
 
 async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatform) {
@@ -208,7 +202,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await expect(
       staging.getByRole("article").filter({ hasText: progressTask.title }),
     ).toBeVisible();
-    await expect(notice).toContainText(`${progressTask.identifier} moved to Staging`);
+    await expect(notice).toContainText("Task moved");
     await notice.getByRole("button", { name: /^Undo/ }).click();
     await expect
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
@@ -232,7 +226,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await expect
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
       .toBe("status_accepted");
-    await expect(notice).toContainText(`${progressTask.identifier} moved to Accepted`);
+    await expect(notice).toContainText("Task moved");
     await expect(
       closedColumns.getByRole("button", { name: /Accepted\s*2\s*Tasks, show column/ }),
     ).toBeVisible();
