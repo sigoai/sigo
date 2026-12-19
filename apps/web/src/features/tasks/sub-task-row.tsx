@@ -19,6 +19,7 @@ import {
   formatShortDueDate,
 } from "./task-glyphs.tsx";
 import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
 const propertyButton =
@@ -129,9 +130,14 @@ export function SubTaskRow({
           value={task.statusId}
           statuses={statuses}
           onChange={(statusId) => {
-            if (statusId === task.statusId) return;
-            const label = resolveTaskStatus(statusId, statusById)?.name ?? statusId;
-            onUpdate(task, { statusId }, `${taskRef} moved to ${label}`);
+            const targetStatus = resolveTaskStatus(statusId, statusById);
+            const targetStatusId = targetStatus?.id ?? statusId;
+            if (resolvedTaskStatusId(task.statusId, statusById) === targetStatusId) return;
+            onUpdate(
+              task,
+              { statusId: targetStatusId },
+              `${taskRef} moved to ${targetStatus?.name ?? statusId}`,
+            );
           }}
           trigger={
             <button

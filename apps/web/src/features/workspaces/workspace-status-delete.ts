@@ -1,9 +1,11 @@
 import {
   TASK_CATEGORY_LABELS,
   TASK_STATUS_ROLE_LABELS,
-  isCanonicalTaskStatus,
+  canMergeTaskStatus,
+  isStatusCategoryOpen,
   isTaskStatusRoleAllowedInCategory,
   sortTaskStatusRoles,
+  taskStatusDeleteTargets,
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
@@ -12,31 +14,13 @@ import {
 // the choice, and the reason Delete... is unavailable when nothing can take its place
 // (ADR-0088, Design Decision 0154).
 
-function isOpenCategory(category: TaskStatusCategory): boolean {
-  return category === "backlog" || category === "unstarted" || category === "started";
-}
-
-/** Whether `source` may merge into `target`, ignoring other statuses. */
-export function canMergeTaskStatus(
-  source: Pick<TaskStatusRow, "id" | "category" | "roles">,
-  target: Pick<TaskStatusRow, "id" | "category" | "roles" | "mergedIntoId" | "deletedAt">,
-): boolean {
-  if (source.id === target.id || !isCanonicalTaskStatus(target)) return false;
-  if (isOpenCategory(source.category)) {
-    if (!isOpenCategory(target.category)) return false;
-  } else if (target.category !== source.category) {
-    return false;
-  }
-  return source.roles.every((role) => isTaskStatusRoleAllowedInCategory(role, target.category));
-}
+export { canMergeTaskStatus };
 
 export function statusDeleteTargets(
   source: TaskStatusRow,
   statuses: readonly TaskStatusRow[],
 ): TaskStatusRow[] {
-  return statuses.filter(
-    (target) => isCanonicalTaskStatus(target) && canMergeTaskStatus(source, target),
-  );
+  return taskStatusDeleteTargets(source, statuses);
 }
 
 /** Message under Delete... and its tooltip when no live status can receive this one. */
@@ -60,7 +44,7 @@ function joinList(items: readonly string[], conjunction: string): string {
 export function statusDeleteWhy(source: TaskStatusRow): string | undefined {
   const roles = sortTaskStatusRoles(source.roles);
   if (roles.length === 0) return undefined;
-  const baseAllowed: readonly TaskStatusCategory[] = isOpenCategory(source.category)
+  const baseAllowed: readonly TaskStatusCategory[] = isStatusCategoryOpen(source.category)
     ? ["backlog", "unstarted", "started"]
     : [source.category];
   const allowed = baseAllowed.filter((category) =>

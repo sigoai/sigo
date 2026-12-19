@@ -391,3 +391,62 @@ it("undoes create, field edits, and reorder with guarded, idempotent operation I
     f.store.close();
   }
 });
+
+it("refuses undo of status create when a deleted status or alias merges into it", async () => {
+  const f = await fixture();
+  try {
+    const stagingCreated = await f.create("staging", "Staging", "started");
+    await f.create("qa", "QA", "started");
+    await f.mutate(CREATE_TASK_MUTATION, {
+      id: "task-in-qa",
+      title: "Stored in deleted QA",
+      statusId: "qa",
+    });
+    const deleteAck = await f.mutate("taskStatuses.delete", {
+      id: "qa",
+      targetId: "staging",
+    });
+    const aliasAck = await f.mutate("taskStatuses.create", {
+      id: "staging-again",
+      name: "Staging",
+      category: "started",
+    });
+    expect(aliasAck.result).toMatchObject({ status: { id: "staging" } });
+
+    const before = await f.statuses();
+    const beforeTasks = await f.kernel.pull({ accountId: "member", sinceSeq: 0 });
+    await expect(
+      f.mutate("taskStatuses.undo", { operationId: stagingCreated.mutationId }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "A status merges into this status. Nothing was changed.",
+    });
+    expect(await f.statuses()).toEqual(before);
+    expect(await f.kernel.pull({ accountId: "member", sinceSeq: 0 })).toEqual(beforeTasks);
+    expect(before.some((status) => status.id === "staging")).toBe(true);
+    expect(before.some((status) => status.id === "qa" && status.deletedAt !== null)).toBe(true);
+    expect(before.some((status) => status.id === "staging-again")).toBe(true);
+    expect(deleteAck.result).toMatchObject({ status: { id: "qa", mergedIntoId: "staging" } });
+  } finally {
+    f.store.close();
+  }
+});
+
+it("refuses undo of status create when another status was merged into it without a Task", async () => {
+  const f = await fixture();
+  try {
+    const created = await f.create("qa-live", "QA", "started");
+    await f.create("qa-alias", "  ｑａ ", "started");
+    const before = await f.statuses();
+    await expect(
+      f.mutate("taskStatuses.undo", { operationId: created.mutationId }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await f.statuses()).toEqual(before);
+    expect(before.some((status) => status.id === "qa-live")).toBe(true);
+    expect(
+      before.some((status) => status.id === "qa-alias" && status.mergedIntoId === "qa-live"),
+    ).toBe(true);
+  } finally {
+    f.store.close();
+  }
+});

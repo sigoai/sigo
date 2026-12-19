@@ -478,6 +478,35 @@ describe("Task local query engine", () => {
     );
   });
 
+  it("resolves status filter ids through deleted-status merge chains", () => {
+    const statuses = [
+      ...DEFAULT_TASK_STATUSES,
+      makeStatus({
+        id: "status_old_staging",
+        name: "Old staging",
+        category: "started",
+        position: 4,
+        mergedIntoId: "status_in_progress",
+        deletedAt: 1,
+      }),
+    ];
+    const result = queryTasks({
+      tasks: [
+        makeTask({ id: "old", statusId: "status_old_staging" }),
+        makeTask({ id: "live", statusId: "status_in_progress" }),
+        makeTask({ id: "other", statusId: "status_planned" }),
+      ],
+      statuses,
+      filters: { statusIds: ["status_old_staging"] },
+      now,
+    });
+    expect(result.totalCount).toBe(2);
+    expect(result.groups.flatMap((group) => group.tasks.map(({ id }) => id))).toEqual([
+      "old",
+      "live",
+    ]);
+  });
+
   it("nests sub-tasks only when parent and child land in the same status group", () => {
     const tasks = [
       makeTask({

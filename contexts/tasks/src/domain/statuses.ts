@@ -217,6 +217,15 @@ export function resolveTaskStatus<T extends TaskStatusReference>(
   return undefined;
 }
 
+/** Resolves selected status filter ids through deleted-status merge chains. */
+export function resolveTaskStatusFilterSet(
+  statusIds: readonly string[] | undefined,
+  statusById: ReadonlyMap<string, TaskStatusRow>,
+): ReadonlySet<string> | null {
+  if (!statusIds?.length) return null;
+  return new Set(statusIds.map((id) => resolveTaskStatus(id, statusById)?.id ?? id));
+}
+
 /** Finds the live status holding a role, following delete-merge aliases when present. */
 export function findTaskStatusByRole(
   statuses: Iterable<TaskStatusRow>,
@@ -374,6 +383,11 @@ export const DEFAULT_TASK_STATUSES: readonly TaskStatusRow[] = [
     roles: ["duplicate"],
   }),
 ] as const;
+
+/** Returns true when a status category represents open work (`backlog`, `unstarted`, `started`). */
+export function isStatusCategoryOpen(category: TaskStatusCategory): boolean {
+  return category === "backlog" || category === "unstarted" || category === "started";
+}
 
 /** Returns true when a status category represents closed work (`completed` or `canceled`). */
 export function isStatusCategoryClosed(category: TaskStatusCategory): boolean {

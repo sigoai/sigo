@@ -1,4 +1,5 @@
 import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import { resolveTaskStatus } from "@sigo/tasks/contract";
 import {
   WorkspaceStoreError,
   type WorkspaceEntityBodyMentionReference,
@@ -49,22 +50,6 @@ const taskBacklinkStatusSchema = z.object({
   deletedAt: z.number().int().nullable(),
 });
 type TaskBacklinkStatus = z.infer<typeof taskBacklinkStatusSchema>;
-
-function resolveBacklinkTaskStatus(
-  statusId: string | null,
-  statuses: ReadonlyMap<string, TaskBacklinkStatus>,
-): TaskBacklinkStatus | undefined {
-  if (statusId === null) return undefined;
-  const visited = new Set<string>();
-  let current = statuses.get(statusId);
-  while (current && !visited.has(current.id)) {
-    if (current.deletedAt === null && current.mergedIntoId === null) return current;
-    if (current.mergedIntoId === null) return undefined;
-    visited.add(current.id);
-    current = statuses.get(current.mergedIntoId);
-  }
-  return undefined;
-}
 
 const projectBacklinkRowSchema = z.object({
   sourceId: z.string(),
@@ -292,7 +277,8 @@ export function handleListDocumentBacklinksQuery(
     );
     for (const raw of taskRows) {
       const row = taskBacklinkRowSchema.parse(raw);
-      const status = resolveBacklinkTaskStatus(row.statusId, statusById);
+      const status =
+        row.statusId === null ? undefined : resolveTaskStatus(row.statusId, statusById);
       items.push({
         sourceType: "task",
         sourceId: row.sourceId,

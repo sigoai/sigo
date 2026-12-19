@@ -2,6 +2,7 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
+  TASK_STATUS_NAME_LIMIT,
   TASK_STATUS_ROLES,
   taskStatusNameKey,
   type TaskStatusColor,
@@ -67,6 +68,28 @@ function legacyColor(slot: LegacyStatusSlot | null): TaskStatusColor {
   return slot === null ? LEGACY_STATUS_SLOT_COLORS.default : LEGACY_STATUS_SLOT_COLORS[slot];
 }
 
+function normalizeLegacyName(
+  rawName: string,
+  usedKeys: Set<string>,
+): { readonly name: string; readonly nameKey: string } {
+  const trimmed = rawName.trim();
+  const truncated = Array.from(trimmed).slice(0, TASK_STATUS_NAME_LIMIT).join("").trimEnd();
+  const base = truncated.length > 0 ? truncated : "Status";
+  let name = base;
+  let nameKey = taskStatusNameKey(name);
+  let suffix = 2;
+  while (usedKeys.has(nameKey)) {
+    const suffixText = ` (${String(suffix)})`;
+    const maxBaseLength = Math.max(1, TASK_STATUS_NAME_LIMIT - Array.from(suffixText).length);
+    const prefix = Array.from(base).slice(0, maxBaseLength).join("").trimEnd();
+    name = `${prefix}${suffixText}`;
+    nameKey = taskStatusNameKey(name);
+    suffix += 1;
+  }
+  usedKeys.add(nameKey);
+  return { name, nameKey };
+}
+
 export function migrateTaskStatuses(tx: SqliteExecutor): string {
   const roleCheck = TASK_STATUS_ROLES.map((role) => `'${role}'`).join(", ");
   tx.exec(`
@@ -113,15 +136,18 @@ export function migrateTaskStatuses(tx: SqliteExecutor): string {
     seedDefaultStatuses(tx, 0);
   }
 
+  const usedNameKeys = new Set<string>();
   for (const row of rows) {
     const slot = legacySlot(row.anchor);
     const roles = legacyRoles(slot, row.is_default === 1);
+    const normalized = normalizeLegacyName(row.name, usedNameKeys);
     tx.run(
       `UPDATE task_statuses
-       SET name_key = ?, description = '', color = ?, merged_into_id = NULL, deleted_at = NULL,
-           created_by = '', updated_by = '', updated_at = ?
+       SET name = ?, name_key = ?, description = '', color = ?, merged_into_id = NULL,
+           deleted_at = NULL, created_by = '', updated_by = '', updated_at = ?
        WHERE id = ?`,
-      taskStatusNameKey(row.name),
+      normalized.name,
+      normalized.nameKey,
       legacyColor(slot),
       row.created_at,
       row.id,

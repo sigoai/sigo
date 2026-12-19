@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { taskStatusMoveReplayNotice } from "./task-status-move-notice.ts";
+import {
+  isTaskStatusMoveMutationType,
+  taskStatusMoveReplayNotice,
+} from "./task-status-move-notice.ts";
 
 const move = {
   taskId: "task-1",
@@ -42,6 +45,10 @@ describe("taskStatusMoveReplayNotice", () => {
       detail: "Mei deleted Staging.",
     });
     expect(taskStatusMoveReplayNotice("tasks.update", { task: { id: "task-1" } })).toBeUndefined();
-    expect(taskStatusMoveReplayNotice("taskStatuses.delete", { status: {} })).toBeUndefined();
+    expect(
+      taskStatusMoveReplayNotice("tasks.update", { statusMoves: "not-an-array" }),
+    ).toBeUndefined();
+    expect(isTaskStatusMoveMutationType("tasks.update")).toBe(true);
+    expect(isTaskStatusMoveMutationType("taskStatuses.delete")).toBe(false);
   });
 });

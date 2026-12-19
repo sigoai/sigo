@@ -9,6 +9,7 @@ import {
   createSeededSession,
   makeStatus,
   makeTask,
+  NOW,
   renderList,
 } from "./task-list-test-fixture.tsx";
 
@@ -113,6 +114,42 @@ describe("TaskListView status groups", () => {
     expect(screen.getByText("Rejected task")).toBeVisible();
   });
 
+  it("shows a shared resolved status in the bulk bar when Tasks store an old merged status id", async () => {
+    const statuses = [
+      ...DEFAULT_TASK_STATUSES,
+      makeStatus({
+        id: "status_old_progress",
+        name: "Old progress",
+        category: "started",
+        position: 4,
+        mergedIntoId: "status_in_progress",
+        deletedAt: NOW,
+      }),
+    ];
+    const { session } = await createSeededSession({
+      statuses,
+      tasks: [
+        makeTask({ id: "live", title: "Live progress task", statusId: "status_in_progress" }),
+        makeTask({ id: "old", title: "Old progress task", statusId: "status_old_progress" }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session });
+
+    const liveLink = screen.getByRole("link", { name: /Live progress task/ });
+    const oldLink = screen.getByRole("link", { name: /Old progress task/ });
+    liveLink.focus();
+    await user.keyboard("x");
+    oldLink.focus();
+    await user.keyboard("x");
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("2 selected");
+    await user.click(within(bar).getByRole("button", { name: /^Status/ }));
+    const picker = screen.getByRole("dialog", { name: "Change status" });
+    expect(within(picker).getByRole("option", { name: "In progress, current" })).toBeVisible();
+  });
+
   it("nests sub-tasks only inside the parent's status group and shows the parent title otherwise", async () => {
     const { session } = await createSeededSession({
       statuses: PAYMENTS_STATUSES,
@@ -210,5 +247,50 @@ describe("TaskListView status groups", () => {
     expect(acceptedColumn).toHaveClass("w-[13.333333rem]");
     expect(within(acceptedColumn).getByText("Accepted card")).toBeVisible();
     expect(within(acceptedColumn).getByText("Planned card")).toBeVisible();
+    const scroller = board.querySelector('[data-slot="task-kanban-scroll"]');
+    if (!(scroller instanceof HTMLElement)) throw new Error("Expected Kanban scroller");
+    expect(scroller.contains(acceptedColumn)).toBe(false);
+    expect(within(scroller).queryByRole("region", { name: "Accepted" })).toBeNull();
+    expect(within(closedColumns).getByRole("region", { name: "Accepted" })).toBe(acceptedColumn);
+  });
+
+  it("keeps an expanded closed Kanban column pinned at the right edge outside the scroller", async () => {
+    const { session } = await createSeededSession({
+      statuses: PAYMENTS_STATUSES,
+      tasks: [
+        makeTask({ id: "backlog-card", title: "Backlog card", statusId: "status_backlog" }),
+        makeTask({ id: "accepted-card", title: "Accepted card", statusId: "status_accepted" }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session });
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+
+    const board = screen.getByRole("region", { name: "Task Kanban" });
+    const closedColumns = within(board).getByRole("group", { name: "Closed columns" });
+    await user.click(
+      within(closedColumns).getByRole("button", { name: /Accepted\s*1\s*Task, show column/ }),
+    );
+    const acceptedColumn = within(closedColumns).getByRole("region", { name: "Accepted" });
+    expect(acceptedColumn).toBeVisible();
+    const scroller = board.querySelector('[data-slot="task-kanban-scroll"]');
+    if (!(scroller instanceof HTMLElement)) throw new Error("Expected Kanban scroller");
+    expect(within(scroller).queryByRole("region", { name: "Accepted" })).toBeNull();
+
+    const backlogColumn = within(board).getByRole("region", { name: "Backlog" });
+    dragElementTo(within(backlogColumn).getByRole("article"), acceptedColumn);
+    expect(session.getCollection(tasksCollectionDescriptor).get("backlog-card")?.statusId).toBe(
+      "status_accepted",
+    );
+    expect(within(acceptedColumn).getByText("Backlog card")).toBeVisible();
+
+    await user.click(
+      within(acceptedColumn).getByRole("button", { name: /Accepted\s*2\s*Tasks, hide column/ }),
+    );
+    expect(within(board).queryByRole("region", { name: "Accepted" })).toBeNull();
+    expect(
+      within(closedColumns).getByRole("button", { name: /Accepted\s*2\s*Tasks, show column/ }),
+    ).toBeVisible();
   });
 });

@@ -303,6 +303,86 @@ describe("Task status storage model", () => {
     }
   });
 
+  it("normalizes over-limit and colliding legacy status names within the 50-code-point contract", async () => {
+    const store = openNodeSqliteStore(":memory:");
+    try {
+      const historicalTasks = {
+        ...TASKS_DO_MIGRATIONS,
+        migrations: TASKS_DO_MIGRATIONS.migrations.filter(({ version }) => version < 21),
+      };
+      runNamespaceMigrations(store, [WORKSPACE_STORE_KERNEL_MIGRATIONS, historicalTasks]);
+      store.run(
+        `INSERT INTO ws_meta (key, value) VALUES
+           ('workspace_id', 'ws-1'), ('workspace_key', 'PAY'), ('roster_version', '1')`,
+      );
+      store.run(
+        `INSERT INTO ws_roster (account_id, role, display_name, updated_at)
+         VALUES ('owner-1', 'owner', 'Ada', 1)`,
+      );
+
+      const legacyRows = [
+        ["status_planned", "Planned", "unstarted", 0, null, 1, 100],
+        ["status_long", "a".repeat(64), "started", 0, null, 0, 100],
+        ["status_collision_a", `${"b".repeat(50)} one`, "started", 1, null, 0, 100],
+        ["status_collision_b", `${"b".repeat(50)} two`, "started", 2, null, 0, 100],
+        ["status_dup_a", "QA", "backlog", 0, null, 0, 100],
+        ["status_dup_b", "ｑａ", "backlog", 1, null, 0, 100],
+      ] as const;
+      for (const row of legacyRows) {
+        store.run(
+          "INSERT INTO task_statuses VALUES (?, ?, ?, ?, ?, ?, ?)",
+          row[0],
+          row[1],
+          row[2],
+          row[3],
+          row[4],
+          row[5],
+          row[6],
+        );
+      }
+
+      const kernel = new WorkspaceStoreKernel({
+        store,
+        modules: [createTasksWorkspaceModule()],
+        now: () => 1_700_000_000_000,
+        alarmScheduler: NOOP_ALARM_SCHEDULER,
+      });
+      const pull = await kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
+      if (pull.mode !== "snapshot") throw new Error("Expected snapshot");
+      const statuses = (
+        pull.collections.find((collection) => collection.collection === TASK_STATUSES_COLLECTION)
+          ?.items ?? []
+      ).map((raw) => taskStatusRowSchema.parse(raw));
+      const byId = new Map(statuses.map((status) => [status.id, status]));
+      expect(byId.get("status_planned")?.name).toBe("Planned");
+      expect(byId.get("status_long")?.name).toBe("a".repeat(50));
+      expect(byId.get("status_long")?.nameKey).toBe("a".repeat(50));
+      expect(byId.get("status_collision_a")?.name).toBe("b".repeat(50));
+      expect(byId.get("status_collision_b")?.name).toBe(`${"b".repeat(46)} (2)`);
+      expect(byId.get("status_dup_a")?.name).toBe("QA");
+      expect(byId.get("status_dup_b")?.name).toBe("ｑａ (2)");
+      const live = statuses.filter(
+        (status) => status.deletedAt === null && status.mergedIntoId === null,
+      );
+      expect(new Set(live.map((status) => status.nameKey)).size).toBe(live.length);
+      for (const status of statuses) {
+        expect(Array.from(status.name).length).toBeLessThanOrEqual(50);
+      }
+
+      const updated = await kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "update-long",
+        type: "taskStatuses.update",
+        payload: { id: "status_long", description: "Still editable" },
+      });
+      expect(updated.result).toMatchObject({
+        status: { id: "status_long", name: "a".repeat(50), description: "Still editable" },
+      });
+    } finally {
+      store.close();
+    }
+  });
+
   it("routes new Tasks and completed acceptance by role when status ids and names change", async () => {
     const h = createHarness();
     try {

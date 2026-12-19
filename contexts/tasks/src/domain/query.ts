@@ -8,6 +8,7 @@ import {
   isStatusCategoryDefaultFolded,
   orderTaskStatusesForList,
   resolveTaskStatus,
+  resolveTaskStatusFilterSet,
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "./statuses.ts";
@@ -313,8 +314,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const filters = options.filters;
   const scope = options.scope ?? "all";
   const currentAccountId = options.currentAccountId ?? null;
-  const statusIdSet =
-    filters?.statusIds && filters.statusIds.length > 0 ? new Set(filters.statusIds) : null;
+  const statusIdSet = resolveTaskStatusFilterSet(filters?.statusIds, statusById);
   const categorySet =
     filters?.categories && filters.categories.length > 0 ? new Set(filters.categories) : null;
   const prioritySet =

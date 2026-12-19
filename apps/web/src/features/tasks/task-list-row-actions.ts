@@ -8,6 +8,7 @@ import {
 
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { formatTaskRefForToast } from "./task-list-items.ts";
+import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.ts";
 
 export function taskListRowActions({
@@ -25,10 +26,12 @@ export function taskListRowActions({
 }) {
   function handleChangeStatus(task: TaskRow, statusId: string) {
     closePicker();
-    if (task.statusId === statusId) return;
-    const statusName = resolveTaskStatus(statusId, statusById)?.name ?? "Updated";
+    const targetStatus = resolveTaskStatus(statusId, statusById);
+    const targetStatusId = targetStatus?.id ?? statusId;
+    if (resolvedTaskStatusId(task.statusId, statusById) === targetStatusId) return;
+    const statusName = targetStatus?.name ?? "Updated";
     const ref = formatTaskRefForToast(task, workspaceKey);
-    updateTask(task, { statusId }, `${ref} moved to ${statusName}`);
+    updateTask(task, { statusId: targetStatusId }, `${ref} moved to ${statusName}`);
   }
 
   function handleChangePriority(task: TaskRow, priority: TaskPriority) {

@@ -737,6 +737,32 @@ describe("TaskDetailView", () => {
     });
   });
 
+  it("treats selecting the resolved live status of a deleted-status Task as a no-op", async () => {
+    const task = makeTask({
+      id: "t-41",
+      title: "Fix Safari pay click",
+      statusId: "status_archived_stage",
+    });
+    const session = await createSeededSession({
+      tasks: [task],
+      statuses: roleReplacedStatuses(),
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderDetail({ session, task, eventsOverride: [] });
+    const propsAside = screen.getByRole("complementary", { name: "Properties" });
+    expect(propsAside).toHaveTextContent("Done");
+    await user.click(within(propsAside).getByRole("button", { name: "Status: Done" }));
+    const picker = screen.getByRole("dialog", { name: "Change status" });
+    await user.click(within(picker).getByRole("option", { name: "Done, current" }));
+
+    expect(session.getCollection(tasksCollectionDescriptor).get(task.id)?.statusId).toBe(
+      "status_archived_stage",
+    );
+    expect(document.querySelector('[data-slot="task-toast"]')).toBeNull();
+  });
+
   it("shows the historical status name for deleted statuses in Activity", async () => {
     const task = makeTask({
       id: "t-41",

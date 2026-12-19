@@ -1,4 +1,3 @@
-import { DEFAULT_TASK_STATUSES, findTaskStatusByRole } from "@sigo/tasks/contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +15,7 @@ import {
 } from "./task-draft-storage.ts";
 import { selectOpenTaskRoomsForPrefetch } from "./workspace-tasks-sync-context.tsx";
 
-const defaultStatusId = findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ?? "";
+const defaultStatusId = "status_planned";
 
 describe("task-draft-storage", () => {
   const originA = "https://api.sigo.sh";

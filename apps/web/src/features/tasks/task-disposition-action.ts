@@ -50,17 +50,21 @@ export function closeTaskWithUndo({
   const statusById = new Map(statuses.map((row) => [row.id, row]));
   const status = resolveTaskStatus(statusId, statusById);
   if (!status || !isStatusCategoryClosed(status.category)) return false;
+  const targetStatusId = status.id;
 
   const collection = session.getCollection(tasksCollectionDescriptor);
   const current = collection.get(task.id);
-  if (!current || current.deletedAt !== null || current.statusId === statusId) return true;
-  const handle = updateTaskOptimistically(session, { id: task.id, statusId });
+  if (!current || current.deletedAt !== null) return true;
+  const currentStatus = resolveTaskStatus(current.statusId, statusById);
+  if ((currentStatus?.id ?? current.statusId) === targetStatusId) return true;
+  const handle = updateTaskOptimistically(session, { id: task.id, statusId: targetStatusId });
   void handle.confirmed.catch(() => undefined);
   const parent = { id: task.id, operationId: handle.mutationId };
-  const parentInverse = { previous: current, expectedStatusId: statusId };
+  const parentInverse = { previous: current, expectedStatusId: targetStatusId };
 
   const canceled = status.category === "canceled";
   const descendantStatus = (canceled && findTaskStatusByRole(statuses, "canceled")) || status;
+  const descendantStatusId = descendantStatus.id;
   const ref = formatTaskRef(task, workspaceKey);
   const disposition = canceled
     ? "canceled"
@@ -81,7 +85,7 @@ export function closeTaskWithUndo({
         parentInverse,
         ...(followUp?.rows ?? []).map((previous) => ({
           previous,
-          expectedStatusId: descendantStatus.id,
+          expectedStatusId: descendantStatusId,
         })),
       ],
     ).catch(() => undefined);
@@ -98,7 +102,16 @@ export function closeTaskWithUndo({
   }
 
   function closeDescendants() {
-    if (!isCurrentUndo() || followUp || collection.get(task.id)?.statusId !== statusId) return;
+    const latest = collection.get(task.id);
+    if (!isCurrentUndo() || followUp) return;
+    if (latest) {
+      const latestStatuses = session.getCollection(taskStatusesCollectionDescriptor).list();
+      const latestStatusById = new Map(latestStatuses.map((row) => [row.id, row]));
+      const latestStatus = resolveTaskStatus(latest.statusId, latestStatusById);
+      if ((latestStatus?.id ?? latest.statusId) !== targetStatusId) return;
+    } else {
+      return;
+    }
     const rows = openDescendants();
     if (rows.length === 0 || rows.length > TASK_UPDATE_MANY_LIMIT) {
       showDispositionToast(rows.length);
@@ -111,7 +124,7 @@ export function closeTaskWithUndo({
       mutationId,
       parent,
       descendants: rows,
-      statusId: descendantStatus.id,
+      statusId: descendantStatusId,
     });
     showToast({
       kind: "undo",

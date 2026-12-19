@@ -15,7 +15,7 @@ import {
 } from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Plus, Search, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button, Input } from "../../ui/index.ts";
 import {
@@ -67,16 +67,13 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
   const queryKey = taskStatusNameKey(query);
   const showFilter = canonical.length > 12;
   const atCapacity = canonical.length >= WORKSPACE_TASK_STATUS_LIMIT;
-  const counts = useMemo(() => {
-    const statusById = new Map(rawStatuses.map((status) => [status.id, status]));
-    const next = new Map<string, number>();
-    for (const task of tasks) {
-      if (task.deletedAt !== null) continue;
-      const status = resolveTaskStatus(task.statusId, statusById);
-      if (status) next.set(status.id, (next.get(status.id) ?? 0) + 1);
-    }
-    return next;
-  }, [rawStatuses, tasks]);
+  const statusById = new Map(rawStatuses.map((status) => [status.id, status]));
+  const counts = new Map<string, number>();
+  for (const task of tasks) {
+    if (task.deletedAt !== null) continue;
+    const status = resolveTaskStatus(task.statusId, statusById);
+    if (status) counts.set(status.id, (counts.get(status.id) ?? 0) + 1);
+  }
   const categoryRows = (category: TaskStatusCategory) =>
     canonical.filter((status) => status.category === category).sort(compareCategoryRows);
   const actions = useWorkspaceStatusActions({
@@ -126,14 +123,22 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
     return (
       <WorkspaceStatusSettingsRow
         key={status.id}
-        status={status}
-        statuses={canonical}
-        count={count}
-        workspaceId={workspace.id}
-        rolesText={statusRolesText(status)}
-        colorOpen={actions.colorOpenId === status.id}
-        deleteOpen={deleteOpen}
-        deleteBlockedReason={statusDeleteBlockedReason(status, canonical, count)}
+        model={{
+          status,
+          statuses: canonical,
+          count,
+          workspaceId: workspace.id,
+          rolesText: statusRolesText(status),
+        }}
+        state={{
+          colorOpen: actions.colorOpenId === status.id,
+          deleteOpen,
+          deleteBlockedReason: statusDeleteBlockedReason(status, canonical, count),
+          dragging: actions.draggingId === status.id,
+          dropTarget: actions.dropTargetId === status.id,
+          canMoveUp: index > 0,
+          canMoveDown: index < rows.length - 1,
+        }}
         deletePicker={
           deleteOpen ? (
             <div className="absolute right-1.5 bottom-9 z-10 w-75">
@@ -153,28 +158,25 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
             </div>
           ) : undefined
         }
-        dragging={actions.draggingId === status.id}
-        dropTarget={actions.dropTargetId === status.id}
-        canMoveUp={index > 0}
-        canMoveDown={index < rows.length - 1}
-        onColorOpen={(open) => actions.setColorOpenId(open ? status.id : null)}
-        onColor={(color) => actions.changeColor(status, color)}
-        onEdit={(focusDescription) => actions.startEdit(status, focusDescription)}
-        onMove={(direction) =>
-          actions.moveStatus(
-            status,
-            direction === "up" ? index - 1 : index + 1,
-            `${status.name} moved ${direction}`,
-          )
-        }
-        onDelete={() => {
-          if (directDelete) actions.deleteStatusDirect(status);
-          else actions.openDelete(status);
+        actions={{
+          onColorOpen: (open) => actions.setColorOpenId(open ? status.id : null),
+          onColor: (color) => actions.changeColor(status, color),
+          onEdit: (focusDescription) => actions.startEdit(status, focusDescription),
+          onMove: (direction) =>
+            actions.moveStatus(
+              status,
+              direction === "up" ? index - 1 : index + 1,
+              `${status.name} moved ${direction}`,
+            ),
+          onDelete: () => {
+            if (directDelete) actions.deleteStatusDirect(status);
+            else actions.openDelete(status);
+          },
+          onDragStart: (event) => actions.handleDragStart(status, event),
+          onDragEnd: actions.handleDragEnd,
+          onDragOver: (event) => actions.handleDragOver(status, event),
+          onDrop: (event) => actions.handleDrop(status, event),
         }}
-        onDragStart={(event) => actions.handleDragStart(status, event)}
-        onDragEnd={actions.handleDragEnd}
-        onDragOver={(event) => actions.handleDragOver(status, event)}
-        onDrop={(event) => actions.handleDrop(status, event)}
       />
     );
   }

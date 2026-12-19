@@ -56,43 +56,25 @@ function DragHandle({
   );
 }
 
-export function WorkspaceStatusSettingsRow({
-  status,
-  statuses,
-  count,
-  workspaceId,
-  rolesText,
-  colorOpen,
-  deleteOpen,
-  deleteBlockedReason,
-  deletePicker,
-  dragging,
-  dropTarget,
-  canMoveUp,
-  canMoveDown,
-  onColorOpen,
-  onColor,
-  onEdit,
-  onMove,
-  onDelete,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
-}: {
+export interface WorkspaceStatusSettingsRowModel {
   readonly status: TaskStatusRow;
   readonly statuses: readonly TaskStatusRow[];
   readonly count: number;
   readonly workspaceId: string;
   readonly rolesText: string;
+}
+
+export interface WorkspaceStatusSettingsRowState {
   readonly colorOpen: boolean;
   readonly deleteOpen: boolean;
   readonly deleteBlockedReason?: string | undefined;
-  readonly deletePicker?: ReactNode | undefined;
   readonly dragging: boolean;
   readonly dropTarget: boolean;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
+}
+
+export interface WorkspaceStatusSettingsRowActions {
   readonly onColorOpen: (open: boolean) => void;
   readonly onColor: (color: TaskStatusColor) => void;
   readonly onEdit: (focusDescription: boolean) => void;
@@ -102,7 +84,40 @@ export function WorkspaceStatusSettingsRow({
   readonly onDragEnd: () => void;
   readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
   readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+}
+
+export function WorkspaceStatusSettingsRow({
+  model,
+  state,
+  actions,
+  deletePicker,
+}: {
+  readonly model: WorkspaceStatusSettingsRowModel;
+  readonly state: WorkspaceStatusSettingsRowState;
+  readonly actions: WorkspaceStatusSettingsRowActions;
+  readonly deletePicker?: ReactNode | undefined;
 }) {
+  const { status, statuses, count, workspaceId, rolesText } = model;
+  const {
+    colorOpen,
+    deleteOpen,
+    deleteBlockedReason,
+    dragging,
+    dropTarget,
+    canMoveUp,
+    canMoveDown,
+  } = state;
+  const {
+    onColorOpen,
+    onColor,
+    onEdit,
+    onMove,
+    onDelete,
+    onDragStart,
+    onDragEnd,
+    onDragOver,
+    onDrop,
+  } = actions;
   const [menuOpen, setMenuOpen] = useState(false);
   const deleteSelectedRef = useRef(false);
   const blockedNoteId = useId();

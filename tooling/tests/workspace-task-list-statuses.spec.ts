@@ -241,6 +241,41 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
       .toBe("status_in_progress");
     await expect(closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task/ })).toBeVisible();
+
+    // Expanding a closed column keeps it pinned at the right edge outside the scrolled open strip.
+    await closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task, show column/ }).click();
+    const acceptedExpanded = closedColumns.getByRole("region", { name: "Accepted", exact: true });
+    await expect(acceptedExpanded).toBeVisible();
+    await expect(scroller.getByRole("region", { name: "Accepted", exact: true })).toHaveCount(0);
+    const boardBox = await board.boundingBox();
+    const expandedBox = await acceptedExpanded.boundingBox();
+    expect(boardBox).not.toBeNull();
+    expect(expandedBox).not.toBeNull();
+    expect((expandedBox?.x ?? 0) + (expandedBox?.width ?? 0)).toBeLessThanOrEqual(
+      (boardBox?.x ?? 0) + (boardBox?.width ?? 0) + 1,
+    );
+    await dragCardTo(
+      page,
+      inProgress.getByRole("article").filter({ hasText: progressTask.title }),
+      acceptedExpanded,
+    );
+    await expect
+      .poll(async () => (await readTask(fixture, progressTask)).statusId)
+      .toBe("status_accepted");
+    await expect(
+      acceptedExpanded.getByRole("article").filter({ hasText: progressTask.title }),
+    ).toBeVisible();
+    await notice.getByRole("button", { name: /^Undo/ }).click();
+    await expect
+      .poll(async () => (await readTask(fixture, progressTask)).statusId)
+      .toBe("status_in_progress");
+    await acceptedExpanded
+      .getByRole("button", { name: /Accepted\s*1\s*Task, hide column/ })
+      .click();
+    await expect(closedColumns.getByRole("region", { name: "Accepted", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task/ })).toBeVisible();
     await expect(readTask(fixture, stagingHigh)).resolves.toMatchObject({
       statusId: "status_staging",
     });

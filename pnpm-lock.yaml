@@ -1106,6 +1106,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@sigo/workspaces':
         specifier: workspace:*
         version: link:../workspaces

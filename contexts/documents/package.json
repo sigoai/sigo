@@ -33,6 +33,7 @@
   "dependencies": {
     "@sigo/commands": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
+    "@sigo/tasks": "workspace:*",
     "@sigo/workspaces": "workspace:*",
     "idb": "8.0.4",
     "minisearch": "^7.2.0",

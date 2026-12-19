@@ -76,12 +76,14 @@ export {
   isCanonicalTaskStatus,
   isStatusCategoryClosed,
   isStatusCategoryDefaultFolded,
+  isStatusCategoryOpen,
   isTaskStatusRoleAllowedInCategory,
   leastUsedTaskStatusColor,
   compareTaskStatusSettingsOrder,
   orderTaskStatusesForBoard,
   orderTaskStatusesForList,
   resolveTaskStatus,
+  resolveTaskStatusFilterSet,
   sortTaskStatusRoles,
   taskStatusCategorySchema,
   taskStatusColorSchema,
@@ -98,6 +100,11 @@ export {
   type TaskStatusRow,
   type TaskStatusRow as TaskStatus,
 } from "./domain/statuses.ts";
+export {
+  areTaskStatusCategoriesMergeCompatible,
+  canMergeTaskStatus,
+  taskStatusDeleteTargets,
+} from "./domain/task-status-merge.ts";
 
 export {
   queryTasks,

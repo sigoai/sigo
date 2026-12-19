@@ -7,8 +7,10 @@ import {
   TASK_STATUS_ROLE_WHY,
   WORKSPACE_TASK_STATUS_LIMIT,
   WORKSPACE_TASK_STATUS_LIMIT_MESSAGE,
+  areTaskStatusCategoriesMergeCompatible,
   deleteTaskStatusInputSchema,
   isCanonicalTaskStatus,
+  isStatusCategoryOpen,
   isTaskStatusRoleAllowedInCategory,
   resolveTaskStatus,
   sortTaskStatusRoles,
@@ -58,10 +60,6 @@ function countTasksResolvingTo(
     .length;
 }
 
-function isOpenCategory(category: TaskStatusRow["category"]): boolean {
-  return category === "backlog" || category === "unstarted" || category === "started";
-}
-
 function assertMergeTarget(
   source: TaskStatusRow,
   target: TaskStatusRow,
@@ -85,17 +83,13 @@ function assertMergeTarget(
   if (!isCanonicalTaskStatus(target)) {
     throw new WorkspaceStoreError("NOT_FOUND", "This status no longer exists.");
   }
-  if (isOpenCategory(source.category)) {
-    if (!isOpenCategory(target.category)) {
-      throw new WorkspaceStoreError(
-        "INVALID_MUTATION",
-        `A ${TASK_CATEGORY_LABELS[source.category]} status can only merge into an open status.`,
-      );
-    }
-  } else if (target.category !== source.category) {
+  if (!areTaskStatusCategoriesMergeCompatible(source.category, target.category)) {
+    const label = TASK_CATEGORY_LABELS[source.category];
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
-      `A ${TASK_CATEGORY_LABELS[source.category]} status can only merge into a ${TASK_CATEGORY_LABELS[source.category]} status.`,
+      isStatusCategoryOpen(source.category)
+        ? `A ${label} status can only merge into an open status.`
+        : `A ${label} status can only merge into a ${label} status.`,
     );
   }
   for (const role of source.roles) {

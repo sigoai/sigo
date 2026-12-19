@@ -6,10 +6,28 @@ import {
   UPDATE_MANY_TASKS_MUTATION,
   UPDATE_TASK_MUTATION,
   taskStatusMoveNoticeSchema,
+  type TaskStatusMoveNotice,
 } from "@sigo/tasks/contract";
 import { z } from "zod";
 
 import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
+
+const TASK_STATUS_MOVE_MUTATIONS = [
+  CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  UPDATE_TASK_MUTATION,
+  UPDATE_MANY_TASKS_MUTATION,
+  UNDO_TASK_BULK_MUTATION,
+  UNDO_TASK_DISPOSITION_MUTATION,
+] as const;
+
+export type TaskStatusMoveMutationType = (typeof TASK_STATUS_MOVE_MUTATIONS)[number];
+
+const taskStatusMoveMutationTypeSchema = z.enum(TASK_STATUS_MOVE_MUTATIONS);
+
+export function isTaskStatusMoveMutationType(type: string): type is TaskStatusMoveMutationType {
+  return taskStatusMoveMutationTypeSchema.safeParse(type).success;
+}
 
 const resultWithStatusMovesSchema = z.object({
   statusMoves: z.array(taskStatusMoveNoticeSchema).optional(),
@@ -18,30 +36,33 @@ const createManyResultSchema = z.object({
   tasks: z.array(resultWithStatusMovesSchema),
 });
 
-function statusMovesFromResult(type: string, result: unknown) {
-  if (type === CREATE_MANY_TASKS_MUTATION) {
-    const parsed = createManyResultSchema.safeParse(result);
-    return parsed.success ? parsed.data.tasks.flatMap(({ statusMoves }) => statusMoves ?? []) : [];
-  }
-  if (
-    type === CREATE_TASK_MUTATION ||
-    type === UPDATE_TASK_MUTATION ||
-    type === UPDATE_MANY_TASKS_MUTATION ||
-    type === UNDO_TASK_BULK_MUTATION ||
-    type === UNDO_TASK_DISPOSITION_MUTATION
-  ) {
-    const parsed = resultWithStatusMovesSchema.safeParse(result);
-    return parsed.success ? (parsed.data.statusMoves ?? []) : [];
-  }
-  return [];
+function readStatusMoves(result: unknown): readonly TaskStatusMoveNotice[] {
+  const parsed = resultWithStatusMovesSchema.safeParse(result);
+  return parsed.success ? (parsed.data.statusMoves ?? []) : [];
 }
+
+function readCreateManyStatusMoves(result: unknown): readonly TaskStatusMoveNotice[] {
+  const parsed = createManyResultSchema.safeParse(result);
+  return parsed.success ? parsed.data.tasks.flatMap(({ statusMoves }) => statusMoves ?? []) : [];
+}
+
+const statusMoveReaders: Readonly<
+  Record<TaskStatusMoveMutationType, (result: unknown) => readonly TaskStatusMoveNotice[]>
+> = {
+  [CREATE_TASK_MUTATION]: readStatusMoves,
+  [CREATE_MANY_TASKS_MUTATION]: readCreateManyStatusMoves,
+  [UPDATE_TASK_MUTATION]: readStatusMoves,
+  [UPDATE_MANY_TASKS_MUTATION]: readStatusMoves,
+  [UNDO_TASK_BULK_MUTATION]: readStatusMoves,
+  [UNDO_TASK_DISPOSITION_MUTATION]: readStatusMoves,
+};
 
 /** Notice for a Task write queued offline that replayed against a status deleted in the meantime. */
 export function taskStatusMoveReplayNotice(
-  type: string,
+  type: TaskStatusMoveMutationType,
   result: unknown,
 ): Omit<TaskToastNotice, "id"> | undefined {
-  const moves = statusMovesFromResult(type, result);
+  const moves = statusMoveReaders[type](result);
   const first = moves[0];
   if (!first) return undefined;
   const title =

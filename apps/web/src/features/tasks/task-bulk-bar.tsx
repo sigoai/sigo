@@ -13,6 +13,7 @@ import { TaskBulkLabelPicker } from "./task-bulk-label-picker.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
 import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+import { resolvedTaskStatusId } from "./task-status-resolution.ts";
 import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
 import type { TaskBulkLabelDraft, useTaskBulkActions } from "./use-task-bulk-actions.ts";
 
@@ -24,6 +25,18 @@ function sharedValue<K extends keyof TaskRow>(
 ): TaskRow[K] | undefined {
   const first = tasks[0]?.[field];
   return tasks.every((task) => task[field] === first) ? first : undefined;
+}
+
+function sharedStatusId(
+  tasks: readonly TaskRow[],
+  statusById: ReadonlyMap<string, TaskStatusRow>,
+): string | undefined {
+  const first = tasks[0];
+  if (!first) return undefined;
+  const statusId = resolvedTaskStatusId(first.statusId, statusById);
+  return tasks.every((task) => resolvedTaskStatusId(task.statusId, statusById) === statusId)
+    ? statusId
+    : undefined;
 }
 
 const actionClass =
@@ -68,6 +81,8 @@ export function TaskBulkBar({
     erase,
     clearSelection,
   } = bulk;
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const sharedStatus = sharedStatusId(tasks, statusById);
   const overLimit = tasks.length > TASK_UPDATE_MANY_LIMIT;
   const reasonId = useId();
   const count = `${String(tasks.length)} selected`;
@@ -92,12 +107,16 @@ export function TaskBulkBar({
         <>
           <span aria-hidden="true" className="ml-2 h-5 w-px bg-line-overlay" />
           <TaskStatusPicker
-            value={sharedValue(tasks, "statusId")}
+            value={sharedStatus}
             statuses={statuses}
             side="top"
             open={picker === "status"}
             onOpenChange={(open) => setPicker(open ? "status" : null)}
-            onChange={(statusId) => edit({ statusId }, "Status")}
+            onChange={(statusId) => {
+              const targetStatusId = resolvedTaskStatusId(statusId, statusById);
+              if (targetStatusId === sharedStatus) return;
+              edit({ statusId: targetStatusId }, "Status");
+            }}
             trigger={actionButton("Status", "S", <CircleDot aria-hidden="true" className={icon} />)}
           />
           <TaskPriorityPicker

@@ -4,9 +4,6 @@ import {
   moveTaskStatusOptimistically,
   moveTaskStatusRoleOptimistically,
   taskStatusesCollectionDescriptor,
-  undoTaskStatusDeleteOptimistically,
-  undoTaskStatusOptimistically,
-  undoTaskStatusRoleMoveOptimistically,
   updateTaskStatusOptimistically,
 } from "@sigo/tasks/client";
 import {
@@ -23,12 +20,11 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
-import { WorkspaceSyncMutationRejectedError } from "@sigo/workspaces/headless";
 import { useState, type DragEvent } from "react";
 
+import { useWorkspaceStatusNotice } from "./use-workspace-status-notice.ts";
 import { labelColorName } from "./workspace-label-editor.tsx";
 import type { StatusFields } from "./workspace-status-editor.tsx";
-import type { WorkspaceStatusNotice } from "./workspace-status-notice.tsx";
 
 export function statusRolesText(status: TaskStatusRow): string {
   return sortTaskStatusRoles(status.roles)
@@ -38,12 +34,6 @@ export function statusRolesText(status: TaskStatusRow): string {
 
 export function compareCategoryRows(a: TaskStatusRow, b: TaskStatusRow): number {
   return a.position - b.position || a.id.localeCompare(b.id);
-}
-
-function rejectionMessage(error: unknown): string {
-  return error instanceof WorkspaceSyncMutationRejectedError
-    ? error.rejection.reason
-    : "Could not save the status.";
 }
 
 export type StatusEditorState =
@@ -79,72 +69,15 @@ export function useWorkspaceStatusActions({
   const [deleteOpenId, setDeleteOpenId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<WorkspaceStatusNotice>();
+  const { notice, announce, clearNotice, dismissNotice, undoNotice } =
+    useWorkspaceStatusNotice(session);
   const actor = currentAccountId ?? null;
-
-  interface UndoPreview {
-    readonly restore?: readonly TaskStatusRow[] | undefined;
-    readonly remove?: readonly string[] | undefined;
-    readonly restoreStatus?: TaskStatusRow | undefined;
-    readonly restoreTarget?: TaskStatusRow | undefined;
-  }
-
-  function reportUndoFailure(error: unknown) {
-    setNotice({ title: "Could not undo", detail: rejectionMessage(error) });
-  }
-
-  function runUndo(
-    operationId: string,
-    preview: UndoPreview,
-    kind: "status" | "role" | "delete" = "status",
-  ) {
-    setNotice(undefined);
-    const undo =
-      kind === "delete"
-        ? undoTaskStatusDeleteOptimistically(session, {
-            operationId,
-            ...(preview.restoreStatus && { restore: preview.restoreStatus }),
-            ...(preview.restoreTarget && { restoreTarget: preview.restoreTarget }),
-          })
-        : kind === "role"
-          ? undoTaskStatusRoleMoveOptimistically(session, {
-              operationId,
-              ...(preview.restore && { restore: preview.restore }),
-            })
-          : undoTaskStatusOptimistically(session, {
-              operationId,
-              ...(preview.restore && { restore: preview.restore }),
-              ...(preview.remove && { remove: preview.remove }),
-            });
-    void undo.catch(reportUndoFailure);
-  }
-
-  function announce(
-    title: string,
-    detail: string | undefined,
-    operationId: string,
-    preview: UndoPreview,
-    confirmed: Promise<unknown>,
-    kind: "status" | "role" | "delete" = "status",
-  ) {
-    setNotice({
-      title,
-      ...(detail && { detail }),
-      operationId,
-      undo: () => runUndo(operationId, preview, kind),
-    });
-    void confirmed.catch((error: unknown) => {
-      setNotice((current) =>
-        current?.operationId === operationId ? { title: rejectionMessage(error) } : current,
-      );
-    });
-  }
 
   function startCreate(category: TaskStatusCategory, atCapacity: boolean) {
     if (atCapacity) return;
     setColorOpenId(null);
     setDeleteOpenId(null);
-    setNotice(undefined);
+    clearNotice();
     setEditor({
       mode: "create",
       category,
@@ -173,7 +106,7 @@ export function useWorkspaceStatusActions({
     if (!editor) return;
     const activeEditor = editor;
     setEditor(null);
-    setNotice(undefined);
+    clearNotice();
     if (activeEditor.mode === "create") {
       const { category } = activeEditor;
       const rows = categoryRows(category);
@@ -233,7 +166,7 @@ export function useWorkspaceStatusActions({
   function changeColor(status: TaskStatusRow, color: TaskStatusColor) {
     if (status.color === color) return;
     setDeleteOpenId(null);
-    setNotice(undefined);
+    clearNotice();
     const before = session.getCollection(taskStatusesCollectionDescriptor).get(status.id);
     const handle = updateTaskStatusOptimistically(session, { id: status.id, color }, actor);
     announce(
@@ -252,7 +185,7 @@ export function useWorkspaceStatusActions({
       role,
     );
     if (holder?.id === target.id) return;
-    setNotice(undefined);
+    clearNotice();
     const handle = moveTaskStatusRoleOptimistically(session, { role, statusId: target.id }, actor);
     const label = TASK_STATUS_ROLE_LABELS[role];
     const title =
@@ -274,7 +207,7 @@ export function useWorkspaceStatusActions({
     const currentIndex = rows.findIndex((row) => row.id === status.id);
     const target = Math.max(0, Math.min(targetIndex, rows.length - 1));
     if (currentIndex < 0 || target === currentIndex) return;
-    setNotice(undefined);
+    clearNotice();
     setColorOpenId(null);
     setDeleteOpenId(null);
     const handle = moveTaskStatusOptimistically(
@@ -288,7 +221,7 @@ export function useWorkspaceStatusActions({
   function openDelete(status: TaskStatusRow) {
     setEditor(null);
     setColorOpenId(null);
-    setNotice(undefined);
+    clearNotice();
     setDeleteOpenId(status.id);
   }
 
@@ -300,7 +233,7 @@ export function useWorkspaceStatusActions({
     setDeleteOpenId(null);
     setEditor(null);
     setColorOpenId(null);
-    setNotice(undefined);
+    clearNotice();
     const handle = deleteTaskStatusOptimistically(session, {
       id: status.id,
       ...(actor !== null && { actorAccountId: actor }),
@@ -322,7 +255,7 @@ export function useWorkspaceStatusActions({
     setDeleteOpenId(null);
     setEditor(null);
     setColorOpenId(null);
-    setNotice(undefined);
+    clearNotice();
     const handle = deleteTaskStatusOptimistically(session, {
       id: status.id,
       targetId: target.id,
@@ -392,8 +325,8 @@ export function useWorkspaceStatusActions({
     draggingId,
     dropTargetId,
     notice,
-    dismissNotice: () => setNotice(undefined),
-    undoNotice: () => notice?.undo?.(),
+    dismissNotice,
+    undoNotice,
     startCreate,
     startEdit,
     saveEditor,

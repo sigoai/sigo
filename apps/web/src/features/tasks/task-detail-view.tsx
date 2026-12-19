@@ -35,6 +35,7 @@ import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
+import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
@@ -157,9 +158,9 @@ export function TaskDetailView({
 
   function handleChangeStatus(statusId: string) {
     setActivePicker(null);
-    if (!canMutate || statusId === task.statusId) return;
-    const statusName = resolveTaskStatus(statusId, statusById)?.name ?? statusId;
-    updateTask(task, { statusId }, `${refLabel} moved to ${statusName}`);
+    const target = resolvedTaskStatusChange(statusId, statusById);
+    if (!canMutate || target.id === (currentStatus?.id ?? task.statusId)) return;
+    updateTask(task, { statusId: target.id }, `${refLabel} moved to ${target.name}`);
   }
 
   function handleChangePriority(priority: TaskPriority) {

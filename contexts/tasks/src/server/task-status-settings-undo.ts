@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   TASK_STATUSES_COLLECTION,
   isCanonicalTaskStatus,
+  resolveTaskStatus,
   taskStatusRowSchema,
   undoTaskStatusInputSchema,
   type TaskStatusRow,
@@ -63,12 +64,15 @@ export function handleUndoTaskStatus(
     : undoUpdate(ctx, operationId, receipt);
 }
 
+const taskStatusReferenceSchema = z.object({ statusId: z.string() });
+
 function undoCreate(
   ctx: WorkspaceMutationContext,
   operationId: string,
   receipt: Extract<TaskStatusUndoReceipt, { kind: "create" }>,
 ): UndoTaskStatusResult {
-  const status = readTaskStatuses(ctx.tx).find((entry) => entry.id === receipt.statusId);
+  const statuses = readTaskStatuses(ctx.tx);
+  const status = statuses.find((entry) => entry.id === receipt.statusId);
   if (!status || status.deletedAt !== null) {
     refuseUndo("This status changed after you did.");
   }
@@ -83,7 +87,26 @@ function undoCreate(
   ) {
     refuseUndo("This status holds a Sigo role.");
   }
-  if (ctx.tx.get("SELECT 1 AS present FROM tasks WHERE status_id = ? LIMIT 1", receipt.statusId)) {
+  const statusById = new Map(statuses.map((entry) => [entry.id, entry]));
+  if (
+    statuses.some(
+      (entry) =>
+        entry.id !== receipt.statusId &&
+        resolveTaskStatus(entry.id, statusById)?.id === receipt.statusId,
+    )
+  ) {
+    refuseUndo("A status merges into this status.");
+  }
+  const taskStatusIds = ctx.tx
+    .all("SELECT status_id AS statusId FROM tasks")
+    .map((raw) => taskStatusReferenceSchema.parse(raw));
+  if (
+    taskStatusIds.some(
+      ({ statusId }) =>
+        statusId === receipt.statusId ||
+        resolveTaskStatus(statusId, statusById)?.id === receipt.statusId,
+    )
+  ) {
     refuseUndo("A Task uses this status.");
   }
   ctx.tx.run("DELETE FROM task_statuses WHERE id = ?", receipt.statusId);

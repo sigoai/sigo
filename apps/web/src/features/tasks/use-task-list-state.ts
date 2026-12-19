@@ -23,19 +23,18 @@ export function useTaskListState({
     () => new Map(),
   );
   const [layout, setLayout] = useState<TaskLayout>("list");
-  const [lastLinkedLabelId, setLastLinkedLabelId] = useState(linkedLabelId);
-  if (lastLinkedLabelId !== linkedLabelId) {
-    setLastLinkedLabelId(linkedLabelId);
+  const [lastLinked, setLastLinked] = useState({
+    labelId: linkedLabelId,
+    statusId: linkedStatusId,
+  });
+  if (lastLinked.labelId !== linkedLabelId || lastLinked.statusId !== linkedStatusId) {
+    setLastLinked({ labelId: linkedLabelId, statusId: linkedStatusId });
     if (linkedLabelId !== undefined) {
       setScope("all");
       setLayout("list");
       setFilters({});
       setClosedOverrides(new Map());
     }
-  }
-  const [lastLinkedStatusId, setLastLinkedStatusId] = useState(linkedStatusId);
-  if (lastLinkedStatusId !== linkedStatusId) {
-    setLastLinkedStatusId(linkedStatusId);
     if (linkedStatusId !== undefined) {
       setScope("all");
       setLayout("list");
