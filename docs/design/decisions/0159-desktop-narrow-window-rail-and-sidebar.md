@@ -7,7 +7,7 @@ date: 2026-12-20
 
 # 0159 Desktop narrow-window rules: Files rail degrades to overlay first, then sidebar auto-collapses; TerminalPeek keeps Decision 0083 geometry
 
-> 2026-12-20. Extends [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md), [Decision 0081](./0081-files-rail-peek-and-file-pane.md), [Decision 0082](./0082-pane-drag-and-drop.md), and confirms [Decision 0083](./0083-terminal-peek.md) (`SIGO-1101` / `SIGO-1114`).
+> 2026-12-20. Extends [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md), [Decision 0081](./0081-files-rail-peek-and-file-pane.md), [Decision 0082](./0082-pane-drag-rearrange.md), and confirms [Decision 0083](./0083-terminal-peek.md) (`SIGO-1101` / `SIGO-1114`).
 
 ## Background
 
@@ -27,7 +27,7 @@ Desktop protects a minimum inline main-stage width of `480px` (`MIN_STAGE_WIDTH_
 
 - **Order is strict**: `Files` right rail always degrades to an overlay before the left sidebar auto-collapses.
 - **Auto-restore**: if the left sidebar was collapsed automatically by narrowing below `820px` (not by an explicit user toggle), widening the window back to `>= 820px` restores it automatically.
-- **Minimum pane guarantee**: at the `640px` minimum window width with the sidebar auto-collapsed and Files overlaid, the main stage retains `628px` (after `6px` outer margins), well above the `96px` minimum pane dimension ([Decision 0082](./0082-pane-drag-and-drop.md)).
+- **Minimum pane guarantee**: at the `640px` minimum window width with the sidebar auto-collapsed and Files overlaid, the main stage retains `628px` (after `6px` outer margins), well above the `96px` minimum pane dimension ([Decision 0082](./0082-pane-drag-rearrange.md)).
 
 ### 2. `TerminalPeek` geometry confirmation
 

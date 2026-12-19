@@ -31,7 +31,7 @@ Matching Apple's continuous corner curve aligns Sigo's 16px pane cards and 12px 
 
 ## Superseded old decisions
 
-None. Refines corner curvature for native macOS Desktop while keeping all radius tokens from [Decision 0022](./0022-pane-card-geometry.md) and [Decision 0039](./0039-settings-in-a-modal-dialog.md).
+None. Refines corner curvature for native macOS Desktop while keeping all radius tokens from [Decision 0022](./0022-pane-card-geometry.md) and [Decision 0039](./0039-settings-dialog.md).
 
 ## Corresponding check rules
 
