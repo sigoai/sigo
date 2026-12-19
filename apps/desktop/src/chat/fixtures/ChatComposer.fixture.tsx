@@ -1,0 +1,195 @@
+import { mount, signal, Storage, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { ChatComposer } from "../ChatComposer.tsx";
+import type { AgentConfigOptionVm, ComposerAttachmentVm, SlashCommandVm } from "../types.ts";
+
+export const FIXTURE_BOARD = "ChatComposer";
+export const FIXTURE_WINDOW_ID = "fixture";
+export const FIXTURE_SIZE = { width: 640, height: 380 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  { state: "idle" },
+  { state: "plus" },
+  { state: "typing" },
+  { state: "mention" },
+  { state: "image" },
+  { state: "command" },
+  { state: "skill" },
+  { state: "usage" },
+] as const;
+
+async function readState(): Promise<string> {
+  try {
+    const raw = await Storage.getItem("sigo_fixture_state");
+    if (!raw) return "idle";
+    const parsed = JSON.parse(raw) as { state?: string };
+    return parsed.state ?? "idle";
+  } catch {
+    // Fall back to default state when fixture storage is absent.
+    return "idle";
+  }
+}
+
+const state = await readState();
+const isCodex = state === "command" || state === "skill";
+
+const initialDraft =
+  state === "typing"
+    ? "Keep the failed dot in danger.\nThen run pnpm check and tell me what still fails."
+    : state === "mention"
+      ? "Compare @chat-"
+      : state === "command"
+        ? "/"
+        : state === "skill"
+          ? "$pl"
+          : state === "image"
+            ? "Fix the clipping in chat-thread.tsx, see screenshots"
+            : "";
+
+const draft = signal(initialDraft);
+
+const configOptions: AgentConfigOptionVm[] = isCodex
+  ? [
+      {
+        id: "model",
+        name: "Model",
+        category: null,
+        value: "gpt-6.1",
+        label: "GPT-6.1 Terra",
+        note: null,
+        more: null,
+        choices: [{ value: "gpt-6.1", name: "GPT-6.1 Terra", description: null, danger: false }],
+      },
+      {
+        id: "effort",
+        name: "Effort",
+        category: null,
+        value: "xhigh",
+        label: "xhigh",
+        note: null,
+        more: null,
+        choices: [{ value: "xhigh", name: "xhigh", description: null, danger: false }],
+      },
+      {
+        id: "permissions",
+        name: "Permissions",
+        category: null,
+        value: "default",
+        label: "Default",
+        note: null,
+        more: null,
+        choices: [{ value: "default", name: "Default", description: null, danger: false }],
+      },
+    ]
+  : [
+      {
+        id: "model",
+        name: "Model",
+        category: null,
+        value: "opus",
+        label: "Opus 5.5",
+        note: null,
+        more: null,
+        choices: [{ value: "opus", name: "Opus 5.5", description: null, danger: false }],
+      },
+      {
+        id: "effort",
+        name: "Effort",
+        category: null,
+        value: "high",
+        label: "High",
+        note: null,
+        more: null,
+        choices: [{ value: "high", name: "High", description: null, danger: false }],
+      },
+    ];
+
+const commands: SlashCommandVm[] = [
+  {
+    name: "/model",
+    description: "choose what model and reasoning effort to use",
+    terminal: true,
+    hint: null,
+  },
+  {
+    name: "/permissions",
+    description: "choose what Codex is allowed to do",
+    terminal: true,
+    hint: null,
+  },
+  {
+    name: "/review",
+    description: "review my current changes and find issues",
+    terminal: false,
+    hint: null,
+  },
+  {
+    name: "/new",
+    description: "start a new chat during a conversation",
+    terminal: false,
+    hint: null,
+  },
+];
+
+const skills: SlashCommandVm[] = [
+  {
+    name: "$playwright",
+    description: "Drive a real browser to test and screenshot web pages",
+    terminal: false,
+    hint: null,
+  },
+  {
+    name: "$plan-review",
+    description: "Check an implementation plan against the codebase",
+    terminal: false,
+    hint: null,
+  },
+];
+
+const files = [
+  "apps/web/src/ui/chat-thread.tsx",
+  "apps/web/src/ui/chat-thread.test.tsx",
+  "apps/web/src/ui/chat-thread.spec.md",
+];
+
+const attachments: ComposerAttachmentVm[] =
+  state === "image"
+    ? [
+        { id: "img-1", label: "Pasted 1", uploading: true },
+        { id: "img-2", label: "Pasted 2", uploading: false },
+      ]
+    : [];
+
+mount(() => (
+  <Window id={FIXTURE_WINDOW_ID} title="ChatComposer" defaultSize={FIXTURE_SIZE}>
+    <View class="flex-1 justify-end bg-surface-card">
+      <ChatComposer
+        agentName={() => (isCodex ? "Codex" : "Claude Code")}
+        composerState={() => "ready"}
+        streaming={() => false}
+        sending={() => false}
+        answering={() => false}
+        draft={draft}
+        draftConflict={() => null}
+        needsTerminalMessage={() => null}
+        activePermission={() => null}
+        activePlan={() => []}
+        configOptions={() => configOptions}
+        commands={() => commands}
+        skills={() => skills}
+        fileCandidates={() => files}
+        attachments={() => attachments}
+        detailMode={() => "normal"}
+        onDraftChange={(val) => draft.set(val)}
+        onSend={() => {}}
+        onDismissDraftConflict={() => {}}
+        onStop={() => {}}
+        onAnswerPermission={() => {}}
+        onSelectConfig={() => {}}
+        onToggleDetailMode={() => {}}
+        onOpenTerminal={() => {}}
+      />
+    </View>
+  </Window>
+));

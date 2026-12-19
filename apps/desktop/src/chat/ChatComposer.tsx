@@ -1,375 +1,398 @@
-import { type Accessor, signal, Text, View } from "nsh";
+import { type Accessor, computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
-import type { ChatFontMetrics, ChatVisualTokens } from "./tokens.ts";
-import type { AgentConfigOptionVm, PlanTaskVm } from "./types.ts";
+import { Button, Icon, Popover } from "../ui/index.ts";
+import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
+import { ChatRequestCard } from "./ChatRequestCard.tsx";
+import { ChatBackgroundStrip, ChatTaskBoard } from "./ChatTurnBlocks.tsx";
+import {
+  applyCompletion,
+  type CompletionItem,
+  detectCompletionTrigger,
+  filterCompletions,
+} from "./formatters.ts";
+import type {
+  AgentConfigOptionVm,
+  BackgroundWorkVm,
+  ChatDetailMode,
+  ComposerAttachmentVm,
+  OperationApprovalVm,
+  PermissionPromptVm,
+  PlanTaskVm,
+  SlashCommandVm,
+} from "./types.ts";
 
 export interface ChatComposerProps {
   readonly agentName: Accessor<string>;
   readonly composerState: Accessor<string>;
   readonly streaming: Accessor<boolean>;
   readonly sending: Accessor<boolean>;
+  readonly answering: Accessor<boolean>;
   readonly draft: Accessor<string>;
   readonly draftConflict: Accessor<string | null>;
   readonly needsTerminalMessage: Accessor<string | null>;
+  readonly activePermission: Accessor<PermissionPromptVm | null>;
+  readonly activeApproval?: Accessor<OperationApprovalVm | null>;
   readonly activePlan: Accessor<readonly PlanTaskVm[]>;
+  readonly backgroundItems?: Accessor<readonly BackgroundWorkVm[]>;
   readonly configOptions: Accessor<readonly AgentConfigOptionVm[]>;
-  readonly tokens: Accessor<ChatVisualTokens>;
-  readonly fonts: Accessor<ChatFontMetrics>;
+  readonly commands: Accessor<readonly SlashCommandVm[]>;
+  readonly skills?: Accessor<readonly SlashCommandVm[]>;
+  readonly fileCandidates?: Accessor<readonly string[]>;
+  readonly attachments?: Accessor<readonly ComposerAttachmentVm[]>;
+  readonly detailMode: Accessor<ChatDetailMode>;
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (replaceDraft: boolean) => void;
   readonly onDismissDraftConflict: () => void;
   readonly onStop: () => void;
+  readonly onAnswerPermission: (entryId: string, keys: readonly string[], label: string) => void;
+  readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
   readonly onSelectConfig: (configId: string, value: string) => void;
+  readonly onToggleDetailMode: () => void;
+  readonly onAttachImage?: () => void;
+  readonly onRemoveAttachment?: (id: string) => void;
+  readonly onDismissBackground?: (id: string) => void;
   readonly onOpenTerminal: () => void;
 }
 
 /**
- * Native Chat composer matching `ChatComposer.dc.html`, `ChatAgentSettings.dc.html`,
- * `ChatTextSize.dc.html`, and ADR-0086 (`Needs the terminal`, `Has draft` / `Replace and send`).
+ * Floating 16px squircle Chat composer (`ChatComposer.dc.html`, `ChatThread.dc.html`,
+ * Decision 0156).
  */
 export function ChatComposer(props: ChatComposerProps) {
-  const openMenuId = signal<string | null>(null);
-  const planExpanded = signal(false);
+  const plusOpen = signal(false);
+  const focused = signal(false);
+  const planFoldOverride = signal<boolean | null>(null);
+  const bgExpandOverride = signal<boolean | null>(null);
+  const completionIndex = signal(0);
+
+  const hasPendingRequest = computed(() => {
+    const perm = props.activePermission();
+    const appr = props.activeApproval?.() ?? null;
+    return (perm !== null && !perm.settled) || (appr !== null && appr.state === "pending");
+  });
+
+  const planFolded = computed(() => {
+    const manual = planFoldOverride();
+    return manual !== null ? manual : hasPendingRequest();
+  });
+
+  const bgExpanded = computed(() => {
+    const manual = bgExpandOverride();
+    if (manual !== null) return manual;
+    const items = props.backgroundItems?.() ?? [];
+    return items.filter((b) => b.status === "running").length < 3;
+  });
+
+  const activeTrigger = computed(() => detectCompletionTrigger(props.draft()));
+  const completions = computed<CompletionItem[]>(() =>
+    filterCompletions(
+      activeTrigger(),
+      props.commands(),
+      props.skills?.() ?? [],
+      props.fileCandidates?.() ?? [],
+    ),
+  );
 
   const canSend = () => {
     const state = props.composerState();
+    const hasDraft = props.draft().trim().length > 0;
+    const hasAttachments = (props.attachments?.() ?? []).length > 0;
     return (
-      props.draft().trim().length > 0 &&
+      (hasDraft || hasAttachments) &&
       !props.sending() &&
-      (state === "ready" || state === "streaming")
+      (state === "ready" || state === "streaming" || state === "needs_permission")
     );
   };
 
-  return (
-    <View testID="chat-composer-container" class="gap-1.5 px-3 pb-2 pt-1">
-      {/* Pinned active task board (`ChatThread.dc.html`) */}
-      {() => {
-        const tasks = props.activePlan();
-        if (tasks.length === 0) return null;
-        const t = props.tokens();
-        const f = props.fonts();
-        const doneCount = tasks.filter((task) => task.status === "completed").length;
-        const currentTask = tasks.find((task) => task.status === "in_progress");
-        const expanded = planExpanded();
-        return (
-          <View
-            testID="chat-plan-board"
-            class="gap-1 rounded-md px-3 py-1.5"
-            style={{
-              backgroundColor: t.surfaceCard,
-              borderWidth: 1,
-              borderColor: t.lineHair,
-              borderRadius: t.radiusRow,
-            }}
-          >
-            <View
-              role="button"
-              class="flex-row items-center justify-between"
-              onPress={() => planExpanded.set(!expanded)}
-            >
-              <Text style={{ color: t.fg, fontSize: f.secondaryPx }}>
-                {currentTask
-                  ? `Tasks ${doneCount}/${tasks.length} · ${currentTask.activeLabel ?? currentTask.text}`
-                  : `Tasks ${doneCount}/${tasks.length}`}
-              </Text>
-              <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                {expanded ? "Fold" : "Show"}
-              </Text>
-            </View>
-            {expanded ? (
-              <View class="gap-1 pt-1">
-                {tasks.map((task) => (
-                  <Text
-                    style={{
-                      color: task.status === "completed" ? t.statusDone : t.fgMuted,
-                      fontSize: f.secondaryPx,
-                    }}
-                  >
-                    {`[${task.status}] ${task.text}`}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        );
-      }}
+  const handleSelectCompletion = (item: CompletionItem) => {
+    const trigger = activeTrigger();
+    if (!trigger) return;
+    props.onDraftChange(applyCompletion(props.draft(), trigger, item));
+    completionIndex.set(0);
+  };
 
-      {/* Needs the terminal banner (ADR-0086) */}
+  const uploadingCount = computed(
+    () => (props.attachments?.() ?? []).filter((a) => a.uploading).length,
+  );
+
+  return (
+    <View testID="chat-composer-container" class="w-full max-w-[720px] self-center pb-1.5 pt-1">
+      <ChatTaskBoard
+        tasks={props.activePlan}
+        folded={planFolded}
+        onToggleFold={() => planFoldOverride.set(!planFolded())}
+      />
+
+      <ChatBackgroundStrip
+        items={() => props.backgroundItems?.() ?? []}
+        expanded={bgExpanded}
+        onToggleExpand={() => bgExpandOverride.set(!bgExpanded())}
+        {...(props.onDismissBackground !== undefined && {
+          onDismiss: props.onDismissBackground,
+        })}
+      />
+
       {() => {
         const message = props.needsTerminalMessage();
         if (!message) return null;
-        const t = props.tokens();
-        const f = props.fonts();
         return (
           <View
             testID="chat-needs-terminal-banner"
-            class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2"
-            style={{
-              backgroundColor: t.surfaceCard,
-              borderWidth: 1,
-              borderColor: t.statusAttention,
-              borderRadius: t.radiusRow,
-            }}
+            class="mx-3 mb-1.5 flex-row items-center justify-between gap-2 rounded-(--radius-row) corner-squircle border border-status-attention bg-surface-card px-3 py-2"
           >
-            <Text class="flex-1" style={{ color: t.statusAttention, fontSize: f.secondaryPx }}>
+            <Text class="flex-1 text-(--text-body) text-status-attention">
               {`Needs the terminal: ${message}`}
             </Text>
-            <View
+            <Button
               testID="chat-needs-terminal-open"
-              role="button"
-              class="rounded px-2.5 py-1"
-              style={{ backgroundColor: t.fillPrimary, borderRadius: t.radiusRow }}
+              variant="primary"
+              size="sm"
+              label="Open in terminal"
+              accessibilityLabel="Open in terminal"
               onPress={props.onOpenTerminal}
-            >
-              <Text class="font-medium" style={{ color: t.fgOnPrimary, fontSize: f.secondaryPx }}>
-                Open in terminal
-              </Text>
-            </View>
+            />
           </View>
         );
       }}
 
-      {/* Has draft conflict bar (`Replace and send` or `Open terminal`, ADR-0086) */}
       {() => {
         const conflict = props.draftConflict();
         if (conflict === null) return null;
-        const t = props.tokens();
-        const f = props.fonts();
         return (
           <View
             testID="chat-draft-conflict-banner"
-            class="flex-row items-center justify-between gap-2 rounded-md px-3 py-2"
-            style={{
-              backgroundColor: t.surfaceCard,
-              borderWidth: 1,
-              borderColor: t.statusAttention,
-              borderRadius: t.radiusRow,
-            }}
+            class="mx-3 mb-1.5 flex-row items-center justify-between gap-2 rounded-(--radius-row) corner-squircle border border-status-attention bg-surface-card px-3 py-2"
           >
-            <Text class="flex-1" style={{ color: t.fg, fontSize: f.secondaryPx }}>
+            <Text class="flex-1 text-(--text-body) text-fg">
               {conflict.length > 0
                 ? `Terminal input already has unsent text ("${conflict}").`
                 : "Terminal input already has unsent text."}
             </Text>
             <View class="flex-row items-center gap-1.5">
-              <View
+              <Button
                 testID="chat-replace-and-send"
-                role="button"
-                class="rounded px-2.5 py-1"
-                style={{ backgroundColor: t.fillPrimary, borderRadius: t.radiusRow }}
+                variant="primary"
+                size="sm"
+                label="Replace and send"
+                accessibilityLabel="Replace terminal draft and send"
                 onPress={() => props.onSend(true)}
-              >
-                <Text class="font-medium" style={{ color: t.fgOnPrimary, fontSize: f.secondaryPx }}>
-                  Replace and send
-                </Text>
-              </View>
-              <View
+              />
+              <Button
                 testID="chat-draft-open-terminal"
-                role="button"
-                class="rounded px-2 py-1"
-                style={{ backgroundColor: t.fillRegular, borderRadius: t.radiusRow }}
+                variant="secondary"
+                size="sm"
+                label="Open terminal"
+                accessibilityLabel="Open in terminal"
                 onPress={props.onOpenTerminal}
-              >
-                <Text style={{ color: t.fg, fontSize: f.secondaryPx }}>Open terminal</Text>
-              </View>
-              <View
-                role="button"
-                class="rounded px-2 py-1"
-                style={{ backgroundColor: t.fillRegular, borderRadius: t.radiusRow }}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                label="Dismiss"
+                accessibilityLabel="Dismiss draft conflict"
                 onPress={props.onDismissDraftConflict}
-              >
-                <Text style={{ color: t.fgMuted, fontSize: f.captionPx }}>Dismiss</Text>
-              </View>
+              />
             </View>
           </View>
         );
       }}
 
-      {/* Open agent settings popover menu (`ChatAgentSettings.dc.html`) */}
-      {() => {
-        const activeId = openMenuId();
-        if (!activeId) return null;
-        const option = props.configOptions().find((opt) => opt.id === activeId);
-        if (!option) return null;
-        const t = props.tokens();
-        const f = props.fonts();
-        return (
-          <View
-            testID={`chat-config-menu-${option.id}`}
-            class="gap-1 rounded-md p-2"
-            style={{
-              backgroundColor: t.surfacePopover,
-              borderWidth: 1,
-              borderColor: t.line,
-              borderRadius: t.radiusCard,
-            }}
-          >
-            <Text class="font-medium" style={{ color: t.fgMuted, fontSize: f.captionPx }}>
-              {option.name}
-            </Text>
-            {option.choices.map((choice) => {
-              const selected = choice.value === option.value;
-              return (
-                <View
-                  testID={`chat-config-choice-${option.id}-${choice.value}`}
-                  role="button"
-                  class="gap-0.5 rounded px-2 py-1"
-                  style={{
-                    backgroundColor: selected ? t.fillSelected : t.surfacePopover,
-                    borderRadius: t.radiusRow,
-                  }}
-                  onPress={() => {
-                    openMenuId.set(null);
-                    props.onSelectConfig(option.id, choice.value);
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: choice.danger ? t.danger : t.fg,
-                      fontSize: f.secondaryPx,
-                    }}
-                  >
-                    {selected ? `${choice.name} (active)` : choice.name}
-                  </Text>
-                  {choice.description ? (
-                    <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                      {choice.description}
-                    </Text>
-                  ) : null}
-                </View>
-              );
-            })}
-            {option.more ? (
-              <View
-                role="button"
-                class="pt-1"
-                style={{ borderTopWidth: 1, borderColor: t.lineHair }}
-                onPress={() => {
-                  openMenuId.set(null);
-                  props.onOpenTerminal();
-                }}
-              >
-                <Text style={{ color: t.fgMuted, fontSize: f.captionPx }}>{option.more.name}</Text>
-              </View>
-            ) : null}
-            {option.note ? (
-              <Text style={{ color: t.fgSubtle, fontSize: f.captionPx }}>
-                {props.streaming()
-                  ? `Switches when ${props.agentName()} is idle · ${option.note}`
-                  : option.note}
-              </Text>
-            ) : null}
-          </View>
-        );
-      }}
+      <ChatCompletionMenu
+        trigger={activeTrigger}
+        items={completions}
+        selectedIndex={completionIndex}
+        onSelect={handleSelectCompletion}
+      />
 
-      {/* One-line growing composer row (`ChatComposer.dc.html`, decision 0119 §1) */}
-      <View
-        class="flex-row items-center gap-2 rounded-lg px-2.5 py-1.5"
-        style={{
-          backgroundColor: props.tokens().surfaceFloat,
-          borderWidth: 1,
-          borderColor: props.tokens().line,
-          borderRadius: props.tokens().radiusCard,
-        }}
-      >
-        <Input
-          testID="chat-composer-input"
-          value={props.draft()}
-          onChange={({ value }) => props.onDraftChange(value)}
-          multiline
-          submitBehavior="submit"
-          onSubmit={() => {
-            if (canSend()) props.onSend(false);
-          }}
-          placeholder={`Message ${props.agentName()}`}
-          style={{
-            flex: 1,
-            minHeight: 34,
-            maxHeight: 140,
-            fontSize: props.fonts().bodyPx,
-            color: props.tokens().fg,
-            backgroundColor: props.tokens().surfaceFloat,
-          }}
-        />
-        {() => {
-          const t = props.tokens();
-          const f = props.fonts();
-          if (props.streaming()) {
+      <View class="mx-3 gap-1.5">
+        <View
+          testID="chat-composer-box"
+          class={
+            focused()
+              ? "rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-well-focus p-2 gap-2"
+              : "rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line p-2 gap-2"
+          }
+        >
+          <ChatRequestCard
+            permission={props.activePermission}
+            {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
+            answering={props.answering}
+            onAnswer={props.onAnswerPermission}
+            {...(props.onDecideApproval !== undefined && {
+              onDecideApproval: props.onDecideApproval,
+            })}
+            onOpenTerminal={props.onOpenTerminal}
+          />
+
+          {() => {
+            const attached = props.attachments?.() ?? [];
+            if (attached.length === 0) return null;
             return (
               <View
-                testID="chat-composer-stop"
-                role="button"
-                class="rounded px-3 py-1.5"
-                style={{ backgroundColor: t.danger, borderRadius: t.radiusCapsule }}
-                onPress={props.onStop}
+                testID="chat-composer-attachments"
+                accessibilityLabel={`${attached.length} images attached`}
+                class="flex-row flex-wrap gap-2 px-1 pt-0.5"
               >
-                <Text class="font-medium" style={{ color: t.fgOnPrimary, fontSize: f.secondaryPx }}>
-                  Stop
-                </Text>
+                {attached.map((img) => (
+                  <View class="relative w-[56px] h-[56px] rounded-(--radius-row) border border-line-hair bg-surface-ground items-center justify-center">
+                    <Icon
+                      name={img.uploading ? "loader-2" : "image"}
+                      size="md"
+                      tone={img.uploading ? "accent" : "muted"}
+                    />
+                    <Text class="text-(--text-caption) text-fg-subtle px-1 truncate">
+                      {img.label}
+                    </Text>
+                    {props.onRemoveAttachment ? (
+                      <View
+                        testID={`chat-remove-attachment-${img.id}`}
+                        role="button"
+                        accessibilityLabel={`Remove ${img.label}`}
+                        class="absolute -top-1 -right-1 w-[18px] h-[18px] items-center justify-center rounded-(--radius-capsule) bg-surface-popover border border-line-hair cursor-default"
+                        onPress={() => props.onRemoveAttachment?.(img.id)}
+                      >
+                        <Icon name="x" size="xs" tone="muted" />
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
               </View>
             );
-          }
-          const ready = canSend();
-          return (
-            <View
-              testID="chat-composer-send"
-              role="button"
-              class="rounded px-3 py-1.5"
-              style={{
-                backgroundColor: ready ? t.fillPrimary : t.fillRegular,
-                borderRadius: t.radiusCapsule,
-              }}
-              onPress={() => {
-                if (ready) props.onSend(false);
-              }}
-            >
-              <Text
-                class="font-medium"
-                style={{
-                  color: ready ? t.fgOnPrimary : t.fgSubtle,
-                  fontSize: f.secondaryPx,
-                }}
-              >
-                {props.sending() ? "Sending..." : "Send"}
-              </Text>
-            </View>
-          );
-        }}
-      </View>
+          }}
 
-      {/* Settings row under the composer (`ChatAgentSettings.dc.html`, `ChatTextSize.dc.html`) */}
-      <View class="flex-row items-center justify-between gap-2 px-1">
-        <View class="flex-row items-center gap-2">
-          {() =>
-            props.configOptions().map((opt) => (
-              <View
-                testID={`chat-config-trigger-${opt.id}`}
-                role="button"
-                class="rounded px-2 py-0.5"
-                style={{
-                  backgroundColor:
-                    openMenuId() === opt.id
-                      ? props.tokens().fillHover
-                      : props.tokens().surfaceGround,
-                  borderRadius: props.tokens().radiusRow,
-                }}
-                onPress={() => openMenuId.set(openMenuId() === opt.id ? null : opt.id)}
-              >
-                <Text style={{ color: props.tokens().fgMuted, fontSize: props.fonts().captionPx }}>
-                  {`${opt.name}: ${opt.label ?? opt.value}`}
-                </Text>
+          <View class="flex-row items-end gap-1">
+            <Popover
+              open={plusOpen()}
+              placement="top"
+              align="start"
+              size="sm"
+              testID="chat-plus-popover"
+              onOpenChange={({ open }) => plusOpen.set(open)}
+              trigger={
+                <View
+                  testID="chat-composer-plus"
+                  role="button"
+                  accessibilityLabel="Add image or file"
+                  class={
+                    plusOpen()
+                      ? "w-[28px] h-[28px] my-0.5 items-center justify-center rounded-(--radius-capsule) bg-fill-hover cursor-default"
+                      : "w-[28px] h-[28px] my-0.5 items-center justify-center rounded-(--radius-capsule) hover:bg-fill-hover cursor-default"
+                  }
+                  onPress={() => plusOpen.set(!plusOpen())}
+                >
+                  <Icon name="plus" size="sm" tone="muted" />
+                </View>
+              }
+            >
+              <View class="w-[216px] gap-0.5">
+                <View
+                  testID="chat-plus-attach-image"
+                  role="menuitem"
+                  accessibilityLabel="Attach image"
+                  class="h-[32px] flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-fill-selected cursor-default"
+                  onPress={() => {
+                    plusOpen.set(false);
+                    props.onAttachImage?.();
+                  }}
+                >
+                  <Icon name="image" size="sm" tone="muted" />
+                  <Text class="text-(--text-body-lg) text-fg flex-1">Attach image...</Text>
+                </View>
+                <View
+                  testID="chat-plus-reference-file"
+                  role="menuitem"
+                  accessibilityLabel="Reference a file"
+                  class="h-[32px] flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-fill-selected cursor-default"
+                  onPress={() => {
+                    plusOpen.set(false);
+                    const cur = props.draft();
+                    const sep = cur.length > 0 && !cur.endsWith(" ") ? " " : "";
+                    props.onDraftChange(`${cur}${sep}@`);
+                  }}
+                >
+                  <Icon name="file" size="sm" tone="muted" />
+                  <Text class="text-(--text-body-lg) text-fg flex-1">Reference a file</Text>
+                  <Text class="font-mono text-(--text-caption) text-fg-subtle">@</Text>
+                </View>
               </View>
-            ))
-          }
+            </Popover>
+
+            <Input
+              testID="chat-composer-input"
+              accessibilityLabel={`Message ${props.agentName()}`}
+              value={props.draft()}
+              onChange={({ value }) => {
+                props.onDraftChange(value);
+                completionIndex.set(0);
+              }}
+              onFocus={() => focused.set(true)}
+              onBlur={() => focused.set(false)}
+              multiline
+              submitBehavior="submit"
+              onSubmit={() => {
+                const items = completions();
+                if (items.length > 0) {
+                  const chosen = items[Math.min(completionIndex(), items.length - 1)];
+                  if (chosen) {
+                    handleSelectCompletion(chosen);
+                    return;
+                  }
+                }
+                if (canSend()) props.onSend(false);
+              }}
+              placeholder={
+                hasPendingRequest() ? "Pick an option to continue" : `Message ${props.agentName()}`
+              }
+              class="flex-1 min-h-[28px] max-h-[192px] px-1 py-1 text-(--text-body-xl) text-fg bg-transparent"
+            />
+
+            {() => {
+              if (props.streaming() && props.draft().trim().length === 0) {
+                return (
+                  <View
+                    testID="chat-composer-stop"
+                    role="button"
+                    accessibilityLabel="Stop turn"
+                    class="w-[32px] h-[32px] items-center justify-center rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default"
+                    onPress={props.onStop}
+                  >
+                    <Icon name="square" size="xs" tone="on-primary" />
+                  </View>
+                );
+              }
+              const ready = canSend();
+              return (
+                <View
+                  testID="chat-composer-send"
+                  role="button"
+                  accessibilityLabel={props.sending() ? "Sending message" : "Send"}
+                  class={
+                    ready
+                      ? "w-[32px] h-[32px] items-center justify-center rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default"
+                      : "w-[32px] h-[32px] items-center justify-center rounded-(--radius-capsule) bg-fill-faint cursor-default"
+                  }
+                  onPress={() => {
+                    if (ready) props.onSend(false);
+                  }}
+                >
+                  <Icon name="arrow-up" size="sm" tone={ready ? "on-primary" : "subtle"} />
+                </View>
+              );
+            }}
+          </View>
         </View>
-        <Text
-          testID="chat-text-size-status"
-          style={{ color: props.tokens().fgSubtle, fontSize: props.fonts().captionPx }}
-        >
-          {() => `Font size ${props.fonts().bodyPx} px`}
-        </Text>
+
+        <ChatComposerSettingsBar
+          agentName={props.agentName}
+          streaming={props.streaming}
+          configOptions={props.configOptions}
+          detailMode={props.detailMode}
+          uploadingCount={uploadingCount}
+          onSelectConfig={props.onSelectConfig}
+          onToggleDetailMode={props.onToggleDetailMode}
+          onOpenTerminal={props.onOpenTerminal}
+        />
       </View>
     </View>
   );

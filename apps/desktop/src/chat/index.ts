@@ -1,29 +1,71 @@
-export { ChatComposer, type ChatComposerProps } from "./ChatComposer.tsx";
-export { ChatPane, type ChatPaneProps } from "./ChatPane.tsx";
-export { ChatPermissionCard, type ChatPermissionCardProps } from "./ChatPermissionCard.tsx";
-export { ChatRowView, type ChatRowViewProps } from "./ChatRowView.tsx";
-export { PaneViewToggle, type PaneViewToggleProps } from "./PaneViewToggle.tsx";
+export { ChatComposer } from "./ChatComposer.tsx";
+export type { ChatComposerProps } from "./ChatComposer.tsx";
+export { ChatPane } from "./ChatPane.tsx";
+export type { ChatPaneProps } from "./ChatPane.tsx";
+export { ChatRequestCard } from "./ChatRequestCard.tsx";
+export type { ChatRequestCardProps } from "./ChatRequestCard.tsx";
+export { ChatRowView } from "./ChatRowView.tsx";
+export type { ChatRowViewProps } from "./ChatRowView.tsx";
+export { ChatStatusNotice } from "./ChatStatusNotice.tsx";
+export type { ChatStatusNoticeProps } from "./ChatStatusNotice.tsx";
+export { ChatToolGroup, ChatToolRow } from "./ChatToolRow.tsx";
+export type { ChatToolGroupProps, ChatToolRowProps } from "./ChatToolRow.tsx";
 export {
-  type ChatFontMetrics,
-  chatFontMetrics,
-  type ChatTheme,
-  chatTokens,
-  type ChatVisualTokens,
-} from "./tokens.ts";
+  ChatBackgroundStrip,
+  ChatLiveActivityRow,
+  ChatTaskBoard,
+  ChatTurnChangesCard,
+} from "./ChatTurnBlocks.tsx";
+export type {
+  ChatBackgroundStripProps,
+  ChatLiveActivityRowProps,
+  ChatTaskBoardProps,
+  ChatTurnChangesCardProps,
+} from "./ChatTurnBlocks.tsx";
 export {
-  type AgentConfigChoiceVm,
-  type AgentConfigMoreVm,
-  type AgentConfigOptionVm,
-  type ChatRowVm,
-  type ChatToolCallRowVm,
-  type ConversationSnapshotVm,
-  type ConversationStatsVm,
-  type PaneViewMode,
-  parseConversationSnapshot,
-  parseViewModeMap,
-  type PermissionOptionVm,
-  type PermissionPromptVm,
-  type PlanTaskVm,
-  reconcileChatRows,
-  type SlashCommandVm,
+  applyCompletion,
+  collectChangedFilesFromRows,
+  detectCompletionTrigger,
+  filterCompletions,
+  formatDurationMs,
+  formatToolVerb,
+  mapOperationApprovalSlice,
+  sliceDiffPreview,
+  summarizeToolGroup,
+} from "./formatters.ts";
+export type {
+  CompletionItem,
+  CompletionKind,
+  CompletionTrigger,
+  DiffPreviewLine,
+  DiffPreviewSlice,
+} from "./formatters.ts";
+export { PaneViewToggle } from "./PaneViewToggle.tsx";
+export type { PaneViewToggleProps } from "./PaneViewToggle.tsx";
+export { chatFontMetrics, chatTokens } from "./tokens.ts";
+export type { ChatFontMetrics, ChatTheme, ChatVisualTokens } from "./tokens.ts";
+export { parseConversationSnapshot, parseViewModeMap, reconcileChatRows } from "./types.ts";
+export type {
+  AgentConfigChoiceVm,
+  AgentConfigMoreVm,
+  AgentConfigOptionVm,
+  BackgroundWorkVm,
+  ChangedFileVm,
+  ChatContextVm,
+  ChatDetailMode,
+  ChatRowVm,
+  ChatToolCallRowVm,
+  ComposerAttachmentVm,
+  ConversationSnapshotVm,
+  ConversationStatsVm,
+  LiveActivityCallVm,
+  LiveActivityVm,
+  OperationApprovalState,
+  OperationApprovalVm,
+  PaneViewMode,
+  PermissionOptionVm,
+  PermissionPromptVm,
+  PlanTaskVm,
+  QueuedMessageVm,
+  SlashCommandVm,
 } from "./types.ts";

@@ -1,0 +1,49 @@
+---
+board: ChatComposer
+component: apps/desktop/src/chat/ChatComposer.tsx#ChatComposer
+---
+
+# ChatComposer (Native macOS NSH)
+
+Floating 16px squircle composer anchored below the Chat reading column ([ChatComposer.dc.html](../../../../docs/design/ChatComposer.dc.html), Decision 0156, `SIGO-1108`).
+
+## Structure
+
+- Pinned `ChatTaskBoard` and `ChatBackgroundStrip` sit above the floating composer box inside the shared 720px column.
+- Floating `surface-float` container (`rounded-(--radius-panel) corner-squircle`) switches to `border-line-well-focus` when focused.
+- Embeds `ChatRequestCard` above the input row when a permission prompt or operation approval is active.
+- Input row: `+` anchored `Popover` menu, auto-growing multiline `Input` (15/24) with `@` / `/` / `$` completions and pasted image thumbnails, and 32px capsule `Send` / `Stop` button.
+- Unframed 28px settings row beneath the box holds Model / Effort / Permissions anchored `Popover` selectors (Decision 0156, never `NSMenu`) and Normal/Detailed view toggle.
+
+## Variants
+
+- `idle`: empty draft with quiet `fill-faint` Send button.
+- `typing` / `mention` / `command` / `skill` / `image` / `plus`: active composer input, completions, attachments, and `+` popover menu.
+
+## States
+
+- `state`: idle / plus / typing / mention / image / command / skill / usage
+
+## Props mapping
+
+| Board   | Code                                                | Notes                                                      |
+| ------- | --------------------------------------------------- | ---------------------------------------------------------- |
+| `state` | `draft`, `plusOpen`, `attachments`, `activeTrigger` | Controls `+` menu, completions, image strip, and Send fill |
+
+## Tokens
+
+- `surface-float`, `surface-popover`, `surface-card`, `surface-ground`
+- `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `accent`, `danger`
+- `fill-primary`, `fill-faint`, `fill-hover`, `fill-selected`
+- `line`, `line-hair`, `line-well-focus`
+- `radius-panel`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`
+
+## Accessibility
+
+- `+` button, `Send`/`Stop` button, attachment remove buttons, completion items, and Model/Effort/Permissions triggers all have `role` and `accessibilityLabel`.
+- Completion popovers use `role="listbox"` and `role="option"`.
+
+## Do not
+
+- Do not use native `NSMenu` for Model / Effort / Permissions selectors (Decision 0156 requires anchored `Popover` with descriptions and footnotes).
+- Do not render selector menus inline in document flow where they compress the message list.

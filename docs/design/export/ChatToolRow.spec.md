@@ -24,10 +24,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | implemented | 0 |
-| kind=command, status=running / failed / interrupted, expanded=false | desktop | implemented | 0 |
-| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | implemented | 0 |
-| kind=command, status=failed, expanded=true | desktop | implemented | 0 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=false | desktop | partial | 0 |
+| kind=command, status=running / failed / interrupted, expanded=false | desktop | partial | 0 |
+| kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | partial | 0 |
+| kind=command, status=failed, expanded=true | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export/ChatToolRow/`, 2×, not committed):
 
