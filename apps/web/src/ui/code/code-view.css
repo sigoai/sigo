@@ -1,0 +1,216 @@
+/* Shared read-only code, diff, and Markdown code-block viewer styles (ADR-0039). */
+
+.file-peek-diff-counts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.file-peek-diff-added {
+  color: var(--fg-diff-added);
+}
+
+.file-peek-diff-removed {
+  color: var(--fg-diff-removed);
+}
+
+.file-peek-code-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  outline: none;
+}
+
+.file-peek-code-canvas {
+  position: relative;
+  min-width: 100%;
+  width: max-content;
+}
+
+.file-peek-code-line {
+  position: absolute;
+  left: 0;
+  min-width: 100%;
+  height: 20px;
+  display: flex;
+  align-items: baseline;
+}
+
+.file-peek-line-num {
+  flex: none;
+  width: 44px;
+  padding-right: 10px;
+  text-align: right;
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+  user-select: none;
+}
+
+.file-peek-line-sign {
+  flex: none;
+  width: 14px;
+  color: transparent;
+  user-select: none;
+}
+
+.file-peek-line-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre;
+  padding-right: 16px;
+  color: var(--fg);
+}
+
+.file-peek-code-line[data-kind="add"] {
+  background: var(--fill-diff-added);
+}
+
+.file-peek-code-line[data-kind="remove"] {
+  background: var(--fill-diff-removed);
+}
+
+.file-peek-code-line[data-kind="hunk"] {
+  background: var(--fill-segment);
+}
+
+.file-peek-code-line[data-selected="true"] {
+  background: var(--accent-dim);
+}
+
+.file-peek-code-line[data-just-written="true"] {
+  background: var(--status-active-dim);
+  box-shadow: inset 2px 0 0 var(--status-active);
+}
+
+.file-peek-code-line[data-target="true"] {
+  background: var(--fill-selected);
+}
+
+.file-peek-line-sign[data-sign="+"] {
+  color: var(--fg-diff-added);
+}
+
+.file-peek-line-sign[data-sign="-"] {
+  color: var(--fg-diff-removed);
+}
+
+.file-peek-code-line[data-gone="true"] .file-peek-line-text,
+.file-peek-code-line[data-kind="hunk"] .file-peek-line-text {
+  color: var(--fg-subtle);
+}
+
+/* Syntax highlighting token roles mapped strictly to --syntax-* tokens (ADR-0039). */
+.code-tok[data-syntax="plain"] {
+  color: var(--syntax-plain);
+}
+.code-tok[data-syntax="comment"] {
+  color: var(--syntax-comment);
+}
+.code-tok[data-syntax="keyword"] {
+  color: var(--syntax-keyword);
+}
+.code-tok[data-syntax="string"] {
+  color: var(--syntax-string);
+}
+.code-tok[data-syntax="number"] {
+  color: var(--syntax-number);
+}
+.code-tok[data-syntax="function"] {
+  color: var(--syntax-function);
+}
+.code-tok[data-syntax="type"] {
+  color: var(--syntax-type);
+}
+.code-tok[data-syntax="variable"] {
+  color: var(--syntax-variable);
+}
+.code-tok[data-syntax="operator"] {
+  color: var(--syntax-operator);
+}
+.code-tok[data-syntax="tag"] {
+  color: var(--syntax-tag);
+}
+.code-tok[data-syntax="attribute"] {
+  color: var(--syntax-attribute);
+}
+.code-tok[data-italic="true"] {
+  font-style: italic;
+}
+.code-tok[data-bold="true"] {
+  font-weight: 600;
+}
+.code-tok[data-underline="true"] {
+  text-decoration: underline;
+}
+
+.file-peek-md-pre {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: var(--radius-row);
+  background: var(--fill-faint);
+  box-shadow: inset 0 0 0 1px var(--line-hair);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.file-peek-md-code-block {
+  display: block;
+  min-width: max-content;
+  white-space: pre;
+  font-family: inherit;
+  color: var(--syntax-plain);
+}
+
+.file-peek-md-code-line {
+  white-space: pre;
+}
+
+.file-peek-binary {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px;
+  text-align: center;
+}
+
+.file-peek-binary-title {
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.file-peek-binary-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+
+.file-peek-loading {
+  padding: 16px 14px 0 58px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-peek-skeleton-bar {
+  height: 8px;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-regular);
+}
+
+.file-peek-skeleton-bar[data-bar-w="0"] {
+  width: 0;
+  background: transparent;
+}

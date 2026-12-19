@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop | desktop | partial | 0 |
-| platform=web | web | partial | 0 |
 | — | ios | partial | 0 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskStatePanes` into `docs/design/export/DeskStatePanes/`, 2×, not committed):
 
@@ -32,10 +32,10 @@ State screenshots (run `pnpm design:render DeskStatePanes` into `docs/design/exp
 | --- | --- | --- |
 | platform=desktop | dark | `DeskStatePanes/platform-desktop.dark.png` |
 | platform=desktop | light | `DeskStatePanes/platform-desktop.light.png` |
-| platform=web | dark | `DeskStatePanes/platform-web.dark.png` |
-| platform=web | light | `DeskStatePanes/platform-web.light.png` |
 | default | dark | `DeskStatePanes/default.dark.png` |
 | default | light | `DeskStatePanes/default.light.png` |
+| platform=web | dark | `DeskStatePanes/platform-web.dark.png` |
+| platform=web | light | `DeskStatePanes/platform-web.light.png` |
 
 ## Shared components
 

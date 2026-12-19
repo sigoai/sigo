@@ -1,25 +1,22 @@
 //! CLI `sigo daemon <install|uninstall|start|stop|restart|status|logs>` and `sigo open`.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use serde::Serialize;
 use sigo_host_core::{
     ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState, daemon_registration,
-    install_service, issue_local_owner_token, local_workbench_url, now_ms_u64,
-    query_service_status, read_local_owner_info, read_service_logs, restart_service, start_service,
+    install_service, query_service_status, read_service_logs, restart_service, start_service,
     stop_service, uninstall_service,
 };
-use sigo_store::{HolderRecord, read_instance_holder};
+use sigo_store::HolderRecord;
 use sigo_workspace_replica::StoredReplicaCredential;
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ExitCode;
 use crate::credential_store::AccountCredentialStore;
+use crate::desktop_launch::{DesktopOpenRecord, desktop_open_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, daemon_service_failure};
-use crate::local_state::{cli_state_dir, format_iso_utc_ms};
+use crate::local_state::{cli_state_dir, format_iso_utc_ms, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
-
-const DAEMON_RUN_NEXT: &str = "sigo daemon run";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonServiceAction {
@@ -52,13 +49,6 @@ struct DaemonLogsRecord<'a> {
     manager: ServiceManagerKind,
     label: &'a str,
     text: &'a str,
-}
-
-#[derive(Serialize)]
-struct OpenRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    url: &'a str,
 }
 
 /// Builds the lazy replica credential reader injected into the foreground Host daemon.
@@ -176,47 +166,18 @@ fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> Exit
 /// Runs `sigo open [--print]`.
 pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let holder = read_instance_holder(&state_dir, false).ok().flatten();
-    let owner_info = holder.and_then(|_| read_local_owner_info(&state_dir));
-    let Some(info) = owner_info else {
-        return output.failure(&CliError::new(
-            ErrorCode::ComputerOffline,
-            "Computer service is not running.",
-            DAEMON_RUN_NEXT,
-        ));
-    };
-
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms_u64());
-    let url = local_workbench_url(&info.origin, token.expose_secret());
-    let human = format!("Local workbench (single-use link):\n{url}");
+    let environment_id = read_environment_id_if_exists(&state_dir);
+    let url = desktop_open_uri(environment_id.as_deref());
+    if !print_only && let Err(err) = launch_desktop_uri(&url) {
+        return output.failure(&err);
+    }
+    let human = format!("Sigo Desktop:\n{url}");
     output.result(
-        &OpenRecord {
+        &DesktopOpenRecord {
             record_type: "open",
             url: &url,
         },
         &human,
     );
-    if !print_only {
-        open_in_browser(&url);
-    }
     ExitCode::Success
-}
-
-fn open_in_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let _ = Command::new("open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    #[cfg(target_os = "linux")]
-    let _ = Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let _ = url;
 }

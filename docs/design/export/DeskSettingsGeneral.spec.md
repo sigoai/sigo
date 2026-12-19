@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, view=default / updateReady / attention / degraded / removeConfirm | desktop | implemented | 0 |
-| platform=web, view=default | web | implemented | 1 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
 
@@ -40,8 +40,8 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | platform=desktop, view=degraded | light | `DeskSettingsGeneral/platform-desktop__view-degraded.light.png` |
 | platform=desktop, view=removeConfirm | dark | `DeskSettingsGeneral/platform-desktop__view-removeConfirm.dark.png` |
 | platform=desktop, view=removeConfirm | light | `DeskSettingsGeneral/platform-desktop__view-removeConfirm.light.png` |
-| platform=web, view=default | dark | `DeskSettingsGeneral/platform-web__view-default.dark.png` |
-| platform=web, view=default | light | `DeskSettingsGeneral/platform-web__view-default.light.png` |
+| platform=web | dark | `DeskSettingsGeneral/platform-web.dark.png` |
+| platform=web | light | `DeskSettingsGeneral/platform-web.light.png` |
 
 ## Shared components
 

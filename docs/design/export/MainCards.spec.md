@@ -25,9 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | desktop | partial | 0 |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal | web | partial | 0 |
 | claudeView=chat | desktop | not-started | 0 |
-| claudeView=chat | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render MainCards` into `docs/design/export/MainCards/`, 2×, not committed):
 

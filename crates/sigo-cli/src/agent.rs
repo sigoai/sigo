@@ -24,6 +24,7 @@ use sigo_records::reference::{
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedRemoteAgent, save_remote_agent_names};
+use crate::desktop_launch::{DesktopOpenRecord, desktop_terminal_uri, launch_desktop_uri};
 use crate::failure::{FailureContext, local_client_failure, reported_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
@@ -35,10 +36,7 @@ use crate::table::format_table;
 use crate::terminal::{
     TerminalRow, WorkbenchIssue, build_current_thread_runtime, map_daemon_connect_error,
 };
-use crate::workbench::{
-    MultiComputerWorkbench, build_resource_urls, encode_path_segment, launch_browser_checked,
-    read_workbench_catalog,
-};
+use crate::workbench::{MultiComputerWorkbench, read_workbench_catalog};
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const AGENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
@@ -595,11 +593,11 @@ pub fn run_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> Exit
     run_agent_list_impl(computer, false, output)
 }
 
-/// Runs `sigo agent view [agent] [--computer <c>] [--web]`.
+/// Runs `sigo agent view [agent] [--computer <c>] [--open]`.
 pub fn run_view(
     agent: Option<String>,
     computer: Option<String>,
-    web: bool,
+    open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let state_dir = cli_state_dir();
@@ -609,7 +607,7 @@ pub fn run_view(
     };
 
     enum ViewOutcome {
-        Web { url: String, launch_url: String },
+        Desktop { url: String },
         Agent(Box<AgentRow>),
     }
 
@@ -622,45 +620,25 @@ pub fn run_view(
         )
         .await?;
         let (selected, _) = choose_agent(&loaded, agent.as_deref(), "sigo agent view")?;
-        if web {
-            let comp = loaded
-                .workbench
-                .computers
-                .iter()
-                .find(|c| c.id == selected.row.computer_id);
-            let is_local = comp.is_some_and(|c| c.local);
-            let path = format!(
-                "/computers/{}/terminals/{}/{}",
-                encode_path_segment(selected.entry.reference.environment_id.as_str()),
-                encode_path_segment(selected.entry.reference.core_id.as_str()),
-                encode_path_segment(selected.entry.reference.address.as_str()),
+        if open_desktop {
+            let url = desktop_terminal_uri(
+                selected.entry.reference.environment_id.as_str(),
+                selected.entry.reference.core_id.as_str(),
+                selected.entry.reference.address.as_str(),
             );
-            let service = loaded.workbench.account.as_ref().map(|a| &a.service);
-            let (url, launch_url) =
-                build_resource_urls(&state_dir, service, is_local, &path, &[], true).await?;
-            return Ok::<_, CliError>(ViewOutcome::Web { url, launch_url });
+            return Ok::<_, CliError>(ViewOutcome::Desktop { url });
         }
         Ok(ViewOutcome::Agent(Box::new(selected.row.clone())))
     });
 
     match res {
-        Ok(ViewOutcome::Web { url, launch_url }) => {
-            if !launch_browser_checked(&launch_url) {
-                return output.failure(&CliError::new(
-                    ErrorCode::Failed,
-                    "Could not start a browser.",
-                    format!("Open this address in your browser: {url}"),
-                ));
-            }
-            #[derive(Serialize)]
-            struct WebOpen<'a> {
-                #[serde(rename = "type")]
-                record_type: &'static str,
-                url: &'a str,
+        Ok(ViewOutcome::Desktop { url }) => {
+            if let Err(err) = launch_desktop_uri(&url) {
+                return output.failure(&err);
             }
             output.result(
-                &WebOpen {
-                    record_type: "web_open",
+                &DesktopOpenRecord {
+                    record_type: "open",
                     url: &url,
                 },
                 &url,

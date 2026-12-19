@@ -12,10 +12,17 @@ import {
 } from "@sigo/keymap";
 import {
   desktopShortcutCommandSchema,
+  type DesktopPageZoom,
+  type DesktopShortcutResult,
   type DesktopShortcutSnapshot,
 } from "@sigo/keymap/desktop-contract";
 
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
+export interface DesktopShortcutsHost {
+  sync(snapshot: DesktopShortcutSnapshot): Promise<void>;
+  result(result: DesktopShortcutResult): Promise<void>;
+  zoom?: (action: DesktopPageZoom) => Promise<void>;
+  onCommand(listener: (command: unknown) => void): () => void;
+}
 import {
   getKeyboardLayout,
   semanticCharacter,
@@ -111,10 +118,7 @@ interface ShortcutActions {
   ): void;
 }
 
-export function startDesktopShortcuts(
-  host: DesktopWorkbench["shortcuts"],
-  actions: ShortcutActions,
-) {
+export function startDesktopShortcuts(host: DesktopShortcutsHost, actions: ShortcutActions) {
   const platform = desktopPlatform(navigator.userAgent);
   const documentId = crypto.randomUUID();
   let layout: ReadonlyMap<string, string> | undefined;

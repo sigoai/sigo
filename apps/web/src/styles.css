@@ -6,8 +6,7 @@
 @import "./ui/styles/base.css";
 @import "./ui/styles/sonner.css";
 @import "./ui/styles/reduced-motion.css";
-@import "./features/files/file-peek.css";
-@import "./features/files/files-actions.css";
+@import "./ui/code/code-view.css";
 @import "./features/tasks/task-collab-editor.css";
 @import "./features/documents/documents.css";
 

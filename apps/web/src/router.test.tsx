@@ -1,16 +1,10 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
-import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
-import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
-import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import * as channelWorker from "./features/environment/channel-worker-bridge.ts";
-import { resetEnvironmentProjectionStores } from "./features/environment/environment-projection.ts";
-import type { DesktopWorkbench } from "./features/host/host-bridge.ts";
 import { createAppRouter, detectRouterContext, type RouterContext } from "./router.tsx";
 
 // Router factory: inject mock router context (shell, QueryClient with pre-seeded session) and navigate with memory history without launching a browser.
@@ -215,7 +209,6 @@ describe("auth guards", () => {
   });
 });
 
-/** Run only route guards and search validation without rendering the page (workbench pages connect to a Computer): returns the final URL after redirects and validated search params. */
 async function loadAt(path: string, context: RouterContext) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createAppRouter(context, history);
@@ -227,209 +220,9 @@ async function loadAt(path: string, context: RouterContext) {
   };
 }
 
-const LOCAL = "6f1c2b0a-5d3e-4f7a-9b8c-1d2e3f4a5b6c";
 const OTHER = "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
 
-function desktopContext(localEnvironmentId: string | undefined = LOCAL): RouterContext {
-  // Guards read only the validated local Environment id from router context without calling the bridge.
-  const desktop = { titleBar: "native" } as unknown as DesktopWorkbench;
-  return {
-    host: desktop,
-    local: { environmentId: localEnvironmentId },
-    queryClient: createTestQueryClient(),
-  };
-}
-
-describe("环境工作台路由", () => {
-  test("桌面打开根路径进本机自己的环境工作台，不设 local 特例段", async () => {
-    const location = await loadAt("/", desktopContext());
-    expect(location.pathname).toBe(`/computers/${LOCAL}`);
-  });
-
-  test("桌面另一台电脑与本机是同一种地址结构", async () => {
-    const location = await loadAt(`/computers/${OTHER}?core=c1&space=s1`, desktopContext());
-    expect(location.pathname).toBe(`/computers/${OTHER}`);
-    expect(location.search).toEqual({ core: "c1", space: "s1" });
-  });
-
-  test("非法的环境 id 回到根路径（桌面再到本机）", async () => {
-    const location = await loadAt("/computers/not-a-computer", desktopContext());
-    expect(location.pathname).toBe(`/computers/${LOCAL}`);
-  });
-
-  test("search 里全数字的 id 按字符串保留", async () => {
-    const location = await loadAt(`/computers/${LOCAL}?core=42&space=7`, desktopContext());
-    expect(location.validated).toEqual({ core: "42", space: "7" });
-  });
-
-  test("浏览器未登录打开环境工作台，去登录页并带上原地址", async () => {
-    const path = `/computers/${OTHER}?${new URLSearchParams({ service: SERVICE, core: "c1", space: "s1" })}`;
-    const location = await loadAt(path, { queryClient: seededClient(null) });
-    expect(location.pathname).toBe("/login");
-    const back = new URL(String(location.search.redirect), "http://web.test");
-    expect(back.pathname).toBe(`/computers/${OTHER}`);
-    expect(Object.fromEntries(back.searchParams)).toEqual({
-      service: SERVICE,
-      core: "c1",
-      space: "s1",
-    });
-  });
-
-  test("matches the legacy terminal link before the mounted workbench consumes it", async () => {
-    const history = createMemoryHistory({
-      initialEntries: [`/computers/${LOCAL}/terminals/c1/t7`],
-    });
-    const router = createAppRouter(desktopContext(), history);
-    await router.load();
-    expect(router.state.location.pathname).toBe(`/computers/${LOCAL}/terminals/c1/t7`);
-    expect(
-      router.matchRoute({
-        to: "/computers/$environmentId/terminals/$coreId/$terminalId",
-        params: { environmentId: LOCAL, coreId: "c1", terminalId: "t7" },
-      }),
-    ).toEqual({ environmentId: LOCAL, coreId: "c1", terminalId: "t7" });
-  });
-
-  test("a malformed legacy terminal link offers canonical workbench recovery", async () => {
-    // Seed the authorized Computer so the router can render the invalid-parameter boundary.
-    const queryClient = seededClient(ADA);
-    queryClient.setQueryData(
-      queryKeys.environment(
-        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
-        "terminals",
-      ),
-      {
-        kind: "directory",
-        directory: {
-          environmentId: OTHER,
-          name: "Tokyo",
-          cores: [{ coreId: "c1", name: "", terminals: [] }],
-        },
-      },
-    );
-    renderAt(
-      `/computers/${OTHER}/terminals/c1/${"t".repeat(300)}?service=${encodeURIComponent(SERVICE)}`,
-      queryClient,
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent("Terminal link is no longer valid");
-    const recovery = screen.getByRole<HTMLAnchorElement>("link", { name: "Back to workbench" });
-    expect(recovery).toBeVisible();
-    const href = new URL(recovery.href);
-    expect(href.pathname).toBe(`/computers/${OTHER}`);
-    expect(href.searchParams.get("service")).toBe(SERVICE);
-  });
-
-  test("浏览器未登录打开终端地址，去登录页并带上原地址", async () => {
-    const path = `/computers/${OTHER}/terminals/c1/t7?service=${encodeURIComponent(SERVICE)}`;
-    const location = await loadAt(path, { queryClient: seededClient(null) });
-    expect(location.pathname).toBe("/login");
-    const back = new URL(String(location.search.redirect), "http://web.test");
-    expect(back.pathname).toBe(`/computers/${OTHER}/terminals/c1/t7`);
-    expect(Object.fromEntries(back.searchParams)).toEqual({ service: SERVICE });
-  });
-
-  test("浏览器打开非法的环境 id 回「我的电脑」，服务保留", async () => {
-    const location = await loadAt(
-      `/computers/not-a-computer?service=${encodeURIComponent(SERVICE)}`,
-      { queryClient: seededClient(ADA) },
-    );
-    expect(location.pathname).toBe("/");
-    expect(location.search).toEqual({ service: SERVICE });
-  });
-});
-
-describe("设置弹窗", () => {
-  const withService = (path: string, extra: Record<string, string> = {}) =>
-    `${path}?${new URLSearchParams({ service: SERVICE, ...extra })}`;
-
-  /** Pre-seed this Computer's directory so the workbench renders immediately without waiting to connect. */
-  function seededWorkbench() {
-    const queryClient = seededClient(ADA);
-    queryClient.setQueryData(
-      queryKeys.environment(
-        remoteEnvironmentKey({ origin: SERVICE, environmentId: OTHER }),
-        "terminals",
-      ),
-      {
-        kind: "directory",
-        directory: { environmentId: OTHER, name: "Tokyo", cores: [] },
-      },
-    );
-    return queryClient;
-  }
-
-  test("桌面没有登录页和设备码确认页，都转到本机工作台并打开「账号与设备」", async () => {
-    for (const path of ["/login", "/device?user_code=ABCD2345"]) {
-      const location = await loadAt(path, desktopContext());
-      expect(location.pathname).toBe(`/computers/${LOCAL}`);
-      expect(location.search).toEqual({ settings: "account" });
-    }
-  });
-
-  test("本机根路径带着 settings 进本机工作台：/?settings=… 是打开本机设置的稳定地址", async () => {
-    const location = await loadAt("/?settings=general", desktopContext());
-    expect(location.pathname).toBe(`/computers/${LOCAL}`);
-    expect(location.search).toEqual({ settings: "general" });
-  });
-
-  test("浏览器打开「账号与设备」先要登录（本机浏览器打开本机也一样），登录后回到这个分区", async () => {
-    const location = await loadAt(withService(`/computers/${LOCAL}`, { settings: "account" }), {
-      local: { environmentId: LOCAL },
-      queryClient: seededClient(null),
-    });
-    expect(location.pathname).toBe("/login");
-    const back = new URL(String(location.search.redirect), "http://web.test");
-    expect(back.pathname).toBe(`/computers/${LOCAL}`);
-    expect(back.searchParams.get("settings")).toBe("account");
-    // Other sections do not require sign-in.
-    const appearance = await loadAt(
-      withService(`/computers/${LOCAL}`, { settings: "appearance" }),
-      {
-        local: { environmentId: LOCAL },
-        queryClient: seededClient(null),
-      },
-    );
-    expect(appearance.pathname).toBe(`/computers/${LOCAL}`);
-  });
-
-  test("地址里的 settings 校验分区，非法值丢掉", async () => {
-    const valid = await loadAt(`/computers/${LOCAL}?settings=appearance`, desktopContext());
-    expect(valid.validated).toEqual({ settings: "appearance" });
-    const invalid = await loadAt(`/computers/${LOCAL}?settings=nope&core=c1`, desktopContext());
-    expect(invalid.validated).toEqual({ core: "c1" });
-  });
-
-  test("settings overlay switches sections via settings param and closes back to original URL", async () => {
-    const router = renderAt(
-      withService(`/computers/${OTHER}`, { settings: "appearance" }),
-      seededWorkbench(),
-    );
-    const dialog = () => screen.getByRole("dialog", { name: "Settings" });
-    expect(await screen.findByRole("heading", { name: "Appearance" })).toBeVisible();
-    const nav = within(dialog()).getByRole("navigation", { name: "Settings" });
-    // Hosted Web has no General section.
-    expect(within(nav).queryByRole("link", { name: "General" })).toBeNull();
-
-    // Radix focus trap and user-event pointer simulation stall in jsdom; use fireEvent inside dialog.
-    fireEvent.click(within(nav).getByRole("link", { name: "Ada Account" }));
-    expect(await screen.findByRole("heading", { name: "Account and devices" })).toBeVisible();
-    expect(router.state.location.pathname).toBe(`/computers/${OTHER}`);
-    expect(router.state.location.search).toEqual({ service: SERVICE, settings: "account" });
-
-    fireEvent.click(within(dialog()).getByRole("button", { name: "Close settings" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
-    expect(router.state.location.pathname).toBe(`/computers/${OTHER}`);
-    expect(router.state.location.search).toEqual({ service: SERVICE });
-  });
-
-  test("hosted Web opening General falls back to Appearance without a blank screen", async () => {
-    renderAt(withService(`/computers/${OTHER}`, { settings: "general" }), seededWorkbench());
-    expect(await screen.findByRole("heading", { name: "Appearance" })).toBeVisible();
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
-  });
-});
-
-describe("unknown routes", () => {
+describe("retired browser workbench routes and unknown paths", () => {
   test("unknown path shows Page not found with Back to home preserving service", async () => {
     const router = renderAt(
       `/nope/deeper?service=${encodeURIComponent(SERVICE)}`,
@@ -445,112 +238,43 @@ describe("unknown routes", () => {
     expect(router.state.location.pathname).toBe("/nope/deeper");
   });
 
-  test("truncated terminal URL shows Page not found instead of partial workbench", async () => {
+  test("retired computer workbench and terminal URLs show Page not found", async () => {
+    renderAt(`/computers/${OTHER}?service=${encodeURIComponent(SERVICE)}`, seededClient(ADA));
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeVisible();
+  });
+
+  test("retired terminal bookmark URL shows Page not found", async () => {
     renderAt(
-      `/computers/${OTHER}/terminals/c1?service=${encodeURIComponent(SERVICE)}`,
+      `/computers/${OTHER}/terminals/c1/t7?service=${encodeURIComponent(SERVICE)}`,
       seededClient(ADA),
     );
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeVisible();
   });
-});
 
-describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
-  /** Local browser: has a local Environment connection, no Host, and no Account session. */
-  const localBrowser = (): RouterContext => ({
-    local: { environmentId: LOCAL },
-    queryClient: seededClient(null),
+  test("unauthenticated Bot route redirects to sign-in with return URL", async () => {
+    const path = `/computers/${OTHER}/bots/bot-1?${new URLSearchParams({ service: SERVICE })}`;
+    const location = await loadAt(path, { queryClient: seededClient(null) });
+    expect(location.pathname).toBe("/login");
+    const back = new URL(String(location.search.redirect), "http://web.test");
+    expect(back.pathname).toBe(`/computers/${OTHER}/bots/bot-1`);
+    expect(back.searchParams.get("service")).toBe(SERVICE);
   });
 
-  test("本机浏览器打开根路径进本机的工作台，不要求登录", async () => {
-    const location = await loadAt("/", localBrowser());
-    expect(location.pathname).toBe(`/computers/${LOCAL}`);
-  });
-
-  test("本机浏览器打开本机工作台与终端地址，不要求登录也不要求服务", async () => {
-    expect((await loadAt(`/computers/${LOCAL}?core=c1`, localBrowser())).pathname).toBe(
-      `/computers/${LOCAL}`,
-    );
-    expect((await loadAt(`/computers/${LOCAL}/terminals/c1/t7`, localBrowser())).pathname).toBe(
-      `/computers/${LOCAL}/terminals/c1/t7`,
-    );
-  });
-
-  test("本机浏览器打开别的电脑仍经账号：未登录去登录页", async () => {
-    const path = `/computers/${OTHER}?${new URLSearchParams({ service: SERVICE })}`;
-    expect((await loadAt(path, localBrowser())).pathname).toBe("/login");
-  });
-
-  test("本机浏览器的登录页留在原处（桌面才转到设置）", async () => {
-    expect(
-      (await loadAt(`/login?service=${encodeURIComponent(SERVICE)}`, localBrowser())).pathname,
-    ).toBe("/login");
-  });
-
-  test("a missing Local owner session prompts the browser to reopen the workbench", async () => {
-    const attached = vi.spyOn(channelWorker, "attachWebChannel").mockImplementation(() => {
-      throw new Error("Unexpected Local owner channel.");
+  test("invalid settings search param is dropped cleanly", async () => {
+    const valid = await loadAt(`/?service=${encodeURIComponent(SERVICE)}&settings=appearance`, {
+      queryClient: seededClient(ADA),
     });
-    const hello = new URL(ENVIRONMENT_HELLO_PATH, window.location.origin);
-    const localChannel = new URL(LOCAL_CHANNEL_PATH, window.location.origin);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const href = String(input);
-        if (href === hello.href || href === localChannel.href)
-          return new Response(null, { status: 403 });
-        throw new TypeError("offline");
-      }),
-    );
-    const history = createMemoryHistory({ initialEntries: [`/computers/${LOCAL}`] });
-    try {
-      render(<RouterProvider router={createAppRouter(localBrowser(), history)} />);
-      expect(await screen.findByRole("heading", { name: "Reopen local workbench" })).toBeVisible();
-      expect(attached).not.toHaveBeenCalled();
-    } finally {
-      attached.mockRestore();
-      resetEnvironmentProjectionStores();
-    }
+    expect(valid.validated).toEqual({ service: SERVICE, settings: "appearance" });
+    const invalid = await loadAt(`/?service=${encodeURIComponent(SERVICE)}&settings=nope`, {
+      queryClient: seededClient(ADA),
+    });
+    expect(invalid.validated).toEqual({ service: SERVICE });
   });
 });
 
-describe("识别两个维度（ADR-0014）", () => {
-  function mark(environmentId: string) {
-    const meta = document.createElement("meta");
-    meta.name = "sigo-local-environment";
-    meta.content = environmentId;
-    document.head.append(meta);
-    return meta;
-  }
-  afterEach(() => {
-    document.head.querySelector('meta[name="sigo-local-environment"]')?.remove();
-    delete window.desktopWorkbench;
-  });
-
-  test("本机环境连接只看页面上的本机环境标记，与 Host 无关", () => {
-    mark(LOCAL);
-    expect(detectRouterContext(createTestQueryClient()).local).toEqual({ environmentId: LOCAL });
-    expect(detectRouterContext(createTestQueryClient()).host).toBeUndefined();
-
-    const host = { titleBar: "native" } as unknown as DesktopWorkbench;
-    window.desktopWorkbench = host;
-    const desktop = detectRouterContext(createTestQueryClient());
-    expect(desktop.local).toEqual({ environmentId: LOCAL });
-    expect(desktop.host).toBe(host);
-  });
-
-  test("桌面壳没有本机环境标记时本机环境 id 缺失（守卫转错误态），不从 Host 读", () => {
-    window.desktopWorkbench = {
-      titleBar: "native",
-      environmentId: LOCAL,
-    } as unknown as DesktopWorkbench;
-    expect(detectRouterContext(createTestQueryClient()).local).toEqual({
-      environmentId: undefined,
-    });
-  });
-
-  test("托管 Web：两个维度都没有", () => {
+describe("host detection (ADR-0087)", () => {
+  test("browser Web has no desktopHost", () => {
     const context = detectRouterContext(createTestQueryClient());
-    expect(context.local).toBeUndefined();
-    expect(context.host).toBeUndefined();
+    expect(context.desktopHost).toBeUndefined();
   });
 });

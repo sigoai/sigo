@@ -21,14 +21,14 @@ import {
   syncEnvironmentSnapshotKey,
   useCloudUsage,
 } from "../cloud/cloud-api.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import {
   useEnvironmentContext,
   type EnvironmentSession,
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 const sidebarHidden = createPersistedStore({
@@ -57,7 +57,7 @@ export function useBotsSidebarHidden() {
 
 function webBotTarget(
   workbench: EnvironmentSession,
-  bridge: DesktopWorkbench | undefined,
+  desktopHost: DesktopHost | undefined,
   environmentId: string,
 ): BotActionTarget {
   const client = computerClient(workbench, environmentId);
@@ -66,11 +66,11 @@ function webBotTarget(
     environmentKey: environmentKey(client.target),
     rpc: client.rpc,
     snapshots: {
-      readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, bridge),
+      readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>
-        fetchDecryptedBotReadSnapshot(workbench, environmentId, botId, bridge),
+        fetchDecryptedBotReadSnapshot(workbench, environmentId, botId, desktopHost),
       readArchivePage: (botId, pageId) =>
-        fetchDecryptedArchivePage(workbench, environmentId, botId, pageId, bridge),
+        fetchDecryptedArchivePage(workbench, environmentId, botId, pageId, desktopHost),
     },
     syncSnapshotKey: () => syncEnvironmentSnapshotKey(client, workbench.service),
   };
@@ -102,7 +102,7 @@ export function useAccountBots(
   live = true,
 ) {
   const workbench = useEnvironmentContext();
-  const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const cloudUsage = useCloudUsage();
   const usage = cloudUsage.data;
   const cloudById = new Map(usage?.environments.map((env) => [env.environmentId, env]));
@@ -122,7 +122,7 @@ export function useAccountBots(
         Boolean(meta?.offline) ||
         quotaExhausted ||
         (cloudState !== undefined && cloudState !== "running");
-      return Object.assign(webBotTarget(workbench, bridge, id), {
+      return Object.assign(webBotTarget(workbench, desktopHost, id), {
         name: meta?.name ?? cloud?.name ?? "This computer",
         isCloud,
         cloudState,
@@ -151,7 +151,7 @@ export function useAccountBots(
 
 export function useBotInboxActions() {
   const workbench = useEnvironmentContext();
-  const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const queryClient = useQueryClient();
   const usage = useCloudUsage().data;
   const actions = (environmentId: string, botId: string) => {
@@ -159,7 +159,7 @@ export function useBotInboxActions() {
     return botActions(
       queryClient,
       {
-        ...webBotTarget(workbench, bridge, environmentId),
+        ...webBotTarget(workbench, desktopHost, environmentId),
         avoidWake: !!cloud && (cloud.state !== "running" || Boolean(usage?.exhausted)),
       },
       botId,
@@ -247,7 +247,7 @@ export function useBotInboxActions() {
 
 export function useCreateBotMutation(environmentId: string) {
   const workbench = useEnvironmentContext();
-  const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const queryClient = useQueryClient();
   return useMutation({
     ...botMutationPolicy,
@@ -259,7 +259,7 @@ export function useCreateBotMutation(environmentId: string) {
     }) =>
       createBotOnEnvironment(
         queryClient,
-        webBotTarget(workbench, bridge, targetEnvironmentId ?? environmentId),
+        webBotTarget(workbench, desktopHost, targetEnvironmentId ?? environmentId),
         request,
       ),
   });
@@ -284,8 +284,8 @@ export function useBotConversation(
   { avoidWake, active }: { readonly avoidWake: boolean; readonly active: boolean },
 ) {
   const workbench = useEnvironmentContext();
-  const bridge = useDesktopBridge();
-  const target = { ...webBotTarget(workbench, bridge, environmentId), avoidWake };
+  const desktopHost = useDesktopHost();
+  const target = { ...webBotTarget(workbench, desktopHost, environmentId), avoidWake };
   const subscription = useBotConversationSubscription(target, botId, {
     avoidWake,
     active,

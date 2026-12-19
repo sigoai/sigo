@@ -17,9 +17,9 @@ import {
   botReadSnapshotAad,
 } from "@sigo/cloud-environments/contract";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { EnvironmentSession } from "../environment/environment-context.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { canUseWebLease, loadSnapshotKey, saveSnapshotKey } from "../security/access-scopes.ts";
 import { leaseLive, resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
@@ -57,10 +57,10 @@ export interface DecryptedPresenceResult {
 export async function fetchDecryptedBotPresence(
   workbench: EnvironmentSession,
   environmentId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<DecryptedPresenceResult | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
@@ -88,10 +88,10 @@ export async function fetchDecryptedBotReadSnapshot(
   workbench: EnvironmentSession,
   environmentId: string,
   botId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<BotReadSnapshotPlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),
@@ -109,10 +109,10 @@ export async function fetchDecryptedArchivePage(
   environmentId: string,
   botId: string,
   pageId: string,
-  bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): Promise<BotReadArchivePagePlaintext | null> {
   const lease = snapshotLease(workbench.service, environmentId);
-  const options = resolveCloudClientOptions(workbench, bridge);
+  const options = resolveCloudClientOptions(workbench, desktopHost);
   if (!lease || !options) return null;
   const opened = await openSealedSnapshot({
     live: leaseLive(lease),

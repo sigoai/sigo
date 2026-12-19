@@ -35,7 +35,6 @@ import {
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { eraseExplainerDeviceTrust } from "../explainers/explainer-device-trust-storage.ts";
 import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
-import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
 import { forgetPaletteFavorites } from "../preferences/palette-favorites.ts";
 import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-memory-storage.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
@@ -74,19 +73,6 @@ function eraseSnapshotKeys(
     if (remote) keys.add(LEGACY_KEY_PREFIX + remote.environmentId);
   }
   for (const key of keys) localStorage.removeItem(key);
-}
-
-async function eraseFilesSnapshots(scope: AccessScopeCleanup) {
-  const cache = getBrowserFilesSnapshotCache();
-  if (scope.kind === "environment") {
-    await cache.clearEnvironment(remoteFilesScope(scope));
-    return;
-  }
-  const prefix = FILE_SCOPE_PREFIX + remoteAccessStoragePrefix(scope.origin);
-  const matches = (await cache.list()).filter(({ environmentId }) =>
-    environmentId.startsWith(prefix),
-  );
-  await Promise.all(matches.map(({ rootKey }) => cache.delete(rootKey)));
 }
 
 async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<void> {
@@ -141,7 +127,6 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
     // Another renderer may already have erased this epoch and completed sign-in.
     if (restoredAuthorization(scope)) return;
     const results = await Promise.allSettled([
-      eraseFilesSnapshots(scope),
       Promise.resolve().then(() => eraseExplainerDeviceTrust(scope)),
       eraseWebOfflineSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),

@@ -402,7 +402,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     reader.read_line(&mut ready_line).unwrap();
     let _daemon_guard = ChildGuard(daemon_child);
     let ready: Value = serde_json::from_str(&ready_line).expect("parse daemon_ready");
-    let origin = ready["origin"].as_str().unwrap().to_owned();
+    assert!(ready["origin"].as_str().is_some(), "expected daemon_ready origin");
 
     let env: Vec<(&str, String)> = vec![
         ("HOME", local_dir.to_string_lossy().into_owned()),
@@ -496,59 +496,68 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     assert_eq!(code, 0, "{inferred_out}{stderr}");
     assert_eq!(inferred_out, expected_local);
 
-    // 5. `sigo terminal view <local> --web --json` hands off #local-owner= to browser without leaking token in stdout.
-    let opener_name = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let opener = root.join(opener_name);
-    let browser_out = root.join("browser-url");
-    fs::write(
-        &opener,
-        "#!/bin/sh\nprintf \"%s\" \"$1\" > \"$SIGO_TEST_BROWSER_URL\"\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&opener, fs::Permissions::from_mode(0o700)).unwrap();
+    // 5. `sigo terminal view <local> --open --json` launches Sigo Desktop with a sigo:// URI on macOS
+    //    (and exits non-zero with a clear retirement message on Linux).
+    if cfg!(target_os = "macos") {
+        let opener = root.join("open");
+        let desktop_out = root.join("desktop-url");
+        fs::write(
+            &opener,
+            "#!/bin/sh\nprintf \"%s\" \"$1\" > \"$SIGO_TEST_DESKTOP_URL\"\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&opener, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let mut desktop_env = env.clone();
+        desktop_env.push((
+            "PATH",
+            format!(
+                "{}:{}",
+                root.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        ));
+        desktop_env.push((
+            "SIGO_TEST_DESKTOP_URL",
+            desktop_out.to_string_lossy().into_owned(),
+        ));
+        let (code, open_out, stderr) = run_sigo(
+            &desktop_env,
+            &[
+                "terminal",
+                "view",
+                local_row["selector"].as_str().unwrap(),
+                "--open",
+                "--json",
+            ],
+            None,
+            None,
+        );
+        assert_eq!(code, 0, "{open_out}{stderr}");
+        let open_json: Value = serde_json::from_str(&open_out).unwrap();
+        assert_eq!(open_json["type"], json!("open"));
+        let printed_url = open_json["url"].as_str().unwrap();
+        assert!(printed_url.starts_with("sigo://workbench/computers/"));
+        assert!(printed_url.contains("/terminals/"));
+        assert!(!printed_url.contains("token="));
+        let launched_url = fs::read_to_string(&desktop_out).unwrap();
+        assert_eq!(launched_url, printed_url);
+
+        let (open_code, sigo_open_out, open_stderr) =
+            run_sigo(&desktop_env, &["open", "--json"], None, None);
+        assert_eq!(open_code, 0, "{sigo_open_out}{open_stderr}");
+        let sigo_open_json: Value = serde_json::from_str(&sigo_open_out).unwrap();
+        assert_eq!(sigo_open_json["type"], json!("open"));
+        assert!(
+            sigo_open_json["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("sigo://")
+        );
     }
-    let mut browser_env = env.clone();
-    browser_env.push((
-        "PATH",
-        format!(
-            "{}:{}",
-            root.display(),
-            std::env::var("PATH").unwrap_or_default()
-        ),
-    ));
-    browser_env.push((
-        "SIGO_TEST_BROWSER_URL",
-        browser_out.to_string_lossy().into_owned(),
-    ));
-    let (code, web_out, stderr) = run_sigo(
-        &browser_env,
-        &[
-            "terminal",
-            "view",
-            local_row["selector"].as_str().unwrap(),
-            "--web",
-            "--json",
-        ],
-        None,
-        None,
-    );
-    assert_eq!(code, 0, "{web_out}{stderr}");
-    let web_json: Value = serde_json::from_str(&web_out).unwrap();
-    assert_eq!(web_json["type"], json!("web_open"));
-    let printed_url = web_json["url"].as_str().unwrap();
-    assert!(printed_url.starts_with(&origin));
-    assert!(!printed_url.contains("token="));
-    assert!(!printed_url.contains('#'));
-    let launched_url = fs::read_to_string(&browser_out).unwrap();
-    assert!(launched_url.starts_with(printed_url));
-    assert!(launched_url.contains("#local-owner="));
 
     // 6. `sigo space list --json` & `sigo space open --print --json` inferred from linked worktree.
     let (code, space_list_out, stderr) = run_sigo(&env, &["space", "list", "--json"], None, None);
@@ -574,17 +583,12 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let space_open_json: Value = serde_json::from_str(&space_open_out).unwrap();
     assert_eq!(space_open_json["type"], json!("space_open"));
     let space_url = space_open_json["url"].as_str().unwrap();
-    assert!(space_url.starts_with(&origin));
+    assert!(space_url.starts_with("sigo://workbench/computers/"));
     assert!(space_url.contains("space=chosen"));
 
-    // `--web --print` conflict returns exit code 2.
-    let (code, conflict_out, _) = run_sigo(
-        &env,
-        &["space", "open", "--web", "--print", "--json"],
-        None,
-        None,
-    );
-    assert_eq!(code, 2, "{conflict_out}");
+    // `--web` is retired on `sigo space open` (ADR-0087 §6) and rejected with exit code 2.
+    let (code, retired_out, _) = run_sigo(&env, &["space", "open", "--web", "--json"], None, None);
+    assert_eq!(code, 2, "{retired_out}");
 
     // 7. Descriptor-driven `sigo api` calls (unary, streaming, mutating --yes, structured trailer errors).
     let (code, api_status, stderr) = run_sigo(

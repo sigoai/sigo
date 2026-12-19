@@ -1,12 +1,9 @@
 import {
   createEnvironmentProjectionStore,
-  EnvironmentUpdateRequired,
   createProjectionRegistry,
-  INITIAL_ENVIRONMENT_PROJECTION,
   isLocalCoreDisconnected,
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
-  type StreamCoordinatorPort,
   reportCorePower,
 } from "@sigo/environment/client";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
@@ -19,11 +16,6 @@ import { useStore } from "@sigo/state/react";
 
 import { webAccess } from "../security/access-scopes.ts";
 import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
-import {
-  startLocalStreamCoordinator,
-  supportsLocalStreamCoordinator,
-  type SharedLocalProjectionState,
-} from "./local-stream-leader.ts";
 import { webProjectionTransport } from "./projection-transport.ts";
 import { remoteRefusal } from "./remote-access.ts";
 
@@ -41,15 +33,10 @@ const registry = createProjectionRegistry({
   accessOf: (client) => client.access,
   track: (access, onEnd) => webAccess.track(access, onEnd),
   refusalOf: remoteRefusal,
-  create(client, hooks, host: boolean) {
+  create(client, hooks, _host: boolean) {
     let stopRenewing: (() => void) | undefined;
     const store = createEnvironmentProjectionStore({
       transport: webProjectionTransport(client.target.via, () => client),
-      ...(client.target.via === "local" &&
-        !host &&
-        supportsLocalStreamCoordinator() && {
-          coordinator: coordinatorFor(client),
-        }),
       retention: { graceMs: RELEASE_MS },
       onFirstRetain() {
         hooks.onFirstRetain();
@@ -81,69 +68,6 @@ export function getEnvironmentProjectionStore(
   return registry.get(client, host);
 }
 
-function toSharedLocalState(
-  state: EnvironmentProjectionStoreState,
-): SharedLocalProjectionState | undefined {
-  if (
-    state.status !== "connecting" &&
-    state.status !== "ready" &&
-    state.status !== "error" &&
-    state.status !== "local_unauthorized"
-  ) {
-    return undefined;
-  }
-  return {
-    status: state.status,
-    transportScope: state.transportScope,
-    coreUnavailable: state.coreUnavailable,
-    ...(state.projection !== undefined && { projection: state.projection }),
-    updatedAt: state.updatedAt,
-    errorUpdatedAt: state.errorUpdatedAt,
-    disconnectedAt: state.disconnectedAt,
-    errorMessage: state.error instanceof Error ? state.error.message : null,
-    ...(state.error instanceof EnvironmentUpdateRequired && {
-      updateAction: state.error.action,
-      daemonVersion: state.error.daemonVersion,
-    }),
-    streamDisconnected: state.streamDisconnected,
-    retryAttempt: state.retryAttempt,
-    nextRetryAt: state.nextRetryAt,
-    recoveries: state.recoveries,
-  };
-}
-
-function coordinatorFor(client: EnvironmentClient): StreamCoordinatorPort {
-  return {
-    start(handlers) {
-      const coordinator = startLocalStreamCoordinator(client.target.environmentId, {
-        onBecomeLeader: (signal) => handlers.lead(signal),
-        onRemoteState({ errorMessage, updateAction, daemonVersion, projection, ...state }) {
-          handlers.receive({
-            ...INITIAL_ENVIRONMENT_PROJECTION,
-            ...state,
-            projection,
-            error: updateAction
-              ? new EnvironmentUpdateRequired(updateAction, daemonVersion)
-              : errorMessage
-                ? new Error(errorMessage)
-                : null,
-          });
-        },
-        onReconnectRequest: () => handlers.reconnect(),
-        getCurrentState: () => toSharedLocalState(handlers.current()),
-      });
-      return {
-        publish(state) {
-          const shared = toSharedLocalState(state);
-          if (shared) coordinator.broadcast(shared);
-        },
-        requestReconnect: () => coordinator.requestReconnect(),
-        dispose: () => coordinator.dispose(),
-      };
-    },
-  };
-}
-
 export function isEnvironmentSignedOut(client: EnvironmentClient): boolean {
   return signedOut.has(environmentKey(client.target)) || (client.access?.signal.aborted ?? false);
 }
@@ -154,7 +78,7 @@ export function peekEnvironmentProjectionStore(
   return registry.peek(client);
 }
 
-/** Pure read used by navigation prewarming and terminal fallback before the first stream frame. */
+/** Pure read used before the first stream frame. */
 export function getCachedEnvironmentProjection(
   client: EnvironmentClient,
 ): EnvironmentProjectionState | undefined {
@@ -231,8 +155,8 @@ export function useEnvironmentProjections(
 }
 
 /**
- * Current projection of each computer without retaining its stream: live while another surface (such as the
- * sidebar) follows it, otherwise the last authorized snapshot. Never starts a request (Command palette, ADR-0065).
+ * Current projection of each computer without retaining its stream: live while another surface
+ * follows it, otherwise the last authorized snapshot. Never starts a request.
  */
 export function useEnvironmentProjectionSnapshots(
   entries: readonly Omit<ProjectionEntry, "enabled">[],

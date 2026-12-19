@@ -11,37 +11,10 @@ import { describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
-function renderInEnvironment(
-  ui: React.ReactNode,
-  {
-    signedIn = false,
-    desktop = {},
-  }: { signedIn?: boolean; desktop?: Partial<DesktopWorkbench> } = {},
-) {
+function renderInEnvironment(ui: React.ReactNode) {
   const queryClient = createTestQueryClient();
-  const host = {
-    titleBar: "native" as const,
-    onAccountChange: () => () => undefined,
-    account: async () =>
-      signedIn
-        ? {
-            kind: "signed_in" as const,
-            account: { name: "Ada Lovelace", email: "ada@example.com" },
-            server: "api.sigo.sh",
-            official: true,
-            link: "linked" as const,
-          }
-        : {
-            kind: "signed_out" as const,
-            server: "api.sigo.sh",
-            official: true,
-            providers: ["github", "google"],
-          },
-    ...desktop,
-  } as unknown as DesktopWorkbench;
 
   const session: EnvironmentSession = {
     client: { target: { via: "local", environmentId: "env-1" } } as unknown as EnvironmentClient,
@@ -53,7 +26,7 @@ function renderInEnvironment(
     relayAccount: undefined,
   };
 
-  const rootRoute = createRootRouteWithContext<{ host?: DesktopWorkbench }>()({
+  const rootRoute = createRootRouteWithContext<Record<string, never>>()({
     component: () => (
       <QueryClientProvider client={queryClient}>
         <EnvironmentContext.Provider value={session}>{ui}</EnvironmentContext.Provider>
@@ -62,8 +35,8 @@ function renderInEnvironment(
   });
   const router = createRouter({
     routeTree: rootRoute,
-    history: createMemoryHistory({ initialEntries: ["/computers/env-1"] }),
-    context: { host },
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    context: {},
   });
 
   render(<RouterProvider router={router} />);

@@ -35,9 +35,6 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 2 |
 | view=ready / peek / pane | desktop | partial | 0 |
-| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | web | partial | 2 |
-| view=sources / sources-unchanged / sources-unavailable / no-sources | web | partial | 0 |
-| view=ready / peek / pane | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/design/export/DeskExplainerReader/`, 2×, not committed):
 

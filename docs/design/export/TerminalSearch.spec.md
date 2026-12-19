@@ -22,12 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=empty / loading / matches / caseSensitive / noMatch / error / unavailable / truncated / returned | web | partial | 0 |
 | state=matches | desktop | partial | 0 |
 | state=empty / loading / caseSensitive / noMatch / error / unavailable / truncated / returned | desktop | partial | 0 |
-| state=largeResults / pageLoading / pageError | web | partial | 0 |
-| state=waitingForScreen / refreshed | web | partial | 0 |
-| state=refreshError | web | partial | 0 |
 | state=largeResults | desktop | partial | 0 |
 | state=pageLoading / pageError / waitingForScreen / refreshed / refreshError | desktop | partial | 0 |
 
@@ -35,12 +31,12 @@ State screenshots (run `pnpm design:render TerminalSearch` into `docs/design/exp
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=matches | dark | `TerminalSearch/state-matches.dark.png` |
+| state=matches | light | `TerminalSearch/state-matches.light.png` |
 | state=empty | dark | `TerminalSearch/state-empty.dark.png` |
 | state=empty | light | `TerminalSearch/state-empty.light.png` |
 | state=loading | dark | `TerminalSearch/state-loading.dark.png` |
 | state=loading | light | `TerminalSearch/state-loading.light.png` |
-| state=matches | dark | `TerminalSearch/state-matches.dark.png` |
-| state=matches | light | `TerminalSearch/state-matches.light.png` |
 | state=caseSensitive | dark | `TerminalSearch/state-caseSensitive.dark.png` |
 | state=caseSensitive | light | `TerminalSearch/state-caseSensitive.light.png` |
 | state=noMatch | dark | `TerminalSearch/state-noMatch.dark.png` |

@@ -23,7 +23,6 @@ import { useAccountScope } from "../account/account-transport.ts";
 import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
@@ -102,7 +101,6 @@ function SignedInWorkspacesView({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { service } = useAccountScope();
-  const bridge = useDesktopBridge();
   const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
@@ -172,7 +170,7 @@ function SignedInWorkspacesView({
     foreignTaskCheckedKey,
     foreignProjectCheckedKey,
     retryForeignProject,
-  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service, bridge });
+  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service });
 
   if (isForeignLink) {
     if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {

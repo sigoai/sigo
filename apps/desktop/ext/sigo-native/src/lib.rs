@@ -20,6 +20,7 @@ pub mod chat;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod daemon_supervisor;
+pub mod deep_link;
 pub mod handoff;
 pub mod inbox;
 pub mod keychain;
@@ -51,6 +52,10 @@ pub use crate::computers::{
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
+pub use crate::deep_link::{
+    WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
+    parse_workbench_deep_link,
+};
 pub use crate::handoff::{HandoffController, HandoffStateVm};
 pub use crate::inbox::{
     InboxController, InboxEntryVm, InboxFallbackVm, InboxGroupVm, InboxJumpResultVm,

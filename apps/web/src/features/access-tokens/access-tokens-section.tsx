@@ -5,8 +5,6 @@ import type {
 import { useState } from "react";
 
 import { Alert, AlertDescription, toast } from "../../ui/index.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   CreatedTokenDialog,
   CreateTokenDialog,
@@ -36,10 +34,9 @@ type DialogState =
   | { readonly kind: "created"; readonly token: CreatedPersonalAccessToken }
   | { readonly kind: "revoke"; readonly token: PersonalAccessTokenSummary };
 
-async function copyText(text: string, label: string, bridge: DesktopWorkbench | undefined) {
+async function copyText(text: string, label: string) {
   try {
-    if (bridge) await bridge.clipboard.writeText(text);
-    else await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(text);
     toast.success(label);
   } catch {
     toast.error("Could not copy. Select the text and copy it instead.");
@@ -48,7 +45,6 @@ async function copyText(text: string, label: string, bridge: DesktopWorkbench | 
 
 /** Loading, error, empty or list, plus the stacked dialogs, for one account's tokens. */
 export function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
-  const bridge = useDesktopBridge();
   const list = useAccessTokenList(tokens);
   const create = useCreateAccessToken(tokens);
   const revoke = useRevokeAccessToken(tokens);
@@ -117,7 +113,7 @@ export function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
       {dialog?.kind === "created" && (
         <CreatedTokenDialog
           token={dialog.token}
-          onCopy={(text, label) => void copyText(text, label, bridge)}
+          onCopy={(text, label) => void copyText(text, label)}
           onDone={closeDialog}
         />
       )}

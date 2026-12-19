@@ -7,10 +7,7 @@ import { createContext, use, useEffect, useEffectEvent, useRef, useState } from 
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { useDesktopAccount } from "../host/host-account.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
@@ -60,7 +57,6 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
       <ActiveWorkspaceTasksSyncProvider
         {...props}
         service={undefined}
-        bridge={undefined}
         desktopHost={undefined}
         serviceOrigin="https://api.sigo.sh"
       />
@@ -70,22 +66,16 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
 }
 
 function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
-  const { host, service } = useAccountScope();
-  const bridge = useDesktopBridge();
+  const { service } = useAccountScope();
   const desktopHost = useDesktopHost();
-  const desktop = useDesktopAccount().data;
-  const browser = useBrowserAccountSession(host ? undefined : service).data;
-  const accountId = host
-    ? desktop?.kind === "signed_in" && desktop.serviceOrigin === service?.origin
-      ? desktop.account.id
-      : undefined
-    : browser?.user.id;
+  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browser = useBrowserAccountSession(desktopHost ? undefined : service).data;
+  const accountId = desktopHost ? desktopSnapshot?.accountId : browser?.user.id;
   return (
     <ActiveWorkspaceTasksSyncProvider
       {...props}
       service={service}
       accountId={accountId}
-      bridge={bridge}
       desktopHost={desktopHost}
       serviceOrigin={service?.origin ?? ""}
     />
@@ -109,14 +99,12 @@ function ActiveWorkspaceTasksSyncProvider({
   initialPendingCount,
   initialToast,
   service,
-  bridge,
   desktopHost,
   serviceOrigin,
   accountId,
   children,
 }: WorkspaceTasksSyncProviderProps & {
   readonly service: URL | undefined;
-  readonly bridge: DesktopWorkbench | undefined;
   readonly desktopHost: DesktopHost | undefined;
   readonly serviceOrigin: string;
   readonly accountId?: string | undefined;
@@ -169,7 +157,6 @@ function ActiveWorkspaceTasksSyncProvider({
     sessionOverride,
     serviceOrigin,
     accountId,
-    bridge,
     desktopHost,
     initialFirstLoad,
     initialProgress,
@@ -208,7 +195,7 @@ function ActiveWorkspaceTasksSyncProvider({
       : 0;
   const pendingCount = initialPendingCount ?? activeState.pendingCount + activeCollabPending;
   const isOffline = initialOffline ?? (!browserOnline || activeState.syncStatus === "disconnected");
-  const isDesktop = bridge !== undefined;
+  const isDesktop = desktopHost !== undefined;
   const isHydrating =
     initialFirstLoad === undefined &&
     sessionOverride === undefined &&
@@ -240,7 +227,6 @@ function ActiveWorkspaceTasksSyncProvider({
     canMutate,
     currentAccountId,
     service,
-    bridge,
     desktopHost,
     resolveTaskIdentifierOverride,
     undoStackRef,
@@ -276,7 +262,7 @@ function ActiveWorkspaceTasksSyncProvider({
 
   async function getAuthToken(): Promise<string> {
     if (!service) return "";
-    return createSyncTokenProvider(service, bridge, desktopHost)();
+    return createSyncTokenProvider(service, desktopHost)();
   }
 
   const offlineEditRecovery = useOfflineTaskEditRecovery(session);

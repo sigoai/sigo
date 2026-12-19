@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { RelayAccount } from "../environment/remote-connection.ts";
-import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import {
   launchAuthenticatedPreview,
   resolveAuthenticatedPreviewRedeemUrl,
@@ -57,19 +57,18 @@ test("the local computer keeps Host daemon's isolated preview origin", async () 
 });
 
 test("Desktop opens only an absolute redeem URL and never falls back to another local origin", async () => {
-  const open = vi.fn(async () => {});
-  const bridge = { livePreview: { open } } as unknown as DesktopWorkbench;
+  const openExternalUrl = vi.fn();
+  const desktopHost = { openExternalUrl } as unknown as DesktopHost;
   await launchAuthenticatedPreview({
-    bridge,
+    desktopHost,
     grant: { ...grant, previewOrigin: "http://127.0.0.1:4321" },
   });
-  expect(open).toHaveBeenCalledExactlyOnceWith({
-    title: "Pay page",
-    redeemUrl: "http://127.0.0.1:4321/preview/redeem?grant=tok_secret_once",
-  });
+  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(
+    "http://127.0.0.1:4321/preview/redeem?grant=tok_secret_once",
+  );
 
-  await expect(launchAuthenticatedPreview({ bridge, grant })).rejects.toThrow(
+  await expect(launchAuthenticatedPreview({ desktopHost, grant })).rejects.toThrow(
     "Live Preview origin",
   );
-  expect(open).toHaveBeenCalledOnce();
+  expect(openExternalUrl).toHaveBeenCalledOnce();
 });

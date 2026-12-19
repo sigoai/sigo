@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { Fragment, useId, useRef, useState, type RefObject } from "react";
 
 import { Button, Input, Kbd, SettingsGroup, SettingsSection } from "../../ui/index.ts";
-import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import { filterActionRows } from "../keyboard/command-presentation.ts";
 import { useActionPresentation, type PresentedAction } from "../keyboard/command-presentation.ts";
 import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
@@ -21,7 +21,7 @@ import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.t
 // Terminal input (Copy on select, Option key), then Advanced (Test a shortcut, Backup and restore).
 
 export function KeyboardSettings() {
-  const { host } = useEnvironmentContext();
+  const host = useOptionalEnvironmentContext()?.host ?? false;
   const keyboardHost = host ? "desktop" : "web";
   return (
     <section aria-label="Shortcuts overview" className="flex flex-col gap-6">

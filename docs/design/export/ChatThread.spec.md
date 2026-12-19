@@ -30,29 +30,17 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | requestMode=options / terminal, status=open, activity=none, plan=none | desktop | implemented | 0 |
-| requestMode=options / terminal, status=open, activity=none, plan=none | web | implemented | 0 |
 | status=loading / notStarted / unavailable / error | desktop | implemented | 0 |
 | status=sent | desktop | partial | 1 |
-| status=sent | web | partial | 1 |
 | jumpToLatest=true / false | desktop | implemented | 0 |
 | loadingOlder=true / false | desktop | implemented | 0 |
-| status=loading / notStarted / unavailable / error | web | implemented | 0 |
-| jumpToLatest=true / false | web | implemented | 0 |
-| loadingOlder=true / false | web | implemented | 0 |
 | activity=agents | desktop | implemented | 0 |
 | activity=collapsed | desktop | implemented | 0 |
-| activity=agents | web | implemented | 0 |
-| activity=collapsed | web | implemented | 0 |
 | status=open, activity=collapsed, plan=open | desktop | implemented | 0 |
-| status=open, activity=collapsed, plan=open | web | implemented | 0 |
 | status=open, activity=none, requestMode=options, plan=folded | desktop | implemented | 0 |
-| status=open, activity=none, requestMode=options, plan=folded | web | implemented | 0 |
 | status=open, activity=none, plan=done | desktop | implemented | 1 |
-| status=open, activity=none, plan=done | web | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | implemented | 0 |
 | status=open, activity=agents, plan=done | desktop | implemented | 0 |
-| status=open, activity=agents / collapsed, plan=none | web | implemented | 0 |
-| status=open, activity=agents, plan=done | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 

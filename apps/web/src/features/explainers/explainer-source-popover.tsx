@@ -7,9 +7,12 @@ import type {
 import { GitBranch } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import {
+  FileDiffCounts,
+  FileDiffView,
+  type FileDiffViewState,
+} from "../../ui/code/file-diff-view.tsx";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
-import type { FileDiffViewState } from "../files/file-diff-query.ts";
-import { FileDiffCounts, FileDiffView } from "../files/file-diff-view.tsx";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerCodeCheckAction } from "./explainer-code-check.tsx";
 import { explainerShortDate } from "./explainer-deletion.tsx";

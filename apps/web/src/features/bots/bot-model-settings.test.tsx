@@ -54,8 +54,8 @@ vi.mock("./model-access-api.ts", () => ({
   }),
 }));
 
-vi.mock("../inbox/use-inbox-navigation.ts", () => ({
-  useOpenWorkbenchTerminal: () => openTerminal,
+vi.mock("../environment/use-open-terminal-pane.ts", () => ({
+  useOpenTerminalPane: () => openTerminal,
 }));
 
 vi.mock("./use-discovery-refresh.ts", () => ({

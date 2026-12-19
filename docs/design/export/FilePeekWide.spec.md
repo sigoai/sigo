@@ -24,8 +24,6 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | peek=diff | desktop | implemented | 0 |
 | peek=selection | desktop | implemented | 0 |
-| peek=diff | web | implemented | 0 |
-| peek=selection | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render FilePeekWide` into `docs/design/export/FilePeekWide/`, 2×, not committed):
 

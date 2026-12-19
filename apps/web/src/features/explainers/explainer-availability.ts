@@ -8,7 +8,7 @@ import {
   useAccountTransport,
   type AccountTransport,
 } from "../account/account-transport.ts";
-import { useDesktopAccount } from "../host/host-account.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import {
   canUseWebLease,
   getWebAccessLease,
@@ -37,16 +37,13 @@ function readCachedAvailability(key: string): boolean {
 }
 
 export function useExplainerAccess() {
-  const { host, service } = useAccountScope();
+  const { service } = useAccountScope();
   const transport = useAccountTransport();
-  const browser = useBrowserAccountSession(host ? undefined : service).data;
-  const desktop = useDesktopAccount().data;
+  const desktopHost = useDesktopHost();
+  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browser = useBrowserAccountSession(desktopHost ? undefined : service).data;
   const origin = service?.origin;
-  const accountId = host
-    ? desktop?.kind === "signed_in" && desktop.serviceOrigin === origin
-      ? desktop.account.id
-      : undefined
-    : browser?.user.id;
+  const accountId = desktopHost ? desktopSnapshot?.accountId : browser?.user.id;
   const lease = origin && accountId ? getWebAccessLease({ origin, environmentId: "" }) : undefined;
   const authorized = useWebAccessState(
     () => Boolean(lease && canUseWebLease(lease)),

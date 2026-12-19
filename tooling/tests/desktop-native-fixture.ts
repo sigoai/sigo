@@ -374,6 +374,23 @@ export class NativeDesktopClient {
     return res.snapshot;
   }
 
+  async injectWorkbenchDeepLink(url: string): Promise<{
+    readonly accountHandled: boolean;
+    readonly workbenchHandled: boolean;
+    readonly workbenchTarget: Record<string, unknown> | null;
+    readonly snapshot: ShellSnapshot;
+  }> {
+    return z
+      .object({
+        ok: z.literal(true),
+        accountHandled: z.boolean(),
+        workbenchHandled: z.boolean(),
+        workbenchTarget: z.record(z.string(), z.unknown()).nullable(),
+        snapshot: shellSnapshotSchema,
+      })
+      .parse(await this.call("test.deepLink.inject", { url }));
+  }
+
   async accountSnapshot(): Promise<AccountSnapshot> {
     return accountSnapshotSchema.parse(await this.call("account.snapshot"));
   }

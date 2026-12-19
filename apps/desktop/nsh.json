@@ -31,6 +31,7 @@
   "application": {
     "quitMode": "platform"
   },
+  "schemes": ["sigo", "sh.sigo.desktop"],
   "macos": {
     "infoPlist": {
       "LSMinimumSystemVersion": "14.0"

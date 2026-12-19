@@ -1,92 +1,36 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import type { WorkspaceColor } from "@sigo/workspaces/contract";
-import type { QueryClient } from "@tanstack/react-query";
 import type { useNavigate } from "@tanstack/react-router";
 
-import { accountEnvironmentsQuery, saveReturnPath } from "../account/account-session.ts";
+import { saveReturnPath } from "../account/account-session.ts";
 import { deriveInviteLinkJoinState, deriveWorkspaceJoinState } from "./workspace-join-state.ts";
 
 export function useJoinNavigation({
   service,
-  localEnvironmentId,
   locationPath,
   locationSearch,
   navigate,
-  queryClient,
 }: {
   readonly service: URL;
-  readonly localEnvironmentId: string | undefined;
   readonly locationPath: string;
   readonly locationSearch: string;
   readonly navigate: ReturnType<typeof useNavigate>;
-  readonly queryClient: QueryClient;
 }) {
   async function openWorkspace(workspaceId: string) {
-    if (localEnvironmentId) {
-      await navigate({
-        to: "/computers/$environmentId",
-        params: { environmentId: localEnvironmentId },
-        search: { workspaces: workspaceId },
-        replace: true,
-      });
-      return;
-    }
-    try {
-      const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
-      const first = envs.environments[0];
-      if (first) {
-        await navigate({
-          to: "/computers/$environmentId",
-          params: { environmentId: first.id },
-          search: { workspaces: workspaceId },
-          replace: true,
-        });
-        return;
-      }
-    } catch {
-      // Fall back to My computers when environments cannot be read.
-    }
-    await navigate({ to: "/", search: {}, replace: true });
+    await navigate({
+      to: "/",
+      search: { workspaces: workspaceId },
+      replace: true,
+    });
   }
 
   async function openPlanUpgrade() {
     // Save this `/join/<token>` path and push history so returning after upgrading brings the person back for one-click Join.
     saveReturnPath(service, `${locationPath}${locationSearch}`);
-    if (localEnvironmentId) {
-      await navigate({
-        to: "/computers/$environmentId",
-        params: { environmentId: localEnvironmentId },
-        search: { settings: "plan" },
-      });
-      return;
-    }
-    try {
-      const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
-      const first = envs.environments[0];
-      if (first) {
-        await navigate({
-          to: "/computers/$environmentId",
-          params: { environmentId: first.id },
-          search: { settings: "plan" },
-        });
-        return;
-      }
-    } catch {
-      // Fall back to home with Plan settings when environments cannot be read.
-    }
     await navigate({ to: "/", search: { settings: "plan" } });
   }
 
   async function leaveJoinPage() {
-    if (localEnvironmentId) {
-      await navigate({
-        to: "/computers/$environmentId",
-        params: { environmentId: localEnvironmentId },
-        search: {},
-        replace: true,
-      });
-      return;
-    }
     await navigate({ to: "/", search: {}, replace: true });
   }
 
@@ -94,16 +38,10 @@ export function useJoinNavigation({
 }
 
 export function joinAuthRevision(
-  isDesktop: boolean,
-  desktopData: { readonly kind: string; readonly account?: { readonly email: string } } | undefined,
   browserUserId: string | undefined,
+  desktopAccountId?: string,
 ): string {
-  if (isDesktop) {
-    return desktopData?.kind === "signed_in"
-      ? (desktopData.account?.email ?? "signed-out")
-      : "signed-out";
-  }
-  return browserUserId ?? "signed-out";
+  return desktopAccountId ?? browserUserId ?? "signed-out";
 }
 
 export function isJoinTokenDead(

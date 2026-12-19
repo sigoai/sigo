@@ -19,9 +19,7 @@ const listedTerminal = z.object({
 const terminalList = z.object({ terminals: z.array(listedTerminal) });
 const screen = z.object({ text: z.string() });
 
-test("compiled Local owner commands work without an Account and route a real Remote machine", async ({
-  page,
-}) => {
+test("compiled Local owner commands work without an Account and route a real Remote machine", async () => {
   test.skip(!hc, "Requires an isolated herdr-core.");
   test.setTimeout(120_000);
   const root = mkdtempSync("/tmp/sigo-workbench-");
@@ -141,7 +139,7 @@ test("compiled Local owner commands work without an Account and route a real Rem
       value: { spaces: [layout("remote-space", machineAddress)] },
     });
     daemon = runHostDaemon(env, 15_000);
-    const origin = await daemon.origin;
+    await daemon.origin;
     const run = (...args: string[]) => runSigoCapture(env, args);
     let rows: z.infer<typeof terminalList>["terminals"] = [];
     await expect
@@ -174,40 +172,41 @@ test("compiled Local owner commands work without an Account and route a real Rem
       (await coreRpc(local.socketPath, "terminal.read", { terminal: localAddress, lines: 0 }))
         .result,
     ).text;
-    if (process.platform === "darwin" || process.platform === "linux") {
-      const opener = join(root, process.platform === "darwin" ? "open" : "xdg-open");
-      const launch = join(root, "browser-url");
-      writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_BROWSER_URL"\n', {
+    if (process.platform === "darwin") {
+      const opener = join(root, "open");
+      const launch = join(root, "desktop-url");
+      writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$SIGO_TEST_DESKTOP_URL"\n', {
         mode: 0o700,
       });
-      const browserEnv = {
+      const desktopEnv = {
         ...env,
         PATH: root + ":" + env.PATH,
-        SIGO_TEST_BROWSER_URL: launch,
+        SIGO_TEST_DESKTOP_URL: launch,
       };
       const target = rows.find(({ title }) => title === "ABCD");
-      const opened = runSigoCapture(browserEnv, [
+      const opened = runSigoCapture(desktopEnv, [
         "terminal",
         "view",
         target!.selector,
-        "--web",
+        "--open",
         "--json",
       ]);
       expect(opened.code, opened.output).toBe(0);
       const link = z
-        .object({ type: z.literal("web_open"), url: z.url() })
+        .object({ type: z.literal("open"), url: z.string() })
         .parse(JSON.parse(opened.stdout));
-      const url = new URL(link.url);
-      expect(url.origin).toBe(origin);
-      expect(url.pathname).toMatch(new RegExp("/terminals/[^/]+/" + localAddress + "$"));
-      expect(url.searchParams.has("token")).toBe(false);
-      expect(url.hash).toBe("");
-      const handoff = new URL(readFileSync(launch, "utf8"));
-      expect(handoff.search).toBe(url.search);
-      expect(handoff.hash).toMatch(/^#local-owner=/);
-      await page.goto(handoff.href);
-      await expect(page.locator('[data-scene-space="chosen"]:not([hidden])')).toBeVisible();
-      await expect(page).not.toHaveURL(/local-owner=/);
+      expect(link.url).toMatch(
+        new RegExp(`^sigo://workbench/computers/[^/]+/terminals/[^/]+/${localAddress}$`),
+      );
+      expect(readFileSync(launch, "utf8")).toBe(link.url);
+
+      const sigoOpen = runSigoCapture(desktopEnv, ["open", "--json"]);
+      expect(sigoOpen.code, sigoOpen.output).toBe(0);
+      const openRecord = z
+        .object({ type: z.literal("open"), url: z.string() })
+        .parse(JSON.parse(sigoOpen.stdout));
+      expect(openRecord.url).toMatch(/^sigo:\/\/(open|workbench\/computers\/[^/]+)$/);
+      expect(readFileSync(launch, "utf8")).toBe(openRecord.url);
     }
     const inherited = {
       ...env,
@@ -225,10 +224,13 @@ test("compiled Local owner commands work without an Account and route a real Rem
       timeout: 15_000,
     });
     const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(selected)).url);
-    expect(url.origin).toBe(origin);
+    expect(url.protocol).toBe("sigo:");
+    expect(url.hostname).toBe("workbench");
     expect(url.searchParams.get("space")).toBe("chosen");
-    await page.goto(url.href);
-    await expect(page.locator('[data-scene-space="chosen"]:not([hidden])')).toBeVisible();
+
+    // `--web` is retired on `sigo space open` (ADR-0087 §6).
+    const retired = runSigoCapture(env, ["space", "open", "--web", "--json"]);
+    expect(retired.code).toBe(2);
   } finally {
     await cleanUp(
       () => daemon?.stop(),

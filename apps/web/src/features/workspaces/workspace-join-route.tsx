@@ -28,19 +28,11 @@ import {
   signInHref,
   signOut,
 } from "../account/account-api.ts";
-import {
-  accountEnvironmentsQuery,
-  saveReturnPath,
-  useBrowserAccountSession,
-} from "../account/account-session.ts";
+import { saveReturnPath, useBrowserAccountSession } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
-import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { useDesktopAccount } from "../host/host-account.ts";
-import { desktopProxyFetch } from "../host/host-proxy-fetch.ts";
-import { readDesktopService } from "../host/host-relay-account.ts";
-import { useDesktopBridge } from "../host/use-host-bridge.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import {
   isJoinTokenDead,
   joinAuthRevision,
@@ -65,42 +57,22 @@ const route = getRouteApi("/join/$token");
 export function WorkspaceJoinPage() {
   const { token } = route.useParams();
   const search = route.useSearch();
-  const context = route.useRouteContext();
-  const bridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
-  const service =
-    selectedService(search, desktopHost) ?? (bridge ? readDesktopService(bridge) : undefined);
+  const service = selectedService(search, desktopHost);
 
   if (!service) return <MissingService />;
   return (
-    <WorkspaceJoinWithService
-      key={`${service.origin}:${token}`}
-      service={service}
-      token={token}
-      isDesktop={Boolean(context.host)}
-      localEnvironmentId={context.local?.environmentId}
-    />
+    <WorkspaceJoinWithService key={`${service.origin}:${token}`} service={service} token={token} />
   );
 }
 
-function WorkspaceJoinWithService({
-  service,
-  token,
-  isDesktop,
-  localEnvironmentId,
-}: {
-  service: URL;
-  token: string;
-  isDesktop: boolean;
-  localEnvironmentId: string | undefined;
-}) {
+function WorkspaceJoinWithService({ service, token }: { service: URL; token: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const bridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
-  const desktopAccount = useDesktopAccount();
-  const browserSession = useBrowserAccountSession(isDesktop ? undefined : service);
+  const desktopSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browserSession = useBrowserAccountSession(desktopHost ? undefined : service);
   const [joinedWorkspace, setJoinedWorkspace] = useState<
     | {
         readonly id: string;
@@ -113,18 +85,11 @@ function WorkspaceJoinWithService({
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [joinLimitHit, setJoinLimitHit] = useState(false);
 
-  const authRevision = joinAuthRevision(
-    isDesktop,
-    desktopAccount.data,
-    browserSession.data?.user.id,
-  );
+  const authRevision = joinAuthRevision(browserSession.data?.user.id, desktopSnapshot?.accountId);
 
-  const apiFetch =
-    isDesktop && bridge?.cloud
-      ? desktopProxyFetch(bridge.cloud)
-      : desktopHost
-        ? desktopHost.authenticatedFetch(service)
-        : browserAuthFetch(readAccountBearerToken(service));
+  const apiFetch = desktopHost
+    ? desktopHost.authenticatedFetch(service)
+    : browserAuthFetch(readAccountBearerToken(service));
   const api: WorkspacesApi = createWorkspacesApi({ origin: service.origin, fetch: apiFetch });
 
   const isLink = isInviteLinkToken(token);
@@ -182,17 +147,15 @@ function WorkspaceJoinWithService({
   const metadata = useQuery({
     queryKey: ["service-metadata", service.origin],
     queryFn: ({ signal }) => probeService(service, signal),
-    enabled: !isDesktop && signedOutPreview,
+    enabled: !desktopHost && signedOutPreview,
     retry: false,
   });
 
   const { openWorkspace, openPlanUpgrade, leaveJoinPage } = useJoinNavigation({
     service,
-    localEnvironmentId,
     locationPath: location.pathname,
     locationSearch: location.searchStr,
     navigate,
-    queryClient,
   });
 
   // After joining, display the brief `joined` confirmation state, then open the Workspace with a welcome toast.
@@ -202,40 +165,17 @@ function WorkspaceJoinWithService({
     const timer = setTimeout(() => {
       if (cancelled) return;
       toast.success(`Welcome to ${joinedWorkspace.name}`);
-      void (async () => {
-        if (localEnvironmentId) {
-          await navigate({
-            to: "/computers/$environmentId",
-            params: { environmentId: localEnvironmentId },
-            search: { workspaces: joinedWorkspace.id },
-            replace: true,
-          });
-          return;
-        }
-        try {
-          const envs = await queryClient.ensureQueryData(accountEnvironmentsQuery(service));
-          const first = envs.environments[0];
-          if (cancelled) return;
-          if (first) {
-            await navigate({
-              to: "/computers/$environmentId",
-              params: { environmentId: first.id },
-              search: { workspaces: joinedWorkspace.id },
-              replace: true,
-            });
-            return;
-          }
-        } catch {
-          // Fall back to My computers when environments cannot be read.
-        }
-        if (!cancelled) await navigate({ to: "/", search: {}, replace: true });
-      })();
+      void navigate({
+        to: "/",
+        search: { workspaces: joinedWorkspace.id },
+        replace: true,
+      });
     }, JOINED_REDIRECT_DELAY_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [joinedWorkspace, localEnvironmentId, navigate, queryClient, service]);
+  }, [joinedWorkspace, navigate]);
 
   const previewPending = isLink ? linkPreview.isPending : invitationPreview.isPending;
   const refetchPreview = async (): Promise<void> => {
@@ -268,14 +208,14 @@ function WorkspaceJoinWithService({
     );
   }
 
-  const providers = joinProviders(isDesktop, metadata.data);
+  const providers = joinProviders(Boolean(desktopHost), metadata.data);
 
   return (
     <WorkspaceJoinView
       state={state}
       service={service}
       providers={providers}
-      providersPending={!isDesktop && metadata.isPending}
+      providersPending={!desktopHost && metadata.isPending}
       actionPending={
         accept.isPending ||
         joinLink.isPending ||
@@ -289,7 +229,6 @@ function WorkspaceJoinWithService({
         setActionError(undefined);
         if (!isSignedInViewer) {
           if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
-          if (isDesktop) return void bridge?.signIn("github");
           const returnPath = `${location.pathname}${location.searchStr}`;
           saveReturnPath(service, returnPath);
           void navigate({ to: "/login", search: { redirect: returnPath } });
@@ -379,7 +318,6 @@ function WorkspaceJoinWithService({
       onOpenWorkspace={(workspaceId) => void openWorkspace(workspaceId)}
       onSignIn={(provider) => {
         if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
-        if (isDesktop) return void bridge?.signIn(provider);
         // Save the full `/join/<token>?service=...` path so OAuth handoff on `/` returns right back here.
         saveReturnPath(service, `${location.pathname}${location.searchStr}`);
         leaveApp(signInHref(service, provider));
@@ -391,10 +329,6 @@ function WorkspaceJoinWithService({
           clearSessionInviteLinkSecrets(queryClient, service.origin);
           desktopHost.signOut(service.origin);
           return void clearServiceAccountQueries(queryClient, service.origin).then(refetchPreview);
-        }
-        if (isDesktop) {
-          clearSessionInviteLinkSecrets(queryClient, service.origin);
-          return void bridge?.signOut().then(refetchPreview);
         }
         void signOut(service)
           .catch(() => {

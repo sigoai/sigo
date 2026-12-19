@@ -17,8 +17,6 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
-import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
-import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
 import { disconnectWebEnvironment } from "../security/access-scopes.ts";
 import { LocalOwnerRequired } from "./channel-port.ts";
 import { WebApprovalPending } from "./channel-worker-bridge.ts";
@@ -265,10 +263,6 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
         markEnvironmentSignedOut(computer);
         notifyEnvironmentDisconnected(computer.target.environmentId);
         if (computer.access) await disconnectWebEnvironment(computer.access);
-        else {
-          disposeFilesChannelClient(computer);
-          await clearEnvironmentFilesSnapshots(computer.target.environmentId);
-        }
       }
     },
     onSuccess: async () => {
