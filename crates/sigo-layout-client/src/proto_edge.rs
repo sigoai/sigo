@@ -13,20 +13,20 @@ use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, AgentPresetLaunch, CloseDisposition as ProtoCloseDisposition,
     ClosePaneIntent, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
     EditLayoutResponse, LayoutTopicCursor as ProtoCursor, MovePaneIntent, MovePaneTarget,
-    MovePaneZone as ProtoMovePaneZone, MoveTabIntent, OpenFilePaneIntent, ReadLayoutRequest,
-    ReadLayoutResponse, RenameIntent, RenamePaneIntent, ReorderSpacesIntent, ResizeSplitIntent,
-    RestoreClosedIntent, ShellLaunch, SpacePlacement, SplitChildSize as ProtoSplitChildSize,
-    SplitCurrentDirectoryPlacement, SplitDirection as ProtoSplitDirection, SplitPaneIntent,
-    SplitPlacement, TabCurrentDirectoryPlacement, TabPlacement, TerminalLaunch as ProtoLaunch,
-    TerminalPlacement, VersionedLayoutDocument as ProtoVersionedDoc, WatchLayoutRequest,
-    WatchLayoutResponse, edit_layout_request, edit_layout_response, layout_service,
-    terminal_launch, terminal_placement,
+    MovePaneZone as ProtoMovePaneZone, MoveTabIntent, NewWorktree as ProtoNewWorktree,
+    OpenFilePaneIntent, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, RenamePaneIntent,
+    ReorderSpacesIntent, ResizeSplitIntent, RestoreClosedIntent, ShellLaunch, SpacePlacement,
+    SplitChildSize as ProtoSplitChildSize, SplitCurrentDirectoryPlacement,
+    SplitDirection as ProtoSplitDirection, SplitPaneIntent, SplitPlacement,
+    TabCurrentDirectoryPlacement, TabPlacement, TerminalLaunch as ProtoLaunch, TerminalPlacement,
+    VersionedLayoutDocument as ProtoVersionedDoc, WatchLayoutRequest, WatchLayoutResponse,
+    edit_layout_request, edit_layout_response, layout_service, terminal_launch, terminal_placement,
 };
 
 use crate::port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 use crate::types::{
     LayoutClientError, LayoutEditResult, LayoutReadResult, LayoutTopicCursor, LayoutWatchFrame,
-    ReleaseFailureInfo, RestoredLocation,
+    ReleaseFailureInfo, RestoredLocation, parse_repositories_json,
 };
 
 /// Production [`LayoutTransportPort`] talking to the Host daemon `LayoutService` over
@@ -153,6 +153,8 @@ fn map_read_response(resp: ReadLayoutResponse) -> Result<LayoutReadResult, Layou
         document: map_proto_doc(resp.snapshot)?,
         places: resp.places.into_iter().collect::<BTreeMap<_, _>>(),
         home: resp.home,
+        pending_repositories: resp.pending_repositories,
+        repositories: parse_repositories_json(resp.repositories_json),
     })
 }
 
@@ -213,6 +215,8 @@ fn map_watch_frame(msg: WatchLayoutResponse) -> Result<LayoutWatchFrame, LayoutC
         document,
         places: msg.places.into_iter().collect::<BTreeMap<_, _>>(),
         home: msg.home,
+        pending_repositories: msg.pending_repositories,
+        repositories: parse_repositories_json(msg.repositories_json),
         cursor,
         caught_up: msg.caught_up.is_some(),
         patch_json,
@@ -252,6 +256,8 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
             id,
             placement,
             run,
+            worktree,
+            new_worktree,
             name,
         } => {
             let placement = TerminalPlacement {
@@ -318,8 +324,11 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
                 id,
                 placement: Some(placement),
                 run: Some(run),
-                worktree: None,
-                new_worktree: None,
+                worktree,
+                new_worktree: new_worktree.map(|wt| ProtoNewWorktree {
+                    name: wt.name,
+                    branch: wt.branch,
+                }),
                 name,
             })
         }
@@ -454,5 +463,110 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
         core_id: core_id.to_owned(),
         version,
         intent: Some(proto_intent),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use sigo_layout_machine::NewWorktreeSpec;
+
+    use super::*;
+
+    #[test]
+    fn maps_read_and_watch_repositories_and_skips_malformed_entries() {
+        let valid_json = serde_json::json!({
+            "commonDir": "/Users/dev/sigo/.git",
+            "branch": "main",
+            "head": "abc1234",
+            "behind": 0,
+            "worktrees": [
+                { "path": "/Users/dev/sigo", "branch": "main", "head": "abc1234" },
+                { "path": "/Users/dev/sigo/.worktrees/feat", "branch": "feat/x", "head": "def5678" }
+            ],
+            "checkout": {
+                "path": "/Users/dev/sigo/.worktrees/feat",
+                "branch": "feat/x",
+                "head": "def5678",
+                "behind": 2,
+                "linked": true
+            }
+        })
+        .to_string();
+
+        let mut repos = HashMap::new();
+        repos.insert(String::from("sp-1"), valid_json.clone());
+        repos.insert(String::from("sp-bad"), String::from("{not-valid-json"));
+
+        let read_resp = ReadLayoutResponse {
+            snapshot: None,
+            places: HashMap::from([(
+                String::from("sp-1"),
+                String::from("/Users/dev/sigo/.worktrees/feat"),
+            )]),
+            home: Some(String::from("/Users/dev")),
+            pending_repositories: vec![String::from("sp-2")],
+            repositories_json: repos.clone(),
+        };
+        let mapped = map_read_response(read_resp).expect("map read response");
+        assert_eq!(mapped.pending_repositories, vec![String::from("sp-2")]);
+        assert_eq!(mapped.repositories.len(), 1);
+        let repo = mapped.repositories.get("sp-1").expect("sp-1 repo decoded");
+        assert_eq!(repo.common_dir, "/Users/dev/sigo/.git");
+        assert_eq!(repo.branch.as_deref(), Some("main"));
+        assert_eq!(repo.head.as_deref(), Some("abc1234"));
+        assert_eq!(repo.behind, Some(0));
+        assert_eq!(repo.worktrees.len(), 2);
+        assert!(repo.checkout.linked);
+        assert_eq!(repo.checkout.branch.as_deref(), Some("feat/x"));
+        assert_eq!(repo.checkout.behind, Some(2));
+
+        let watch_resp = WatchLayoutResponse {
+            core_id: String::from("core-1"),
+            snapshot: None,
+            places: HashMap::new(),
+            home: Some(String::from("/Users/dev")),
+            cursor: None,
+            caught_up: None,
+            patch: None,
+            repositories_json: repos,
+            pending_repositories: vec![String::from("sp-2")],
+        };
+        let frame = map_watch_frame(watch_resp).expect("map watch frame");
+        assert_eq!(frame.pending_repositories, vec![String::from("sp-2")]);
+        assert_eq!(frame.repositories.get("sp-1"), Some(repo));
+    }
+
+    #[test]
+    fn encodes_create_terminal_worktree_and_new_worktree_fields() {
+        let intent = LayoutIntent::CreateTerminal {
+            id: String::from("intent-1"),
+            placement: CreateTerminalPlacement::Space {
+                name: Some(String::from("feat-wt")),
+                folder: Some(String::from("/Users/dev/sigo")),
+            },
+            run: TerminalLaunch::Shell,
+            worktree: Some(String::from("/Users/dev/sigo/.worktrees/existing")),
+            new_worktree: Some(NewWorktreeSpec {
+                name: String::from("feat-new"),
+                branch: String::from("feat/new-branch"),
+            }),
+            name: Some(String::from("shell")),
+        };
+
+        let req = build_edit_request("core-1", 7, intent);
+        match req.intent {
+            Some(edit_layout_request::Intent::CreateTerminal(ct)) => {
+                assert_eq!(
+                    ct.worktree.as_deref(),
+                    Some("/Users/dev/sigo/.worktrees/existing")
+                );
+                let nw = ct.new_worktree.expect("new_worktree encoded");
+                assert_eq!(nw.name, "feat-new");
+                assert_eq!(nw.branch, "feat/new-branch");
+            }
+            other => panic!("expected CreateTerminal intent, got {other:?}"),
+        }
     }
 }

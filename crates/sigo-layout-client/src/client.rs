@@ -24,7 +24,7 @@ use crate::port::LayoutTransportPort;
 use crate::proto_edge::EnvironmentLayoutTransport;
 use crate::types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutTopicCursor,
-    MemoryClosedHistoryStore,
+    MemoryClosedHistoryStore, SpaceRepositoryInfo, parse_repositories_value,
 };
 
 /// Acyclic observable workbench scene snapshot broadcast by [`LayoutClient`].
@@ -35,6 +35,8 @@ pub struct LayoutSceneView {
     pub model: LayoutModel,
     pub places: BTreeMap<String, String>,
     pub home: Option<String>,
+    pub pending_repositories: Vec<String>,
+    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
     pub active_space_id: Option<String>,
     pub active_tab_id: Option<String>,
     pub focused_pane_id: Option<String>,
@@ -55,6 +57,8 @@ struct ClientState {
     machine: WorkbenchSceneMachine,
     places: BTreeMap<String, String>,
     home: Option<String>,
+    pending_repositories: Vec<String>,
+    repositories: BTreeMap<String, SpaceRepositoryInfo>,
     topic_view: Option<Value>,
     cursor: Option<LayoutTopicCursor>,
     coalescer: CloseCoalescer,
@@ -106,6 +110,8 @@ impl LayoutClient {
             machine,
             places: BTreeMap::new(),
             home: None,
+            pending_repositories: Vec::new(),
+            repositories: BTreeMap::new(),
             topic_view: None,
             cursor: None,
             coalescer: CloseCoalescer::new(),
@@ -189,10 +195,14 @@ impl LayoutClient {
         let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
         guard.places = read.places;
         guard.home = read.home;
+        guard.pending_repositories = read.pending_repositories;
+        guard.repositories = read.repositories;
         guard.topic_view = Some(build_topic_view_value(
             &read.document,
             &guard.places,
             guard.home.as_deref(),
+            &guard.repositories,
+            &guard.pending_repositories,
         ));
         guard.machine.apply_document(read.document);
         let view = self.publish_locked(&guard);
@@ -282,6 +292,8 @@ impl LayoutClient {
                 folder,
             },
             run,
+            worktree: None,
+            new_worktree: None,
             name,
         };
         self.edit_cas(intent).await
@@ -310,6 +322,8 @@ impl LayoutClient {
             id: Uuid::new_v4().to_string(),
             placement,
             run,
+            worktree: None,
+            new_worktree: None,
             name,
         };
         self.edit_cas(intent).await
@@ -340,6 +354,8 @@ impl LayoutClient {
                 terminal: self.active_copy_terminal_id(),
             },
             run,
+            worktree: None,
+            new_worktree: None,
             name,
         };
         self.edit_cas(intent).await
@@ -940,10 +956,14 @@ impl LayoutClient {
             if frame.home.is_some() {
                 guard.home = frame.home;
             }
+            guard.pending_repositories = frame.pending_repositories;
+            guard.repositories = frame.repositories;
             guard.topic_view = Some(build_topic_view_value(
                 &doc,
                 &guard.places,
                 guard.home.as_deref(),
+                &guard.repositories,
+                &guard.pending_repositories,
             ));
             guard.machine.apply_document(doc);
             let _ = self.publish_locked(&guard);
@@ -956,6 +976,13 @@ impl LayoutClient {
             let version = view.get("version").and_then(Value::as_u64).unwrap_or(0);
             let raw_doc = view.get("value").cloned().filter(|v| !v.is_null());
             if let Ok(doc) = VersionedLayoutDocument::from_value(version, raw_doc) {
+                guard.places = extract_places_from_topic_view(&view);
+                guard.home = view
+                    .get("home")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned);
+                guard.repositories = parse_repositories_value(view.get("repositories"));
+                guard.pending_repositories = extract_pending_repositories_from_topic_view(&view);
                 guard.topic_view = Some(view);
                 guard.machine.apply_document(doc);
                 let _ = self.publish_locked(&guard);
@@ -964,10 +991,36 @@ impl LayoutClient {
     }
 }
 
+fn extract_places_from_topic_view(view: &Value) -> BTreeMap<String, String> {
+    let mut places = BTreeMap::new();
+    if let Some(obj) = view.get("places").and_then(Value::as_object) {
+        for (k, v) in obj {
+            if let Some(path) = v.as_str() {
+                places.insert(k.clone(), path.to_owned());
+            }
+        }
+    }
+    places
+}
+
+fn extract_pending_repositories_from_topic_view(view: &Value) -> Vec<String> {
+    view.get("pendingRepositories")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn build_topic_view_value(
     doc: &VersionedLayoutDocument,
     places: &BTreeMap<String, String>,
     home: Option<&str>,
+    repositories: &BTreeMap<String, SpaceRepositoryInfo>,
+    pending_repositories: &[String],
 ) -> Value {
     let mut obj = Map::new();
     obj.insert(String::from("version"), Value::from(doc.version));
@@ -985,6 +1038,28 @@ fn build_topic_view_value(
     if let Some(h) = home {
         obj.insert(String::from("home"), Value::String(h.to_owned()));
     }
+    if !repositories.is_empty() {
+        let mut repos_obj = Map::new();
+        for (k, repo) in repositories {
+            if let Ok(val) = serde_json::to_value(repo) {
+                repos_obj.insert(k.clone(), val);
+            }
+        }
+        if !repos_obj.is_empty() {
+            obj.insert(String::from("repositories"), Value::Object(repos_obj));
+        }
+    }
+    if !pending_repositories.is_empty() {
+        obj.insert(
+            String::from("pendingRepositories"),
+            Value::Array(
+                pending_repositories
+                    .iter()
+                    .map(|id| Value::String(id.clone()))
+                    .collect(),
+            ),
+        );
+    }
     Value::Object(obj)
 }
 
@@ -995,6 +1070,8 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         model: state.machine.model().clone(),
         places: state.places.clone(),
         home: state.home.clone(),
+        pending_repositories: state.pending_repositories.clone(),
+        repositories: state.repositories.clone(),
         active_space_id: state.machine.active_space_id().map(str::to_owned),
         active_tab_id: state.machine.active_tab_id().map(str::to_owned),
         focused_pane_id: state.machine.focused_pane_id().map(str::to_owned),
@@ -1085,6 +1162,8 @@ mod tests {
                     document: doc,
                     places: BTreeMap::new(),
                     home: Some(String::from("/tmp")),
+                    pending_repositories: Vec::new(),
+                    repositories: BTreeMap::new(),
                 })
             })
         }
@@ -1159,6 +1238,8 @@ mod tests {
                             document: Some(snap.clone()),
                             places: BTreeMap::new(),
                             home: Some(String::from("/tmp")),
+                            pending_repositories: Vec::new(),
+                            repositories: BTreeMap::new(),
                             cursor: Some(LayoutTopicCursor {
                                 generation: String::from("g1"),
                                 seq: *v,
@@ -1295,5 +1376,98 @@ mod tests {
         );
 
         reopened_client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn watch_patch_frame_refreshes_places_home_and_repositories() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let mut rx = client.subscribe();
+        assert_eq!(client.snapshot().home.as_deref(), Some("/tmp"));
+        assert!(client.snapshot().places.is_empty());
+        assert!(client.snapshot().repositories.is_empty());
+
+        // Wait until the spawned watch loop has subscribed to the fake broadcast stream.
+        for _ in 0..50 {
+            if server.watch_tx.receiver_count() > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(
+            server.watch_tx.receiver_count() > 0,
+            "watch loop subscribed"
+        );
+
+        // Emit a topic patch frame updating places, home, repositories, and pendingRepositories
+        // (matching WatchLayout reconnect behavior when resume_cursor is supplied).
+        let patch = json!([
+            { "op": "set", "path": ["version"], "value": 2 },
+            { "op": "set", "path": ["places"], "value": { "sp-1": "/Users/dev/sigo" } },
+            { "op": "set", "path": ["home"], "value": "/Users/dev" },
+            {
+                "op": "set",
+                "path": ["repositories"],
+                "value": {
+                    "sp-1": {
+                        "commonDir": "/Users/dev/sigo/.git",
+                        "branch": "main",
+                        "head": "abc1234",
+                        "behind": 0,
+                        "worktrees": [
+                            { "path": "/Users/dev/sigo", "branch": "main", "head": "abc1234" }
+                        ],
+                        "checkout": {
+                            "path": "/Users/dev/sigo",
+                            "branch": "main",
+                            "head": "abc1234",
+                            "behind": 0,
+                            "linked": false
+                        }
+                    }
+                }
+            },
+            { "op": "set", "path": ["pendingRepositories"], "value": ["sp-pending"] }
+        ]);
+        let _ = server.watch_tx.send(LayoutWatchFrame {
+            core_id: String::from("core-1"),
+            document: None,
+            places: BTreeMap::new(),
+            home: None,
+            pending_repositories: Vec::new(),
+            repositories: BTreeMap::new(),
+            cursor: Some(LayoutTopicCursor {
+                generation: String::from("g1"),
+                seq: 2,
+            }),
+            caught_up: false,
+            patch_json: Some(patch.to_string()),
+        });
+
+        tokio::time::timeout(std::time::Duration::from_secs(2), rx.changed())
+            .await
+            .expect("watch patch applied")
+            .expect("watch channel open");
+
+        let view = client.snapshot();
+        assert_eq!(view.version, 2);
+        assert_eq!(
+            view.places.get("sp-1").map(String::as_str),
+            Some("/Users/dev/sigo")
+        );
+        assert_eq!(view.home.as_deref(), Some("/Users/dev"));
+        assert_eq!(view.pending_repositories, vec![String::from("sp-pending")]);
+        let repo = view.repositories.get("sp-1").expect("sp-1 repo refreshed");
+        assert_eq!(repo.common_dir, "/Users/dev/sigo/.git");
+        assert_eq!(repo.checkout.branch.as_deref(), Some("main"));
+
+        client.shutdown().await;
     }
 }

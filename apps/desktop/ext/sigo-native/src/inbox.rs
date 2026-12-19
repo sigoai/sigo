@@ -903,7 +903,9 @@ mod tests {
             parent_terminal_id: parent.map(str::to_owned),
             detached: false,
             cwd: String::new(),
+            request: None,
             mark: InboxMarkInfo::default(),
+            permission: None,
         }
     }
 

@@ -14,8 +14,8 @@ mod proptest_convergence;
 
 pub use edit::{
     AgentPreset, CloseCoalescer, CloseDisposition, ClosedEntry, CreateTerminalPlacement,
-    LayoutIntent, PureEditOutcome, StartedTerminal, TerminalLaunch, apply_layout_intent,
-    apply_topic_patch, capture_closed_entry,
+    LayoutIntent, NewWorktreeSpec, PureEditOutcome, StartedTerminal, TerminalLaunch,
+    apply_layout_intent, apply_topic_patch, capture_closed_entry,
 };
 pub use model::{
     AgentState, HERDR_APP_DOC_NAME, LayoutIds, LayoutMachineError, LayoutModel, MovePaneTarget,

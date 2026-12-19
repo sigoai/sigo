@@ -16,20 +16,29 @@ use sigo_protocol::access::v1::{
     ApproveDeviceRequest, DenyDeviceRequest, DeviceAccessServiceClient, ListDevicesRequest,
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
-use sigo_protocol::terminals::v1::{GetInboxRequest, InboxServiceClient};
+use sigo_protocol::terminals::v1::{
+    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse, WorktreeServiceClient,
+};
 use sigo_relay_initiator::{
     ApprovalPollOutcome, BootstrapGrantProvider, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome,
     InitiatorTarget, RelayCarrierOpener, RelayInitiatorError, WebsocketRelayCarrierOpener,
     connect_and_enroll, poll_approval_status, sanitize_computer_label,
 };
 use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, encode_open_header, new_trace_id,
+    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, ServerResponseStream, encode_open_header,
+    new_trace_id,
 };
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::conversations_port::{ConversationsChannelStream, open_conversations_channel_on_rpc};
+use crate::inbox_handoff::{
+    InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
+    OperationApprovalDecisionKind, OperationApprovalInfo, build_decide_operation_approval_request,
+    build_stream_inbox_display_request, map_decide_operation_approval_response,
+    map_stream_inbox_display_response,
+};
 use crate::proto_edge::{
     build_create_terminal_request, build_rename_space_request, map_catalog, map_diagnostics,
     map_edit_layout, map_hello, map_inbox, map_read_layout, map_remote_devices, map_rpc_error,
@@ -43,6 +52,11 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome,
     LayoutSnapshot, TerminalStreamPriority, TransportTarget,
+};
+use crate::worktree::{
+    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, WorktreeSourceInfo,
+    build_enter_worktree_request, build_get_agent_availability_request,
+    map_enter_worktree_response, map_get_agent_availability_response,
 };
 
 /// Consumer-owned credential port for [`RelayConnector`].
@@ -536,6 +550,80 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         })
     }
 
+    fn decide_operation_approval<'a>(
+        &'a self,
+        request_id: &'a str,
+        decision: OperationApprovalDecisionKind,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_decide_operation_approval_request(request_id, decision);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = InboxServiceClient::new(rpc)
+                .decide_operation_approval(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            map_decide_operation_approval_response(resp)
+        })
+    }
+
+    fn stream_inbox_display(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+        timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_stream_inbox_display_request(resume_cursor);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let stream = InboxServiceClient::new(rpc)
+                .stream_inbox_display(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(Box::new(RelayInboxDisplayStream {
+                stream: Some(stream),
+            }) as Box<dyn InboxDisplayStreamPort>)
+        })
+    }
+
+    fn enter_worktree<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        source: &'a WorktreeSourceInfo,
+        choice: &'a EnterWorktreeChoice,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_enter_worktree_request(core_id, space_id, source, choice);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .enter_worktree(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_enter_worktree_response(resp))
+        })
+    }
+
+    fn get_agent_availability<'a>(
+        &'a self,
+        core_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_get_agent_availability_request(core_id);
+        Box::pin(async move {
+            let rpc = rpc?;
+            let resp = WorktreeServiceClient::new(rpc)
+                .get_agent_availability(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_get_agent_availability_response(resp))
+        })
+    }
+
     fn open_terminal_records_stream(
         &self,
         priority: TerminalStreamPriority,
@@ -658,6 +746,43 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
 
 struct RelayRecordsStream {
     stream: MuxStream,
+}
+
+struct RelayInboxDisplayStream {
+    stream: Option<ServerResponseStream<StreamInboxDisplayResponse>>,
+}
+
+impl InboxDisplayStreamPort for RelayInboxDisplayStream {
+    fn next_event(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>> {
+        Box::pin(async move {
+            let Some(stream) = self.stream.as_mut() else {
+                return Ok(None);
+            };
+            loop {
+                match stream.recv().await {
+                    Ok(Some(resp)) => {
+                        if let Some(event) = map_stream_inbox_display_response(resp) {
+                            return Ok(Some(event));
+                        }
+                    }
+                    Ok(None) => {
+                        self.stream = None;
+                        return Ok(None);
+                    }
+                    Err(err) => {
+                        self.stream = None;
+                        return Err(map_rpc_error(err));
+                    }
+                }
+            }
+        })
+    }
+
+    fn close(&mut self) {
+        self.stream = None;
+    }
 }
 
 impl RecordsStreamPort for RelayRecordsStream {

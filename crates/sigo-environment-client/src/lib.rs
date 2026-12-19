@@ -35,15 +35,19 @@ pub use core_mgmt::{
     DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamCursor,
     EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
-    ProjectedTerminalInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
+    ProjectedTerminalScratchInfo,
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,
 };
 pub use inbox_handoff::{
-    HandoffFocusTarget, InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo,
-    InboxHandoffInfo, InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxSnapshotInfo,
-    InboxStreamEvent, InboxStreamPort,
+    ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
+    InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent,
+    InboxDisplayStreamPort, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
+    InboxMarkActionKind, InboxMarkInfo, InboxMarkTarget, InboxPermissionOptionInfo,
+    InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
+    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
@@ -70,6 +74,8 @@ pub use types::{
     TerminalStreamPriority, TransportTarget,
 };
 pub use worktree::{
-    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
-    WorktreeCatalogKindInfo, WorktreeCheckoutInfo, WorktreeSourceInfo, WorktreeSpaceRefInfo,
+    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,
+    ScratchSummonTarget, ScratchTerminalInfo, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
+    WorktreeCatalogInfo, WorktreeCatalogKindInfo, WorktreeCheckoutInfo, WorktreeIntentInfo,
+    WorktreeIntentKindInfo, WorktreeSourceInfo, WorktreeSpaceRefInfo,
 };

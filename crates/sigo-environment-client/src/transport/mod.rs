@@ -14,8 +14,9 @@ use crate::core_mgmt::{
     HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
 };
 use crate::inbox_handoff::{
-    HandoffFocusTarget, InboxCursorInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo,
-    InboxStreamPort,
+    HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamPort, InboxMarkActionKind,
+    InboxMarkTarget, InboxSnapshotInfo, InboxStreamPort, OperationApprovalDecisionKind,
+    OperationApprovalInfo,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -23,8 +24,8 @@ use crate::types::{
     LayoutSnapshot, LinkAccountResult, TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
-    EnterWorktreeInfo, ScratchSummonTarget, ScratchTerminalInfo, WorktreeCatalogInfo,
-    WorktreeSourceInfo,
+    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
+    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeSourceInfo,
 };
 
 /// Heap-allocated `Send` future alias used by object-safe async ports.
@@ -471,6 +472,37 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         Box::pin(async { Ok(false) })
     }
 
+    /// Executes `InboxService/DecideOperationApproval`.
+    fn decide_operation_approval<'a>(
+        &'a self,
+        _request_id: &'a str,
+        _decision: OperationApprovalDecisionKind,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from(
+                    "DecideOperationApproval is not implemented on this transport",
+                ),
+            })
+        })
+    }
+
+    /// Opens an `InboxService/StreamInboxDisplay` server stream.
+    fn stream_inbox_display(
+        &self,
+        _resume_cursor: Option<InboxCursorInfo>,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("StreamInboxDisplay is not implemented on this transport"),
+            })
+        })
+    }
+
     /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
     fn report_handoff_focus(
         &self,
@@ -508,19 +540,51 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         })
     }
 
-    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
-    fn enter_worktree_open<'a>(
+    /// Executes `WorktreeService/EnterWorktree` with either an existing checkout or a branch plan.
+    fn enter_worktree<'a>(
         &'a self,
         _core_id: &'a str,
         _space_id: &'a str,
         _source: &'a WorktreeSourceInfo,
-        _path: &'a str,
+        _choice: &'a EnterWorktreeChoice,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
         Box::pin(async {
             Err(EnvironmentClientError::Domain {
                 code: String::from("unsupported"),
                 message: String::from("EnterWorktree is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
+    fn enter_worktree_open<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        source: &'a WorktreeSourceInfo,
+        path: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
+        let choice = EnterWorktreeChoice::Open {
+            path: path.to_owned(),
+        };
+        Box::pin(async move {
+            self.enter_worktree(core_id, space_id, source, &choice, timeout)
+                .await
+        })
+    }
+
+    /// Executes `WorktreeService/GetAgentAvailability`.
+    fn get_agent_availability<'a>(
+        &'a self,
+        _core_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("GetAgentAvailability is not implemented on this transport"),
             })
         })
     }

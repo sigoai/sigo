@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+herdr-client = { workspace = true }
 prost = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
