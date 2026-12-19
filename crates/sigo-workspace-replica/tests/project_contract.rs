@@ -162,7 +162,7 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
         description_source: "client".to_owned(),
         project_id: Some(pid.to_owned()),
         parent_task_id: None,
-        sort_key: None,
+        sub_task_order_key: None,
         created_by: "acct_1".to_owned(),
         created_at: 1,
         updated_at: 1,

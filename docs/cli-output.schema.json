@@ -933,7 +933,7 @@
                   }
                 ]
               },
-              "sortKey": {
+              "subTaskOrderKey": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -994,7 +994,7 @@
               "descriptionSource",
               "projectId",
               "parentTaskId",
-              "sortKey",
+              "subTaskOrderKey",
               "createdBy",
               "createdAt",
               "updatedAt",
@@ -1315,7 +1315,7 @@
                 }
               ]
             },
-            "sortKey": {
+            "subTaskOrderKey": {
               "anyOf": [
                 {
                   "type": "string",
@@ -1377,7 +1377,7 @@
             "descriptionSource",
             "projectId",
             "parentTaskId",
-            "sortKey",
+            "subTaskOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1727,7 +1727,7 @@
                 }
               ]
             },
-            "sortKey": {
+            "subTaskOrderKey": {
               "anyOf": [
                 {
                   "type": "string",
@@ -1789,7 +1789,7 @@
             "descriptionSource",
             "projectId",
             "parentTaskId",
-            "sortKey",
+            "subTaskOrderKey",
             "createdBy",
             "createdAt",
             "updatedAt",

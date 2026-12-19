@@ -119,6 +119,19 @@ const MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT: Migration = Migration {
     ",
 };
 
+const MIG_7_RENAME_SUB_TASK_ORDER_KEY: Migration = Migration {
+    version: 7,
+    name: "rename_sub_task_order_key",
+    sql: "
+        UPDATE replica_entities
+        SET data = json_remove(json_set(data, '$.subTaskOrderKey',
+          json_extract(data, '$.sortKey')), '$.sortKey')
+        WHERE collection = 'tasks' AND json_type(data, '$.sortKey') IS NOT NULL;
+        DELETE FROM replica_snapshot_staging;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
 pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -128,5 +141,6 @@ pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_4_REFRESH_CONTENT_SNAPSHOT,
         MIG_5_STAGE_SNAPSHOTS,
         MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT,
+        MIG_7_RENAME_SUB_TASK_ORDER_KEY,
     ],
 };

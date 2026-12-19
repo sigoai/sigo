@@ -86,7 +86,7 @@ export function createTaskOptimistically(
   const parent = parentTaskId === null ? undefined : collection.get(parentTaskId);
   const projectId = parentTaskId === null ? (input.projectId ?? null) : (parent?.projectId ?? null);
 
-  const sortKey =
+  const subTaskOrderKey =
     parentTaskId === null
       ? null
       : (orderTaskInsertion(
@@ -110,7 +110,7 @@ export function createTaskOptimistically(
     descriptionSource: "client",
     projectId,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
     labelIds: [...previewTaskLabelIds(session, [], { addLabelIds: input.labelIds })],
     createdBy: input.actorAccountId ?? "",
     createdAt: now,

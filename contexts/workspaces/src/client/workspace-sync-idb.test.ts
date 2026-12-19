@@ -73,7 +73,7 @@ describe("createIndexedDbWorkspaceStorage", () => {
     expect(loaded).toEqual({
       snapshotCollections: ["tasks"],
       seq: 7,
-      replicaVersion: 4,
+      replicaVersion: 5,
       workspaceKey: "PAY",
       role: "owner",
       collections: {

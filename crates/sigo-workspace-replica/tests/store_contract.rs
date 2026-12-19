@@ -935,6 +935,15 @@ fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
 
 #[test]
 fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
+    verify_subtasks_migration(false);
+}
+
+#[test]
+fn sub_task_order_rename_preserves_existing_replica_keys() {
+    verify_subtasks_migration(true);
+}
+
+fn verify_subtasks_migration(pre_rename: bool) {
     let dir = temp_state_dir("subtasks-upgrade");
     let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");
     let scope = WorkspaceReplicaScope {
@@ -971,6 +980,7 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
             "descriptionSource": "client",
             "projectId": project,
             "parentTaskId": parent,
+            "subTaskOrderKey": parent.map(|_| format!("b{num:020}V")),
             "createdBy": "acct_owner",
             "createdAt": 100,
             "updatedAt": 100,
@@ -1002,19 +1012,26 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
         )
         .unwrap();
 
-    // Simulate legacy v5 database without sortKey and with legacy tasks.update(parentTaskId) outbox entries.
+    // Simulate either a legacy v5 database or a v6 database before the field rename.
     let converted_id = Uuid::new_v4().to_string();
     let unsafe_id = Uuid::new_v4().to_string();
     let scope_id = scope.scope_key();
     store.close();
     {
         let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
-        conn.execute_batch(
-            "UPDATE replica_entities SET data = json_remove(data, '$.sortKey') WHERE collection = 'tasks';
-             ALTER TABLE replica_outbox DROP COLUMN archived;
-             DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 6;",
-        )
-        .unwrap();
+        if pre_rename {
+            conn.execute_batch(
+                "UPDATE replica_entities SET data = json_remove(json_set(data, '$.sortKey',
+                   json_extract(data, '$.subTaskOrderKey')), '$.subTaskOrderKey') WHERE collection = 'tasks';
+                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 7;",
+            ).unwrap();
+        } else {
+            conn.execute_batch(
+                "UPDATE replica_entities SET data = json_remove(data, '$.subTaskOrderKey') WHERE collection = 'tasks';
+                 ALTER TABLE replica_outbox DROP COLUMN archived;
+                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 6;",
+            ).unwrap();
+        }
         let now = 1_700_000_000_000_i64;
         conn.execute(
             "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
@@ -1052,7 +1069,7 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
         .unwrap();
     }
 
-    // Reopen triggers MIG_6 (backfills sortKey + sets needs_content_snapshot) and upgrades outbox.
+    // Reopen refreshes the snapshot and upgrades outbox mutations.
     let upgraded =
         WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("reopen upgraded store");
     assert_eq!(upgraded.checkpoint(&scope, &ws.id).unwrap(), None);
@@ -1070,16 +1087,20 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
         .unwrap()
         .unwrap();
     assert_eq!(third_view.task.parent_task_id, None);
-    assert_eq!(third_view.task.sort_key, None);
+    assert_eq!(third_view.task.sub_task_order_key, None);
 
-    // First & second got provisional sortKey from MIG_6.
+    // The rename preserves a v6 key; v5 receives a provisional key.
     let first_view = upgraded
         .read_task_view(&scope, &ws.id, None, Some("first"))
         .unwrap()
         .unwrap();
     assert_eq!(
-        first_view.task.sort_key.as_deref(),
-        Some("a00000000000000000002V")
+        first_view.task.sub_task_order_key.as_deref(),
+        Some(if pre_rename {
+            "b00000000000000000002V"
+        } else {
+            "a00000000000000000002V"
+        })
     );
 
     // Offline tasks.move reparenting "third" back under "parent" before "second" shows up in read_task_view!
@@ -1106,10 +1127,10 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
         .unwrap()
         .unwrap();
     assert_eq!(moved_view.task.parent_task_id.as_deref(), Some("parent"));
-    assert!(moved_view.task.sort_key.is_some());
+    assert!(moved_view.task.sub_task_order_key.is_some());
     assert_eq!(moved_view.task.project_id.as_deref(), Some("proj_1"));
 
-    // Child tasks.create inherits parent's projectId and computes a sortKey.
+    // Child tasks.create inherits parent's projectId and computes a subTaskOrderKey.
     let child_id = Uuid::new_v4().to_string();
     assert_eq!(
         upgraded
@@ -1134,7 +1155,7 @@ fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
         .unwrap()
         .unwrap();
     assert_eq!(child_view.task.project_id.as_deref(), Some("proj_1"));
-    assert!(child_view.task.sort_key.is_some());
+    assert!(child_view.task.sub_task_order_key.is_some());
 
     // Unsafe multi-field edit was archived and survives outbox pruning after one day.
     upgraded.close();

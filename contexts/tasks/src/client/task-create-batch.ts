@@ -78,7 +78,7 @@ export function createTasksOptimistically(
     const priority = task.priority ?? inherited?.priority ?? "none";
     const statusId = task.statusId ?? defaultStatusId;
     const positioned = parentTaskId === null ? [] : taskSiblings(siblings, parentTaskId);
-    const sortKey =
+    const subTaskOrderKey =
       parentTaskId === null
         ? null
         : (orderTaskInsertion(positioned, 1, task.beforeTaskId)?.[0] ??
@@ -97,7 +97,7 @@ export function createTasksOptimistically(
       dueDate: task.dueDate ?? null,
       parentTaskId,
       projectId,
-      sortKey,
+      subTaskOrderKey,
       labelIds: [],
       createdAt: now,
       updatedAt: now,

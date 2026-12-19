@@ -541,7 +541,7 @@ it.each([2, 3])(
       });
       expect(reopened.getCollection(groupDescriptor).list()).toEqual([group]);
       expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
-      await expect.poll(async () => (await oldStore.loadInitialState())?.replicaVersion).toBe(4);
+      await expect.poll(async () => (await oldStore.loadInitialState())?.replicaVersion).toBe(5);
     } finally {
       for (const session of sessions) session.close();
       oldStore.close();

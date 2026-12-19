@@ -59,7 +59,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: typeof taskDescriptionSourceSchema;
   projectId: z.ZodNullable<z.ZodString>;
   parentTaskId: z.ZodNullable<z.ZodString>;
-  sortKey: z.ZodNullable<z.ZodString>;
+  subTaskOrderKey: z.ZodNullable<z.ZodString>;
   labelIds: z.ZodDefault<typeof taskLabelIdsSchema>;
   createdBy: z.ZodString;
   createdAt: z.ZodNumber;
@@ -79,7 +79,7 @@ export const taskRowSchema: z.ZodObject<{
   descriptionSource: taskDescriptionSourceSchema,
   projectId: taskProjectIdSchema.nullable(),
   parentTaskId: taskIdSchema.nullable(),
-  sortKey: z.string().min(1).nullable(),
+  subTaskOrderKey: z.string().min(1).nullable(),
   labelIds: taskLabelIdsSchema.default(() => []),
   createdBy: z.string(),
   createdAt: z.number().int(),

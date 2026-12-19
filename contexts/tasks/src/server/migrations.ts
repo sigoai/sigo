@@ -10,6 +10,7 @@ import {
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
+import { renameSubTaskOrderSql } from "./task-sub-task-order-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -345,5 +346,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    { version: 26, name: "rename_sub_task_order_key", sql: renameSubTaskOrderSql },
   ],
 };

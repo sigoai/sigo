@@ -126,7 +126,7 @@ export function createTask(
   const ownerId = input.ownerId === undefined ? (inherited?.ownerId ?? null) : input.ownerId;
   assertValidOwner(ctx, ownerId);
 
-  const [sortKey = null] = taskInsertionKeys(
+  const [subTaskOrderKey = null] = taskInsertionKeys(
     ctx.tx,
     parentTaskId,
     new Set([input.id]),
@@ -138,7 +138,7 @@ export function createTask(
   ctx.tx.run(
     `INSERT INTO tasks (
        id, number, title, status_id, priority, owner_id, due_date,
-       description_markdown, description_source, project_id, parent_task_id, sort_key,
+       description_markdown, description_source, project_id, parent_task_id, sub_task_order_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
     input.id,
@@ -152,7 +152,7 @@ export function createTask(
     descriptionSource,
     parentTaskId === null ? projectId : null,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
     ctx.actorAccountId,
     ctx.now,
     ctx.now,
@@ -189,7 +189,7 @@ export function createTask(
     descriptionSource,
     projectId,
     parentTaskId,
-    sortKey,
+    subTaskOrderKey,
     labelIds,
     createdBy: ctx.actorAccountId,
     createdAt: ctx.now,

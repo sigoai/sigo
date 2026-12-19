@@ -425,7 +425,7 @@ describe("batch creation", () => {
       const batch = createManyTasksResultSchema.parse(response.result);
       expect(batch.tasks).toMatchObject([
         {
-          task: { id: "a", parentTaskId: null, sortKey: null },
+          task: { id: "a", parentTaskId: null, subTaskOrderKey: null },
           recovery: { parentIdentifier: "PAY-1", parentPurged: parentState === "purged" },
         },
         { task: { id: "b", parentTaskId: "a" } },
@@ -435,8 +435,8 @@ describe("batch creation", () => {
       expect(batch.tasks.filter((result) => result.recovery).map(({ task }) => task.id)).toEqual([
         "a",
       ]);
-      const firstKey = batch.tasks[2]?.task.sortKey;
-      const secondKey = batch.tasks[3]?.task.sortKey;
+      const firstKey = batch.tasks[2]?.task.subTaskOrderKey;
+      const secondKey = batch.tasks[3]?.task.subTaskOrderKey;
       expect(firstKey && secondKey && firstKey < secondKey).toBe(true);
       expect(
         await h.mutate(CREATE_MANY_TASKS_MUTATION, queued, "owner", "offline-paste"),

@@ -91,8 +91,8 @@ message TaskEntry {
   int64 deleted_at = 23 [jstype = JS_NUMBER];
   bool has_deleted_by = 24;
   string deleted_by = 25;
-  bool has_sort_key = 26;
-  string sort_key = 27;
+  bool has_sub_task_order_key = 26;
+  string sub_task_order_key = 27;
 }
 
 message TaskCommentEntry {

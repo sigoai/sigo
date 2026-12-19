@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { WorkspaceMutateInput } from "../sync-contract.ts";
 
-export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 4;
+export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 5;
 export const LEGACY_TASK_MOVE_MESSAGE: string =
   "An older Task change needs review because it edits several fields. Open the Task and reapply any missing changes.";
 
@@ -42,12 +42,14 @@ export function upgradeCachedWorkspaceRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   if (collection !== "tasks") return row;
+  const { sortKey: legacyOrderKey, ...current } = row;
   const number = row["number"];
   return {
-    ...row,
-    ...(!Object.hasOwn(row, "sortKey") && {
-      sortKey:
-        row["parentTaskId"] === null
+    ...current,
+    ...(!Object.hasOwn(row, "subTaskOrderKey") && {
+      subTaskOrderKey: Object.hasOwn(row, "sortKey")
+        ? legacyOrderKey
+        : row["parentTaskId"] === null
           ? null
           : `a${String(typeof number === "number" ? number : 0).padStart(20, "0")}V`,
     }),

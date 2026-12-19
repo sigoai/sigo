@@ -32,7 +32,7 @@ const SAMPLE_TASK: TaskRow = {
   descriptionSource: "markdown",
   projectId: null,
   parentTaskId: null,
-  sortKey: null,
+  subTaskOrderKey: null,
   labelIds: [],
   createdBy: "acc-mei",
   createdAt: 1_700_000_000_000,

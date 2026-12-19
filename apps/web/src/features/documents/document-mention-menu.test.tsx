@@ -47,7 +47,7 @@ const sampleTasks: readonly TaskRow[] = [
     descriptionSource: "client",
     projectId: "proj-1",
     parentTaskId: null,
-    sortKey: null,
+    subTaskOrderKey: null,
     labelIds: [],
     createdBy: "acc-leen",
     createdAt: NOW,

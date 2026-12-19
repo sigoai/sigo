@@ -230,10 +230,11 @@ test("replays an offline pasted tree when another member deletes its external pa
     expect(d).toMatchObject({
       resolved: { task: { title: "Batch D", parentTaskId: nested, projectId } },
     });
-    expect(c?.found && c.resolved.task?.sortKey).toBeTruthy();
-    expect(d?.found && d.resolved.task?.sortKey).toBeTruthy();
+    expect(c?.found && c.resolved.task?.subTaskOrderKey).toBeTruthy();
+    expect(d?.found && d.resolved.task?.subTaskOrderKey).toBeTruthy();
     expect(
-      String(c?.found && c.resolved.task?.sortKey) < String(d?.found && d.resolved.task?.sortKey),
+      String(c?.found && c.resolved.task?.subTaskOrderKey) <
+        String(d?.found && d.resolved.task?.subTaskOrderKey),
     ).toBe(true);
     expect(extra).toEqual({ found: false });
   } finally {

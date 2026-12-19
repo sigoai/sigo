@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { orderTaskInsertion } from "../contract.ts";
 
-const siblingSchema = z.object({ id: z.string(), sortKey: z.string() });
+const siblingSchema = z.object({ id: z.string(), subTaskOrderKey: z.string() });
 
 export function taskInsertionKeys(
   tx: SqliteExecutor,
@@ -20,7 +20,7 @@ export function taskInsertionKeys(
   }
   const siblings = tx
     .all(
-      `SELECT id, sort_key AS sortKey FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL`,
+      `SELECT id, sub_task_order_key AS subTaskOrderKey FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL`,
       parentId,
     )
     .map((row) => siblingSchema.parse(row))

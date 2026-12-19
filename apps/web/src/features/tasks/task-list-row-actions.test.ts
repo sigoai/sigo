@@ -19,7 +19,7 @@ function task(statusId: string): TaskRow {
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
-    sortKey: null,
+    subTaskOrderKey: null,
     labelIds: [],
     createdBy: "acc-mei",
     createdAt: NOW,

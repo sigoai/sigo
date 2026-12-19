@@ -36,7 +36,7 @@ const storedTaskRowSchema = z.object({
   description_source: taskDescriptionSourceSchema,
   project_id: z.string().nullable(),
   parent_task_id: z.string().nullable(),
-  sort_key: z.string().nullable(),
+  sub_task_order_key: z.string().nullable(),
   delete_root_id: z.string().nullable(),
   position_operation_id: z.string().nullable(),
   label_ids: z.string(),
@@ -59,7 +59,7 @@ export interface StoredTaskRow {
   readonly description_source: TaskRow["descriptionSource"];
   readonly project_id: string | null;
   readonly parent_task_id: string | null;
-  readonly sort_key: string | null;
+  readonly sub_task_order_key: string | null;
   readonly delete_root_id: string | null;
   readonly position_operation_id: string | null;
   readonly label_ids: string;
@@ -91,7 +91,7 @@ const storedEventRowSchema = z.object({
 export const TASK_SELECT_COLUMNS: string = `
   id, number, title, status_id, priority, owner_id, due_date,
   description_markdown, description_source, project_id, parent_task_id,
-  sort_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
+  sub_task_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
 `;
 
@@ -117,7 +117,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const descriptionSource = raw["description_source"];
   const projectId = raw["project_id"];
   const parentTaskId = raw["parent_task_id"];
-  const sortKey = raw["sort_key"];
+  const subTaskOrderKey = raw["sub_task_order_key"];
   const deleteRootId = raw["delete_root_id"];
   const operationId = raw["position_operation_id"];
   const labelIds = raw["label_ids"];
@@ -142,7 +142,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     (descriptionSource === "client" || descriptionSource === "markdown") &&
     (projectId === null || typeof projectId === "string") &&
     (parentTaskId === null || typeof parentTaskId === "string") &&
-    (sortKey === null || typeof sortKey === "string") &&
+    (subTaskOrderKey === null || typeof subTaskOrderKey === "string") &&
     (deleteRootId === null || typeof deleteRootId === "string") &&
     (operationId === null || typeof operationId === "string") &&
     typeof labelIds === "string" &&
@@ -165,7 +165,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       description_source: descriptionSource,
       project_id: projectId,
       parent_task_id: parentTaskId,
-      sort_key: sortKey,
+      sub_task_order_key: subTaskOrderKey,
       delete_root_id: deleteRootId,
       position_operation_id: operationId,
       label_ids: labelIds,
@@ -202,7 +202,7 @@ export function toTaskRow(
     descriptionSource: row.description_source,
     projectId,
     parentTaskId: row.parent_task_id,
-    sortKey: row.sort_key,
+    subTaskOrderKey: row.sub_task_order_key,
     labelIds: row.label_ids === "[]" ? [] : taskLabelIdsSchema.parse(JSON.parse(row.label_ids)),
     createdBy: row.created_by,
     createdAt: row.created_at,

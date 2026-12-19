@@ -29,7 +29,7 @@ const task: TaskRow = {
   descriptionSource: "client",
   projectId: null,
   parentTaskId: "parent",
-  sortKey: "a0",
+  subTaskOrderKey: "a0",
   labelIds: [],
   createdBy: "acc-mei",
   createdAt: NOW,

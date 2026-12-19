@@ -72,7 +72,7 @@ function fixtureTask(
     descriptionSource: "client",
     projectId: PROJECT.id,
     parentTaskId: parentNumber === null ? null : String(parentNumber),
-    sortKey: String(number),
+    subTaskOrderKey: String(number),
     labelIds: [],
     createdBy: MEI.accountId,
     createdAt: NOW,

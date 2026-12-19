@@ -138,8 +138,8 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         deleted_at: task.deleted_at.unwrap_or(0),
         has_deleted_by: task.deleted_by.is_some(),
         deleted_by: task.deleted_by.clone().unwrap_or_default(),
-        has_sort_key: task.sort_key.is_some(),
-        sort_key: task.sort_key.clone().unwrap_or_default(),
+        has_sub_task_order_key: task.sub_task_order_key.is_some(),
+        sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
     }
 }
 
@@ -157,7 +157,9 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         description_source: entry.description_source,
         project_id: entry.has_project_id.then_some(entry.project_id),
         parent_task_id: entry.has_parent_task_id.then_some(entry.parent_task_id),
-        sort_key: entry.has_sort_key.then_some(entry.sort_key),
+        sub_task_order_key: entry
+            .has_sub_task_order_key
+            .then_some(entry.sub_task_order_key),
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,

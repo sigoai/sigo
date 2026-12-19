@@ -57,8 +57,8 @@ pub fn optimistic_task_rows(
                         if let Some(parent_task_id) = patch.parent_task_id {
                             task.parent_task_id = parent_task_id;
                         }
-                        if let Some(sort_key) = patch.sort_key {
-                            task.sort_key = sort_key;
+                        if let Some(sub_task_order_key) = patch.sub_task_order_key {
+                            task.sub_task_order_key = sub_task_order_key;
                         }
                         if let Some(project_id) = patch.project_id {
                             task.project_id = project_id;
@@ -129,7 +129,7 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
                 let before_task_id = obj.get("beforeTaskId").and_then(Value::as_str);
-                let sort_key = match parent_task_id.as_deref() {
+                let sub_task_order_key = match parent_task_id.as_deref() {
                     None => None,
                     Some(pid) => {
                         let empty = HashSet::new();
@@ -161,7 +161,7 @@ pub fn optimistic_task_rows(
                         description_source,
                         project_id,
                         parent_task_id,
-                        sort_key,
+                        sub_task_order_key,
                         created_by: account_id.to_owned(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,

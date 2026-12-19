@@ -52,7 +52,7 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
         for (const entry of pendingEntries) {
           const upgrade = options.upgradeReplica;
           const upgraded = upgrade ? upgrade.upgradeMutation(entry) : entry;
-          // An old parent patch has no provisional sort key. The upgraded write still replays.
+          // An old parent patch has no provisional Sub-task order key. The upgraded write still replays.
           if (upgraded && upgraded.type === entry.type) {
             runtime.applyOptimisticOps(
               entry.mutationId,

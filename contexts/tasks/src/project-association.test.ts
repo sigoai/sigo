@@ -219,7 +219,7 @@ it("keeps Project membership when an offline sub-task is created after the paren
       parentRecovery: { projectId },
     });
     expect(recovered.result).toMatchObject({
-      task: { id: "offline", parentTaskId: null, sortKey: null, projectId },
+      task: { id: "offline", parentTaskId: null, subTaskOrderKey: null, projectId },
       recovery: { parentIdentifier: "PAY-2", projectId, projectPurged: false, parentPurged: true },
     });
   } finally {
@@ -320,7 +320,12 @@ it.each(["deleted", "purged"] as const)(
 
       await expect(h.mutate(RESTORE_TASK_MUTATION, { id: "child" })).resolves.toMatchObject({
         result: {
-          task: { id: "child", parentTaskId: null, sortKey: null, projectId: restoredProjectId },
+          task: {
+            id: "child",
+            parentTaskId: null,
+            subTaskOrderKey: null,
+            projectId: restoredProjectId,
+          },
           recovery: { parentIdentifier: "PAY-1", projectId: restoredProjectId, projectPurged },
         },
         changes: expect.arrayContaining([
@@ -420,8 +425,8 @@ it("applies ordered Task moves atomically and undoes only the move it owns", asy
     const rows = snapshot.collections.find(
       ({ collection }) => collection === TASKS_COLLECTION,
     )?.items;
-    const firstKey = rows?.find(({ id }) => id === "first")?.sortKey;
-    const secondKey = rows?.find(({ id }) => id === "second")?.sortKey;
+    const firstKey = rows?.find(({ id }) => id === "first")?.subTaskOrderKey;
+    const secondKey = rows?.find(({ id }) => id === "second")?.subTaskOrderKey;
     expect(
       typeof firstKey === "string" && typeof secondKey === "string" && secondKey < firstKey,
     ).toBe(true);
@@ -483,7 +488,7 @@ it("rejects deep cycles and a stale batch undo without changing any Task", async
           items: expect.arrayContaining([
             expect.objectContaining({ id: "0", title: "Task 0", parentTaskId: null }),
             expect.objectContaining({ id: "12", parentTaskId: "0" }),
-            expect.objectContaining({ id: "13", parentTaskId: null, sortKey: null }),
+            expect.objectContaining({ id: "13", parentTaskId: null, subTaskOrderKey: null }),
           ]),
         }),
       ]),
@@ -508,8 +513,8 @@ it("appends sub-tasks and snapshots parent details when a move keeps the former 
       title: "Second",
       parentTaskId: "root",
     });
-    const firstKey = createTaskResultSchema.parse(first.result).task.sortKey;
-    const secondKey = createTaskResultSchema.parse(second.result).task.sortKey;
+    const firstKey = createTaskResultSchema.parse(first.result).task.subTaskOrderKey;
+    const secondKey = createTaskResultSchema.parse(second.result).task.subTaskOrderKey;
     expect(
       typeof firstKey === "string" && typeof secondKey === "string" && firstKey < secondKey,
     ).toBe(true);
@@ -517,7 +522,7 @@ it("appends sub-tasks and snapshots parent details when a move keeps the former 
     await expect(
       h.mutate(MOVE_TASK_MUTATION, { ids: ["first"], parentTaskId: null }),
     ).resolves.toMatchObject({
-      result: { tasks: [{ id: "first", parentTaskId: null, sortKey: null, projectId }] },
+      result: { tasks: [{ id: "first", parentTaskId: null, subTaskOrderKey: null, projectId }] },
     });
     const result = await h.kernel.query({
       accountId,

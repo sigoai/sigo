@@ -250,7 +250,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
-                t.sort_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
+                t.sub_task_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id

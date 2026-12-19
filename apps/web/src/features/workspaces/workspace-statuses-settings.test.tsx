@@ -145,7 +145,7 @@ function taskIn(id: string, statusId: string, number: number): TaskRow {
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
-    sortKey: "a",
+    subTaskOrderKey: "a",
     labelIds: [],
     createdBy: "acc-mei",
     createdAt: NOW,

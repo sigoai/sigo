@@ -714,7 +714,7 @@ pub struct TaskRow {
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
     #[serde(default)]
-    pub sort_key: Option<String>,
+    pub sub_task_order_key: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -742,7 +742,7 @@ pub struct TaskListRow {
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
     #[serde(default)]
-    pub sort_key: Option<String>,
+    pub sub_task_order_key: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -764,7 +764,7 @@ impl From<TaskRow> for TaskListRow {
             description_source: task.description_source,
             project_id: task.project_id,
             parent_task_id: task.parent_task_id,
-            sort_key: task.sort_key,
+            sub_task_order_key: task.sub_task_order_key,
             created_by: task.created_by,
             created_at: task.created_at,
             updated_at: task.updated_at,

@@ -71,7 +71,7 @@ fn task_value(
         "descriptionSource": "client",
         "projectId": project,
         "parentTaskId": null,
-        "sortKey": format!("a{number:020}"),
+        "subTaskOrderKey": format!("a{number:020}"),
         "createdBy": "acct-owner",
         "createdAt": FIXED_NOW + number,
         "updatedAt": FIXED_NOW + number,
@@ -463,7 +463,7 @@ impl Model {
                                 .get("parentTaskId")
                                 .and_then(Value::as_str)
                                 .map(ToOwned::to_owned),
-                            sort_key: None,
+                            sub_task_order_key: None,
                             created_by: account_id.to_owned(),
                             created_at: entry.queued_at,
                             updated_at: entry.queued_at,
