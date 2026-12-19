@@ -8,8 +8,8 @@ import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
 import { planRunVerification } from "./verification-plan.mjs";
 
-const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e", "desktop"];
-const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core"];
+const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e"];
+const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core", "desktop"];
 
 export function plannedSigoBinPlatforms(jobs) {
   const platforms = [];
@@ -42,8 +42,7 @@ export function planCi({ event, labels, files }) {
       "cli-binary",
       "mobile-bundle",
     );
-  if (fullTier)
-    jobs.push("test-browser", "gallery-linux", "e2e", "renderer-gpu", "e2e-real-core", "desktop");
+  if (fullTier) jobs.push("test-browser", "gallery-linux", "e2e", "e2e-real-core", "desktop");
   if (event === "schedule") jobs.push("clean-build");
   return { jobs, force: fullTier, docsOnly };
 }

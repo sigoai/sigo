@@ -414,7 +414,6 @@ jobs:
           playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
       - run: pnpm proto:gen
-      - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
   sigo-bin:
     # Build or L3-restore the platform sigo release binary once so cli-binary, e2e, e2e-real-core,
@@ -692,29 +691,6 @@ jobs:
           name: design-conformance
           path: .scratch/design-conformance/
           if-no-files-found: warn
-  renderer-gpu:
-    # Renderer per-frame work gate (SIGO-307) on a real GPU. On GPU-less Ubuntu runners Chromium composites
-    # WebGL2 through SwiftShader, blocking the main thread for seconds per 240x70 frame (SIGO-358). macOS runners give
-    # Chromium Metal (WebGPU or ANGLE WebGL2), the same backends as local `pnpm check`.
-    needs: [plan, test-discovery]
-    if: contains(fromJSON(needs.plan.outputs.jobs), 'renderer-gpu')
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      TURBO_FORCE: ${{ needs.plan.outputs.force }}
-      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
-      TURBO_TEAM: sigo
-      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
-      CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install chromium webkit
-      - run: pnpm exec turbo run build --filter=@sigo/terminal-renderer...
-      # The suite fails rather than skips in CI when no backend or only a software rasterizer is available.
-      - run: node tooling/check/run-ci-test-suite.mjs renderer-gpu
   e2e-real-core:
     # Web project with SIGO_TEST_HC: real-core specs run, fixture-only specs skip themselves.
     # Sharded by spec file; the guard script fails the shard when any test still skips for a missing isolated core
@@ -771,14 +747,14 @@ jobs:
             ${{ runner.temp }}/sigo-real-core-web.json
           if-no-files-found: ignore
   desktop:
-    # Desktop packaging runs the same workflow before it builds (desktop-package.yml).
+    # Native Apple Silicon NSH Desktop E2E verification (ADR-0087).
     needs: [plan, test-discovery, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
     uses: ./.github/workflows/desktop-e2e.yml
     with:
       coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       force: ${{ needs.plan.outputs.force == 'true' }}
-      sigo-bin-artifact: sigo-bin-ubuntu-24.04
+      sigo-bin-artifact: sigo-bin-macos-15
     secrets:
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
   clean-build:
@@ -816,7 +792,6 @@ jobs:
         e2e,
         cli-binary,
         gallery-linux,
-        renderer-gpu,
         e2e-real-core,
         desktop,
         clean-build,
@@ -877,7 +852,6 @@ jobs:
         e2e,
         cli-binary,
         gallery-linux,
-        renderer-gpu,
         e2e-real-core,
         desktop,
       ]

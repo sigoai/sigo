@@ -4,13 +4,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import type { ChannelGate } from "./channel-gate.ts";
 import { cleanUp, layoutRpc, stopCoreAndWait } from "./core-fixture.ts";
-import { launchDesktop } from "./desktop-fixture.ts";
 import { runDevices, runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
@@ -150,7 +149,6 @@ export const spaceRow = (scope: Locator, name: string) =>
 export function createDesktopComputersFixture() {
   let site: AccountSite | undefined;
   let root: string | undefined;
-  let app: ElectronApplication | undefined;
   let hostDaemon: ReturnType<typeof runHostDaemon> | undefined;
   let browserLocal: LocalEnvironment | undefined;
   const cores: ReturnType<typeof isolatedCore>[] = [];
@@ -309,11 +307,6 @@ export function createDesktopComputersFixture() {
     );
   }
 
-  async function launchApp(localRoot: string, service: URL) {
-    app = await launchDesktop(localRoot, service);
-    return app;
-  }
-
   async function stopHostDaemon() {
     await hostDaemon?.stop();
   }
@@ -327,14 +320,12 @@ export function createDesktopComputersFixture() {
   const cleanupAll = async () => {
     // Attempt every stop and preserve the state directory if any exit cannot be confirmed (SIGO-381).
     await cleanUp(
-      () => app?.close(),
       () => browserLocal?.dispose(),
       () => hostDaemon?.stop(),
       () => site?.dispose(),
       ...cores.splice(0).map((core) => () => core.stop()),
     );
     if (root) rmSync(root, { recursive: true, force: true });
-    app = undefined;
     browserLocal = undefined;
     hostDaemon = undefined;
     site = undefined;
@@ -347,12 +338,8 @@ export function createDesktopComputersFixture() {
     holdRemoteLink,
     remoteMounts,
     group,
-    launchApp,
     stopHostDaemon,
     restartHostDaemon,
-    get app() {
-      return app;
-    },
     get hostDaemonOutput() {
       return hostDaemon?.output() ?? "";
     },

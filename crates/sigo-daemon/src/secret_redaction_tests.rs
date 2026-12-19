@@ -2,7 +2,6 @@ use std::fs;
 
 use crate::live_preview::IssuedPreviewGrant;
 use crate::relay_link::LinkedEnvironmentSnapshot;
-use sigo_host_core::{LOCAL_CREDENTIAL_FILE, LocalOwnerAuth, LocalOwnerInfo};
 use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
     GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,
@@ -19,10 +18,6 @@ fn sentinel<T: From<String>>() -> T {
 
 fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
     vec![
-        Box::new(LocalOwnerInfo {
-            origin: "http://127.0.0.1:1".to_owned(),
-            secret: sentinel(),
-        }),
         Box::new(StoredReplicaCredential {
             bearer: sentinel(),
             account_id: "acc".to_owned(),
@@ -98,18 +93,4 @@ fn environment_identity_key_debug_is_redacted() {
         rendered.contains("identity_pkcs8: Some([REDACTED])"),
         "{rendered}"
     );
-}
-
-#[test]
-fn published_local_credential_keeps_its_file_format() {
-    let state = std::env::temp_dir().join(format!("sigo-owner-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&state).unwrap();
-    let secret = "A".repeat(43);
-    let auth = LocalOwnerAuth::new(state.clone(), secret.clone().into()).unwrap();
-    auth.publish("http://127.0.0.1:4242").unwrap();
-    assert_eq!(
-        fs::read_to_string(state.join(LOCAL_CREDENTIAL_FILE)).unwrap(),
-        format!(r#"{{"origin":"http://127.0.0.1:4242","secret":"{secret}"}}"#)
-    );
-    let _ = fs::remove_dir_all(&state);
 }

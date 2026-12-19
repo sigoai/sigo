@@ -1,18 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
 const title = "How a refund reaches the card";
@@ -129,50 +122,5 @@ test("keeps an open Workspace Explainer reader on the same link after its author
     await expect(page.getByRole("heading", { name: "No longer shared" })).toBeVisible();
   } finally {
     await site.dispose();
-  }
-});
-
-test("opens the retained Workspace Explainer through the Desktop proxy @desktop", async () => {
-  test.skip(
-    process.env.SIGO_TEST_DESKTOP !== "1",
-    "Requires a graphical session able to run Electron.",
-  );
-  test.setTimeout(120_000);
-  const root = mkdtempSync(join(tmpdir(), "sigo-explainer-copy-desktop-"));
-  const github = fakeGitHub();
-  const site = await startAccountSite({ github, bindings: enabled });
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    const { service } = site;
-    const token = await signInOnWeb(service, github);
-    const session = await service.fetch("/api/auth/get-session", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const { user } = z
-      .object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }) })
-      .parse(await session.json());
-    const shared = await seedSharedExplainer(service, {
-      accountId: user.id,
-      name: user.name,
-      email: user.email,
-      sessionToken: token,
-    });
-    await shared.leave();
-    app = await launchDesktop(root, service.origin, {
-      env: { HC_SOCKET: join(root, "unused.sock") },
-    });
-    const window = await app.firstWindow({ timeout: 20_000 });
-    await window.goto(new URL("/?settings=account", window.url()).href);
-    await signInDesktop(app, window, service, github, "keyboard");
-    // Desktop keeps Workspace views on the Computer workbench route instead of the hosted Web root.
-    const base = new URL(window.url());
-    base.search = "";
-    await window.goto(shared.link(base.href));
-    await assertRetainedReader(window);
-    await assertCopyMenu(window);
-  } finally {
-    await app?.close();
-    await site.dispose();
-    rmSync(root, { recursive: true, force: true });
   }
 });

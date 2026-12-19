@@ -117,7 +117,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         caller: WorkbenchCtx,
         _request: GetPublicationConsentRequest,
     ) -> Result<GetPublicationConsentResponse, Trailer> {
-        require_human_origin(caller.caller())?;
+        require_human_origin(&self.state, caller.caller()).await?;
         let outbox = outbox(&self.state)?;
         let pending = match human_scope(&outbox, caller.caller())? {
             Some(scope) => outbox.pending(&scope).map_err(|_| unavailable())?,
@@ -138,7 +138,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         caller: WorkbenchCtx,
         request: DecidePublicationConsentRequest,
     ) -> Result<DecidePublicationConsentResponse, Trailer> {
-        require_human_origin(caller.caller())?;
+        require_human_origin(&self.state, caller.caller()).await?;
         let approve = match Choice::try_from(request.choice) {
             Ok(Choice::KeepOnSigo) => true,
             Ok(Choice::KeepOnComputer) => false,
@@ -314,10 +314,26 @@ fn human_scope(outbox: &ExplainerOutbox, caller: &SessionCaller) -> Result<Optio
     Ok(current)
 }
 
-fn require_human_origin(caller: &SessionCaller) -> Result<(), Trailer> {
+async fn require_human_origin(
+    state: &ExplainerDeps,
+    caller: &SessionCaller,
+) -> Result<(), Trailer> {
     match caller {
-        SessionCaller::Local(peer) if !peer.is_loopback_workbench() => Err(denied()),
-        _ => Ok(()),
+        SessionCaller::Local(peer) => {
+            if !peer.is_local_owner || peer.origin != PeerOrigin::UnixSocket {
+                return Err(denied());
+            }
+            let context = state
+                .operation_approvals
+                .classify(crate::inbox_wiring::inbox_peer(peer))
+                .await;
+            if context == sigo_inbox::AgentContext::Ordinary {
+                Ok(())
+            } else {
+                Err(denied())
+            }
+        }
+        SessionCaller::Relay(_) => Ok(()),
     }
 }
 

@@ -347,7 +347,13 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
     let owner_task = spawn_router(
         Arc::clone(&router),
         server_session,
-        Arc::new(SessionCaller::Local(PeerCredentials::loopback_owner(0))),
+        Arc::new(SessionCaller::Local(PeerCredentials {
+            uid: 0,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+            origin: sigo_access::PeerOrigin::UnixSocket,
+        })),
     );
     let owner_rpc = RpcClient::new(client_session.clone());
 

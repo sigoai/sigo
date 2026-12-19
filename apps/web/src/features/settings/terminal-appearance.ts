@@ -34,7 +34,7 @@ import {
   type TerminalFont,
 } from "./appearance.ts";
 
-// Terminal appearance (DeskAppearance "Terminal" section) mapped onto the terminal view (@sigo/terminal-view): font family and color scheme.
+// Terminal appearance (DeskAppearance "Terminal" section) mapped onto native terminal appearance settings: font family and color scheme.
 // Font size comes directly from preferences as a number without conversion.
 
 interface TerminalFontOption {

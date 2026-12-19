@@ -8,7 +8,7 @@ External contributors use standard **GitHub Issues and Pull Requests**. You do *
 
 - **Node.js** `>= 26` (see [`.nvmrc`](./.nvmrc))
 - **pnpm** `10.x` (declared in `package.json`'s `packageManager` field)
-- **Rust toolchain** (required when building or checking `packages/terminal-renderer`)
+- **Rust toolchain** (required when building or checking `crates/` and `apps/desktop/ext/sigo-native`)
 - **Playwright Chromium** (`pnpm exec playwright install chromium`) when running browser end-to-end tests
 - **`herdr-core` (`hc`)** installed locally when developing against a real core or running real-core acceptance tests
 

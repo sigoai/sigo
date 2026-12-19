@@ -219,19 +219,7 @@ async function verifyCompletion(
   await member.context().setOffline(false);
   await expect(member.locator(offlineStatus)).toHaveCount(0);
   await detailShots(member, platform, "all-done");
-  if (platform === "desktop" && process.env.SIGO_DESIGN_SHOTS) {
-    const chooseLead = async (from: string, to: string) => {
-      await member.getByRole("button", { name: `Lead: ${from}`, exact: true }).click();
-      await member.getByRole("menuitem", { name: new RegExp(`^${to}\\b`) }).click();
-    };
-    await chooseLead("Mei", "Leen");
-    await expect(banner(member)).toBeVisible();
-    await expect(complete(member)).toHaveCount(0);
-    await detailShots(member, platform, "all-done-member");
-    await chooseLead("Leen", "Mei");
-  } else {
-    await detailShots(owner, platform, "all-done-member");
-  }
+  await detailShots(owner, platform, "all-done-member");
   await complete(member).click();
   await expect(status("Completed")).toBeVisible();
   await expect(banner(owner)).toHaveCount(0);
@@ -363,12 +351,4 @@ test("Integrated Project lifecycle, two editors, offline sync and Guest permissi
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated hc core (SIGO_TEST_HC).");
   test.setTimeout(120_000);
   await verifyProjectAcceptance(browser, "web", info);
-});
-
-test("Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop", async ({
-  browser,
-}, info) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await verifyProjectAcceptance(browser, "desktop", info);
 });

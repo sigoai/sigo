@@ -29,7 +29,6 @@ export interface ParsedCliOptions {
   readonly dp088: boolean;
   readonly includeFifo: boolean;
   readonly includeGhostty: boolean;
-  readonly compareElectron: boolean;
   readonly includeWebSurface: boolean;
   readonly unfocusedFpsCap?: number;
   readonly maxLoad: number;
@@ -57,7 +56,6 @@ export function usageText(): string {
     "  --dp088                 Run Gate 1 with 200 keys to satisfy DP-088 key-latency parity",
     "  --include-fifo          Also run FIFO present mode alongside Immediate in Gate 1 & Gate 8c",
     "  --no-ghostty            Skip Ghostty reference runs in Gate 1",
-    "  --no-electron           Skip apps/desktop-electron comparisons in Gate 5 & Gate 9",
     "  --include-web-surface   Mark Gate 5 run as including an active sigo.webview Web surface (SIGO-1062)",
     "  --unfocused-fps-cap <n> Force Gate 9 unfocused pane FPS cap diagnostic pass (SIGO-1058 AC #3)",
     `  --max-load <n>          Quiet-machine 1-minute load threshold (default: ${DEFAULT_MAX_LOAD.toFixed(1)})`,
@@ -115,7 +113,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
       dp088: { type: "boolean", default: false },
       "include-fifo": { type: "boolean", default: false },
       "no-ghostty": { type: "boolean", default: false },
-      "no-electron": { type: "boolean", default: false },
       "include-web-surface": { type: "boolean", default: false },
       "unfocused-fps-cap": { type: "string" },
       "max-load": { type: "string", default: String(DEFAULT_MAX_LOAD) },
@@ -172,7 +169,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     dp088: values.dp088,
     includeFifo: values["include-fifo"],
     includeGhostty: !values["no-ghostty"],
-    compareElectron: !values["no-electron"],
     includeWebSurface: values["include-web-surface"],
     ...(unfocusedFpsCap !== undefined && { unfocusedFpsCap }),
     maxLoad,

@@ -56,7 +56,7 @@ export function discoverDesktopSpecs(root) {
 }
 
 const INDEX_ROW_PATTERN =
-  /^\|\s*\[([^\]]+\.spec\.ts)\]\(\.\.\/tooling\/tests\/([^)]+\.spec\.ts)\)\s*\|\s*(\d+)\s*\|/;
+  /^\|\s*(?:\[([^\]]+\.spec\.ts)\]\(\.\.\/tooling\/tests\/([^)]+\.spec\.ts)\)|`([^`]+\.spec\.ts)`)\s*\|\s*(\d+)\s*\|/;
 
 const DP_ITEM_PATTERN =
   /^- \[([ x])\] \*\*(DP-\d{3})\*\* \| `(tooling\/tests\/[^`]+\.spec\.ts)` \((\d+)\/(\d+)\) \| `([^`]+)` \| `(SIGO-\d+)` \| `([^`]+)` -- (.+)$/;
@@ -82,10 +82,12 @@ function checkCheckboxAndStatus(id, checkbox, status, errors) {
   }
 }
 
-/** Validate checklist completeness, referential integrity, and summary consistency. */
-export function validateParityChecklist(markdown, desktopSpecs) {
+/** Validate checklist completeness, referential integrity, and summary consistency.
+ * When `desktopSpecs` is omitted (post-cutover archived mode), validates the archived checklist
+ * against its own Section 4 index and enforces zero `pending` items. */
+export function validateParityChecklist(markdown, desktopSpecs = null) {
   const errors = [];
-  const expectedSpecSet = new Set(desktopSpecs);
+  const expectedSpecSet = desktopSpecs === null ? null : new Set(desktopSpecs);
 
   if ([...markdown].some((ch) => ch.charCodeAt(0) > 127)) {
     errors.push("checklist contains non-ASCII characters");
@@ -103,9 +105,10 @@ export function validateParityChecklist(markdown, desktopSpecs) {
 
     const indexMatch = INDEX_ROW_PATTERN.exec(line);
     if (indexMatch) {
-      const [, labelName, targetName, countText] = indexMatch;
-      const specPath = `tooling/tests/${targetName}`;
-      if (labelName !== targetName) {
+      const [, labelName, targetName, archivedName, countText] = indexMatch;
+      const specName = archivedName ?? targetName;
+      const specPath = `tooling/tests/${specName}`;
+      if (!archivedName && labelName !== targetName) {
         errors.push(`spec index link mismatch: label "${labelName}" vs target "${targetName}"`);
       }
       if (indexSpecs.has(specPath)) {
@@ -173,26 +176,31 @@ export function validateParityChecklist(markdown, desktopSpecs) {
     }
   }
 
-  // 1. Validate Section 4 spec index against live @desktop specs.
-  for (const spec of desktopSpecs) {
-    if (!indexSpecs.has(spec)) {
-      errors.push(`missing @desktop spec in Section 4 index: ${spec}`);
+  // 1. Validate Section 4 spec index (live mode checks against discovered specs; archived mode checks non-empty).
+  if (expectedSpecSet !== null) {
+    for (const spec of desktopSpecs) {
+      if (!indexSpecs.has(spec)) {
+        errors.push(`missing @desktop spec in Section 4 index: ${spec}`);
+      }
     }
-  }
-  for (const spec of indexSpecs.keys()) {
-    if (!expectedSpecSet.has(spec)) {
-      errors.push(`stale or non-@desktop spec in Section 4 index: ${spec}`);
+    for (const spec of indexSpecs.keys()) {
+      if (!expectedSpecSet.has(spec)) {
+        errors.push(`stale or non-@desktop spec in Section 4 index: ${spec}`);
+      }
     }
+  } else if (indexSpecs.size === 0) {
+    errors.push("archived checklist must retain its Section 4 spec index");
   }
 
   // 2. Validate DP items (unique IDs, valid fields, full spec & case coverage).
   const seenDpIds = new Set();
   const dpBySpec = new Map();
+  const validSpecSet = expectedSpecSet ?? new Set(indexSpecs.keys());
   for (const item of dpItems) {
     if (seenDpIds.has(item.id)) errors.push(`duplicate DP id: ${item.id}`);
     seenDpIds.add(item.id);
 
-    if (!expectedSpecSet.has(item.specPath)) {
+    if (!validSpecSet.has(item.specPath)) {
       errors.push(`${item.id}: references stale or non-@desktop spec ${item.specPath}`);
     }
     if (!VALID_SURFACES.has(item.surface)) {
@@ -202,6 +210,9 @@ export function validateParityChecklist(markdown, desktopSpecs) {
       errors.push(`${item.id}: unknown owning ticket "${item.ticket}"`);
     }
     checkCheckboxAndStatus(item.id, item.checkbox, item.status, errors);
+    if (expectedSpecSet === null && item.status === "pending") {
+      errors.push(`${item.id}: post-cutover archived checklist must have 0 pending items`);
+    }
 
     if (item.surface === "Not ported" && item.status !== "not-applicable") {
       errors.push(`${item.id}: "Not ported" item must have status "not-applicable"`);
@@ -217,7 +228,7 @@ export function validateParityChecklist(markdown, desktopSpecs) {
     dpBySpec.get(item.specPath).push(item);
   }
 
-  for (const spec of desktopSpecs) {
+  for (const spec of validSpecSet) {
     const items = dpBySpec.get(spec) ?? [];
     if (items.length === 0) {
       errors.push(`missing DP checklist items for @desktop spec: ${spec}`);
@@ -359,21 +370,20 @@ export function validateParityChecklist(markdown, desktopSpecs) {
   };
 }
 
-test("Desktop NSH parity checklist covers every @desktop spec, all 11 native terminal items, and all 8 fixture capabilities", () => {
+test("Post-cutover archived Desktop NSH parity checklist is 100% complete with zero legacy @desktop specs remaining", () => {
   const root = cwd();
   const checklistPath = join(root, "docs/desktop-nsh-parity.md");
   assert.equal(existsSync(checklistPath), true, "missing docs/desktop-nsh-parity.md");
 
   const markdown = readFileSync(checklistPath, "utf8");
-  const desktopSpecs = discoverDesktopSpecs(root);
-  assert.ok(desktopSpecs.length > 0, "expected at least one @desktop spec in tooling/tests");
+  const legacySpecs = discoverDesktopSpecs(root);
+  assert.deepEqual(legacySpecs, [], "post-cutover repo must have 0 legacy @desktop specs");
 
-  const { errors, counts } = validateParityChecklist(markdown, desktopSpecs);
+  const { errors, counts } = validateParityChecklist(markdown, null);
   assert.deepEqual(errors, []);
-  assert.equal(counts.specs, desktopSpecs.length);
   assert.equal(counts.nt, 11);
   assert.equal(counts.df, 8);
-  assert.ok(counts.dp >= desktopSpecs.length);
+  assert.equal(counts.dp + counts.nt + counts.df, 188);
 });
 
 test("parity checklist validator flags missing specs, stale paths, unjustified Not ported items, and checkbox mismatches", () => {

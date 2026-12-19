@@ -179,120 +179,110 @@ async function checkLabelAccessibility(surface: Locator, name: string) {
   expect.soft(violations, name + " axe violations").toEqual([]);
 }
 
-for (const platform of ["web", "desktop"] as const) {
-  test(`uses label surfaces by keyboard and preserves Chinese composition${platform === "desktop" ? " @desktop" : ""}`, async ({
-    browser,
-  }) => {
-    test.skip(
-      platform === "desktop" && process.env.SIGO_TEST_DESKTOP !== "1",
-      "Requires Electron.",
-    );
-    test.setTimeout(120_000);
-    const fixture = await startProjectAcceptance(browser, platform);
-    try {
-      const mutate = (type: string, payload: Record<string, unknown>) =>
-        fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
-      await mutate("taskLabelGroups.edit", {
-        kind: "create",
-        id: "review",
-        name: "Review type",
-        selection: "many",
-      });
-      await mutate("taskLabels.create", {
-        id: "reviews",
-        name: "待审核",
-        color: "label-blue",
-        groupId: "review",
-      });
-      await mutate("taskLabels.create", { id: "old", name: "Old review" });
-      await mutate("taskLabels.archive", { id: "old" });
-      await mutate("tasks.create", { id: "first", title: "Review checkout" });
-      await mutate("tasks.create", { id: "second", title: "Review billing" });
-      const page = await fixture.openMember();
-      await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
-      // Evaluate in Playwright so the live app keeps its normal script policy.
-      await page.evaluate(axeSource + "\n;void 0");
-      await openPicker(page, "Review checkout");
-      const input = labelSearch(page);
-      await input.dispatchEvent("compositionstart");
-      await input.fill("结");
-      await input.press("Enter");
-      await expect(labelPicker(page).getByRole("option", { name: 'Create "结"' })).toBeVisible();
-      await input.fill("结算 Pay");
-      await input.dispatchEvent("compositionend", { data: "结算 Pay" });
-      await input.press("Enter");
-      await expect(
-        labelPicker(page).getByRole("option", { name: "结算 Pay", exact: true }),
-      ).toHaveAttribute("aria-selected", "true");
-      await checkLabelAccessibility(labelPicker(page), "Task label picker");
-      await input.press("Escape");
-      await expect(labelPicker(page)).toHaveCount(0);
+test("uses label surfaces by keyboard and preserves Chinese composition", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser, "web");
+  try {
+    const mutate = (type: string, payload: Record<string, unknown>) =>
+      fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
+    await mutate("taskLabelGroups.edit", {
+      kind: "create",
+      id: "review",
+      name: "Review type",
+      selection: "many",
+    });
+    await mutate("taskLabels.create", {
+      id: "reviews",
+      name: "待审核",
+      color: "label-blue",
+      groupId: "review",
+    });
+    await mutate("taskLabels.create", { id: "old", name: "Old review" });
+    await mutate("taskLabels.archive", { id: "old" });
+    await mutate("tasks.create", { id: "first", title: "Review checkout" });
+    await mutate("tasks.create", { id: "second", title: "Review billing" });
+    const page = await fixture.openMember();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
+    // Evaluate in Playwright so the live app keeps its normal script policy.
+    await page.evaluate(axeSource + "\n;void 0");
+    await openPicker(page, "Review checkout");
+    const input = labelSearch(page);
+    await input.dispatchEvent("compositionstart");
+    await input.fill("结");
+    await input.press("Enter");
+    await expect(labelPicker(page).getByRole("option", { name: 'Create "结"' })).toBeVisible();
+    await input.fill("结算 Pay");
+    await input.dispatchEvent("compositionend", { data: "结算 Pay" });
+    await input.press("Enter");
+    await expect(
+      labelPicker(page).getByRole("option", { name: "结算 Pay", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await checkLabelAccessibility(labelPicker(page), "Task label picker");
+    await input.press("Escape");
+    await expect(labelPicker(page)).toHaveCount(0);
 
-      const filterTrigger = page.getByRole("button", { name: "Labels", exact: true });
-      await filterTrigger.focus();
-      await expect(filterTrigger).toBeFocused();
-      await page.keyboard.press("Space");
-      const filter = page.getByRole("dialog", { name: "Filter by label" });
-      const filterField = filter.getByRole("combobox");
-      await expect(filterField).toBeFocused();
-      await checkLabelAccessibility(filter, "Label filter with groups and archives");
-      await filterField.fill("结算 ＰＡＹ");
-      await filterField.press("Enter");
-      await expect(taskRow(page, "Review billing")).toHaveCount(0);
-      await checkLabelAccessibility(filter, "Label filter");
-      await filterField.press("Escape");
-      await page.getByRole("button", { name: "Clear the Labels filter" }).press("Enter");
+    const filterTrigger = page.getByRole("button", { name: "Labels", exact: true });
+    await filterTrigger.focus();
+    await expect(filterTrigger).toBeFocused();
+    await page.keyboard.press("Space");
+    const filter = page.getByRole("dialog", { name: "Filter by label" });
+    const filterField = filter.getByRole("combobox");
+    await expect(filterField).toBeFocused();
+    await checkLabelAccessibility(filter, "Label filter with groups and archives");
+    await filterField.fill("结算 ＰＡＹ");
+    await filterField.press("Enter");
+    await expect(taskRow(page, "Review billing")).toHaveCount(0);
+    await checkLabelAccessibility(filter, "Label filter");
+    await filterField.press("Escape");
+    await page.getByRole("button", { name: "Clear the Labels filter" }).press("Enter");
 
-      for (const title of ["Review checkout", "Review billing"]) {
-        await taskRow(page, title).getByRole("link").press("x");
-      }
-      const bulk = page.getByRole("toolbar", { name: "Selected Tasks" });
-      await expect(bulk).toBeVisible();
-      await page.keyboard.press("l");
-      const selection = page.getByRole("dialog", { name: /Labels/ });
-      const bulkField = selection.getByRole("combobox");
-      await bulkField.fill("待审");
-      await bulkField.press("Enter");
-      await expect(
-        selection.getByRole("option", { name: /待审核.*on 2 of 2 Tasks/ }),
-      ).toHaveAttribute("aria-checked", "true");
-      await checkLabelAccessibility(selection, "Bulk label picker");
-      await bulkField.press("Escape");
-      await expect(selection).toHaveCount(0);
-      await expect(labelChip(page, "Review billing", "待审核")).toBeVisible();
-      await bulk.getByRole("button", { name: "Clear selection" }).press("Enter");
-      await expect(bulk).toHaveCount(0);
-
-      await openPicker(page, "Review checkout");
-      await labelPicker(page).getByRole("button", { name: "Manage labels…" }).press("Enter");
-      const settings = page.getByRole("dialog", { name: "Workspace settings: Payments" });
-      await settings.getByRole("searchbox", { name: "Filter labels" }).fill("结算 ｐａｙ");
-      await expect(settings.getByRole("listitem", { name: "结算 Pay", exact: true })).toHaveCount(
-        1,
-      );
-      await checkLabelAccessibility(settings, "Workspace Labels settings");
-      await settings.getByRole("button", { name: "Close Workspace settings" }).press("Enter");
-
-      await page.getByRole("button", { name: "Display" }).press("Enter");
-      const labelMode = page.getByRole("menuitemradio", { name: "Label", exact: true });
-      await labelMode.press("Enter");
-      await expect(labelMode).toHaveCount(0);
-      const kanban = page.getByRole("radio", { name: "Kanban" });
-      await kanban.press("Space");
-      const board = page.getByRole("region", { name: "Task Kanban" });
-      const column = board.getByRole("region", { name: "结算 Pay", exact: true });
-      await expect(column).toBeVisible({ timeout: 10_000 });
-      await checkLabelAccessibility(board, "Label Kanban");
-      await column
-        .getByRole("button", { name: "Move Review checkout to another label column" })
-        .press("Enter");
-      await page.getByRole("menuitem", { name: "Remove 结算 Pay", exact: true }).press("Enter");
-      await expect(column.getByText("Review checkout")).toHaveCount(0);
-      await expect(
-        board.getByRole("region", { name: "待审核", exact: true }).getByText("Review checkout"),
-      ).toBeVisible();
-    } finally {
-      await fixture.dispose();
+    for (const title of ["Review checkout", "Review billing"]) {
+      await taskRow(page, title).getByRole("link").press("x");
     }
-  });
-}
+    const bulk = page.getByRole("toolbar", { name: "Selected Tasks" });
+    await expect(bulk).toBeVisible();
+    await page.keyboard.press("l");
+    const selection = page.getByRole("dialog", { name: /Labels/ });
+    const bulkField = selection.getByRole("combobox");
+    await bulkField.fill("待审");
+    await bulkField.press("Enter");
+    await expect(
+      selection.getByRole("option", { name: /待审核.*on 2 of 2 Tasks/ }),
+    ).toHaveAttribute("aria-checked", "true");
+    await checkLabelAccessibility(selection, "Bulk label picker");
+    await bulkField.press("Escape");
+    await expect(selection).toHaveCount(0);
+    await expect(labelChip(page, "Review billing", "待审核")).toBeVisible();
+    await bulk.getByRole("button", { name: "Clear selection" }).press("Enter");
+    await expect(bulk).toHaveCount(0);
+
+    await openPicker(page, "Review checkout");
+    await labelPicker(page).getByRole("button", { name: "Manage labels…" }).press("Enter");
+    const settings = page.getByRole("dialog", { name: "Workspace settings: Payments" });
+    await settings.getByRole("searchbox", { name: "Filter labels" }).fill("结算 ｐａｙ");
+    await expect(settings.getByRole("listitem", { name: "结算 Pay", exact: true })).toHaveCount(1);
+    await checkLabelAccessibility(settings, "Workspace Labels settings");
+    await settings.getByRole("button", { name: "Close Workspace settings" }).press("Enter");
+
+    await page.getByRole("button", { name: "Display" }).press("Enter");
+    const labelMode = page.getByRole("menuitemradio", { name: "Label", exact: true });
+    await labelMode.press("Enter");
+    await expect(labelMode).toHaveCount(0);
+    const kanban = page.getByRole("radio", { name: "Kanban" });
+    await kanban.press("Space");
+    const board = page.getByRole("region", { name: "Task Kanban" });
+    const column = board.getByRole("region", { name: "结算 Pay", exact: true });
+    await expect(column).toBeVisible({ timeout: 10_000 });
+    await checkLabelAccessibility(board, "Label Kanban");
+    await column
+      .getByRole("button", { name: "Move Review checkout to another label column" })
+      .press("Enter");
+    await page.getByRole("menuitem", { name: "Remove 结算 Pay", exact: true }).press("Enter");
+    await expect(column.getByText("Review checkout")).toHaveCount(0);
+    await expect(
+      board.getByRole("region", { name: "待审核", exact: true }).getByText("Review checkout"),
+    ).toBeVisible();
+  } finally {
+    await fixture.dispose();
+  }
+});

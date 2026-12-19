@@ -18,20 +18,17 @@ const MAX_ANCESTRY_DEPTH: usize = 48;
 const MAX_ROOT_START_SKEW_MS: i64 = 10_000;
 const CORE_CALLER_QUERY_TIMEOUT: Duration = Duration::from_millis(1_500);
 
-/// Transport origin for a local Unix or loopback caller.
+/// Transport origin for a local Unix caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerOrigin {
     /// Authenticated via kernel peer credentials on the local Unix domain socket.
     UnixSocket,
-    /// Authenticated via the HMAC-signed Local owner HTTP cookie on loopback.
-    LoopbackCookie,
 }
 
 impl CallerOrigin {
     pub fn caller_kind(self) -> &'static str {
         match self {
             Self::UnixSocket => "local",
-            Self::LoopbackCookie => "loopback",
         }
     }
 }
@@ -47,16 +44,6 @@ pub struct CallerPeer {
 }
 
 impl CallerPeer {
-    pub fn loopback_owner(uid: u32) -> Self {
-        Self {
-            uid,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: true,
-            origin: CallerOrigin::LoopbackCookie,
-        }
-    }
-
     pub fn non_owner() -> Self {
         Self {
             uid: 0,
@@ -65,11 +52,6 @@ impl CallerPeer {
             is_local_owner: false,
             origin: CallerOrigin::UnixSocket,
         }
-    }
-
-    /// Returns `true` only for a cookie-authenticated Local workbench browser session.
-    pub fn is_loopback_workbench(&self) -> bool {
-        self.is_local_owner && self.origin == CallerOrigin::LoopbackCookie
     }
 }
 

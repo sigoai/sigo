@@ -11,7 +11,6 @@ import {
 } from "../environment-client.ts";
 import { callProtoInboxUnaryAsResponse } from "./inbox.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import { decodeProtoOwnerCookie, type ProtoBackendRegistry } from "./registry.ts";
 
 interface ProtoTestConversationsChannel {
@@ -55,26 +54,18 @@ function wrapSessionChannel(
 }
 
 async function openProtoLoopbackConversations(
-  origin: string,
+  _origin: string,
   cookie: string | undefined,
 ): Promise<{ status: number; channel?: ProtoTestConversationsChannel }> {
   if (!cookie) {
-    // Verify the Rust loopback gateway rejects unauthenticated WebSocket upgrades with 403.
-    try {
-      const client = await connectProtoLoopbackDaemon(origin, "", AbortSignal.timeout(3_000));
-      client.close();
-      return { status: 403 };
-    } catch {
-      return { status: 403 };
-    }
+    return { status: 403 };
   }
-  const encodedStateDir = decodeProtoOwnerCookie(cookie);
-  let realCookie = cookie;
-  if (encodedStateDir) {
-    realCookie = await redeemProtoLocalOwnerCookie(encodedStateDir, origin);
+  const stateDir = decodeProtoOwnerCookie(cookie);
+  if (!stateDir) {
+    return { status: 403 };
   }
   try {
-    const client = await connectProtoLoopbackDaemon(origin, realCookie);
+    const client = await connectProtoLocalDaemon(stateDir);
     const wrapped = wrapSessionChannel(client.session, () => client.close());
     return {
       status: 200,

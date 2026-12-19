@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 import { artifactTestFiles } from "./tooling/check/artifact-test-files.ts";
 
-// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), desktop (pure main-process logic), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-renderer (wgpu renderer, real browser WebGPU), terminal-vt (wasm libghostty-vt local terminal engine), terminal-view (real browser), design-harness (design:check), dev (pnpm dev entry), tooling.
+// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-vt (pure TS terminal flow/layout helpers for Mobile), design-harness (design:check), dev (pnpm dev entry), tooling.
 export default defineConfig({
   test: {
     projects: [
@@ -12,7 +12,6 @@ export default defineConfig({
       "apps/server/vitest.config.ts",
       "apps/self-host/vitest.config.ts",
       "apps/turbo-cache/vitest.config.ts",
-      "apps/desktop-electron/vitest.config.ts",
       "contexts/accounts/vitest.config.ts",
       "contexts/relay/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",
@@ -49,9 +48,7 @@ export default defineConfig({
       "packages/decision-protocol/vitest.config.ts",
       "packages/bot-tooling/vitest.config.ts",
       "packages/pi-brain-adapter/vitest.config.ts",
-      "packages/terminal-renderer/vitest.config.ts",
       "packages/terminal-vt/vitest.config.ts",
-      "packages/terminal-view/vitest.config.ts",
       "tooling/design/vitest.config.ts",
       "tooling/dev/vitest.config.ts",
       "tooling/email-templates/vitest.config.ts",

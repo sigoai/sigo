@@ -41,7 +41,7 @@ async function list(suite, flags) {
 async function main() {
   const jobs = readPlannedJobs(
     process.env.CI_TEST_JOBS ??
-      '["test-web","test-browser","renderer-gpu","e2e","e2e-real-core","gallery-linux","desktop"]',
+      '["test-web","test-browser","e2e","e2e-real-core","gallery-linux","desktop"]',
   );
   const webCount = plannedShardIds(process.env.CI_WEB_SHARDS ?? "1")["test-web"].length;
   const selected = Object.entries(suites)

@@ -116,7 +116,6 @@ impl DaemonWiring {
     pub(crate) fn host_runtime(&self) -> HostRuntime {
         HostRuntime {
             state_dir: self.state_dir.clone(),
-            fallback_environment_id: self.streams.local_environment_id(),
             relay_state: self.relay_state.clone(),
             supervision: self.supervision.clone(),
             access: self.access.clone(),

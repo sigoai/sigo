@@ -26,7 +26,7 @@ use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::peer::{PeerCredentials, identify_unix_peer};
-use crate::relay_link::{RelayState, read_environment_snapshot};
+use crate::relay_link::RelayState;
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_host_core::{
@@ -46,7 +46,6 @@ pub struct RestartRequest {
 #[derive(Clone)]
 pub struct HostRuntime {
     pub state_dir: PathBuf,
-    pub fallback_environment_id: String,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub access: AccessManager,
@@ -56,15 +55,6 @@ pub struct HostRuntime {
 }
 
 impl HostRuntime {
-    pub fn environment_id(&self) -> String {
-        read_environment_snapshot(&self.state_dir)
-            .ok()
-            .flatten()
-            .map(|s| s.environment_id)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.fallback_environment_id.clone())
-    }
-
     pub fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
         self.explainer_outbox.get().cloned()
     }

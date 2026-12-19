@@ -615,7 +615,7 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       getToken: () => desktopJwt,
       persistence: false,
       connectWebSocket: createMiniflareCollabConnector(service, {
-        origin: "sigo-local://workbench",
+        origin: "sigo-app://web",
         useSubprotocolOnly: true,
       }),
     });

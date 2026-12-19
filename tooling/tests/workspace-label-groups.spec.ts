@@ -264,10 +264,3 @@ test("manages Task label groups and replaces exclusive labels", async ({ browser
   test.setTimeout(90_000);
   await verifyLabelGroups(browser, "web");
 });
-
-test("manages Task label groups and replaces exclusive labels in Electron @desktop", async ({
-  browser,
-}) => {
-  test.setTimeout(90_000);
-  await verifyLabelGroups(browser, "desktop");
-});

@@ -21,7 +21,6 @@ mod foreground;
 mod handoff;
 mod inbox_wiring;
 mod live_preview;
-mod loopback;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;
@@ -106,7 +105,6 @@ mod tests {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
-            port: 0,
             managed: true,
             core_config: CoreConfig {
                 source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
@@ -159,7 +157,7 @@ mod tests {
 
         let status = client.status(Duration::from_secs(2)).await.unwrap();
         assert_eq!(status.link_state, "not_linked");
-        assert_eq!(status.workbench_origin, daemon.origin);
+        assert!(status.workbench_origin.is_empty());
 
         let diag = client.diagnostics(Duration::from_secs(2)).await.unwrap();
         assert_eq!(
@@ -186,7 +184,6 @@ mod tests {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
-            port: 0,
             managed: true,
             core_config: CoreConfig {
                 source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,

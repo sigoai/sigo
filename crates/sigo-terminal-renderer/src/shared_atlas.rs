@@ -115,8 +115,6 @@ impl DeviceGlyphPool {
     }
 
     /// Acquire (or create) the shared glyph atlas, GPU pages, and font stack for `key`.
-    // On wasm32, wgpu GPU handles wrap JsValue (!Send + !Sync), while native builds require Arc<Mutex<...>> for thread safety.
-    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     pub fn acquire(&self, key: GlyphAtlasKey) -> Arc<Mutex<SharedGlyphEntry>> {
         let mut map = self
             .entries

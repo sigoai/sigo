@@ -1,9 +1,9 @@
 //! Shared Layer 2 host infrastructure for Sigo (ADR-0082).
 //!
 //! Owns the canonical `environment.sqlite` schema and queries, host path and socket inspection,
-//! owner-only startup health records, module supervision registry, Local owner credentials and
-//! web-assets resolution, redacting rotating log initialization, Unix-socket `LocalDaemonClient`,
-//! OS service management facade, and signed release updater primitives.
+//! owner-only startup health records, module supervision registry, redacting rotating log
+//! initialization, Unix-socket `LocalDaemonClient`, OS service management facade, and signed
+//! release updater primitives.
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +16,6 @@ mod environment_store;
 pub mod explainer_sources;
 pub mod git_support;
 mod health;
-mod local_owner;
 mod logging;
 mod paths;
 mod service;
@@ -34,12 +33,6 @@ pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
     STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,
     record_startup_serving, startup_retry_delay_ms, startup_retry_delay_ms_with_bounds,
-};
-pub use local_owner::{
-    LOCAL_CREDENTIAL_FILE, LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, LocalOwnerAuth,
-    LocalOwnerInfo, is_loopback_origin, issue_local_owner_token, load_or_create_local_owner_secret,
-    local_owner_cookie_name, local_workbench_url, read_local_owner_info,
-    resolve_runtime_store_web_assets_in, resolve_web_assets_dir,
 };
 pub use logging::{
     DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,

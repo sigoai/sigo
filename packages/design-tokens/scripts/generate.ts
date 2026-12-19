@@ -104,12 +104,9 @@ const readDeprecatedBaseline = () => readCountBaseline(DEPRECATED_BASELINE_PATH,
 
 /** Web / desktop shell sources (including Gallery), excluding generated files and tests. */
 const webShellFiles = () =>
-  trackedFiles([
-    "apps/web/src",
-    "apps/web/index.html",
-    "apps/desktop/src",
-    "apps/desktop-electron/src",
-  ]).filter((file) => !/\.generated\.|\.test\./.test(file.path));
+  trackedFiles(["apps/web/src", "apps/web/index.html", "apps/desktop/src"]).filter(
+    (file) => !/\.generated\.|\.test\./.test(file.path),
+  );
 
 const boardFiles = () => trackedFiles(["docs/design/*.dc.html"]);
 
@@ -120,7 +117,6 @@ function runChecks(): TokenIssue[] {
     "apps/web/src",
     "apps/web/index.html",
     "apps/desktop/src",
-    "apps/desktop-electron/src",
     "apps/mobile/src",
     "apps/mobile/tailwind.config.js",
     "docs/design/*.dc.html",

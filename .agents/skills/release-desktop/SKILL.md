@@ -51,10 +51,10 @@ If the push is rejected because a concurrent push created the remote tag, resolv
 Find the exact tagged run after GitHub registers the push.
 
 ```sh
-gh run list --repo sigoai/sigo --workflow desktop-package.yml --event push --branch "$tag" --commit "$commit"
+gh run list --repo sigoai/sigo --workflow desktop-nsh-package.yml --event push --branch "$tag" --commit "$commit"
 ```
 
-Poll through queued and in-progress states and report meaningful stage changes. Read the failed job and retry recoverable CI failures on the same tag. Read the [Desktop release workflow](../../../.github/workflows/desktop-package.yml) at the tagged commit and use the [release policy](../../../docs/adr/0043-desktop-release-publication.md) for context. Load [package-desktop](../package-desktop/SKILL.md) for macOS installer diagnostics. If the same failure recurs or publication was skipped, report the exact job and outcome. Keep the normal checks in place.
+Poll through queued and in-progress states and report meaningful stage changes. Read the failed job and retry recoverable CI failures on the same tag. Read the [Desktop release workflow](../../../.github/workflows/desktop-nsh-package.yml) at the tagged commit and use the [release policy](../../../docs/adr/0043-desktop-release-publication.md) for context. Load [package-desktop](../package-desktop/SKILL.md) for macOS installer diagnostics. If the same failure recurs or publication was skipped, report the exact job and outcome. Keep the normal checks in place.
 
 ## Verify the public Release
 

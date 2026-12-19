@@ -47,7 +47,6 @@ function crossOriginIsolation(): Plugin {
 
 export interface ViteDevOptions {
   port: number;
-  hostDaemonOrigin: string;
   environmentId: string;
   /** Instance name: shown in page title and status bar. */
   instance: string;
@@ -69,33 +68,9 @@ export async function startViteDev(options: ViteDevOptions): Promise<ViteDevServ
       host: "127.0.0.1",
       port: options.port,
       strictPort: true,
-      // Pin HMR WebSocket to Vite itself: the desktop window loads `sigo-local://workbench/`,
-      // so deriving from page URL would connect to a nonexistent host (SIGO-168). Browser opening behaves identically.
+      // Pin HMR WebSocket to Vite itself so embedded desktop Web surfaces connect directly to Vite HMR.
       hmr: { protocol: "ws", host: "127.0.0.1", clientPort: options.port },
       headers: CROSS_ORIGIN_ISOLATION,
-      proxy: {
-        // changeOrigin: rewrite Host to Host daemon's address so loopback Host checks pass.
-        // Preserve Origin as the page address so Host daemon's pageOrigins allowlist accepts it.
-        "/api": {
-          target: options.hostDaemonOrigin,
-          changeOrigin: true,
-          // Local browser channel `/api/channel/local` upgrades over WebSocket (ADR-0083), so forward upgrade requests to Host daemon too.
-          ws: true,
-          // When Host daemon restarts and drops the upstream connection, the proxy does not propagate that to the browser by default, leaving the terminal stream stalled without reconnecting.
-          // If the upstream response closes before completing normally, also destroy the browser response so the page treats it as disconnected and reconnects.
-          configure(proxy) {
-            proxy.on("proxyRes", (upstream, _request, response) => {
-              upstream.once("close", () => {
-                if (!upstream.complete && !response.writableEnded) response.destroy();
-              });
-            });
-          },
-        },
-        "/preview": {
-          target: options.hostDaemonOrigin,
-          changeOrigin: true,
-        },
-      },
     },
   });
   await server.listen();

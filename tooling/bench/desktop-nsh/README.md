@@ -18,7 +18,6 @@ isolated herdr-core -> Rust sigo Host daemon -> daemon.sock -> packaged Sigo.app
    - Packaged NSH app:
      - Automation-enabled build (recommended for per-pane telemetry, startup prompt verification, and `liveResizePresentCount`): `pnpm --filter @sigo/desktop package:automation`
      - Pure release build: `pnpm --filter @sigo/desktop package:mac`
-   - Optional Electron comparison baseline (Gates 5 & 9, before Stage 12 deletes `apps/desktop-electron`): `pnpm build`
    - Ghostty installed at `/Applications/Ghostty.app` for Gate 1 reference comparisons.
 
 ## Quiet-Machine Measurement Rule (ADR-0087)
@@ -39,10 +38,10 @@ Timing gates only count on a quiet machine:
 | `gate1`            | `gates/gate1-key-to-pixel.ts`   | Product-path key-to-pixel latency on 120 Hz and 60 Hz displays vs Ghostty `hc attach` (`--dp088` runs 200 keys for `DP-088`)                               | NSH p50 `<=` Ghostty p50 at both 60 Hz and 120 Hz                        |
 | `gate2-startup`    | `gates/gate2-startup.ts`        | Cold and warm launch to interactive terminal prompt on packaged `Sigo.app`                                                                                 | Cold `<= 4000 ms`, warm `<= 2000 ms`                                     |
 | `gate2-throughput` | `gates/gate2-throughput.ts`     | 4-pane & 12-pane `cjk`, `seq`, `htop` flood throughput, main-thread CPU, and post-stop idle FPS                                                            | Frame p95 `<= 8.3 ms`, main-thread `< 30%`, idle `0 FPS`                 |
-| `gate5`            | `gates/gate5-memory.ts`         | 12-pane idle & active physical footprint (`/usr/bin/footprint`), RSS, optional `vmmap`, and WebKit XPC helper totals (plus optional Electron baseline)     | NSH footprint `<` Electron footprint in the same scene                   |
+| `gate5`            | `gates/gate5-memory.ts`         | 12-pane idle & active physical footprint (`/usr/bin/footprint`), RSS, optional `vmmap`, and WebKit XPC helper totals                                       | NSH footprint within ADR-0087 memory budget                              |
 | `gate7`            | `gates/gate7-multiplex-load.ts` | 11-pane `htop` (60 FPS ANSI+CJK) and 11-pane `mixed` (`4x cat 50MB + 4x seq 2M + 3x htop`) with 12th interactive pane + backend `herdr-core` CPU isolation | 12th pane p50 `<=` standalone Ghostty; client render p95 `<= 8.3 ms`     |
 | `gate8`            | `gates/gate8-resize-scroll.ts`  | Live window resize, native `sigo.divider` drag, windowed & native fullscreen tearing (DEC 2026), and 120 Hz inertial scrollback                            | 0 blank / 0 stale / 0 torn frames; present p95 `<= 8.3 ms`; idle `0 FPS` |
-| `gate9`            | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag & tab switches + 12-agent steady-state (`steady-agent.py`) CPU time comparison vs `apps/desktop-electron`          | 0 stalls `> 1` frame; NSH app CPU time `<` Electron app CPU time         |
+| `gate9`            | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag & tab switches + 12-agent steady-state (`steady-agent.py`) CPU time measurement                                    | 0 stalls `> 1` frame; steady-state CPU within budget                     |
 
 ## Usage
 
@@ -62,7 +61,7 @@ node tooling/bench/desktop-nsh/run.mjs --gates gate1 --dp088 --include-fifo
 # Run Gate 5 with an active Web surface (for SIGO-1062 cutover memory re-verification)
 node tooling/bench/desktop-nsh/run.mjs --gates gate5 --include-web-surface
 
-# Run Gate 9 comparing packaged NSH Sigo.app against apps/desktop-electron
+# Run Gate 9 on packaged NSH Sigo.app
 node tooling/bench/desktop-nsh/run.mjs --gates gate9
 
 # Re-generate summary.json and REPORT.md from existing gate*.json files

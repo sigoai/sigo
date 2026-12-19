@@ -208,9 +208,3 @@ test("Projects list and creation design states", async ({ browser }) => {
   test.setTimeout(120_000);
   await captureProjectDesignStates(browser, "web");
 });
-
-test("Projects list and creation design states in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(120_000);
-  await captureProjectDesignStates(browser, "desktop");
-});

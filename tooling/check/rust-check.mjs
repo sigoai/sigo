@@ -8,12 +8,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import {
-  computeAffectedRustCrates,
-  loadRustWorkspaceMetadata,
-  WASM_RENDERER_CRATE,
-} from "./rust-affected.mjs";
-import { inspectRustTools, WASM_TARGET } from "./rust-toolchain.mjs";
+import { computeAffectedRustCrates, loadRustWorkspaceMetadata } from "./rust-affected.mjs";
+import { inspectRustTools } from "./rust-toolchain.mjs";
 
 const DEFAULT_WORKSPACE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CHANNEL_CRATE = "sigo-channel";
@@ -222,7 +218,7 @@ export function formatGithubOutputs(plan) {
 
 export function buildRustCheckCommands(
   plan,
-  { ci = false, hasNextest = false, hasWasmTarget = false, hasDeny = false, warn = () => {} } = {},
+  { ci = false, hasNextest = false, hasDeny = false, warn = () => {} } = {},
 ) {
   if (plan.scope === "none") {
     return [];
@@ -257,29 +253,6 @@ export function buildRustCheckCommands(
       "cargo-nextest not found (install with `cargo install cargo-nextest --locked`): falling back to cargo test.",
     );
     commands.push({ name: "test", args: ["test", "--locked", ...scopeArgs] });
-  }
-
-  if (plan.includesWasmRenderer) {
-    if (hasWasmTarget) {
-      commands.push({
-        name: "clippy-wasm",
-        args: [
-          "clippy",
-          "--locked",
-          "-p",
-          WASM_RENDERER_CRATE,
-          "--target",
-          WASM_TARGET,
-          "--",
-          "-D",
-          "warnings",
-        ],
-      });
-    } else if (ci) {
-      throw new Error(`CI requires the ${WASM_TARGET} target to check ${WASM_RENDERER_CRATE}.`);
-    } else {
-      warn(`Missing ${WASM_TARGET} (rustup target add ${WASM_TARGET}): skipping wasm clippy.`);
-    }
   }
 
   if (hasDeny) {
@@ -335,21 +308,6 @@ function buildChecks({ scoped, scope, packages, ci }) {
     },
     // nextest does not run doctests.
     { tool: "cargo", args: ["test", "--doc", "--locked", ...scope] },
-    {
-      tool: WASM_TARGET,
-      crate: "sigo-terminal-renderer",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo-terminal-renderer",
-        "--target",
-        WASM_TARGET,
-        "--",
-        "-D",
-        "warnings",
-      ],
-    },
     { tool: "cargo-deny", workspaceOnly: true, args: ["deny", "check"] },
     // --with-metadata resolves renamed library targets; ignores live in [workspace.metadata.cargo-machete].
     { tool: "cargo-machete", workspaceOnly: true, args: ["machete", "--with-metadata"] },

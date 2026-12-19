@@ -136,7 +136,7 @@
   min-width: 0;
   overflow: hidden;
 }
-/* Native thin scrollers match the terminal (packages/terminal-view/src/pointer/scrollbar.ts): a 6px capsule thumb
+/* Native thin scrollers match the native terminal scrollbar: a 6px capsule thumb
    2px from the edge and the ends, no track, shown while the pointer is over the scroller (`thinScrollPointer`) or a
    list is scrolled back from the latest, and stronger while scrolled back or held. */
 .thin-scroll::-webkit-scrollbar {

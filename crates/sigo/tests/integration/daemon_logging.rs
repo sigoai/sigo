@@ -64,13 +64,6 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
-    // A known signing key, so its value can be searched for in the log. The trailing `A` makes it
-    // canonical base64url for 32 bytes; the daemon replaces a key that does not decode.
-    let owner_key = format!("{}A", &"sentinelOwnerKey".repeat(3)[..42]);
-    let owner_key_path = state.join("local-owner.key");
-    fs::write(&owner_key_path, &owner_key).unwrap();
-    fs::set_permissions(&owner_key_path, fs::Permissions::from_mode(0o600)).unwrap();
-
     let mut child = sigo_bin()
         .args(["daemon", "run"])
         .env("HOME", &root)
@@ -84,7 +77,6 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
 
     let stdout = child.stdout.take().unwrap();
     let mut reader = BufReader::new(stdout);
-    let mut workbench_token: Option<String> = None;
     let mut saw_listening = false;
     let mut line = String::new();
     for _ in 0..10 {
@@ -93,17 +85,12 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
         if n == 0 {
             break;
         }
-        if line.starts_with("Listening at http://127.0.0.1:") {
+        if line.starts_with("Listening on ") {
             saw_listening = true;
-        }
-        if let Some((_, tok)) = line.trim().split_once("/?token=") {
-            workbench_token = Some(tok.to_owned());
             break;
         }
     }
-    assert!(saw_listening, "daemon did not print Listening at line");
-    let secret_token = workbench_token.expect("daemon did not print workbench token URL");
-    assert!(!secret_token.is_empty());
+    assert!(saw_listening, "daemon did not print Listening on line");
 
     // Send SIGTERM for clean graceful shutdown.
     let pid = child.id();
@@ -132,15 +119,6 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
     assert!(
         log_contents.contains("stopping Host daemon"),
         "missing shutdown tracing event:\n{log_contents}"
-    );
-    assert!(
-        !log_contents.contains(&secret_token),
-        "daemon.log leaked a single-use Local owner token:\n{log_contents}"
-    );
-    assert_eq!(fs::read_to_string(&owner_key_path).unwrap(), owner_key);
-    assert!(
-        !log_contents.contains(&owner_key),
-        "daemon.log leaked the Local owner signing key:\n{log_contents}"
     );
 
     // `sigo daemon logs` returns the structured tracing log output.

@@ -164,15 +164,9 @@ test("bulk Task selection and Undo on the Web", async ({ browser }) => {
   await verifySelection(browser, "web");
 });
 
-test("bulk Task selection and Undo in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  await verifySelection(browser, "desktop");
-});
-
 async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
-  const activate = (button: Locator) =>
-    platform === "desktop" ? button.press("Enter") : button.click();
+  const activate = (button: Locator) => button.click();
   try {
     async function mutate(type: string, payload: unknown) {
       await fixture.client.mutate({ mutationId: crypto.randomUUID(), type, payload });
@@ -371,12 +365,4 @@ async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform
 test("changes labels on selected Tasks and undoes once on the Web", async ({ browser }) => {
   if (process.env.SIGO_DESIGN_SHOTS) test.setTimeout(90_000);
   await verifySelectionLabels(browser, "web");
-});
-
-test("changes labels on selected Tasks and undoes once in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  if (process.env.SIGO_DESIGN_SHOTS) test.setTimeout(90_000);
-  await verifySelectionLabels(browser, "desktop");
 });

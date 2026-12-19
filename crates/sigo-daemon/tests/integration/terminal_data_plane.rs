@@ -1,23 +1,13 @@
 #![cfg(unix)]
-use sigo_types::time::Clock;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use futures_util::{SinkExt, StreamExt};
-use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
-use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
-const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
-const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
-const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
@@ -26,11 +16,7 @@ use sigo_records::records::{
     TerminalReference, UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{OpenHeader, encode_open_header};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
-use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+use tokio::net::UnixStream;
 
 struct TempDirGuard(PathBuf);
 
@@ -171,123 +157,12 @@ fn contains_marker(bytes: &[u8], marker: &[u8]) -> bool {
     plain.windows(marker.len()).any(|w| w == marker)
 }
 
-async fn redeem_loopback_cookie(state_dir: &Path, origin: &str) -> String {
-    let info = read_local_owner_info(state_dir).expect("local credential published");
-    let token = issue_local_owner_token(
-        info.secret.expose_secret(),
-        sigo_types::time::SystemClock.now().0 as u64,
-    );
-    let addr = origin.strip_prefix("http://").expect("http origin");
-    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
-    let req = format!(
-        "POST /api/local/session HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let mut tcp = TcpStream::connect(addr).await.expect("connect loopback");
-    tcp.write_all(req.as_bytes()).await.expect("write req");
-    let mut resp = Vec::new();
-    tcp.read_to_end(&mut resp).await.expect("read resp");
-    let text = String::from_utf8_lossy(&resp);
-    assert!(text.starts_with("HTTP/1.1 200"), "unexpected reply: {text}");
-    text.lines()
-        .find_map(|line| {
-            let (k, v) = line.split_once(':')?;
-            k.eq_ignore_ascii_case("set-cookie")
-                .then(|| v.trim().split(';').next().unwrap_or("").to_owned())
-        })
-        .expect("set-cookie header")
-}
-
-async fn connect_loopback_mux(origin: &str, cookie: &str) -> MuxSession {
-    let addr = origin.strip_prefix("http://").expect("http origin");
-    let mut tcp = TcpStream::connect(addr).await.expect("connect loopback ws");
-    let upgrade = format!(
-        "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nCookie: {cookie}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
-    );
-    tcp.write_all(upgrade.as_bytes())
+async fn connect_local_unix_mux(socket_path: &Path) -> MuxSession {
+    let stream = UnixStream::connect(socket_path)
         .await
-        .expect("write upgrade");
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 1024];
-    let head_end = loop {
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
-        }
-        let n = tcp.read(&mut tmp).await.expect("read upgrade reply");
-        assert!(n > 0, "eof during ws upgrade");
-        buf.extend_from_slice(&tmp[..n]);
-    };
-    let head = String::from_utf8_lossy(&buf[..head_end]);
-    assert!(head.starts_with("HTTP/1.1 101"), "upgrade failed: {head}");
-    let leftover = buf[head_end + 4..].to_vec();
-
-    let mut ws_config = WebSocketConfig::default();
-    ws_config.max_message_size = Some(LOCAL_CHANNEL_FRAME_BYTES);
-    ws_config.max_frame_size = Some(LOCAL_CHANNEL_FRAME_BYTES);
-    let ws =
-        WebSocketStream::from_partially_read(tcp, leftover, Role::Client, Some(ws_config)).await;
-
-    let (mut sink, mut stream) = ws.split();
-    let closer = CarrierCloser::new();
-
-    struct ClientWsSender {
-        sink: futures_util::stream::SplitSink<WebSocketStream<TcpStream>, WsMessage>,
-        closer: CarrierCloser,
-    }
-    impl CarrierSender for ClientWsSender {
-        fn max_frame_size(&self) -> usize {
-            LOCAL_CHANNEL_FRAME_BYTES
-        }
-        fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
-            Box::pin(async move {
-                self.sink
-                    .send(WsMessage::Binary(frame.into()))
-                    .await
-                    .map_err(|e| {
-                        self.closer.close(e.to_string());
-                        MuxError::SessionClosed(e.to_string())
-                    })
-            })
-        }
-    }
-
-    struct ClientWsRecv {
-        stream: futures_util::stream::SplitStream<WebSocketStream<TcpStream>>,
-        closer: CarrierCloser,
-    }
-    impl CarrierReceiver for ClientWsRecv {
-        fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
-            Box::pin(async move {
-                loop {
-                    match self.stream.next().await {
-                        Some(Ok(WsMessage::Binary(b))) => return Ok(b.to_vec()),
-                        Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_))) => continue,
-                        _ => {
-                            self.closer.close("ws closed");
-                            return Err(MuxError::SessionClosed("ws closed".into()));
-                        }
-                    }
-                }
-            })
-        }
-    }
-
-    // Ensure sink/stream are moved without mut warnings.
-    let _ = (&mut sink, &mut stream);
-    let carrier = CarrierParts::new(
-        LOCAL_CHANNEL_FRAME_BYTES,
-        Box::new(ClientWsSender {
-            sink,
-            closer: closer.clone(),
-        }),
-        Box::new(ClientWsRecv {
-            stream,
-            closer: closer.clone(),
-        }),
-        closer,
-    )
-    .expect("carrier");
-    MuxSession::open_local(carrier, SessionRole::Initiator, SessionOptions::default())
+        .expect("connect daemon unix socket");
+    MuxSession::open_local_unix(stream, SessionRole::Initiator, SessionOptions::default())
+        .expect("open local unix mux")
 }
 
 fn open_records_on_mux(session: &MuxSession) -> MuxStream {
@@ -389,7 +264,6 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         state_dir: state_dir.clone(),
         app_version: "0.0.0-test".to_owned(),
         host: "127.0.0.1".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
@@ -412,8 +286,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
     let reference = find_terminal_ref(&unix_client, "ws-echo").await;
     unix_client.close();
 
-    let cookie = redeem_loopback_cookie(&state_dir, &daemon.origin).await;
-    let ws_session = connect_loopback_mux(&daemon.origin, &cookie).await;
+    let ws_session = connect_local_unix_mux(&daemon.socket_path).await;
     let stream = open_records_on_mux(&ws_session);
     let mut decoder = RecordDecoder::downstream();
 
@@ -579,7 +452,6 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         state_dir: state_dir.clone(),
         app_version: "0.0.0-test".to_owned(),
         host: "127.0.0.1".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,

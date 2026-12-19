@@ -1,13 +1,13 @@
 [package]
 name = "sigo-terminal-renderer"
-description = "Sigo wgpu terminal renderer for native Metal surfaces and pre-cutover WebGPU/WebGL2 wasm"
+description = "Sigo native wgpu terminal renderer for macOS Metal surfaces"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 bytemuck = { workspace = true }
@@ -18,21 +18,8 @@ swash = { workspace = true }
 rustc-hash = { workspace = true }
 # Terminal column widths for IME preedit layout and wide-character wrapping.
 unicode-width = { workspace = true }
-# webgpu and webgl apply only on wasm (webgl is the fallback when WebGPU is unavailable, SIGO-187); metal applies only on Apple platforms (native target, ADR-0087).
+# Metal backend on Apple platforms (native target, ADR-0087).
 wgpu = { workspace = true }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = { workspace = true }
-wasm-bindgen = { workspace = true }
-wasm-bindgen-futures = { workspace = true }
-web-sys = { workspace = true, features = [
-  "console",
-  "HtmlCanvasElement",
-  "OffscreenCanvas",
-  "OffscreenCanvasRenderingContext2d",
-  "ImageData",
-  "TextMetrics",
-] }
 
 [lints]
 workspace = true

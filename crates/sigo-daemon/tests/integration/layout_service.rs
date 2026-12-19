@@ -170,7 +170,6 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,

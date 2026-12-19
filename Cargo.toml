@@ -10,7 +10,7 @@ publish = false
 
 # Single source of dependency versions and baseline features for every native crate (ADR-0080).
 # Heavy TLS, crypto, and async crates turn default features off here, so a member can only add the
-# features it needs. The WASM terminal renderer (packages/terminal-renderer) stays independent.
+# features it needs.
 [workspace.dependencies]
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
@@ -66,7 +66,6 @@ futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 html5ever = "0.40"
 http = "1"
-js-sys = "0.3"
 libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
@@ -102,17 +101,8 @@ tracing-subscriber = { version = "0.3", default-features = false }
 unicode-width = "0.2"
 url = "2"
 uuid = "1"
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = "0.3"
 webpki-roots = "1"
-wgpu = { version = "30", default-features = false, features = [
-  "std",
-  "wgsl",
-  "webgpu",
-  "webgl",
-  "metal",
-] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal"] }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 # cargo-machete does not scan build scripts or macro expansions; list only those cases here.
@@ -120,7 +110,6 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 ignored = [
   "prost-build", # crates/{sigo-protocol,sigo-rpc}/build.rs
   "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
-  "wasm-bindgen-futures", # expanded from `#[wasm_bindgen] async fn` in the terminal renderer
 ]
 
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
@@ -138,7 +127,7 @@ todo = "warn"
 unimplemented = "warn"
 redundant_clone = "warn"
 
-# Optimized for the resident Host daemon, CLI, and renderer wasm binary (ADR-0072).
+# Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]
 opt-level = "z"
 lto = "fat"

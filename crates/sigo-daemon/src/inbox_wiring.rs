@@ -33,7 +33,6 @@ pub fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
         is_local_owner: peer.is_local_owner,
         origin: match peer.origin {
             PeerOrigin::UnixSocket => CallerOrigin::UnixSocket,
-            PeerOrigin::LoopbackCookie => CallerOrigin::LoopbackCookie,
         },
     }
 }

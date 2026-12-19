@@ -1,4 +1,3 @@
-import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
   readAccountProfiles,
@@ -72,12 +71,7 @@ export async function handleWorkspacesApi(
     cloudStorage,
     expoAccessToken,
   } = deps;
-  // The secure Desktop renderer connects directly to WorkspaceStore using its scoped Account token.
-  const corsOrigin =
-    request.headers.get("Origin") === DESKTOP_WORKBENCH_ORIGIN
-      ? DESKTOP_WORKBENCH_ORIGIN
-      : config.webOrigin;
-  const cors = new WebCors(corsOrigin);
+  const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
   const pathname = new URL(request.url).pathname;

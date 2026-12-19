@@ -5,15 +5,12 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { createBot } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
 import { getModelAccessOverview } from "../../contexts/model-access/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
-import { startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
@@ -140,73 +137,6 @@ test("model settings, Connectors, and Routines work through Relay", async ({ bro
       () => context.close(),
       () => linked?.dispose(),
       () => core?.stop(),
-      () => provider.close(),
-      () => mcp.server.close(),
-      () => rmSync(root, { recursive: true, force: true }),
-    );
-  }
-});
-
-test("model settings, Connectors, and Routines work in Desktop without dialing 127.0.0.1 @desktop", async () => {
-  test.setTimeout(120_000);
-  test.skip(
-    process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
-    "Requires Electron and an isolated real core.",
-  );
-  const root = mkdtempSync("/tmp/sigo-settings-desktop-");
-  const provider = await startFakeModelProvider({ validApiKeys: [API_KEY] });
-  const mcp = await startMcpServer();
-  let core: Awaited<ReturnType<typeof startCore>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  let site: AccountSite | undefined;
-  try {
-    const github = fakeGitHub();
-    site = await startAccountSite({ github });
-    core = await startCore(join(root, "core"), "settings-probe");
-    await seedSinglePaneSpace(core.socketPath);
-    app = await launchDesktop(root, site.service.origin, {
-      env: { HC_SOCKET: core.socketPath, ...providerEnv(provider) },
-    });
-    const page = await app.firstWindow();
-    await expect(page.getByRole("link", { name: "settings-probe", exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
-    await signInDesktop(app, page, site.service, github);
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible({ timeout: 20_000 });
-    const stateDirectory = join(root, "state");
-    const created = await withLocalDaemon(stateDirectory, ({ rpc }) => createBot(rpc, bot));
-
-    // Electron's session sees page and Worker traffic alike; the reload covers channel setup.
-    await app.evaluate(({ BrowserWindow }) => {
-      const urls: string[] = [];
-      Reflect.set(globalThis, "sigoDialedUrls", urls);
-      BrowserWindow.getAllWindows()[0]?.webContents.session.webRequest.onBeforeRequest(
-        (details, callback) => {
-          urls.push(details.url);
-          callback({});
-        },
-      );
-    });
-    await page.goto(new URL("/", page.url()).href, { waitUntil: "domcontentloaded" });
-    await exerciseSettings({ page, stateDirectory, botId: created.bot.id, mcpUrl: mcp.url });
-
-    const dialed = await app.evaluate(
-      () => Reflect.get(globalThis, "sigoDialedUrls") as readonly string[],
-    );
-    expect(dialed.length).toBeGreaterThan(0);
-    // The test Account service also listens on loopback; anything else there would be the Host daemon.
-    const service = new Set([site.service.origin.host, site.service.relayOrigin.host]);
-    const loopback = dialed
-      .map((url) => new URL(url))
-      .filter(
-        ({ hostname, host }) => /^(127\.|localhost$|\[::1\])/.test(hostname) && !service.has(host),
-      );
-    expect(loopback.map(({ href }) => href)).toEqual([]);
-  } finally {
-    await cleanUp(
-      () => app?.close(),
-      () => core?.stop(),
-      () => site?.dispose(),
       () => provider.close(),
       () => mcp.server.close(),
       () => rmSync(root, { recursive: true, force: true }),

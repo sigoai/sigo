@@ -5,7 +5,7 @@ no-default-features = false
 [advisories]
 version = 2
 ignore = [
-  # Pre-existing font shaping dependency of packages/terminal-renderer (rustybuzz -> ttf-parser).
+  # Pre-existing font shaping dependency of sigo-terminal-renderer (rustybuzz -> ttf-parser).
   # Migrating the terminal renderer to harfrust/skrifa is tracked separately from SIGO-822.
   { id = "RUSTSEC-2026-0206", reason = "Pre-existing rustybuzz dependency in sigo-terminal-renderer" },
   { id = "RUSTSEC-2026-0192", reason = "Transitive ttf-parser dependency of rustybuzz in sigo-terminal-renderer" },

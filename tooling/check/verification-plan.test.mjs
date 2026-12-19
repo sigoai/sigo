@@ -61,7 +61,6 @@ function rustWorkspace() {
     "crates/unlinked/src/lib.rs": "",
     "crates/sigo-terminal-renderer/Cargo.toml": crate("sigo-terminal-renderer"),
     "crates/sigo-terminal-renderer/src/lib.rs": "",
-    "packages/terminal-renderer/package.json": { name: "@sigo/terminal-renderer" },
   };
 }
 
@@ -138,7 +137,6 @@ test("reports failures outside the plan when the full matrix executed", () => {
     "mobile-bundle": { result: "success" },
     "gallery-linux": { result: "success" },
     e2e: { result: "success" },
-    "renderer-gpu": { result: "success" },
     "e2e-real-core": { result: "failure" },
     desktop: { result: "failure" },
   };
@@ -231,21 +229,11 @@ test.each([
 
 test.each([
   [
-    "Terminal",
-    "packages/terminal-renderer",
-    "@sigo/terminal-renderer",
-    "src/frame-budget.test.ts",
-    [
-      "static",
-      "types",
-      "rust",
-      "test",
-      "test-discovery",
-      "sigo-bin",
-      "test-browser",
-      "renderer-gpu",
-      "e2e-real-core",
-    ],
+    "Terminal VT",
+    "packages/terminal-vt",
+    "@sigo/terminal-vt",
+    "src/flow.ts",
+    ["static", "types", "test", "test-discovery", "sigo-bin", "e2e-real-core"],
   ],
   [
     "Desktop",
@@ -271,8 +259,8 @@ test.each([
 test.each([
   ["crates/sigo-daemon/src/lib.rs", "@sigo/web", true],
   ["crates/sigo/src/main.rs", "@sigo/web", true],
-  ["apps/web/src/features/desktop/use-desktop-bridge.ts", "@sigo/web", false],
-  ["apps/web/src/features/workbench/user-terminal-clipboard.ts", "@sigo/web", true],
+  ["apps/web/src/features/desktop-host/desktop-host-bridge.ts", "@sigo/web", false],
+  ["apps/web/src/features/settings/clipboard-settings.ts", "@sigo/web", false],
   ["contexts/environment/src/infrastructure/local-core-sockets.ts", "@sigo/environment", true],
   ["contexts/terminals/src/image-paste-contract.ts", "@sigo/terminals", true],
   ["packages/keymap/src/desktop-defaults.ts", "@sigo/keymap", true],
@@ -347,7 +335,6 @@ const matrix = [
   "test-browser",
   "gallery-linux",
   "e2e",
-  "renderer-gpu",
   "e2e-real-core",
   "desktop",
 ];
@@ -500,17 +487,7 @@ const BINARY_JOBS = [
   "e2e-real-core",
   "desktop",
 ];
-const RENDERER_JOBS = [
-  "static",
-  "types",
-  "rust",
-  "test",
-  "test-discovery",
-  "sigo-bin",
-  "test-browser",
-  "renderer-gpu",
-  "e2e-real-core",
-];
+const RENDERER_JOBS = ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "desktop"];
 const CHECK_JOBS = ["static", "types", "rust", "test", "test-discovery"];
 const ALL_CRATE_JOBS = matrix.filter(
   (job) => BINARY_JOBS.includes(job) || RENDERER_JOBS.includes(job),

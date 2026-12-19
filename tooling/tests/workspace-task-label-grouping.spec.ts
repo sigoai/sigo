@@ -272,9 +272,3 @@ test("groups Tasks by label and moves Kanban cards", async ({ browser }) => {
   test.setTimeout(120_000);
   await verifyTaskLabelGrouping(browser, "web");
 });
-
-test("groups Tasks by label and moves Kanban cards in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 for desktop E2E.");
-  test.setTimeout(150_000);
-  await verifyTaskLabelGrouping(browser, "desktop");
-});

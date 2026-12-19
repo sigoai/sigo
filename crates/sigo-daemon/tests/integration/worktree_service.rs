@@ -289,7 +289,6 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
-        port: 0,
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,

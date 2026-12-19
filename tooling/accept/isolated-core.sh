@@ -69,25 +69,22 @@ cmd_desktop() {
   local root="${1:-}"
   load "$root"
   local desktop
-  desktop="$(repo_root)/apps/desktop-electron"
-  [ -f "$desktop/dist/main.js" ] || die "先在仓库根目录跑 pnpm build"
-  # Fresh worktrees lack the Electron runtime; the first require downloads it.
-  (cd "$desktop" && node -p "require('electron')" >/dev/null)
+  desktop="$(repo_root)/apps/desktop"
   (
     unset HC_SOCKET # Drop explicit socket to verify local discovery
     cd "$desktop"
-    nohup ./node_modules/.bin/electron . --user-data-dir="$root/electron" \
+    SIGO_DEV_USER_DATA="$root/desktop" nohup node scripts/nsh-cli.mjs run \
       > "$root/desktop.log" 2>&1 &
     printf '%s\n' "$!" > "$root/desktop.pid"
   )
-  info "桌面 PID $(cat "$root/desktop.pid")，日志 $root/desktop.log"
+  info "Desktop PID $(cat "$root/desktop.pid"), log $root/desktop.log"
 }
 
 cmd_down() {
   local root="${1:-}"
   load "$root"
   local pid
-  for pid in $(cat "$root/desktop.pid" 2>/dev/null) $(pgrep -f "user-data-dir=$root/electron" || true); do
+  for pid in $(cat "$root/desktop.pid" 2>/dev/null); do
     if ps -o command= -p "$pid" 2>/dev/null | grep -qF "$root"; then kill "$pid" 2>/dev/null || true; fi
   done
   hc server stop >&2 || true

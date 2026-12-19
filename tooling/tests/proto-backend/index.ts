@@ -67,12 +67,8 @@ export {
   type ProtoRecordsChannel,
 } from "./local-client.ts";
 export {
-  connectProtoLoopbackDaemon,
-  createNodeLoopbackChannelCarrier,
-  redeemProtoLocalOwnerCookie,
   registerProtoLocalOwnerRoutes,
   streamProtoEnvironmentAsNdjsonResponse,
-  type ProtoLoopbackDaemonClient,
 } from "./local-owner.ts";
 export { openProtoDeviceRecords, openProtoLoopbackRecordsChannel } from "./records.ts";
 export {

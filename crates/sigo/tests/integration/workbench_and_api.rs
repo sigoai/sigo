@@ -389,7 +389,6 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
         .env("HC_SOCKET", &local_sock)
         .env("SIGO_CORE_SOCKETS", "[]")
         .env("SIGO_STATE_DIR", &state_dir)
-        .env("SIGO_PORT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -403,8 +402,8 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let _daemon_guard = ChildGuard(daemon_child);
     let ready: Value = serde_json::from_str(&ready_line).expect("parse daemon_ready");
     assert!(
-        ready["origin"].as_str().is_some(),
-        "expected daemon_ready origin"
+        ready["socket"].as_str().is_some(),
+        "expected daemon_ready socket"
     );
 
     let env: Vec<(&str, String)> = vec![

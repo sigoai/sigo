@@ -18,7 +18,7 @@ import {
 } from "../../packages/daemon-protocol/src/index.ts";
 import type { TestDevice } from "./environment-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
-import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EVIDENCE_DIR = join(REPO_ROOT, ".scratch", "ticket", "SIGO-921");
@@ -54,9 +54,8 @@ export function initFixtureRepo(repo: string, env: NodeJS.ProcessEnv) {
   );
 }
 
-export async function approvePublicationConsent(stateDir: string, localOrigin: string) {
-  const cookie = await redeemProtoLocalOwnerCookie(stateDir, localOrigin);
-  const owner = await connectProtoLoopbackDaemon(localOrigin, cookie);
+export async function approvePublicationConsent(stateDir: string, _localOrigin?: string) {
+  const owner = await connectProtoLocalDaemon(stateDir);
   try {
     const methods = ExplainerPublicationService.method;
     let pending = "";

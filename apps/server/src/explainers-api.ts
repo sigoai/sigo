@@ -1,4 +1,4 @@
-import { DESKTOP_WORKBENCH_ORIGIN, isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
+import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
   WebCors,
@@ -63,11 +63,7 @@ export async function handleExplainersApi(
   },
 ): Promise<Response> {
   const { db, accounts, config, stores } = deps;
-  const cors = new WebCors(
-    request.headers.get("Origin") === DESKTOP_WORKBENCH_ORIGIN
-      ? DESKTOP_WORKBENCH_ORIGIN
-      : config.webOrigin,
-  );
+  const cors = new WebCors(config.webOrigin);
   function respond(response: Response) {
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");

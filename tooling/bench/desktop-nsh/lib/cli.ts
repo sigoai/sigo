@@ -2,12 +2,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { resolveHcBinary } from "../../workbench-94/isolated-workbench/core.ts";
-import { detectConnectedDisplays, detectHostMetadata } from "../../workbench-94/os-sampler.ts";
 import { parseCliArgs, usageText, type ParsedCliOptions } from "./cli-args.ts";
 import { withDisplayLock } from "./device-lock.ts";
 import { REPO_ROOT } from "./product-env.ts";
 import { renderSuiteReportMarkdown } from "./report.ts";
+import { resolveHcBinary } from "./shared/core.ts";
+import { detectConnectedDisplays, detectHostMetadata } from "./shared/os-sampler.ts";
 import { evaluateSuiteVerdict } from "./thresholds.ts";
 import {
   anyGateResultSchema,
@@ -94,7 +94,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       warmup: options.warmup,
       includeFifo: options.includeFifo,
       includeGhostty: options.includeGhostty,
-      compareElectron: options.compareElectron,
       includeWebSurface: options.includeWebSurface,
       displayLock: !options.noDisplayLock,
     };
@@ -179,7 +178,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
                 appMode: options.appMode,
                 ...(options.daemonBin !== undefined && { daemonBin: options.daemonBin }),
                 includeWebSurface: options.includeWebSurface,
-                compareElectron: options.compareElectron,
                 maxLoad: options.maxLoad,
                 skipQuietWait: options.skipQuietWait,
               }),
@@ -226,7 +224,6 @@ export async function runCli(argv: readonly string[]): Promise<number> {
                 appBundlePath: options.appBundlePath,
                 appMode: options.appMode,
                 ...(options.daemonBin !== undefined && { daemonBin: options.daemonBin }),
-                compareElectron: options.compareElectron,
                 ...(options.unfocusedFpsCap !== undefined && {
                   unfocusedFpsCap: options.unfocusedFpsCap,
                 }),

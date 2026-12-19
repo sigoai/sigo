@@ -48,12 +48,12 @@ When explicitly asked for a signed and notarized build, set `SIGO_DESKTOP_SIGNED
 
 ## Inspecting CI Packaging
 
-Defined in [desktop-package.yml](../../../.github/workflows/desktop-package.yml). Pushing a new `desktop-vX.Y.Z` tag whose commit is on the default branch triggers dual-architecture (`arm64` + `x64`) macOS builds.
+Defined in [desktop-nsh-package.yml](../../../.github/workflows/desktop-nsh-package.yml). Pushing a new `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag whose commit is on the default branch triggers macOS Apple Silicon NSH packaging and publication.
 
 Find the run by commit SHA:
 
 ```sh
-gh run list --workflow desktop-package.yml --event push --commit <commit-sha>
+gh run list --workflow desktop-nsh-package.yml --event push --commit <commit-sha>
 gh run view <run-id> --log-failed
 ```
 

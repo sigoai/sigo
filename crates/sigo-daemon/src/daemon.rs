@@ -28,7 +28,6 @@ use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
-use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::{DaemonRouter, DaemonWiring};
 use crate::rpc_server::{
@@ -84,7 +83,6 @@ pub struct DaemonOptions {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub host: String,
-    pub port: u16,
     pub managed: bool,
     pub core_config: CoreConfig,
     /// Optional handoff state file (`handoff.pb`) passed across a planned daemon restart.
@@ -97,8 +95,6 @@ pub struct DaemonOptions {
 
 /// Live handle to a started in-process or foreground Host daemon.
 pub struct RunningDaemon {
-    pub origin: String,
-    pub workbench_url: String,
     pub socket_path: PathBuf,
     pub holder: HolderRecord,
     pub core_config: CoreConfig,
@@ -117,7 +113,6 @@ pub struct RunningDaemon {
     tracker: TaskTracker,
     router: Arc<DaemonRouter>,
     shutdown_tx: watch::Sender<bool>,
-    loopback: Option<RunningLoopback>,
     rpc_listener: Option<LocalRpcListener>,
     instance_lock: Option<InstanceLock>,
     restart_rx: mpsc::UnboundedReceiver<RestartRequest>,
@@ -199,9 +194,6 @@ impl RunningDaemon {
         // Phase 1 -- stop admission on every transport while keeping accepted sessions alive.
         self.router.close_admission();
         self.relay_token.cancel();
-        if let Some(loopback) = self.loopback.as_ref() {
-            loopback.stop_admission();
-        }
         let (std_listener, clients_drain, socket_path) = listener.stop_and_take_listener().await;
         clients_drain.close_admission();
         self.tracker.close();
@@ -264,9 +256,6 @@ impl RunningDaemon {
         if let Some(outbox) = self.router.host().explainer_outbox() {
             outbox.shutdown().await;
         }
-        if let Some(loopback) = self.loopback.take() {
-            loopback.stop_and_wait().await;
-        }
 
         // Release SQLite WAL instance lock cleanly right before launching replacement.
         if let Some(mut lock) = self.instance_lock.take() {
@@ -291,26 +280,25 @@ impl RunningDaemon {
                 return Err(failure);
             }
         };
-        let child =
-            match spawn_replacement_daemon(&exe, &handoff_path, &self.state_dir, &self.origin) {
-                Ok(child) => child,
-                Err(err) => {
-                    let failure = RestartError::Spawn(Arc::new(err));
-                    let _ = std::fs::remove_file(&handoff_path);
-                    if let Some(tx) = reply {
-                        let _ = tx.send(Err(failure.clone()));
-                    }
-                    drop(std_listener);
-                    drop(owned_core_fds);
-                    self.finish_planned_restart_shutdown(
-                        clients_drain,
-                        deadline.hard_deadline(),
-                        false,
-                    )
-                    .await;
-                    return Err(failure);
+        let child = match spawn_replacement_daemon(&exe, &handoff_path, &self.state_dir) {
+            Ok(child) => child,
+            Err(err) => {
+                let failure = RestartError::Spawn(Arc::new(err));
+                let _ = std::fs::remove_file(&handoff_path);
+                if let Some(tx) = reply {
+                    let _ = tx.send(Err(failure.clone()));
                 }
-            };
+                drop(std_listener);
+                drop(owned_core_fds);
+                self.finish_planned_restart_shutdown(
+                    clients_drain,
+                    deadline.hard_deadline(),
+                    false,
+                )
+                .await;
+                return Err(failure);
+            }
+        };
 
         let response = PrepareRestartResponse {
             new_pid: u64::from(child.id()),
@@ -386,9 +374,6 @@ impl RunningDaemon {
         // Phase 1 -- stop admission on every transport without unlinking the socket yet.
         self.router.close_admission();
         self.relay_token.cancel();
-        if let Some(loopback) = self.loopback.as_ref() {
-            loopback.stop_admission();
-        }
         let listener_parts = match self.rpc_listener.take() {
             Some(listener) => Some(listener.stop_and_take_listener().await),
             None => None,
@@ -407,9 +392,6 @@ impl RunningDaemon {
             .await;
         let _ = self.shutdown_tx.send(true);
 
-        if let Some(loopback) = self.loopback.take() {
-            loopback.stop_and_wait().await;
-        }
         self.streams.close_all().await;
         self.router.close_peer_environment().await;
         self.runtime.shutdown().await;
@@ -457,7 +439,6 @@ fn spawn_replacement_daemon(
     exe: &Path,
     handoff_path: &Path,
     state_dir: &Path,
-    origin: &str,
 ) -> Result<std::process::Child, std::io::Error> {
     let mut cmd = Command::new(exe);
     cmd.args(["daemon", "run"])
@@ -466,13 +447,6 @@ fn spawn_replacement_daemon(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
-    if let Some(port) = url::Url::parse(origin)
-        .ok()
-        .and_then(|u| u.port())
-        .filter(|&p| p > 0)
-    {
-        cmd.env("SIGO_PORT", port.to_string());
-    }
     cmd.spawn()
 }
 
@@ -644,35 +618,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     #[cfg(not(unix))]
     let listener_mode = ListenerStartMode::Fresh;
 
-    // 3. Bind loopback HTTP + WS mux listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
-    //    During planned restart handoff with an explicit pinned port, retry briefly in case the
-    //    previous daemon's socket is still winding down in the OS kernel.
-    let mut loopback_attempt = 0u32;
-    let (bound_loopback, _addr, owner_info, workbench_url) = loop {
-        match bind_loopback_listener(&options.state_dir, options.port, &[]).await {
-            Ok(tuple) => break tuple,
-            Err(err)
-                if handoff.is_some()
-                    && options.port != 0
-                    && err.kind() == std::io::ErrorKind::AddrInUse
-                    && loopback_attempt < 20 =>
-            {
-                loopback_attempt += 1;
-                tokio::task::yield_now().await;
-            }
-            Err(err) => {
-                let mut lock = instance_lock;
-                lock.release();
-                return DaemonRestartOutcome::Failed {
-                    code: "loopback_bind_failed",
-                    message: format!("Could not bind loopback listener: {err}"),
-                    exit_class: DaemonExitClass::RestartableFailure,
-                };
-            }
-        }
-    };
-
-    // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
+    // 3. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
     let mut features = vec![
         "access".to_owned(),
         "bots".to_owned(),
@@ -709,7 +655,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         features,
-        workbench_origin: owner_info.origin.clone(),
+        workbench_origin: String::new(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         access,
@@ -736,7 +682,6 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         daemon_token.child_token(),
     );
     let unix_listener_token = daemon_token.child_token();
-    let loopback_token = daemon_token.child_token();
     let relay_token = daemon_token.child_token();
 
     let rpc_listener = match start_local_rpc_listener_with_token(
@@ -761,11 +706,9 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         }
     };
 
-    let loopback =
-        bound_loopback.spawn_with_token(Arc::clone(&router), loopback_token.clone(), &tracker);
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
-    // 5. Record serving health in managed mode.
+    // 4. Record serving health in managed mode.
     if options.managed {
         let _ = record_startup_serving(
             &options.state_dir,
@@ -774,7 +717,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         );
     }
 
-    // 6. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
+    // 5. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
     //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
     rpc_state.access.migrate_legacy_if_existing();
@@ -792,20 +735,16 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         &tracker,
     );
 
-    // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
     tracing::info!(
         host = %holder.host,
         pid = holder.pid,
         version = %options.app_version,
-        origin = %owner_info.origin,
         socket = %socket_path.display(),
         managed = options.managed,
         "Host daemon started"
     );
-    tracing::info!("Listening at {}", owner_info.origin);
+    tracing::info!("Listening on {}", socket_path.display());
     DaemonRestartOutcome::Started(Box::new(RunningDaemon {
-        origin: owner_info.origin,
-        workbench_url,
         socket_path,
         holder,
         core_config: options.core_config,
@@ -824,7 +763,6 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         tracker,
         router,
         shutdown_tx,
-        loopback: Some(loopback),
         rpc_listener: Some(rpc_listener),
         instance_lock: Some(instance_lock),
         restart_rx,

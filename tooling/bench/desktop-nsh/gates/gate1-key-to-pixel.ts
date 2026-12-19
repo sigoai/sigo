@@ -7,7 +7,6 @@ import { join } from "node:path";
 
 import { analyzeRun } from "../../key-to-pixel/report.ts";
 import { parseRunFile } from "../../key-to-pixel/run-file.ts";
-import type { ConnectedDisplayInfo } from "../../workbench-94/report.ts";
 import { formatRoiArg, gridPaneRoi, screenCenterOf } from "../lib/geometry.ts";
 import { runDriver } from "../lib/native-driver.ts";
 import {
@@ -18,6 +17,7 @@ import {
   type AppBuildMode,
 } from "../lib/product-env.ts";
 import { mergeQuietMetadata, startQuietSampler, waitForQuietMachine } from "../lib/quiet-guard.ts";
+import type { ConnectedDisplayInfo } from "../lib/shared/display-schema.ts";
 import { evaluateGate1 } from "../lib/thresholds.ts";
 import type { Gate1Result, Gate1TargetRun, LatencyStats } from "../lib/types.ts";
 
