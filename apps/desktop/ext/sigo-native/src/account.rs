@@ -368,6 +368,34 @@ impl AccountController {
         self.snapshot_tx.subscribe()
     }
 
+    /// Returns the configured canonical Service origin.
+    pub fn service_origin(&self) -> ServiceOrigin {
+        self.client.service_origin().clone()
+    }
+
+    /// Returns the Keychain-held session bearer for native composition-root operations
+    /// (BootstrapGrant requests and local Host daemon Account linking). Never expose to JS/TSX.
+    pub async fn session_bearer(&self) -> Result<sigo_types::secret::SecretString, ShellError> {
+        self.client
+            .session_bearer()
+            .await
+            .map_err(map_account_error)
+    }
+
+    /// Returns a valid short-lived Account JWT secret for native Relay admission.
+    pub async fn account_jwt_secret(
+        &self,
+        force_refresh: bool,
+    ) -> Result<sigo_types::secret::SecretString, ShellError> {
+        let jwt = self
+            .client
+            .account_jwt(force_refresh)
+            .await
+            .map_err(map_account_error)?;
+        let _ = self.publish_now(&self.client.view_model());
+        Ok(jwt.token)
+    }
+
     /// Returns the shared keychain wrapper.
     pub fn keychain(&self) -> &DesktopKeychain {
         &self.keychain

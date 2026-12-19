@@ -12,6 +12,7 @@ pub mod account;
 mod appkit;
 #[cfg(feature = "automation")]
 pub mod automation;
+pub mod computers;
 pub mod confirm_dialog;
 pub mod keychain;
 pub mod runtime;
@@ -25,6 +26,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use nsh_core::prelude::*;
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::computers::{
+    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
+    ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
+};
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::keychain::DesktopKeychain;
 pub use crate::runtime::ShellRuntime;
@@ -43,11 +48,13 @@ struct CompositionRoot {
     store: ShellStore,
     workbench: WorkbenchManager,
     account: AccountController,
+    computers: ComputersManager,
     updater: UpdaterStore,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
@@ -57,6 +64,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let workbench = WorkbenchManager::new(store.clone());
         workbench.start_auto_connect(&runtime);
         let account = AccountController::from_env(&runtime, store.clone())?;
+        let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
+        computers.start_background(&runtime);
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         #[cfg(feature = "automation")]
         if let Err(err) = automation::start_from_env(
@@ -64,6 +73,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store.clone(),
             workbench.clone(),
             account.clone(),
+            computers.clone(),
             updater.clone(),
         ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
@@ -73,6 +83,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store,
             workbench,
             account,
+            computers,
             updater,
         })
     });
@@ -87,6 +98,21 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 {
     let active = root()?;
     Ok((active.runtime.handle(), active.workbench.clone()))
+}
+
+/// Ensures the NSH engine-thread bridge forwards multi-computer snapshot changes into NSH.
+fn ensure_computers_signal_bridge(computers: &ComputersManager) {
+    if COMPUTERS_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<ComputersSnapshot>().set(computers.snapshot());
+    let mut snapshots = computers.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ComputersSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards updater snapshot changes into NSH.
@@ -141,6 +167,7 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
         while quit_rx.changed().await.is_ok() {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
+                    active_root.computers.shutdown(&active_root.runtime);
                     active_root.workbench.shutdown(&active_root.runtime);
                     #[cfg(target_os = "macos")]
                     appkit::shutdown();
@@ -161,6 +188,7 @@ fn native(registry: &mut Registry) {
     let _ = root();
     registry.module::<SigoShell>();
     registry.module::<SigoAccount>();
+    registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
 }
 
@@ -295,6 +323,116 @@ impl SigoAccount {
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
         let updated = active.account.snapshot();
         global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+}
+
+/// Native multi-computer bridge exposed to TSX via `import { SigoComputers } from "sigo-native"`.
+#[module]
+pub struct SigoComputers;
+
+#[module]
+impl SigoComputers {
+    /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_computers_signal_bridge(&active.computers);
+        }
+        global::<ComputersSnapshot>()
+    }
+
+    /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = computers.refresh_computers().await {
+                tracing::debug!(error = %err, "computers refresh deferred");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Updates and persists the sidebar computer filter (`"this"`, `"all"`, or an environment ID).
+    pub fn set_filter(filter: String, _cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let updated = active.computers.set_filter(filter);
+        global::<ComputersSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Retries a refused or offline remote computer (`DP-032`).
+    pub fn retry_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = computers.retry_computer(&environment_id).await {
+                tracing::debug!(error = %err, "retry computer failed");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Opens the confirmation prompt to remove an offline non-self computer (`DP-045`).
+    pub fn request_remove_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let updated = active.computers.request_remove_computer(&environment_id)?;
+        global::<ComputersSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Cancels a pending offline computer removal prompt.
+    pub fn cancel_remove_computer(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let updated = active.computers.cancel_remove_computer();
+        global::<ComputersSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Confirms removal of an offline computer from `My computers` (`DP-045`).
+    pub fn confirm_remove_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            let expected = (!environment_id.trim().is_empty()).then_some(environment_id.as_str());
+            if let Err(err) = computers.confirm_remove_computer(expected).await {
+                tracing::warn!(error = %err, "confirm remove computer failed");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Navigates back in cross-computer history (`DP-036`).
+    pub fn history_back(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let updated = active.computers.history_back()?;
+        global::<ComputersSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Navigates forward in cross-computer history (`DP-036`).
+    pub fn history_forward(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        ensure_computers_signal_bridge(&active.computers);
+        let updated = active.computers.history_forward()?;
+        global::<ComputersSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
