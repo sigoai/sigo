@@ -549,3 +549,88 @@ it.each([2, 3])(
     }
   },
 );
+
+it("restores a v4 queued Task move with its existing Sub-task order and labels", async () => {
+  const descriptor = defineWorkspaceCollection({
+    name: "tasks",
+    schema: z.looseObject({
+      id: z.string(),
+      parentTaskId: z.string().nullable(),
+      subTaskOrderKey: z.string().nullable(),
+      labelIds: z.array(z.string()),
+    }),
+    getKey: (task) => task.id,
+  });
+  const harness = createTestHarness();
+  const indexedDB = new IDBFactory();
+  const options = {
+    workspaceId: "old-task-move-replica",
+    serviceOrigin: "https://api.test",
+    dbName: "task-move-upgrade-fixture",
+    indexedDB,
+    broadcastChannel: null,
+    autoReconnect: false,
+    getToken: () => "tok-alice",
+    collections: [descriptor],
+    connectWebSocket: harness.connectAs("alice"),
+    fetch: harness.fetchAs("alice"),
+  } as const;
+  const oldStore = createIndexedDbSyncStorage({
+    ...options,
+    scopeId: options.workspaceId,
+    metadataFields: workspaceSyncMetadataFields,
+    version: 4,
+  });
+  const sessions: ReturnType<typeof openWorkspaceSyncSession>[] = [];
+  try {
+    await oldStore.saveSnapshot({
+      seq: 1,
+      scopeKey: "PAY",
+      role: "owner",
+      collections: {
+        tasks: [
+          { id: "first", parentTaskId: "parent", sortKey: "a0", labelIds: [] },
+          { id: "second", parentTaskId: "parent", sortKey: "a1", labelIds: ["bug"] },
+        ],
+      },
+    });
+    harness.setOnline(false);
+    const first = openWorkspaceSyncSession(options);
+    sessions.push(first);
+    await first.localReady;
+    const queued = first
+      .mutate({
+        mutationId: "legacy-task-move",
+        type: "tasks.move",
+        payload: { ids: ["second"], parentTaskId: "parent", beforeTaskId: "first" },
+        optimistic: [
+          {
+            collection: "tasks",
+            op: "patch",
+            id: "second",
+            patch: { parentTaskId: "parent", sortKey: "Zz" },
+          },
+        ],
+      })
+      .catch(() => undefined);
+    await expect.poll(() => first.getPendingCount()).toBe(1);
+    first.close();
+    await queued;
+
+    const reopened = openWorkspaceSyncSession(options);
+    sessions.push(reopened);
+    await reopened.localReady;
+    expect(reopened.getPendingCount()).toBe(1);
+    expect(reopened.getCollection(descriptor).get("second")).toEqual({
+      id: "second",
+      parentTaskId: "parent",
+      subTaskOrderKey: "Zz",
+      labelIds: ["bug"],
+    });
+    expect(reopened.getCollection(descriptor).get("first")?.subTaskOrderKey).toBe("a0");
+  } finally {
+    for (const session of sessions) session.close();
+    oldStore.close();
+    harness.close();
+  }
+});

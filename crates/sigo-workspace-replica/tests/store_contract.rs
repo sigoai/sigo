@@ -943,6 +943,88 @@ fn sub_task_order_rename_preserves_existing_replica_keys() {
     verify_subtasks_migration(true);
 }
 
+#[test]
+fn sub_task_order_rename_upgrades_retained_mutation_receipts() {
+    let dir = temp_state_dir("sub-task-order-receipts");
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let scope = WorkspaceReplicaScope {
+        service: "https://api.example.test".to_owned(),
+        account_id: acct("acct_owner"),
+        receipt_id: Some("rcpt_1".to_owned()),
+    };
+    let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
+    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+    store.close();
+    let old_task = json!({"id": "task-1", "parentTaskId": "parent", "sortKey": "a1"});
+    let old_root = json!({"id": "root", "parentTaskId": null, "sortKey": null});
+    let document = json!({"id": "doc", "parentDocumentId": null, "sortKey": "a0"});
+    let receipts = [
+        ("move", "tasks.move", json!({"tasks": [old_task, old_root]})),
+        (
+            "batch",
+            "tasks.createBatch",
+            json!({"tasks": [{"task": old_task}]}),
+        ),
+        ("edit", "tasks.update", json!({"task": old_root})),
+        ("document", "documents.move", json!({"document": document})),
+        ("empty", "tasks.delete", json!(null)),
+    ];
+    {
+        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+        conn.execute_batch(
+            "DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version = 7;",
+        )
+        .unwrap();
+        for (id, kind, result) in receipts {
+            conn.execute(
+                "INSERT INTO replica_outbox
+                   (scope_id, workspace_id, mutation_id, mutation, queued_at, ack_seq, result, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 5, ?6, ?5)",
+                params![
+                    scope.scope_key(), ws.id, id,
+                    json!({"mutationId": id, "type": kind, "payload": {}}).to_string(),
+                    1_700_000_000_000_i64, result.to_string(),
+                ],
+            ).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO replica_outbox
+               (scope_id, workspace_id, mutation_id, mutation, queued_at, result, error_code, finished_at)
+             VALUES (?1, ?2, 'rejected', ?3, ?4, ?5, 'invalid', ?4)",
+            params![scope.scope_key(), ws.id,
+                json!({"mutationId": "rejected", "type": "tasks.update", "payload": {}}).to_string(),
+                1_700_000_000_000_i64, json!("sortKey was invalid").to_string()],
+        ).unwrap();
+    }
+    let upgraded = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let task = json!({"id": "task-1", "parentTaskId": "parent", "subTaskOrderKey": "a1"});
+    let root = json!({"id": "root", "parentTaskId": null, "subTaskOrderKey": null});
+    for (id, expected) in [
+        ("move", json!({"tasks": [task, root]})),
+        ("batch", json!({"tasks": [{"task": task}]})),
+        ("edit", json!({"task": root})),
+        ("document", json!({"document": document})),
+        ("empty", json!(null)),
+    ] {
+        assert_eq!(
+            upgraded.outcome(&scope, &ws.id, id).unwrap(),
+            Some(MutationOutcome::Confirmed {
+                seq: 5,
+                result: expected
+            })
+        );
+    }
+    assert_eq!(
+        upgraded.outcome(&scope, &ws.id, "rejected").unwrap(),
+        Some(MutationOutcome::Rejected {
+            code: "invalid".to_owned(),
+            message: Some("sortKey was invalid".to_owned())
+        })
+    );
+    upgraded.close();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn verify_subtasks_migration(pre_rename: bool) {
     let dir = temp_state_dir("subtasks-upgrade");
     let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");

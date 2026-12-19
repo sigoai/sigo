@@ -127,6 +127,24 @@ const MIG_7_RENAME_SUB_TASK_ORDER_KEY: Migration = Migration {
         SET data = json_remove(json_set(data, '$.subTaskOrderKey',
           json_extract(data, '$.sortKey')), '$.sortKey')
         WHERE collection = 'tasks' AND json_type(data, '$.sortKey') IS NOT NULL;
+        UPDATE replica_outbox SET result = (
+          WITH RECURSIVE
+            positions AS (
+              SELECT path, row_number() OVER (ORDER BY fullkey) AS n
+              FROM json_tree(replica_outbox.result)
+              WHERE key = 'sortKey'
+                AND json_type(replica_outbox.result, path || '.parentTaskId') IS NOT NULL
+            ),
+            rewritten(data, n) AS (
+              SELECT replica_outbox.result, 0
+              UNION ALL
+              SELECT json_remove(json_set(data, path || '.subTaskOrderKey',
+                json_extract(data, path || '.sortKey')), path || '.sortKey'), positions.n
+              FROM rewritten JOIN positions ON positions.n = rewritten.n + 1
+            )
+          SELECT data FROM rewritten ORDER BY n DESC LIMIT 1
+        )
+        WHERE ack_seq IS NOT NULL AND error_code IS NULL AND instr(result, 'sortKey') > 0;
         DELETE FROM replica_snapshot_staging;
         UPDATE replica_sync SET needs_content_snapshot = 1;
     ",

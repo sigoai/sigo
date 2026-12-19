@@ -36,20 +36,32 @@ export function upgradeWorkspaceOutboxMutation(
   };
 }
 
+/** Renames the cached Task order without adding fields to a partial update. */
+export function upgradeCachedWorkspacePatch(
+  collection: string,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  if (collection !== "tasks" || !Object.hasOwn(patch, "sortKey")) return patch;
+  const { sortKey, ...current } = patch;
+  return {
+    ...current,
+    ...(!Object.hasOwn(current, "subTaskOrderKey") && { subTaskOrderKey: sortKey }),
+  };
+}
+
 /** Gives old Task rows provisional order and an empty label set until the current snapshot arrives. */
 export function upgradeCachedWorkspaceRow(
   collection: string,
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   if (collection !== "tasks") return row;
-  const { sortKey: legacyOrderKey, ...current } = row;
+  const current = upgradeCachedWorkspacePatch(collection, row);
   const number = row["number"];
   return {
     ...current,
-    ...(!Object.hasOwn(row, "subTaskOrderKey") && {
-      subTaskOrderKey: Object.hasOwn(row, "sortKey")
-        ? legacyOrderKey
-        : row["parentTaskId"] === null
+    ...(!Object.hasOwn(current, "subTaskOrderKey") && {
+      subTaskOrderKey:
+        row["parentTaskId"] === null
           ? null
           : `a${String(typeof number === "number" ? number : 0).padStart(20, "0")}V`,
     }),
