@@ -23,6 +23,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod power;
 pub mod runtime;
+pub mod shortcuts;
 pub mod state;
 pub mod terminal_interactions;
 pub mod updater;
@@ -49,6 +50,11 @@ pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::power::PowerMonitor;
 pub use crate::runtime::ShellRuntime;
+pub use crate::shortcuts::{
+    DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
+    PaletteStateUpdate, RegisteredKeyBindingVm, RuntimeSyncPayload, ShortcutError,
+    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot,
+};
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
     ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
@@ -68,6 +74,7 @@ struct CompositionRoot {
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
+    shortcuts: ShortcutsController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -76,6 +83,7 @@ static LAYOUT_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTERS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 static COMPUTER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static SHORTCUTS_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
@@ -92,6 +100,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         computer.start(&runtime);
+        let shortcuts = ShortcutsController::from_env();
         #[cfg(feature = "automation")]
         if let Err(err) = automation::start_from_env(
             &runtime,
@@ -102,6 +111,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
             updater.clone(),
             computer.clone(),
+            shortcuts.clone(),
         ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
@@ -114,6 +124,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers,
             updater,
             computer,
+            shortcuts,
         })
     });
     match entry {
@@ -197,6 +208,21 @@ fn ensure_updater_signal_bridge(updater: &UpdaterStore) {
     }));
 }
 
+/// Ensures the NSH engine-thread bridge forwards shortcuts snapshot changes into NSH.
+fn ensure_shortcuts_signal_bridge(shortcuts: &ShortcutsController) {
+    if SHORTCUTS_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    global::<ShortcutsSnapshot>().set(shortcuts.snapshot());
+    let mut snapshots = shortcuts.subscribe();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ShortcutsSnapshot>().set(next);
+        }
+    }));
+}
+
 /// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
 fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
     if BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
@@ -258,6 +284,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
     registry.module::<SigoComputer>();
+    registry.module::<SigoShortcuts>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -708,6 +735,170 @@ impl SigoComputer {
             let _ = computer.select_core(&socket).await;
         });
         Ok(active.computer.snapshot())
+    }
+}
+
+/// Native keyboard shortcuts, Command palette, and `0600` keyboard preferences bridge exposed to
+/// TSX via `import { SigoShortcuts } from "sigo-native"` (`SIGO-1057`).
+#[module]
+pub struct SigoShortcuts;
+
+#[module]
+impl SigoShortcuts {
+    /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_shortcuts_signal_bridge(&active.shortcuts);
+        }
+        global::<ShortcutsSnapshot>()
+    }
+
+    /// Validates and persists keyboard preferences JSON (`0600`).
+    pub fn save_preferences(
+        preferences_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.save_preferences(preferences_json)?;
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
+    pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.reset_all_preferences()?;
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Persists `@sigo/commands` palette memory JSON (`0600`).
+    pub fn save_palette_memory(
+        memory_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.save_palette_memory(memory_json)?;
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Persists `@sigo/commands` palette favorites JSON (`0600`).
+    pub fn save_palette_favorites(
+        favorites_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.save_palette_favorites(favorites_json)?;
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
+    pub fn sync_runtime_bindings(
+        payload_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
+            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
+        let updated = active.shortcuts.sync_runtime_bindings(payload)?;
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
+    pub fn sync_palette_state(
+        update_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let update: PaletteStateUpdate = serde_json::from_str(&update_json)
+            .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
+        let updated = active.shortcuts.sync_palette_state(update);
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens or closes Keyboard Settings (`section`: `"keyboard"` or `"general"`).
+    pub fn set_settings_state(
+        open: bool,
+        section: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.set_settings_state(open, section);
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
+    pub fn sync_diagnostic_state(
+        update_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
+            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
+        let updated = active.shortcuts.sync_diagnostic_state(update);
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
+    pub fn open_palette(
+        scope: String,
+        restore_pane_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.open_palette(scope, restore_pane_id);
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Closes the native Command palette.
+    pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.close_palette();
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`).
+    pub fn toggle_scratch(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        ensure_shortcuts_signal_bridge(&active.shortcuts);
+        let updated = active.shortcuts.toggle_scratch();
+        global::<ShortcutsSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
+    pub fn record_space_visit(space_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        active.shortcuts.record_space_visit(&space_id);
+        Ok(())
+    }
+
+    /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).
+    pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        if !pane_id.is_empty() {
+            active.workbench.focus_pane_if_present(&pane_id);
+        }
+        Ok(())
     }
 }
 

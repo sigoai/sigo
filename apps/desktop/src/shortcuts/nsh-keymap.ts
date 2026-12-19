@@ -1,0 +1,382 @@
+// Pure converter generating NSH `keymap.bind(...)` registrations and native macOS menu items
+// directly from `@sigo/commands` + `@sigo/keymap` with zero hand-copied shortcut tables (SIGO-1057).
+import { desktopMenuOf, SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
+import {
+  DESKTOP_COMMAND_IDS,
+  isFixedShortcut,
+  keyboardPreferencesSchema,
+  resolveShortcutBindings,
+  shortcutTriggerLabel,
+  type Binding,
+  type DesktopCommandId,
+  type EffectiveShortcutBindings,
+  type KeyboardPreferences,
+  type ShortcutBindingEnvironment,
+  type ShortcutId,
+  type ShortcutTrigger,
+} from "@sigo/keymap";
+import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+
+export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
+  host: "desktop",
+  platform: "macos",
+  apple: true,
+};
+
+export const DEFAULT_DESKTOP_KEYBOARD_PREFERENCES: KeyboardPreferences = {
+  version: 3,
+  host: "desktop",
+  platform: "macos",
+  autoCopy: false,
+  bindings: [],
+};
+
+/**
+ * Editor keys that MUST NEVER be bound with `{ when: "always" }` so TipTap in `sigo.webview`
+ * and native text inputs keep formatting and editing keys (ADR-0087 Gate 4, SIGO-1057, SIGO-1059).
+ */
+const EDITOR_PROTECTED_KEYSTROKES = new Set<string>([
+  "cmd+b",
+  "cmd+i",
+  "cmd+u",
+  "cmd+z",
+  "shift+cmd+z",
+  "cmd+a",
+  "cmd+c",
+  "cmd+v",
+  "cmd+x",
+]);
+
+/**
+ * macOS platform-reserved keystrokes rejected by NSH `keymap.bind` (`nsh_core::keymap::Keystroke::reserved`).
+ */
+const MACOS_RESERVED_KEYSTROKES = new Set<string>([
+  "cmd+q",
+  "cmd+h",
+  "alt+cmd+h",
+  "cmd+m",
+  "ctrl+cmd+f",
+]);
+
+/**
+ * App-global workbench actions that should fire even when focus is inside a WebView / text input
+ * (subject to editor-key exclusion above, ADR-0087 Gate 4).
+ */
+const ALWAYS_WHEN_ACTIONS = new Set<ShortcutId>([
+  "command-palette",
+  "search-spaces",
+  "search-commands",
+  "close-pane",
+  "close-tab",
+  "close-window",
+  "new-tab",
+  "new-space",
+  "split-right",
+  "split-down",
+  "select-tab-1",
+  "select-tab-2",
+  "select-tab-3",
+  "select-tab-4",
+  "select-tab-5",
+  "select-tab-6",
+  "select-tab-7",
+  "select-tab-8",
+  "select-last-tab",
+  "previous-tab",
+  "next-tab",
+  "previous-pane",
+  "next-pane",
+  "settings",
+]);
+
+const SHIFTED_US_TO_BASE: Readonly<Record<string, string>> = {
+  "~": "`",
+  "!": "1",
+  "@": "2",
+  "#": "3",
+  $: "4",
+  "%": "5",
+  "^": "6",
+  "&": "7",
+  "*": "8",
+  "(": "9",
+  ")": "0",
+  _: "-",
+  "+": "plus",
+  "{": "[",
+  "}": "]",
+  "|": "\\",
+  ":": ";",
+  '"': "'",
+  "<": ",",
+  ">": ".",
+  "?": "/",
+};
+
+const PHYSICAL_CODE_TO_NSH_KEY: Readonly<Record<string, string>> = {
+  Backquote: "`",
+  Backslash: "\\",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Comma: ",",
+  Equal: "=",
+  Minus: "-",
+  Period: ".",
+  Quote: "'",
+  Semicolon: ";",
+  Slash: "/",
+  Space: "space",
+  Enter: "enter",
+  Escape: "escape",
+  Tab: "tab",
+  Backspace: "backspace",
+  Delete: "delete",
+  Insert: "insert",
+  Home: "home",
+  End: "end",
+  PageUp: "pageup",
+  PageDown: "pagedown",
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  NumpadAdd: "plus",
+  NumpadSubtract: "-",
+  NumpadEqual: "=",
+  NumpadEnter: "enter",
+};
+
+const NAMED_KEY_TO_NSH_KEY: Readonly<Record<string, string>> = {
+  Enter: "enter",
+  Escape: "escape",
+  Tab: "tab",
+  Backspace: "backspace",
+  Delete: "delete",
+  Insert: "insert",
+  Home: "home",
+  End: "end",
+  PageUp: "pageup",
+  PageDown: "pagedown",
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
+
+export function isEditorProtectedKeystroke(keystroke: string): boolean {
+  return EDITOR_PROTECTED_KEYSTROKES.has(keystroke.toLowerCase());
+}
+
+export function isMacosReservedKeystroke(keystroke: string): boolean {
+  return MACOS_RESERVED_KEYSTROKES.has(keystroke.toLowerCase());
+}
+
+/**
+ * Pure converter translating a `@sigo/keymap` `ShortcutTrigger` into an NSH `keymap.bind`
+ * keystroke string (e.g. `"cmd+k"`, `"ctrl+shift+y"`, `"shift+cmd+["`).
+ * Returns `undefined` for triggers that cannot be represented or are reserved by macOS/NSH.
+ */
+export function shortcutTriggerToNshKeystroke(trigger: ShortcutTrigger): string | undefined {
+  let ctrl = trigger.modifiers.includes("Control");
+  const alt = trigger.modifiers.includes("Alt");
+  let shift = trigger.modifiers.includes("Shift");
+  const cmd = trigger.modifiers.includes("Meta");
+
+  let key: string | undefined;
+  if (trigger.kind === "character") {
+    if (trigger.key === " ") {
+      key = "space";
+    } else if (trigger.key === "+") {
+      key = "plus";
+    } else if (SHIFTED_US_TO_BASE[trigger.key]) {
+      shift = true;
+      key = SHIFTED_US_TO_BASE[trigger.key];
+    } else if (/^[\x21-\x7e]$/.test(trigger.key)) {
+      key = trigger.key.toLowerCase();
+    }
+  } else if (trigger.kind === "named") {
+    if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(trigger.key)) {
+      key = trigger.key.toLowerCase();
+    } else {
+      key = NAMED_KEY_TO_NSH_KEY[trigger.key];
+    }
+  } else {
+    if (/^Key[A-Z]$/.test(trigger.code)) {
+      key = trigger.code.slice(3).toLowerCase();
+    } else if (/^Digit[0-9]$/.test(trigger.code)) {
+      key = trigger.code.slice(5);
+    } else if (/^Numpad[0-9]$/.test(trigger.code)) {
+      key = trigger.code.slice(6);
+    } else if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(trigger.code)) {
+      key = trigger.code.toLowerCase();
+    } else {
+      key = PHYSICAL_CODE_TO_NSH_KEY[trigger.code];
+    }
+  }
+
+  if (!key) return undefined;
+
+  const parts: string[] = [];
+  if (ctrl) parts.push("ctrl");
+  if (alt) parts.push("alt");
+  if (shift) parts.push("shift");
+  if (cmd) parts.push("cmd");
+  parts.push(key);
+
+  const keystroke = parts.join("+");
+  if (isMacosReservedKeystroke(keystroke)) return undefined;
+  return keystroke;
+}
+
+export interface NshKeymapSpec {
+  readonly action: DesktopCommandId;
+  readonly keystroke: string;
+  readonly when: "always" | "notEditing";
+  readonly repeat: false;
+  readonly scope: Binding["scope"];
+  readonly label: string;
+}
+
+/**
+ * Decides NSH `when` option for a binding:
+ * - Editor-protected keys (`cmd+b`, `cmd+i`, `cmd+u`, `cmd+z`, `shift+cmd+z`, `cmd+a`, `cmd+c`,
+ *   `cmd+v`, `cmd+x`) ALWAYS use `"notEditing"` so TipTap and text inputs are never hijacked.
+ * - App-global workbench combos use `"always"`.
+ * - All other bindings use `"notEditing"` (safe while editing).
+ * - `repeat` is ALWAYS `false` (fixes DP-108 held New Space).
+ */
+export function nshWhenForBinding(action: ShortcutId, keystroke: string): "always" | "notEditing" {
+  if (isEditorProtectedKeystroke(keystroke)) return "notEditing";
+  if (ALWAYS_WHEN_ACTIONS.has(action)) return "always";
+  return "notEditing";
+}
+
+export function parseDesktopKeyboardPreferences(rawJson: string): KeyboardPreferences {
+  try {
+    const parsed = keyboardPreferencesSchema.safeParse(JSON.parse(rawJson));
+    if (parsed.success && parsed.data.host === "desktop") {
+      return parsed.data;
+    }
+  } catch {
+    // Fallback to defaults when stored JSON is empty or unreadable.
+  }
+  return DEFAULT_DESKTOP_KEYBOARD_PREFERENCES;
+}
+
+export function resolveDesktopBindings(
+  preferences: KeyboardPreferences,
+): EffectiveShortcutBindings {
+  return resolveShortcutBindings(
+    MACOS_DESKTOP_ENVIRONMENT,
+    DESKTOP_COMMAND_IDS,
+    preferences.bindings,
+  );
+}
+
+/**
+ * Generates NSH `keymap.bind(...)` specs directly from `@sigo/keymap`'s resolved bindings
+ * over `DESKTOP_COMMAND_IDS` (zero hand-copied shortcut tables).
+ */
+export function buildNshKeymapSpecs(
+  effective: EffectiveShortcutBindings,
+): readonly NshKeymapSpec[] {
+  const seenKeystrokes = new Set<string>();
+  const specs: NshKeymapSpec[] = [];
+  for (const binding of effective.bindings) {
+    if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
+    const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
+    if (!action) continue;
+    const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
+    if (!keystroke || seenKeystrokes.has(keystroke)) continue;
+    seenKeystrokes.add(keystroke);
+    specs.push({
+      action,
+      keystroke,
+      when: nshWhenForBinding(action, keystroke),
+      repeat: false,
+      scope: binding.scope,
+      label: shortcutTriggerLabel(binding.trigger, true),
+    });
+  }
+  return specs;
+}
+
+export function buildTerminalPassKeystrokes(
+  effective: EffectiveShortcutBindings,
+): readonly string[] {
+  const passes = new Set<string>();
+  for (const binding of effective.terminalPasses) {
+    const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
+    if (keystroke) passes.add(keystroke);
+  }
+  return [...passes];
+}
+
+export interface DesktopMenuContext {
+  readonly sidebarCollapsed: boolean;
+  readonly paletteOpen: boolean;
+  readonly hasActiveSpace: boolean;
+  readonly hasFocusedPane: boolean;
+  readonly activeSpaceId: string;
+  readonly menuGeneration: number;
+}
+
+/**
+ * Builds native macOS menu item view-models from `DESKTOP_COMMAND_IDS`, `SHORTCUT_COMMAND_COPY`,
+ * `desktopMenuOf`, and `sidebarCommandTitle`.
+ */
+export function buildDesktopMenuItems(
+  effective: EffectiveShortcutBindings,
+  context: DesktopMenuContext,
+): readonly NativeMenuItemVm[] {
+  const byAction = new Map<ShortcutId, string[]>();
+  for (const binding of effective.bindings) {
+    const label = shortcutTriggerLabel(binding.trigger, true);
+    const list = byAction.get(binding.action) ?? [];
+    if (!list.includes(label)) list.push(label);
+    byAction.set(binding.action, list);
+  }
+
+  return DESKTOP_COMMAND_IDS.map((action) => {
+    const title =
+      action === "toggle-sidebar"
+        ? sidebarCommandTitle(context.sidebarCollapsed)
+        : SHORTCUT_COMMAND_COPY[action][0];
+    const primaryLabel = byAction.get(action)?.[0] ?? "";
+    const displayLabel = primaryLabel ? `${title}  ${primaryLabel}` : title;
+    const paletteEntry =
+      action === "command-palette" ||
+      action === "search-commands" ||
+      action === "search-spaces" ||
+      action === "keyboard-settings";
+    const enabled =
+      (!context.paletteOpen || paletteEntry) &&
+      (action !== "new-terminal" || context.hasActiveSpace) &&
+      (action !== "new-tab" || context.hasActiveSpace) &&
+      (action !== "close-pane" || context.hasFocusedPane);
+
+    return {
+      id: action,
+      menu: desktopMenuOf(action),
+      title,
+      shortcutLabel: primaryLabel,
+      displayLabel,
+      // Display-only label: key dispatch flows through NSH `keymap.bind` (never double-fires).
+      accelerator: "",
+      enabled,
+      generation: context.menuGeneration,
+      targetSpaceId: context.activeSpaceId,
+    };
+  });
+}
+
+export function toRegisteredBindingVm(spec: NshKeymapSpec): RegisteredKeyBindingVm {
+  return {
+    action: spec.action,
+    keystroke: spec.keystroke,
+    when: spec.when,
+    repeat: spec.repeat,
+    scope: spec.scope,
+    label: spec.label,
+  };
+}
