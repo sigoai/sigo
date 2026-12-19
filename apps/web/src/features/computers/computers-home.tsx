@@ -10,13 +10,12 @@ import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pendin
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { SettingsDialog } from "../settings/settings-dialog.tsx";
-import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
+import { BrowserShell } from "../shell/browser-shell.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
 
-// Page for the `/` route: browser "My computers" (Desktop redirects to the Local workbench in the route guard).
+// Page for the `/` route: browser "My computers" + Group A BrowserShell (Desktop renders DesktopHostSurface with zero Web chrome).
 
 const route = getRouteApi("/");
 
@@ -52,18 +51,19 @@ function SignedInHome({ service }: { service: URL }) {
   if (search.explainers) {
     return (
       <BrowserAccountServiceContext value={service}>
-        <div className="absolute inset-0 flex flex-col text-fg">
-          <AccountHeader service={service} name={session.user.name} image={session.user.image} />
-          <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
-        </div>
-        <SettingsDialog />
+        <BrowserShell>
+          <div className="workbench-cover text-fg">
+            <AccountHeader service={service} name={session.user.name} image={session.user.image} />
+            <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
+          </div>
+        </BrowserShell>
       </BrowserAccountServiceContext>
     );
   }
   if (search.workspaces) {
     return (
-      <main className="absolute inset-0 m-0 flex max-w-none flex-col p-0">
-        <BrowserAccountServiceContext value={service}>
+      <BrowserAccountServiceContext value={service}>
+        <BrowserShell>
           <WorkspacesView
             requested={search.workspaces}
             settings={search.workspaceSettings}
@@ -72,16 +72,17 @@ function SignedInHome({ service }: { service: URL }) {
             sharedExplainer={search.sharedExplainer}
             taskLabel={search.taskLabel}
           />
-          <StandaloneProjectCommandPalette />
-          <SettingsDialog />
-        </BrowserAccountServiceContext>
-      </main>
+        </BrowserShell>
+      </BrowserAccountServiceContext>
     );
   }
   return (
     <BrowserAccountServiceContext value={service}>
-      <MyComputersPage service={service} name={session.user.name} image={session.user.image} />
-      <SettingsDialog />
+      <BrowserShell>
+        <div className="workbench-cover overflow-y-auto">
+          <MyComputersPage service={service} name={session.user.name} image={session.user.image} />
+        </div>
+      </BrowserShell>
     </BrowserAccountServiceContext>
   );
 }

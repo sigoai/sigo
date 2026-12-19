@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import { readProbe, startCore } from "./core-fixture.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
 import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
@@ -116,14 +116,14 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   expect(redeemed.status).toBe(200);
 
   const viewer = await page.context().newPage();
-  const screen = await captureScreen(viewer);
   const observedRelay = await shapeSecureInboxRelay(site.service.relayOrigin, 0);
   relay = observedRelay;
   await useRelayProxy(viewer, site.service.origin, observedRelay);
   await viewer.goto(site.entry);
   await viewer.getByRole("list", { name: "Computers" }).getByRole("link").click();
-  await viewer.getByRole("link", { name: "account-deletion-probe" }).click();
-  await expect.poll(screen).toContain("KEYS[]");
+  await expect(viewer.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible(
+    { timeout: 15_000 },
+  );
   const activeSockets = observedRelay.flights.filter(({ browser }) => !browser.destroyed);
   expect(activeSockets.length).toBeGreaterThan(0);
   const monitor = core.monitor;

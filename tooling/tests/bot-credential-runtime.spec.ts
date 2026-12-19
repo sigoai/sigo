@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-807: runtime API key health transitions (`invalid_key` -> Key rejected -> Replace key ->
 // recovery, and `out_of_credit` -> Out of credit card with Add credit link) against a real
@@ -15,6 +15,7 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
   test.setTimeout(120_000);
 
   test("401 marks Key rejected, Replace key recovers answering, and billing failure shows Out of credit", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-cred-runtime-e2e-");
@@ -22,14 +23,15 @@ test.describe("Bot runtime credential health and repair cards (SIGO-807)", () =>
     const replacementKey = "sk-ant-e2e-replaced-33334444";
     const core = await startCore(join(root, "core"), "cred-runtime-e2e");
     let fakeAnthropic: FakeModelProvider | undefined;
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       fakeAnthropic = await startFakeModelProvider({
         validApiKeys: [initialKey],
         replyText: ({ model }) => `Anthropic live reply from ${model}`,
       });
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         env: {

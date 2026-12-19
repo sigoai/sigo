@@ -261,13 +261,19 @@ export function createProtoBackendRegistry(): ProtoBackendRegistry {
       deviceStreamHandlers.set(path, handler);
     },
     registerLocalOrigin(origin, stateDirectory) {
-      localOrigins.set(new URL(origin).origin, stateDirectory);
+      let key = origin;
+      try {
+        key = new URL(origin).origin;
+      } catch {
+        // After ADR-0087 loopback retirement, `daemon.origin` is the Unix socket path (`daemon.sock`).
+      }
+      localOrigins.set(key, stateDirectory);
     },
     resolveStateDirectoryForOrigin(origin) {
       try {
-        return localOrigins.get(new URL(origin).origin);
+        return localOrigins.get(new URL(origin).origin) ?? localOrigins.get(origin);
       } catch {
-        return undefined;
+        return localOrigins.get(origin);
       }
     },
     async dispatchLocalOwner(context, path, body = {}) {

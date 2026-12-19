@@ -238,9 +238,9 @@ describe("retired browser workbench routes and unknown paths", () => {
     expect(router.state.location.pathname).toBe("/nope/deeper");
   });
 
-  test("retired computer workbench and terminal URLs show Page not found", async () => {
+  test("computer root URL renders the Group A browser computer shell", async () => {
     renderAt(`/computers/${OTHER}?service=${encodeURIComponent(SERVICE)}`, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeVisible();
+    expect(await screen.findByRole("complementary", { name: "Sidebar" })).toBeVisible();
   });
 
   test("retired terminal bookmark URL shows Page not found", async () => {

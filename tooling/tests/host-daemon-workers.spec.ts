@@ -72,7 +72,7 @@ test("on-demand Runtime crashes and restarts independently of the Host daemon", 
 
     process.kill(pid, "SIGSTOP");
     try {
-      const response = await fetch(origin);
+      const response = await owner("/api/diagnostics");
       expect(response.status).toBe(200);
       expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
       const stoppedSignal = AbortSignal.timeout(300);

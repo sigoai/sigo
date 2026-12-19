@@ -43,7 +43,15 @@ export function resolveEnvironmentSession(route: {
 }): EnvironmentSession | undefined {
   const { environmentId, service } = route;
   const key = JSON.stringify([service?.href, environmentId]);
-  if (resolved.has(key)) return resolved.get(key);
+  const existing = resolved.get(key);
+  if (existing !== undefined) {
+    // Re-resolve when the underlying EnvironmentClient was replaced after sign-out or reconnect.
+    const currentClient = environmentClient(existing.client.target);
+    if (currentClient === existing.client) return existing;
+    const refreshed: EnvironmentSession = { ...existing, client: currentClient };
+    resolved.set(key, refreshed);
+    return refreshed;
+  }
   const session = buildEnvironmentSession(service, environmentId);
   resolved.set(key, session);
   return session;

@@ -4212,7 +4212,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
       },
-      "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, Spaces cloud status, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
+      "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#renders Plan and usage states, DeskBotNew cloud auto-provision & lock, 80% notice, zero-wake offline/quota browsing, and Bot migration UI",
       "status": "implemented",
       "legacyDeviations": [
         {

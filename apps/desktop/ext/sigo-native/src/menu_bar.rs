@@ -109,12 +109,27 @@ impl MenuBarController {
             enabled: true,
         });
 
-        let labels: Vec<String> = items
-            .iter()
-            .filter(|i| i.enabled)
-            .map(|i| i.label.clone())
-            .collect();
         self.shell_store.with_hooks_mut(|hooks| {
+            // Preserve any active updater tray item right after "Open Sigo" so periodic daemon
+            // status ticks never erase update actions (`DP-121`).
+            if let Some(update_item) = hooks
+                .tray
+                .items
+                .iter()
+                .find(|item| item.id == "desktop-update-action")
+                .cloned()
+            {
+                let insert_at = items
+                    .iter()
+                    .position(|item| item.id == "open-sigo")
+                    .map_or(items.len(), |idx| idx + 1);
+                items.insert(insert_at, update_item);
+            }
+            let labels: Vec<String> = items
+                .iter()
+                .filter(|item| item.enabled || item.id == "desktop-update-action")
+                .map(|item| item.label.clone())
+                .collect();
             hooks.tray.status = projection.status_line.to_owned();
             hooks.tray.labels = labels;
             hooks.tray.items = items;
