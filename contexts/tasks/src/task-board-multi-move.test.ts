@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TASK_STATUSES, planTaskBoardMove, type TaskRow } from "./contract.ts";
+import {
+  DEFAULT_TASK_STATUSES,
+  planTaskBoardMove,
+  type TaskLabelRow,
+  type TaskRow,
+} from "./contract.ts";
 
 const [backlog, planned, progress] = DEFAULT_TASK_STATUSES;
 
@@ -26,6 +31,24 @@ function task(id: string, manualOrderKey: string, statusId: string): TaskRow {
     updatedAt: 1,
     deletedAt: null,
     deletedBy: null,
+  };
+}
+
+function label(id: string): TaskLabelRow {
+  return {
+    id,
+    name: id,
+    nameKey: id.toLowerCase(),
+    description: "",
+    color: "label-blue",
+    groupId: null,
+    mergedIntoId: null,
+    archivedAt: null,
+    deletedAt: null,
+    createdBy: "ada",
+    updatedBy: "ada",
+    createdAt: 1,
+    updatedAt: 1,
   };
 }
 
@@ -78,6 +101,46 @@ describe("Moving multiple selected Tasks", () => {
     expect(plan("manual", [first, { ...second, deletedAt: 2 }])).toEqual({
       allowed: false,
       reason: "Task is no longer available",
+    });
+  });
+
+  it("swaps each selected Task from its own Label column and preserves unrelated labels", () => {
+    const result = planTaskBoardMove({
+      tasks: [
+        { ...first, labelIds: ["Bug", "Checkout"] },
+        { ...second, labelIds: ["Infra", "Checkout"] },
+      ],
+      sourceGroups: new Map([
+        [first.id, { column: { dimension: "label", value: "Bug" } }],
+        [second.id, { column: { dimension: "label", value: "Infra" } }],
+      ]),
+      destination: { column: { dimension: "label", value: "Improvement" } },
+      destinationTasks: [],
+      labels: new Map(["Bug", "Infra", "Checkout", "Improvement"].map((id) => [id, label(id)])),
+      statuses: DEFAULT_TASK_STATUSES,
+      ordering: "manual",
+      canMutate: true,
+    });
+    expect(result.allowed).toBe(true);
+    if (!result.allowed) throw new Error(result.reason);
+    expect(result.positions).toMatchObject([
+      { id: first.id, addLabelIds: ["Improvement"], removeLabelIds: ["Bug"] },
+      { id: second.id, addLabelIds: ["Improvement"], removeLabelIds: ["Infra"] },
+    ]);
+    expect(
+      (result.positions[0]?.manualOrderKey ?? "") < (result.positions[1]?.manualOrderKey ?? ""),
+    ).toBe(true);
+  });
+
+  it("rejects a selection larger than the atomic mutation limit", () => {
+    expect(
+      plan(
+        "manual",
+        Array.from({ length: 501 }, (_, index) => task(String(index), "2", planned.id)),
+      ),
+    ).toEqual({
+      allowed: false,
+      reason: "Select up to 500 Tasks",
     });
   });
 });
