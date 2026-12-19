@@ -1606,6 +1606,8 @@ impl ComputersManager {
             render_count: 0,
             render_thread_alive: false,
             last_present_us: 0,
+            mount_count: 0,
+            render_thread_spawn_count: 0,
             output_bytes: vm.output_bytes,
             input_bytes: vm.input_bytes,
         })

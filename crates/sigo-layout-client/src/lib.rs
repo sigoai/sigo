@@ -21,11 +21,15 @@ pub use naming::{
 pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
 pub use sigo_layout_machine::{
-    AgentPreset, AgentState, CloseDisposition, ClosedEntry, CreateTerminalPlacement,
-    DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget, MovePaneZone, NewWorktreeSpec,
-    PaneContent, PaneNode, PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, SpaceModel,
-    SplitAxis, SplitChildSize, SplitDirection, SplitNode, TabModel, TerminalLaunch, ThemeMode,
-    UndoToastState, VersionedLayoutDocument, WindowChromeMetrics,
+    AgentPreset, AgentState, COMPACT_GAP_PANE_THRESHOLD, COMPACT_PANE_GAP, CloseDisposition,
+    ClosedEntry, CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel,
+    MIN_PANE_SIZE, MovePaneTarget, MovePaneZone, NewWorktreeSpec, PaneContent, PaneNode,
+    PeekControlMode, PeekFitMode, PeekSession, PeekStackFrame, STANDARD_PANE_GAP,
+    SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, SpaceModel, SplitAxis, SplitChildSize,
+    SplitDirection, SplitNode, StageRect, StageSize, TabModel, TerminalLaunch, ThemeMode,
+    UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, hit_test_divider, hit_test_pane,
+    minimum_stage_size, pane_gap_for_count, presize_grid_from_rect, solve_layout_geometry,
+    solve_layout_geometry_with_overrides,
 };
 pub use types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,

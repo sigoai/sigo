@@ -1,25 +1,32 @@
 //! Synchronized `CATransaction` live-resize presentation (`presentsWithTransaction = YES`) for
-//! `sigo.pane` (ADR-0087 section 4, Gate 8, `DP-052`, `DP-050`).
+//! `sigo.pane` (ADR-0087 section 4, Gate 8, `DP-052`, `DP-050`, SIGO-1117).
 //!
 //! During a live window resize (`inLiveResize`) or native `sigo.divider` drag, this module enables
-//! `CAMetalLayer.presentsWithTransaction = YES`, synchronizes drawable bounds inside the active
-//! main-thread `CATransaction`, waits briefly for the pane render thread to present a frame matching
-//! the new bounds (0 blank/stretched/stale frames), and restores `presentsWithTransaction = NO`
-//! after commit so idle keystroke echo keeps Gate 8's lowest latency.
+//! `CAMetalLayer.presentsWithTransaction = YES`, synchronizes AppKit `NSView` frames and drawable
+//! bounds inside one main-thread `CATransaction` without crossing QuickJS per frame, waits briefly
+//! for the pane render thread to present a frame matching the new bounds (0 blank/stretched/stale
+//! frames), and restores `presentsWithTransaction = NO` after commit so idle keystroke echo keeps
+//! Gate 8's lowest latency.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2_app_kit::NSView;
+use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
 use objc2_quartz_core::CATransaction;
+use sigo_layout_client::SolvedLayoutGeometry;
 
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::PaneRenderShared;
 
 /// Maximum main-thread wait for a synchronized live-resize frame before committing `CATransaction`.
 const LIVE_RESIZE_WAIT_BUDGET: Duration = Duration::from_millis(8);
+
+/// Maximum ancestor hops walked from `SigoPaneSurfaceView` to the flat stage `NSView`.
+const MAX_STAGE_ANCESTOR_HOPS: usize = 12;
 
 thread_local! {
     /// Main-thread registry of active `sigo.pane` surface views keyed by `pane_id`.
@@ -43,8 +50,7 @@ pub(crate) fn unregister_surface(pane_id: &str) {
 
 /// Performs a `CATransaction`-synchronized present on `surface` when `in_live_resize` is active.
 ///
-/// Called from `SigoPaneSurfaceView::setFrameSize:` during live window resize and from
-/// `sigo.divider::mouseDragged:` during native divider drags.
+/// Called from `SigoPaneSurfaceView::setFrameSize:` during live window resize.
 pub(crate) fn present_for_live_resize(
     surface: &SigoPaneSurfaceView,
     shared: &PaneRenderShared,
@@ -77,35 +83,144 @@ pub(crate) fn present_for_live_resize(
     }
 }
 
-/// Synchronizes all currently visible `sigo.pane` surfaces inside one main-thread `CATransaction`
-/// during a native `sigo.divider` drag (`DP-052`, Gate 8).
-pub(crate) fn present_all_for_live_resize() {
-    let views: Vec<Retained<SigoPaneSurfaceView>> = LIVE_SURFACES.with(|cell| {
+/// Applies Rust-solved flat pane and divider rectangles directly to AppKit `NSView` frames and
+/// synchronously presents all visible `sigo.pane` Metal layers inside one main-thread
+/// `CATransaction`, with zero QuickJS commits per frame (ADR-0087 section 4, SIGO-1117).
+pub(crate) fn apply_solved_geometry_for_live_resize(
+    solved: &SolvedLayoutGeometry,
+    stage_view: Option<&NSView>,
+) {
+    let surfaces: Vec<(String, Retained<SigoPaneSurfaceView>)> = LIVE_SURFACES.with(|cell| {
         cell.borrow()
-            .values()
-            .filter(|v| !v.isHiddenOrHasHiddenAncestor())
-            .cloned()
+            .iter()
+            .filter(|(_, v)| !v.isHiddenOrHasHiddenAncestor())
+            .map(|(id, v)| (id.clone(), v.clone()))
             .collect()
     });
-    if views.is_empty() {
+    if surfaces.is_empty() {
         return;
     }
 
+    let stage_ptr = stage_view.map(|v| v as *const NSView as usize);
+
     CATransaction::begin();
     CATransaction::setDisableActions(true);
-    for view in &views {
+
+    if let Some(target_stage_ptr) = stage_ptr {
+        for pane_rect in &solved.panes {
+            if !pane_rect.visible {
+                continue;
+            }
+            if let Some((_, surface)) = surfaces.iter().find(|(id, _)| id == &pane_rect.pane_id) {
+                let target_frame = NSRect::new(
+                    NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
+                    NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
+                );
+                resize_pane_slot_chain(surface, target_stage_ptr, target_frame);
+            }
+        }
+
+        for div_rect in &solved.dividers {
+            if let Some(div_view) = crate::appkit::divider::live_divider_view(
+                &div_rect.split_id,
+                div_rect.divider_index,
+            ) {
+                let frame = NSRect::new(
+                    NSPoint::new(div_rect.rect.x, div_rect.rect.y),
+                    NSSize::new(div_rect.rect.width, div_rect.rect.height),
+                );
+                div_view.setFrame(frame);
+            }
+        }
+    }
+
+    for (_, view) in &surfaces {
         if let Some(layer) = view.metal_layer() {
             layer.setPresentsWithTransaction(true);
         }
         view.sync_geometry_for_live_resize();
     }
+
     CATransaction::commit();
-    for view in &views {
+
+    for (_, view) in &surfaces {
         if let Some(layer) = view.metal_layer() {
             layer.setPresentsWithTransaction(false);
         }
     }
+
     if let Ok((_, layout)) = crate::layout_handles() {
         let _ = layout.record_live_resize_present();
+    }
+}
+
+/// Walks from `surface` up to the direct child of `stage_view` (the flat pane slot `NSView`) and
+/// updates the slot frame plus full-span intermediate wrappers synchronously on the main thread.
+fn resize_pane_slot_chain(
+    surface: &Retained<SigoPaneSurfaceView>,
+    stage_ptr: usize,
+    new_slot_frame: NSRect,
+) {
+    let surface_ns: Retained<NSView> = Retained::into_super(surface.clone());
+    let mut chain: Vec<Retained<NSView>> = vec![surface_ns];
+    let mut found_slot = false;
+
+    for _ in 0..MAX_STAGE_ANCESTOR_HOPS {
+        let Some(current) = chain.last() else {
+            break;
+        };
+        // SAFETY: Called on the AppKit main thread on a live `NSView` hierarchy.
+        let Some(parent) = (unsafe { current.superview() }) else {
+            break;
+        };
+        let parent_ptr = Retained::as_ptr(&parent) as usize;
+        if parent_ptr == stage_ptr {
+            found_slot = true;
+            break;
+        }
+        chain.push(parent);
+    }
+
+    if !found_slot {
+        return;
+    }
+
+    let Some(slot_view) = chain.last() else {
+        return;
+    };
+    let old_slot_frame = slot_view.frame();
+    let dw = new_slot_frame.size.width - old_slot_frame.size.width;
+    let dh = new_slot_frame.size.height - old_slot_frame.size.height;
+
+    slot_view.setFrame(new_slot_frame);
+
+    if dw.abs() < 0.01 && dh.abs() < 0.01 {
+        return;
+    }
+
+    let chain_ptrs: HashSet<usize> = chain.iter().map(|v| Retained::as_ptr(v) as usize).collect();
+
+    // Update intermediate wrappers from the slot's direct child down to `SigoPaneSurfaceView`,
+    // plus full-width sibling chrome rows (e.g., `pane-chrome-header`).
+    for idx in (0..chain.len() - 1).rev() {
+        let view = &chain[idx];
+        let f = view.frame();
+        let next_w = (f.size.width + dw).max(1.0);
+        let next_h = (f.size.height + dh).max(1.0);
+        view.setFrame(NSRect::new(f.origin, NSSize::new(next_w, next_h)));
+
+        let parent = &chain[idx + 1];
+        let subviews = parent.subviews();
+        for sub in subviews.iter() {
+            let sub_ptr = Retained::as_ptr(&sub) as usize;
+            if chain_ptrs.contains(&sub_ptr) {
+                continue;
+            }
+            let sf = sub.frame();
+            if (sf.size.width - old_slot_frame.size.width).abs() <= 6.0 {
+                let sw = (sf.size.width + dw).max(1.0);
+                sub.setFrame(NSRect::new(sf.origin, NSSize::new(sw, sf.size.height)));
+            }
+        }
     }
 }

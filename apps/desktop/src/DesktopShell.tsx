@@ -40,6 +40,33 @@ export interface DesktopShellProps {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
 }
 
+function WorkbenchStageHost(props: {
+  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly hidden: Accessor<boolean>;
+}) {
+  return (
+    <View
+      testID="desktop-workbench-stage-host"
+      class={props.hidden() ? "absolute inset-0" : "flex-1"}
+      style={{
+        visibility: props.hidden() ? "hidden" : "visible",
+        pointerEvents: props.hidden() ? "none" : "auto",
+      }}
+    >
+      <WorkbenchView
+        snapshot={props.snapshot}
+        stageHidden={props.hidden}
+        {...(props.layout ? { layout: props.layout } : {})}
+        {...(props.scratch ? { scratch: props.scratch } : {})}
+        {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+      />
+    </View>
+  );
+}
+
 export function DesktopShell(props: DesktopShellProps) {
   const hasWorkbench = computed(
     () =>
@@ -65,14 +92,15 @@ export function DesktopShell(props: DesktopShellProps) {
         <CoreLostBanner snapshot={props.computerSnapshot} theme={resolvedTheme} />
       ) : null}
       {() =>
-        fullWebTabActive() ? null : hasWorkbench() ? (
-          <WorkbenchView
+        hasWorkbench() ? (
+          <WorkbenchStageHost
             snapshot={props.snapshot}
+            hidden={fullWebTabActive}
             {...(props.layout ? { layout: props.layout } : {})}
             {...(props.scratch ? { scratch: props.scratch } : {})}
             {...(props.webSurface ? { webSurface: props.webSurface } : {})}
           />
-        ) : (
+        ) : fullWebTabActive() ? null : (
           <View class="flex-1 items-center justify-start gap-2 p-3">
             <Text
               testID="desktop-shell-title"

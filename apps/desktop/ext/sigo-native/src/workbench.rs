@@ -44,6 +44,10 @@ pub struct PaneRenderMetrics {
     pub render_thread_alive: AtomicBool,
     /// Most recent frame end-to-end present latency in microseconds.
     pub last_present_us: AtomicU32,
+    /// Number of times `sigo.pane` attached to this `pane_id`.
+    pub mount_count: AtomicU64,
+    /// Number of times a dedicated render thread spawned for this `pane_id`.
+    pub render_thread_spawn_count: AtomicU64,
 }
 
 impl PaneRenderMetrics {
@@ -58,6 +62,19 @@ impl PaneRenderMetrics {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_thread_alive(&self, alive: bool) {
         self.render_thread_alive.store(alive, Ordering::Release);
+    }
+
+    /// Records one `sigo.pane` component attachment for this `pane_id`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn record_mount(&self) {
+        self.mount_count.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Records one render thread spawn for this `pane_id`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn record_thread_spawn(&self) {
+        self.render_thread_spawn_count
+            .fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -800,13 +817,21 @@ impl WorkbenchManager {
         };
         if let Some(pane) = self.terminal_pane(&resolved) {
             let vm = pane.view_model();
-            let (render_count, render_thread_alive, last_present_us) = match metrics {
+            let (
+                render_count,
+                render_thread_alive,
+                last_present_us,
+                mount_count,
+                render_thread_spawn_count,
+            ) = match metrics {
                 Some(m) => (
                     m.render_count.load(Ordering::Relaxed),
                     m.render_thread_alive.load(Ordering::Acquire),
                     m.last_present_us.load(Ordering::Relaxed),
+                    m.mount_count.load(Ordering::Acquire),
+                    m.render_thread_spawn_count.load(Ordering::Acquire),
                 ),
-                None => (0, false, 0),
+                None => (0, false, 0, 0, 0),
             };
             return Ok(PaneMetricsSnapshot {
                 pane_id: vm.pane_id,
@@ -819,6 +844,8 @@ impl WorkbenchManager {
                 render_count,
                 render_thread_alive,
                 last_present_us,
+                mount_count,
+                render_thread_spawn_count,
                 output_bytes: vm.output_bytes,
                 input_bytes: vm.input_bytes,
             });
@@ -835,6 +862,8 @@ impl WorkbenchManager {
                 render_count: m.render_count.load(Ordering::Relaxed),
                 render_thread_alive: m.render_thread_alive.load(Ordering::Acquire),
                 last_present_us: m.last_present_us.load(Ordering::Relaxed),
+                mount_count: m.mount_count.load(Ordering::Acquire),
+                render_thread_spawn_count: m.render_thread_spawn_count.load(Ordering::Acquire),
                 output_bytes: 0,
                 input_bytes: 0,
             });

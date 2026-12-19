@@ -64,6 +64,8 @@ export const paneMetricsSchema = z.object({
   renderCount: z.number(),
   renderThreadAlive: z.boolean(),
   lastPresentUs: z.number(),
+  mountCount: z.number().optional(),
+  renderThreadSpawnCount: z.number().optional(),
   outputBytes: z.number(),
   inputBytes: z.number(),
 });

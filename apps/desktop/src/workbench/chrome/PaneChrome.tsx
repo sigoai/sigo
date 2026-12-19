@@ -25,6 +25,7 @@ export interface PaneChromeProps {
   readonly paneId: string;
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly snapshot?: Accessor<ShellSnapshot>;
+  readonly stageHidden?: Accessor<boolean>;
 }
 
 function dispatchLayout(intent: Record<string, unknown>): void {
@@ -73,10 +74,11 @@ export function PaneChrome(props: PaneChromeProps) {
   });
   const layoutVisible = computed(() => pane()?.visible ?? true);
   const surfaceVisible = computed(() => livePane()?.visible ?? true);
+  const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
   const showTerminal = computed(
-    () => layoutVisible() && surfaceVisible() && viewMode() === "terminal",
+    () => !hiddenByStage() && layoutVisible() && surfaceVisible() && viewMode() === "terminal",
   );
-  const showChat = computed(() => layoutVisible() && viewMode() === "chat");
+  const showChat = computed(() => !hiddenByStage() && layoutVisible() && viewMode() === "chat");
   const paneVisible = computed(() => showTerminal() || showChat());
   const focused = computed(() => pane()?.focused ?? livePane()?.focused ?? false);
 

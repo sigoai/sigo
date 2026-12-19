@@ -88,6 +88,27 @@ export const undoToastSchema = z.object({
   canUndo: z.boolean(),
 });
 
+export const stagePaneRectSchema = z.object({
+  paneId: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  visible: z.boolean(),
+  zoomed: z.boolean(),
+});
+
+export const stageDividerRectSchema = z.object({
+  splitId: z.string(),
+  axis: z.string(),
+  dividerIndex: z.number(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  containerExtent: z.number(),
+});
+
 export const layoutSnapshotSchema = z.object({
   connected: z.boolean(),
   coreId: z.string(),
@@ -108,6 +129,9 @@ export const layoutSnapshotSchema = z.object({
   tabs: z.array(tabSummarySchema),
   panes: z.array(paneChromeSchema),
   activeTreeJson: z.string(),
+  stagePanes: z.array(stagePaneRectSchema).optional(),
+  stageDividers: z.array(stageDividerRectSchema).optional(),
+  stageGap: z.number().optional(),
   peek: peekSnapshotSchema,
   undoToast: undoToastSchema,
   worktreePicker: worktreePickerSchema.optional(),

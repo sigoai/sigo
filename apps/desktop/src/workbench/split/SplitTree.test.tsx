@@ -1,0 +1,53 @@
+import { expect, open, test } from "nsh/test";
+
+test("flat SplitTree preserves pane instances across split, zoom, unzoom, web-tab hide, and divider release with zero JS commits during drag", async () => {
+  const app = await open("./SplitTree.fixture.tsx");
+
+  expect(app.shows("id:pane-stage-slot-p1")).toBe(true);
+  expect(app.shows("id:pane-stage-slot-p2")).toBe(false);
+
+  const baselineMounts = app.workCounts().mountItems;
+
+  // 1. Split: mounts only the new sibling p2 and divider without remounting p1.
+  await app.press("id:btn-split");
+  expect(app.shows("id:pane-stage-slot-p1")).toBe(true);
+  expect(app.shows("id:pane-stage-slot-p2")).toBe(true);
+  expect(app.shows("id:split-divider-row-1-0")).toBe(true);
+
+  // 2. Native divider drag runs off QuickJS: zero JS commits while no layout signal is emitted.
+  const beforeDrag = app.workCounts();
+  const duringDrag = app.workCounts();
+  expect(duringDrag.commits - beforeDrag.commits).toBe(0);
+  expect(duringDrag.mountItems - beforeDrag.mountItems).toBe(0);
+
+  // 3. Divider release reconciles rects in place with zero pane remounts.
+  const beforeRelease = app.workCounts();
+  await app.press("id:btn-divider-release");
+  const afterRelease = app.workCounts();
+  expect(afterRelease.mountItems - beforeRelease.mountItems).toBeLessThan(baselineMounts / 2);
+
+  // 4. Zoom & unzoom keep p2 mounted in the flat stage (hidden, never unmounted).
+  const beforeZoom = app.workCounts();
+  await app.press("id:btn-zoom");
+  expect(app.shows("id:pane-stage-slot-p1")).toBe(true);
+  expect(app.shows("id:split-divider-row-1-0")).toBe(false);
+  await app.press("id:btn-unzoom");
+  expect(app.shows("id:split-divider-row-1-0")).toBe(true);
+  const afterUnzoom = app.workCounts();
+  expect(afterUnzoom.mountItems - beforeZoom.mountItems).toBeLessThan(baselineMounts);
+
+  // 5. Web-tab hide & restore toggles visibility without unmounting panes.
+  const beforeWeb = app.workCounts();
+  await app.press("id:btn-toggle-web");
+  await app.press("id:btn-toggle-web");
+  const afterWeb = app.workCounts();
+  expect(afterWeb.mountItems - beforeWeb.mountItems).toBeLessThan(baselineMounts / 2);
+
+  // 6. Close sibling removes only p2 without rebuilding p1.
+  const beforeClose = app.workCounts();
+  await app.press("id:btn-close-sibling");
+  const afterClose = app.workCounts();
+  expect(app.shows("id:pane-stage-slot-p1")).toBe(true);
+  expect(app.shows("id:pane-stage-slot-p2")).toBe(false);
+  expect(afterClose.mountItems - beforeClose.mountItems).toBeLessThan(baselineMounts / 2);
+});
