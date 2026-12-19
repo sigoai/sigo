@@ -29,7 +29,7 @@ use sigo_protocol::terminals::v1::{
     WorktreeServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::conversations_port::{ConversationsChannelStream, open_conversations_channel_on_rpc};
 use crate::core_mgmt::{
@@ -685,9 +685,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .stream_environment(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(Box::new(LocalEnvironmentStream {
-                stream: AsyncMutex::new(Some(stream)),
-            }) as Box<dyn EnvironmentStreamPort>)
+            Ok(Box::new(LocalEnvironmentStream::new(stream)) as Box<dyn EnvironmentStreamPort>)
         })
     }
 
@@ -912,35 +910,109 @@ impl RpcResponseStreamPort for MuxRpcResponseStream {
     }
 }
 
-struct LocalEnvironmentStream {
-    stream: AsyncMutex<Option<ServerResponseStream<StreamEnvironmentResponse>>>,
+trait EnvResponseSource: Send {
+    fn recv_next(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<StreamEnvironmentResponse>, EnvironmentClientError>>;
 }
 
-impl EnvironmentStreamPort for LocalEnvironmentStream {
+impl EnvResponseSource for ServerResponseStream<StreamEnvironmentResponse> {
+    fn recv_next(
+        &mut self,
+    ) -> BoxFuture<'_, Result<Option<StreamEnvironmentResponse>, EnvironmentClientError>> {
+        Box::pin(async move { self.recv().await.map_err(map_rpc_error) })
+    }
+}
+
+struct StreamCheckout<'a, S> {
+    slot: &'a Mutex<Option<S>>,
+    closed: &'a CancellationToken,
+    stream: Option<S>,
+}
+
+impl<S> StreamCheckout<'_, S> {
+    fn discard(&mut self) {
+        let _ = self.stream.take();
+    }
+}
+
+impl<S> Drop for StreamCheckout<'_, S> {
+    fn drop(&mut self) {
+        if let Some(stream) = self.stream.take()
+            && !self.closed.is_cancelled()
+            && let Ok(mut guard) = self.slot.lock()
+        {
+            *guard = Some(stream);
+        }
+    }
+}
+
+struct LocalEnvironmentStream<S = ServerResponseStream<StreamEnvironmentResponse>> {
+    stream: Mutex<Option<S>>,
+    closed: CancellationToken,
+}
+
+impl<S> LocalEnvironmentStream<S> {
+    fn new(stream: S) -> Self {
+        Self {
+            stream: Mutex::new(Some(stream)),
+            closed: CancellationToken::new(),
+        }
+    }
+}
+
+impl<S: EnvResponseSource + 'static> EnvironmentStreamPort for LocalEnvironmentStream<S> {
     fn next_event(
         &self,
     ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
         Box::pin(async move {
-            let mut guard = self.stream.lock().await;
-            let Some(stream) = guard.as_mut() else {
+            if self.closed.is_cancelled() {
+                return Ok(None);
+            }
+            let taken = self.stream.lock().ok().and_then(|mut guard| guard.take());
+            let Some(stream) = taken else {
                 return Ok(None);
             };
+            let mut checkout = StreamCheckout {
+                slot: &self.stream,
+                closed: &self.closed,
+                stream: Some(stream),
+            };
             loop {
-                match stream.recv().await {
-                    Ok(Some(resp)) => {
-                        if let Some(event) = map_stream_event(resp) {
-                            return Ok(Some(event));
+                let Some(active) = checkout.stream.as_mut() else {
+                    return Ok(None);
+                };
+                tokio::select! {
+                    biased;
+                    () = self.closed.cancelled() => {
+                        checkout.discard();
+                        return Ok(None);
+                    }
+                    result = active.recv_next() => {
+                        match result {
+                            Ok(Some(resp)) => {
+                                if let Some(event) = map_stream_event(resp) {
+                                    return Ok(Some(event));
+                                }
+                            }
+                            Ok(None) => {
+                                checkout.discard();
+                                return Ok(None);
+                            }
+                            Err(err) => {
+                                checkout.discard();
+                                return Err(err);
+                            }
                         }
                     }
-                    Ok(None) => return Ok(None),
-                    Err(err) => return Err(map_rpc_error(err)),
                 }
             }
         })
     }
 
     fn close(&self) {
-        if let Ok(mut guard) = self.stream.try_lock() {
+        self.closed.cancel();
+        if let Ok(mut guard) = self.stream.lock() {
             let _ = guard.take();
         }
     }
@@ -1016,5 +1088,60 @@ impl CarrierStreamPort for LocalCarrierStream {
 
     fn reset(&self) {
         self.stream.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    struct ChannelResponseSource {
+        rx: mpsc::UnboundedReceiver<
+            Result<Option<StreamEnvironmentResponse>, EnvironmentClientError>,
+        >,
+    }
+
+    impl EnvResponseSource for ChannelResponseSource {
+        fn recv_next(
+            &mut self,
+        ) -> BoxFuture<'_, Result<Option<StreamEnvironmentResponse>, EnvironmentClientError>>
+        {
+            Box::pin(async move {
+                match self.rx.recv().await {
+                    Some(res) => res,
+                    None => Ok(None),
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn close_immediately_interrupts_pending_next_event() {
+        let (_tx, rx) = mpsc::unbounded_channel();
+        let stream = Arc::new(LocalEnvironmentStream::new(ChannelResponseSource { rx }));
+
+        let reader = Arc::clone(&stream);
+        let handle = tokio::spawn(async move { reader.next_event().await });
+
+        // Yield so `next_event` enters `recv_next().await` without holding any lock.
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+
+        stream.close();
+
+        let result = tokio::time::timeout(Duration::from_millis(200), handle)
+            .await
+            .expect("close must immediately interrupt pending next_event")
+            .expect("reader task did not panic");
+        assert!(matches!(result, Ok(None)));
+
+        // Subsequent reads also return Ok(None) immediately.
+        let after = stream.next_event().await;
+        assert!(matches!(after, Ok(None)));
     }
 }
