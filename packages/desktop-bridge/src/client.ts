@@ -1,4 +1,5 @@
 import { decodeNativeToWeb, encodeWebToNative, type WebToNativeInit } from "./codec.ts";
+import { createDesktopBridgeEventBus, createWebSurfaceSenders } from "./events.ts";
 import {
   AccountTokenStatus,
   SensitiveActionErrorCode,
@@ -95,6 +96,7 @@ export function createDesktopBridgeClient(
   let snapshot: DesktopBridgeAccountSnapshot = buildSnapshot(state);
 
   const listeners = new Set<() => void>();
+  const events = createDesktopBridgeEventBus();
   const pending = new Map<string, PendingRequest>();
 
   function emitSnapshot() {
@@ -243,6 +245,8 @@ export function createDesktopBridgeClient(
       applyTokenResponse(envelope.payload.value);
     } else if (envelope.payload.case === "sessionCleared") {
       applySessionCleared(envelope.payload.value.serviceOrigin);
+    } else {
+      events.dispatch(envelope);
     }
     if (envelope.requestId) {
       const entry = pending.get(envelope.requestId);
@@ -360,6 +364,22 @@ export function createDesktopBridgeClient(
       };
     },
     sendSensitiveAction,
+    ...createWebSurfaceSenders(sendRaw, () => disposed),
+    onNavigate(listener) {
+      return events.onNavigate(listener);
+    },
+    onCloseTab(listener) {
+      return events.onCloseTab(listener);
+    },
+    onSyncPreferences(listener) {
+      return events.onSyncPreferences(listener);
+    },
+    onSyncShortcuts(listener) {
+      return events.onSyncShortcuts(listener);
+    },
+    onFocusSurface(listener) {
+      return events.onFocusSurface(listener);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -373,6 +393,7 @@ export function createDesktopBridgeClient(
       state.token = undefined;
       state.expiresAtMs = undefined;
       listeners.clear();
+      events.clear();
     },
   };
 }

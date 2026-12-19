@@ -10,9 +10,24 @@ import {
   SensitiveActionErrorCode,
   type DesktopBridgeAccountSnapshot,
   type DesktopBridgeClient,
+  type DesktopBridgeDensity,
+  type DesktopBridgeFocusEvent,
+  type DesktopBridgeNavigateEvent,
+  type DesktopBridgeOpenTerminalPaneInput,
+  type DesktopBridgePreferences,
+  type DesktopBridgeReportWebRouteInput,
+  type DesktopBridgeShortcutsSyncEvent,
+  type DesktopBridgeTheme,
   type DesktopBridgeTransport,
 } from "@sigo/desktop-bridge";
 import { readRelayOrigin } from "@sigo/relay/contract";
+
+import {
+  closeWebTabPool,
+  createInitialWebTabPool,
+  navigateWebTabPool,
+  type WebTabPoolState,
+} from "./desktop-web-tab-pool-state.ts";
 
 export { DesktopBridgeActionError, SensitiveActionErrorCode };
 
@@ -40,6 +55,23 @@ export interface DesktopHost {
     serviceOrigin?: string,
   ): Promise<CreatedPersonalAccessToken>;
   deleteAccount(serviceOrigin?: string): Promise<void>;
+  openExternalUrl(url: string): void;
+  openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
+  reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updatePreferences(input: {
+    readonly theme?: DesktopBridgeTheme | undefined;
+    readonly density?: DesktopBridgeDensity | undefined;
+    readonly reducedMotion?: boolean | undefined;
+  }): void;
+  updateShortcuts(preferencesJson: string): void;
+  notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
+  onCloseTab(listener: (tabId: string) => void): () => void;
+  onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
+  onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
+  onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  getTabPool(): WebTabPoolState;
+  subscribeTabPool(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -82,6 +114,26 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
   const client = createDesktopBridgeClient(transport);
   const configuredService = readRelayOrigin(transport.serviceOrigin);
   let signInRequestedForOrigin: string | undefined;
+  const initialLocationRoute =
+    typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/";
+  let tabPool: WebTabPoolState = createInitialWebTabPool(initialLocationRoute);
+  const tabPoolListeners = new Set<() => void>();
+
+  function emitTabPool() {
+    for (const listener of tabPoolListeners) {
+      listener();
+    }
+  }
+
+  const offTabNav = client.onNavigate((event) => {
+    tabPool = navigateWebTabPool(tabPool, event);
+    emitTabPool();
+  });
+
+  const offTabClose = client.onCloseTab((tabId) => {
+    tabPool = closeWebTabPool(tabPool, tabId);
+    emitTabPool();
+  });
 
   const unsubscribeReset = client.subscribe(() => {
     if (client.getSnapshot().status === "authenticated") {
@@ -164,7 +216,52 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
         serviceOrigin ?? configuredService?.origin,
       );
     },
+    openExternalUrl(url) {
+      client.openExternalUrl(url);
+    },
+    openTerminalPane(input) {
+      client.openTerminalPane(input);
+    },
+    reportWebRoute(input) {
+      client.reportWebRoute(input);
+    },
+    updatePreferences(input) {
+      client.updatePreferences(input);
+    },
+    updateShortcuts(preferencesJson) {
+      client.updateShortcuts(preferencesJson);
+    },
+    notifyWebSurfaceReady(route, mountedTabs) {
+      client.notifyWebSurfaceReady(route, mountedTabs);
+    },
+    onNavigate(listener) {
+      return client.onNavigate(listener);
+    },
+    onCloseTab(listener) {
+      return client.onCloseTab(listener);
+    },
+    onSyncPreferences(listener) {
+      return client.onSyncPreferences(listener);
+    },
+    onSyncShortcuts(listener) {
+      return client.onSyncShortcuts(listener);
+    },
+    onFocusSurface(listener) {
+      return client.onFocusSurface(listener);
+    },
+    getTabPool() {
+      return tabPool;
+    },
+    subscribeTabPool(listener) {
+      tabPoolListeners.add(listener);
+      return () => {
+        tabPoolListeners.delete(listener);
+      };
+    },
     dispose() {
+      offTabNav();
+      offTabClose();
+      tabPoolListeners.clear();
       unsubscribeReset();
       client.dispose();
     },

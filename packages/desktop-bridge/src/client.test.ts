@@ -5,9 +5,15 @@ import {
   computeAccountTokenRefreshDelayMs,
   createDesktopBridgeClient,
   decodeWebToNative,
+  DensityPreference,
   DesktopBridgeActionError,
   encodeNativeToWeb,
   SensitiveActionErrorCode,
+  ThemePreference,
+  type DesktopBridgeFocusEvent,
+  type DesktopBridgeNavigateEvent,
+  type DesktopBridgePreferences,
+  type DesktopBridgeShortcutsSyncEvent,
   type DesktopBridgeTransport,
   type NativeToWebInit,
   type WebToNative,
@@ -240,6 +246,87 @@ describe("createDesktopBridgeClient", () => {
     await expect(cancelledPromise).rejects.toMatchObject({
       code: SensitiveActionErrorCode.CANCELLED,
     });
+    client.dispose();
+  });
+
+  test("sends navigation and sync intents and delivers incoming native push events", () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+
+    const navigated: DesktopBridgeNavigateEvent[] = [];
+    const closed: string[] = [];
+    const syncedPrefs: DesktopBridgePreferences[] = [];
+    const syncedShortcuts: DesktopBridgeShortcutsSyncEvent[] = [];
+    const focused: DesktopBridgeFocusEvent[] = [];
+
+    client.onNavigate((e) => navigated.push(e));
+    client.onCloseTab((id) => closed.push(id));
+    client.onSyncPreferences((p) => syncedPrefs.push(p));
+    client.onSyncShortcuts((s) => syncedShortcuts.push(s));
+    client.onFocusSurface((f) => focused.push(f));
+
+    client.openExternalUrl("https://sigo.sh/docs");
+    client.openTerminalPane({
+      environmentId: "env-1",
+      terminalId: "t-1",
+      coreId: "c-1",
+      peek: true,
+    });
+    client.reportWebRoute({ tabId: "tab-1", route: "/?workspaces=ws-1", title: "WS", peek: false });
+    client.updatePreferences({ theme: "light", density: "compact", reducedMotion: true });
+    client.updateShortcuts('{"version":3}');
+    client.notifyWebSurfaceReady("/?workspaces=ws-1", 1);
+
+    expect(sent.map((m) => m.payload.case)).toEqual([
+      "openExternalUrl",
+      "openTerminalPane",
+      "reportWebRoute",
+      "updatePreferences",
+      "updateShortcuts",
+      "webSurfaceReady",
+    ]);
+
+    deliver({
+      requestId: "",
+      payload: {
+        case: "navigateWebSurface",
+        value: { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      },
+    });
+    deliver({ requestId: "", payload: { case: "closeWebTab", value: { tabId: "tab-1" } } });
+    deliver({
+      requestId: "",
+      payload: {
+        case: "syncPreferences",
+        value: {
+          theme: ThemePreference.LIGHT,
+          density: DensityPreference.COMPACT,
+          reducedMotion: true,
+        },
+      },
+    });
+    deliver({
+      requestId: "",
+      payload: {
+        case: "syncShortcuts",
+        value: { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
+      },
+    });
+    deliver({
+      requestId: "",
+      payload: { case: "focusWebSurface", value: { tabId: "tab-1", restoreCaret: true } },
+    });
+
+    expect(navigated).toEqual([
+      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+    ]);
+    expect(closed).toEqual(["tab-1"]);
+    expect(syncedPrefs).toEqual([{ theme: "light", density: "compact", reducedMotion: true }]);
+    expect(syncedShortcuts).toEqual([
+      { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
+    ]);
+    expect(focused).toEqual([{ tabId: "tab-1", restoreCaret: true }]);
+
     client.dispose();
   });
 });

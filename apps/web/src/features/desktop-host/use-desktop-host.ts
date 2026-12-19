@@ -3,6 +3,7 @@ import { useStore } from "@sigo/state/react";
 import { createContext, use } from "react";
 
 import type { DesktopHost } from "./desktop-host.ts";
+import type { WebTabPoolState } from "./desktop-web-tab-pool-state.ts";
 
 /**
  * Provides the router-detected `DesktopHost` (`host: "desktop"`) to descendant components.
@@ -34,5 +35,17 @@ export function useDesktopHostSnapshot(
         }
       : EMPTY_STORE,
     (snapshot) => snapshot,
+  );
+}
+
+/** Subscribes to the bounded mounted Web tab pool state owned by `DesktopHost`. */
+export function useDesktopHostTabPool(desktopHost: DesktopHost): WebTabPoolState {
+  return useStore(
+    {
+      subscribe: (listener) => desktopHost.subscribeTabPool(listener),
+      getState: () => desktopHost.getTabPool(),
+      getInitialState: () => desktopHost.getTabPool(),
+    },
+    (pool) => pool,
   );
 }

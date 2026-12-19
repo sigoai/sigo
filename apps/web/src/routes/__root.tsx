@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { DesktopHostBridgeSync } from "../features/desktop-host/desktop-host-bridge-sync.tsx";
 import { DesktopHostContext } from "../features/desktop-host/use-desktop-host.ts";
 import {
   DesktopUpdateCompletion,
@@ -103,6 +104,7 @@ function RootLayout() {
       <DesktopHostContext value={desktopHost}>
         <MotionProvider>
           <ClientOnly>
+            {desktopHost && <DesktopHostBridgeSync />}
             <Outlet />
             <WindowControls desktop={host} />
             <DevHud />

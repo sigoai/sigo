@@ -462,6 +462,8 @@ struct LayoutControllerInner {
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
     agent_states: RwLock<BTreeMap<String, AgentState>>,
+    /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
+    preferred_theme: RwLock<ThemeMode>,
 }
 
 /// Process-wide layout controller coordinating `LayoutClient`, `WorkbenchManager`, native
@@ -486,6 +488,7 @@ impl LayoutController {
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
                 agent_states: RwLock::new(BTreeMap::new()),
+                preferred_theme: RwLock::new(ThemeMode::Dark),
             }),
         }
     }
@@ -607,6 +610,25 @@ impl LayoutController {
         &self,
         intent: LayoutShellIntent,
     ) -> Result<LayoutShellSnapshot, ShellError> {
+        if let LayoutShellIntent::SetTheme { theme } = intent {
+            *self
+                .inner
+                .preferred_theme
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) = theme;
+            if let Some(client) = self.current_client() {
+                let view = client.set_theme(theme);
+                return Ok(self.publish_from_view(&view));
+            }
+            let mut next = self.snapshot();
+            next.theme = match theme {
+                ThemeMode::Light => String::from("light"),
+                ThemeMode::Dark => String::from("dark"),
+            };
+            next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
+            let _ = self.inner.snapshot_tx.send(next.clone());
+            return Ok(next);
+        }
         let client = self.ensure_client().await?;
         match intent {
             LayoutShellIntent::SyncLayout => {
@@ -1229,7 +1251,12 @@ impl LayoutController {
             )
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
-            let view = client.snapshot();
+            let preferred = *self
+                .inner
+                .preferred_theme
+                .read()
+                .unwrap_or_else(|p| p.into_inner());
+            let view = client.set_theme(preferred);
             *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
             self.reconcile_mounted_panes(&view).await;
             let _ = self.publish_from_view(&view);
@@ -1268,7 +1295,12 @@ impl LayoutController {
             return;
         };
 
-        let view = client.snapshot();
+        let preferred = *self
+            .inner
+            .preferred_theme
+            .read()
+            .unwrap_or_else(|p| p.into_inner());
+        let view = client.set_theme(preferred);
         *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
         self.reconcile_mounted_panes(&view).await;
         let _ = self.publish_from_view(&view);

@@ -1,0 +1,91 @@
+import { describe, expect, test } from "vitest";
+
+import {
+  closeWebTabPool,
+  createInitialWebTabPool,
+  MAX_MOUNTED_WEB_TABS,
+  navigateWebTabPool,
+  parseDesktopWebRoute,
+} from "./desktop-web-tab-pool-state.ts";
+
+describe("desktop-web-tab-pool-state", () => {
+  test("preserves open tabs across switches and evicts LRU tab when exceeding bound", () => {
+    let pool = createInitialWebTabPool("/");
+    pool = navigateWebTabPool(
+      pool,
+      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      3,
+    );
+    expect(pool.tabs.map((t) => t.tabId)).toEqual(["tab-1"]);
+    expect(pool.activeTabId).toBe("tab-1");
+
+    pool = navigateWebTabPool(
+      pool,
+      { tabId: "tab-2", route: "/?explainers=list", activate: true, peek: false },
+      3,
+    );
+    pool = navigateWebTabPool(
+      pool,
+      { tabId: "tab-3", route: "/?settings=appearance", activate: true, peek: false },
+      3,
+    );
+    // Touch tab-1 so tab-2 becomes least recently used.
+    pool = navigateWebTabPool(
+      pool,
+      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      3,
+    );
+    pool = navigateWebTabPool(
+      pool,
+      { tabId: "tab-4", route: "/?settings=tokens", activate: true, peek: false },
+      3,
+    );
+    expect(pool.tabs.map((t) => t.tabId)).toEqual(["tab-1", "tab-3", "tab-4"]);
+    expect(pool.activeTabId).toBe("tab-4");
+    expect(MAX_MOUNTED_WEB_TABS).toBe(8);
+  });
+
+  test("closeWebTabPool evicts target tab and activates most recent remaining tab", () => {
+    let pool = createInitialWebTabPool("/?workspaces=ws-1");
+    pool = navigateWebTabPool(pool, {
+      tabId: "tab-a",
+      route: "/?workspaces=ws-1",
+      activate: true,
+      peek: false,
+    });
+    pool = navigateWebTabPool(pool, {
+      tabId: "tab-b",
+      route: "/?explainers=exp-1",
+      activate: true,
+      peek: true,
+    });
+    pool = closeWebTabPool(pool, "tab-b");
+    expect(pool.tabs.map((t) => t.tabId)).toEqual(["primary", "tab-a"]);
+    expect(pool.activeTabId).toBe("tab-a");
+  });
+
+  test("parseDesktopWebRoute maps workspaces, explainers, and settings routes", () => {
+    expect(
+      parseDesktopWebRoute("/?workspaces=ws-1&tab=projects&taskLabel=lbl-bug&project=proj-9"),
+    ).toEqual({
+      kind: "workspaces",
+      requested: "ws-1",
+      settings: undefined,
+      resource: { kind: "project", id: "proj-9" },
+      tab: "projects",
+      sharedExplainer: undefined,
+      taskLabel: "lbl-bug",
+    });
+    expect(parseDesktopWebRoute("/?explainers=exp-42&followUp=fu-1")).toEqual({
+      kind: "explainers",
+      requested: "exp-42",
+      followUpId: "fu-1",
+    });
+    expect(parseDesktopWebRoute("/?settings=appearance")).toEqual({
+      kind: "settings-appearance",
+    });
+    expect(parseDesktopWebRoute("/?settings=tokens")).toEqual({
+      kind: "settings-tokens",
+    });
+  });
+});

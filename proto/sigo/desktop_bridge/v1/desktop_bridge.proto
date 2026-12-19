@@ -14,6 +14,12 @@ message WebToNative {
     RequestNativeSignIn request_native_sign_in = 3;
     RequestSignOut request_sign_out = 4;
     SensitiveAccountActionRequest sensitive_account_action = 5;
+    OpenExternalUrlIntent open_external_url = 6;
+    OpenTerminalPaneIntent open_terminal_pane = 7;
+    ReportWebRoute report_web_route = 8;
+    UpdatePreferencesIntent update_preferences = 9;
+    UpdateShortcutsIntent update_shortcuts = 10;
+    WebSurfaceReady web_surface_ready = 11;
   }
 }
 
@@ -27,6 +33,11 @@ message NativeToWeb {
     SessionCleared session_cleared = 3;
     SensitiveAccountActionResponse sensitive_account_action = 4;
     BridgeError error = 5;
+    NavigateWebSurface navigate_web_surface = 6;
+    CloseWebTab close_web_tab = 7;
+    SyncPreferences sync_preferences = 8;
+    SyncShortcuts sync_shortcuts = 9;
+    FocusWebSurface focus_web_surface = 10;
   }
 }
 
@@ -149,4 +160,91 @@ message SensitiveAccountActionResponse {
 message BridgeError {
   string code = 1;
   string message = 2;
+}
+
+// Navigation & Sync messages (ADR-0087 §5, SIGO-1059).
+
+enum ThemePreference {
+  THEME_PREFERENCE_UNSPECIFIED = 0;
+  THEME_PREFERENCE_SYSTEM = 1;
+  THEME_PREFERENCE_DARK = 2;
+  THEME_PREFERENCE_LIGHT = 3;
+}
+
+enum DensityPreference {
+  DENSITY_PREFERENCE_UNSPECIFIED = 0;
+  DENSITY_PREFERENCE_COMFORTABLE = 1;
+  DENSITY_PREFERENCE_COMPACT = 2;
+}
+
+// Request opening an external http/https URL in the user's system browser.
+// Native validates the URL scheme and rejects non-http/https schemes.
+message OpenExternalUrlIntent {
+  string url = 1;
+}
+
+// Request focusing or opening a terminal pane (or Terminal Peek) in the native workbench.
+message OpenTerminalPaneIntent {
+  string environment_id = 1;
+  string terminal_id = 2;
+  string core_id = 3;
+  bool peek = 4;
+}
+
+// Reports the current Web route and title for a mounted Web surface tab or Explainer Peek.
+message ReportWebRoute {
+  string tab_id = 1;
+  string route = 2;
+  string title = 3;
+  bool peek = 4;
+}
+
+// Sent when the user changes appearance preferences inside a Web surface (e.g. Appearance settings).
+message UpdatePreferencesIntent {
+  ThemePreference theme = 1;
+  DensityPreference density = 2;
+  optional bool reduced_motion = 3;
+}
+
+// Sent when the user updates keyboard shortcut preferences inside a Web surface.
+message UpdateShortcutsIntent {
+  string preferences_json = 1;
+}
+
+// Emitted once the embedded Web SPA finishes hydrating and attaches its desktop bridge listener.
+message WebSurfaceReady {
+  string route = 1;
+  uint32 mounted_tabs = 2;
+}
+
+// Pushed by native to open, update, or activate a tab (or Explainer Peek) inside the Web surface.
+message NavigateWebSurface {
+  string tab_id = 1;
+  string route = 2;
+  bool activate = 3;
+  bool peek = 4;
+}
+
+// Pushed by native when a Web tab is closed so the SPA evicts its mounted subtree from the tab pool.
+message CloseWebTab {
+  string tab_id = 1;
+}
+
+// Pushed by native to synchronize theme, density, and reduced-motion preferences into the Web surface.
+message SyncPreferences {
+  ThemePreference theme = 1;
+  DensityPreference density = 2;
+  bool reduced_motion = 3;
+}
+
+// Pushed by native to synchronize global shortcut preferences into the Web surface.
+message SyncShortcuts {
+  string preferences_json = 1;
+  repeated string global_keystrokes = 2;
+}
+
+// Pushed by native when making the WKWebView first responder so the active tab restores editor caret.
+message FocusWebSurface {
+  string tab_id = 1;
+  bool restore_caret = 2;
 }

@@ -30,7 +30,9 @@ use crate::shortcuts::{
 };
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
+use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
+use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 use sigo_environment_client::{CoreDisconnectCause, CoreHealthEvent, CorePowerEvent};
 use sigo_terminal_client::HandoffTarget;
 
@@ -85,6 +87,11 @@ const CAPABILITIES: &[&str] = &[
     "core.management",
     "core.power",
     "webview.eval",
+    "webview.state",
+    "webview.tabs",
+    "webview.focus",
+    "webview.appearance",
+    "webview.explainerPeek",
     "account.snapshot",
     "account.signIn",
     "account.signOut",
@@ -176,6 +183,7 @@ struct AutomationDeps {
     shortcuts: ShortcutsController,
     inbox: InboxController,
     handoff: HandoffController,
+    web_surface: WebSurfaceController,
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
@@ -193,6 +201,7 @@ pub fn start_from_env(
     shortcuts: ShortcutsController,
     inbox: InboxController,
     handoff: HandoffController,
+    web_surface: WebSurfaceController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -217,6 +226,7 @@ pub fn start_from_env(
         shortcuts,
         inbox,
         handoff,
+        web_surface,
         path.clone(),
         token,
     )?;
@@ -239,6 +249,7 @@ pub fn start_on_socket(
     shortcuts: ShortcutsController,
     inbox: InboxController,
     handoff: HandoffController,
+    web_surface: WebSurfaceController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -282,6 +293,7 @@ pub fn start_on_socket(
         shortcuts,
         inbox,
         handoff,
+        web_surface,
     };
     runtime.spawn_tracked(async move {
         accept_loop(listener, deps, expected_token, shutdown).await;
@@ -305,6 +317,7 @@ pub fn start_on_socket(
     _shortcuts: ShortcutsController,
     _inbox: InboxController,
     _handoff: HandoffController,
+    _web_surface: WebSurfaceController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -445,6 +458,7 @@ async fn dispatch_method(
     let shortcuts = &deps.shortcuts;
     let inbox = &deps.inbox;
     let handoff = &deps.handoff;
+    let web_surface = &deps.web_surface;
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => {
@@ -777,7 +791,104 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, err),
             }
         }
-        "webview.eval" => handle_webview_eval(id, params, store),
+        "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
+        "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "webview.openTab" => {
+            let tab_id = params
+                .get("tabId")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let route = params
+                .get("route")
+                .and_then(Value::as_str)
+                .unwrap_or("/")
+                .to_owned();
+            let title = params
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            RpcResponse::ok(id, json!(web_surface.open_tab(tab_id, route, title)))
+        }
+        "webview.selectTab" => {
+            let Some(tab_id) = params.get("tabId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: tabId", None);
+            };
+            RpcResponse::ok(id, json!(web_surface.select_tab(tab_id)))
+        }
+        "webview.closeTab" => {
+            let Some(tab_id) = params.get("tabId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: tabId", None);
+            };
+            RpcResponse::ok(id, json!(web_surface.close_tab(tab_id)))
+        }
+        "webview.hide" => RpcResponse::ok(id, json!(web_surface.hide())),
+        "webview.openExplainerPeek" => {
+            let route = params
+                .get("route")
+                .and_then(Value::as_str)
+                .unwrap_or("/?explainers=list")
+                .to_owned();
+            let title = params
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            RpcResponse::ok(id, json!(web_surface.open_explainer_peek(route, title)))
+        }
+        "webview.pinExplainerPeek" => RpcResponse::ok(id, json!(web_surface.pin_explainer_peek())),
+        "webview.closeExplainerPeek" => {
+            RpcResponse::ok(id, json!(web_surface.close_explainer_peek()))
+        }
+        "webview.focus" => {
+            let target = params
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or("webview");
+            if target == "pane" {
+                let pane_id = params
+                    .get("paneId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let (focused, snapshot) = web_surface.focus_pane(pane_id).await;
+                RpcResponse::ok(id, json!({ "focused": focused, "snapshot": snapshot }))
+            } else {
+                let restore_caret = params
+                    .get("restoreCaret")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let (focused, snapshot) = web_surface.focus_web(restore_caret).await;
+                RpcResponse::ok(id, json!({ "focused": focused, "snapshot": snapshot }))
+            }
+        }
+        "webview.setAppearance" => {
+            let theme = params
+                .get("theme")
+                .and_then(Value::as_str)
+                .map(BridgeThemePreference::parse);
+            let density = params
+                .get("density")
+                .and_then(Value::as_str)
+                .map(BridgeDensityPreference::parse);
+            let reduced_motion = params.get("reducedMotion").and_then(Value::as_bool);
+            let snap = web_surface
+                .set_appearance(theme, density, reduced_motion)
+                .await;
+            RpcResponse::ok(id, json!(snap))
+        }
+        "webview.dispatchBridgeFrame" => {
+            let Some(frame_b64) = params.get("frameBase64").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: frameBase64", None);
+            };
+            match web_surface.dispatch_incoming_bridge_b64(frame_b64).await {
+                Ok(reply_b64) => RpcResponse::ok(
+                    id,
+                    json!({
+                        "replyBase64": reply_b64,
+                        "snapshot": web_surface.snapshot(),
+                    }),
+                ),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
         "account.signIn" => handle_account_sign_in(id, params, account).await,
         "account.openBrowserAgain" => match account.open_browser_again().await {
@@ -1525,12 +1636,23 @@ fn handle_glyph_cache_stats(id: Value) -> RpcResponse {
     )
 }
 
-fn handle_webview_eval(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+async fn handle_webview_eval(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    web_surface: &WebSurfaceController,
+) -> RpcResponse {
     let Some(script) = params.get("script").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: script", None);
     };
     if script.trim().is_empty() {
         return RpcResponse::err(id, -32602, "script must not be empty", None);
+    }
+    if web_surface.snapshot().mounted {
+        return match web_surface.eval_js(script.to_owned()).await {
+            Ok(value) => RpcResponse::ok(id, json!({ "value": value })),
+            Err(err) => rpc_shell_error(id, err),
+        };
     }
     match store.with_hooks(|hooks| hooks.web_surface_mounted) {
         Ok(true) => RpcResponse::ok(id, json!({ "value": Value::Null })),
@@ -2049,6 +2171,12 @@ mod tests {
         let chat = ChatController::new(workbench.clone());
         let inbox = InboxController::new(workbench.clone(), layout.clone());
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        let web_surface = WebSurfaceController::from_env(
+            store.clone(),
+            layout.clone(),
+            account.clone(),
+            shortcuts.clone(),
+        );
         start_on_socket(
             &runtime,
             store.clone(),
@@ -2062,6 +2190,7 @@ mod tests {
             shortcuts,
             inbox,
             handoff,
+            web_surface,
             socket.clone(),
             Some(String::from("test-secret")),
         )

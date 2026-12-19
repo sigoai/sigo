@@ -56,8 +56,10 @@ sigo-workspace-replica = { version = "0.1.0", path = "crates/sigo-workspace-repl
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
+block2 = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
 clap = "4"
+dispatch2 = "0.3"
 ego-tree = "0.11"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false }

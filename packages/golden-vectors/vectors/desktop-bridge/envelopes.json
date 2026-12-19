@@ -92,6 +92,75 @@
         "serviceOrigin": "https://api.sigo.sh",
         "actionCase": "deleteAccount"
       }
+    },
+    {
+      "name": "open_external_url_intent",
+      "wireHex": "321c0a1a68747470733a2f2f646f63732e7369676f2e73682f6775696465",
+      "wireBase64": "MhwKGmh0dHBzOi8vZG9jcy5zaWdvLnNoL2d1aWRl",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "openExternalUrl",
+        "url": "https://docs.sigo.sh/guide"
+      }
+    },
+    {
+      "name": "open_terminal_pane_intent",
+      "wireHex": "3a200a0b656e762d6c6f63616c2d3112077465726d2d34321a06636f72652d612001",
+      "wireBase64": "OiAKC2Vudi1sb2NhbC0xEgd0ZXJtLTQyGgZjb3JlLWEgAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "openTerminalPane",
+        "environmentId": "env-local-1",
+        "terminalId": "term-42",
+        "coreId": "core-a",
+        "peek": true
+      }
+    },
+    {
+      "name": "report_web_route",
+      "wireHex": "42350a097765622d7461622d31121e2f3f776f726b7370616365733d77732d31267461623d70726f6a656374731a0850726f6a65637473",
+      "wireBase64": "QjUKCXdlYi10YWItMRIeLz93b3Jrc3BhY2VzPXdzLTEmdGFiPXByb2plY3RzGghQcm9qZWN0cw==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "reportWebRoute",
+        "tabId": "web-tab-1",
+        "route": "/?workspaces=ws-1&tab=projects",
+        "title": "Projects",
+        "peek": false
+      }
+    },
+    {
+      "name": "update_preferences_intent",
+      "wireHex": "4a06080310021801",
+      "wireBase64": "SgYIAxACGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "updatePreferences",
+        "theme": 3,
+        "density": 2,
+        "reducedMotion": true
+      }
+    },
+    {
+      "name": "update_shortcuts_intent",
+      "wireHex": "52410a3f7b2276657273696f6e223a332c22686f7374223a226465736b746f70222c22706c6174666f726d223a226d61636f73222c2262696e64696e6773223a5b5d7d",
+      "wireBase64": "UkEKP3sidmVyc2lvbiI6MywiaG9zdCI6ImRlc2t0b3AiLCJwbGF0Zm9ybSI6Im1hY29zIiwiYmluZGluZ3MiOltdfQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "updateShortcuts",
+        "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}"
+      }
+    },
+    {
+      "name": "web_surface_ready",
+      "wireHex": "5a150a112f3f776f726b7370616365733d77732d311002",
+      "wireBase64": "WhUKES8/d29ya3NwYWNlcz13cy0xEAI=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "webSurfaceReady",
+        "route": "/?workspaces=ws-1",
+        "mountedTabs": 2
+      }
     }
   ],
   "nativeToWeb": [
@@ -172,6 +241,63 @@
         "payloadCase": "error",
         "code": "untrusted_origin",
         "message": "Origin rejected."
+      }
+    },
+    {
+      "name": "navigate_web_surface",
+      "wireHex": "32350a097765622d7461622d3112262f3f776f726b7370616365733d77732d31267461736b4c6162656c3d6c626c2d757267656e741801",
+      "wireBase64": "MjUKCXdlYi10YWItMRImLz93b3Jrc3BhY2VzPXdzLTEmdGFza0xhYmVsPWxibC11cmdlbnQYAQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "navigateWebSurface",
+        "tabId": "web-tab-1",
+        "route": "/?workspaces=ws-1&taskLabel=lbl-urgent",
+        "activate": true,
+        "peek": false
+      }
+    },
+    {
+      "name": "close_web_tab",
+      "wireHex": "3a0b0a097765622d7461622d31",
+      "wireBase64": "OgsKCXdlYi10YWItMQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "closeWebTab",
+        "tabId": "web-tab-1"
+      }
+    },
+    {
+      "name": "sync_preferences",
+      "wireHex": "4206080310021801",
+      "wireBase64": "QgYIAxACGAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "syncPreferences",
+        "theme": 3,
+        "density": 2,
+        "reducedMotion": true
+      }
+    },
+    {
+      "name": "sync_shortcuts",
+      "wireHex": "4a560a3f7b2276657273696f6e223a332c22686f7374223a226465736b746f70222c22706c6174666f726d223a226d61636f73222c2262696e64696e6773223a5b5d7d1205636d642b6b1205636d642b771205636d642b31",
+      "wireBase64": "SlYKP3sidmVyc2lvbiI6MywiaG9zdCI6ImRlc2t0b3AiLCJwbGF0Zm9ybSI6Im1hY29zIiwiYmluZGluZ3MiOltdfRIFY21kK2sSBWNtZCt3EgVjbWQrMQ==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "syncShortcuts",
+        "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}",
+        "globalKeystrokes": ["cmd+k", "cmd+w", "cmd+1"]
+      }
+    },
+    {
+      "name": "focus_web_surface",
+      "wireHex": "520d0a097765622d7461622d311001",
+      "wireBase64": "Ug0KCXdlYi10YWItMRAB",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "focusWebSurface",
+        "tabId": "web-tab-1",
+        "restoreCaret": true
       }
     }
   ]

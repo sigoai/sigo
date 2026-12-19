@@ -79,6 +79,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/host-daemon\/src\/workspace-replica(?:-.+)?\.ts$/,
   /^apps\/web\/src\/routes\/(?:index|join\.\$token)\.tsx$/,
   /^apps\/web\/src\/features\/computers\/computers-home\.tsx$/,
+  /^apps\/web\/src\/features\/desktop-host\/desktop-web-tab-pool(?:-state)?\.tsx?$/,
   /^apps\/web\/src\/features\/inbox\//,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,

@@ -3507,6 +3507,9 @@ name = "sigo-native"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
+ "dispatch2",
+ "libc",
  "nsh-core",
  "nsh-platform-macos",
  "objc2-core-foundation",

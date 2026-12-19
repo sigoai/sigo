@@ -396,6 +396,20 @@ impl AccountController {
         Ok(jwt.token)
     }
 
+    /// Mints or returns the cached Account JWT encoded as a base64 `NativeToWeb` push frame.
+    pub async fn account_jwt_push_frame_b64(
+        &self,
+        force_refresh: bool,
+    ) -> Result<String, ShellError> {
+        let jwt = self
+            .client
+            .account_jwt(force_refresh)
+            .await
+            .map_err(map_account_error)?;
+        let _ = self.publish_now(&self.client.view_model());
+        Ok(BASE64_STD.encode(AccountClient::encode_account_token_push_frame(&jwt)))
+    }
+
     /// Returns the shared keychain wrapper.
     pub fn keychain(&self) -> &DesktopKeychain {
         &self.keychain

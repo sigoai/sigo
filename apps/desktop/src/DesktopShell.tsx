@@ -9,6 +9,7 @@ import {
   type ShortcutsSnapshot,
   SigoShell,
   type UpdaterSnapshot,
+  type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
@@ -20,6 +21,7 @@ import { desktopShellMetadata } from "./shell-state.ts";
 import { DesktopShortcutsBootstrap, KeyboardSettingsView } from "./shortcuts/index.ts";
 import { TerminalSettingsControls } from "./terminal/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
+import { ExplainerPeek, WebSurfaceView } from "./web-surface/index.ts";
 import { WorkbenchView } from "./workbench/WorkbenchView.tsx";
 
 const metadata = desktopShellMetadata();
@@ -33,6 +35,7 @@ export interface DesktopShellProps {
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
   readonly inbox?: Accessor<InboxSnapshotVm>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -41,15 +44,19 @@ export function DesktopShell(props: DesktopShellProps) {
       props.snapshot().panes.length > 0 ||
       Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
   );
+  const fullWebTabActive = computed(() =>
+    Boolean(props.webSurface && props.webSurface().visible && !props.webSurface().peekOpen),
+  );
 
   return (
     <View testID="desktop-shell-root" class="flex-1">
       {props.computerSnapshot ? <CoreLostBanner snapshot={props.computerSnapshot} /> : null}
       {() =>
-        hasWorkbench() ? (
+        fullWebTabActive() ? null : hasWorkbench() ? (
           <WorkbenchView
             snapshot={props.snapshot}
             {...(props.layout ? { layout: props.layout } : {})}
+            {...(props.webSurface ? { webSurface: props.webSurface } : {})}
           />
         ) : (
           <View class="flex-1 items-center justify-start gap-2 p-3">
@@ -85,6 +92,18 @@ export function DesktopShell(props: DesktopShellProps) {
           </View>
         )
       }
+      {props.webSurface ? (
+        <ExplainerPeek
+          webSurface={props.webSurface}
+          {...(props.layout ? { theme: props.layout().theme } : {})}
+        />
+      ) : null}
+      {props.webSurface ? (
+        <WebSurfaceView
+          webSurface={props.webSurface}
+          {...(props.layout ? { theme: props.layout().theme } : {})}
+        />
+      ) : null}
       {props.account ? <SensitiveActionDialog account={props.account} /> : null}
       {props.updaterSnapshot ? <UpdatePrompts snapshot={props.updaterSnapshot} /> : null}
       {props.shortcuts ? (

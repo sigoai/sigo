@@ -263,3 +263,41 @@ export const updateHandoffSchema = z.object({
 });
 
 export type UpdateHandoff = z.infer<typeof updateHandoffSchema>;
+
+export const webTabSchema = z.object({
+  tabId: z.string(),
+  route: z.string(),
+  title: z.string(),
+  active: z.boolean(),
+});
+
+export const webSurfaceSnapshotSchema = z.object({
+  mounted: z.boolean(),
+  ready: z.boolean(),
+  visible: z.boolean(),
+  activeTabId: z.string(),
+  activeRoute: z.string(),
+  activeTitle: z.string(),
+  mountedTabs: z.number(),
+  openTabs: z.array(webTabSchema),
+  peekOpen: z.boolean(),
+  peekTabId: z.string(),
+  peekRoute: z.string(),
+  peekTitle: z.string(),
+  theme: z.string(),
+  resolvedTheme: z.string(),
+  density: z.string(),
+  reducedMotion: z.boolean(),
+  devOrigin: z.string(),
+  serviceOrigin: z.string(),
+  accountId: z.string(),
+  lastFocusTarget: z.string(),
+  blockedBridgeCount: z.number(),
+  blockedNavigationCount: z.number(),
+  storeWipeCount: z.number(),
+  lastWipedAccountId: z.string(),
+  lastWipedStoreUuid: z.string(),
+  revision: z.number(),
+});
+
+export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
