@@ -122,18 +122,9 @@
         "VITEST_MAX_WORKERS",
         "TZ",
         "LANG",
-        "LC_ALL",
-        "SIGO_RENDERER_NO_GPU",
-        "SIGO_PERF",
-        "SIGO_TERMINAL_VT_PREBUILT"
+        "LC_ALL"
       ],
-      "passThroughEnv": [
-        "SIGO_TEST_HC",
-        "SIGO_VT_FIXTURE_UPDATE",
-        "SIGO_PERF_UPDATE",
-        "SIGO_EVIDENCE_DIR",
-        "PLAYWRIGHT_BROWSERS_PATH"
-      ]
+      "passThroughEnv": ["SIGO_TEST_HC", "SIGO_EVIDENCE_DIR", "PLAYWRIGHT_BROWSERS_PATH"]
     },
     "@sigo/web#test:browser": {
       "dependsOn": ["^build"],

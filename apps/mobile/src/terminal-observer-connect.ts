@@ -1,10 +1,6 @@
+// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
+/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
 import { markPhase } from "@sigo/relay/channel-client";
-/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
-// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
-/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
-// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
-/* oxlint-disable react-hooks/exhaustive-deps -- This hook keeps the original observer effect dependency contract. */
-// Terminal observer connection: attaches the observing stream and replays frames into the native surface.
 import { ReconnectInput, reconnectInputNotice } from "@sigo/terminals/client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";

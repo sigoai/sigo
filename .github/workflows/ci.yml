@@ -294,8 +294,6 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm test:unit:run --coverage-only
-        env:
-          SIGO_RENDERER_NO_GPU: "1"
       # Listing process-backed specs imports the workspace library exports used by their fixtures.
       - if: >-
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
@@ -481,7 +479,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          # Only Linux builds @sigo/web (WASM terminal renderer + VT) for standalone CLI E2E;
+          # Only Linux builds @sigo/web for standalone CLI E2E;
           # macOS only builds @sigo/server and @sigo/relay-worker for daemon-service.spec.ts.
           rust: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}

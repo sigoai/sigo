@@ -19,7 +19,7 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
-import { rustAffected, WASM_RENDERER_CRATE } from "./rust-affected.mjs";
+import { rustAffected } from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
   ownerPackageForFile,
@@ -207,23 +207,6 @@ function buildRustSteps(cwd, rust, { hasNextest } = {}) {
       name: "rust:test",
       command: "cargo",
       args: ["test", "--locked", ...packageArgs],
-    });
-  }
-  if (rust.includesWasmRenderer) {
-    steps.push({
-      name: "rust:clippy:wasm",
-      command: "cargo",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        WASM_RENDERER_CRATE,
-        "--target",
-        "wasm32-unknown-unknown",
-        "--",
-        "-D",
-        "warnings",
-      ],
     });
   }
   return steps;
