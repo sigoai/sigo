@@ -220,7 +220,7 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
         }}
       </View>
 
-      <View class="grow min-w-0 flex-col gap-[18px]">
+      <View class={`min-w-0 flex-col gap-[18px] ${compact() ? "" : "flex-1"}`}>
         <View class="flex-col gap-3.5">
           <View class="flex-row gap-3">
             <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
