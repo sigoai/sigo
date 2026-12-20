@@ -74,7 +74,7 @@ A Sigo CLI call whose process ancestry includes a coding agent (such as Claude C
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
-An optional environment setting. When off, a new device signed into the same account is trusted immediately and existing devices receive a "new device connected" notice; when on, the new device must match a verification code and be approved by an existing trusted device or the local owner.
+An environment setting that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
 
 **Verification code**:
 A short code shown simultaneously on a pending new device and on the approving side so both sides can verify they are connecting the same environment and device.
@@ -84,7 +84,7 @@ _Avoid_: Verify code, OTP, pairing code
 The short login code displayed by `sigo computer link --device-code` on a headless server to link that environment to an account. Distinct from a `Verification code`.
 
 **Add-device code**:
-A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.
+A one-time QR code displayed on the local Computer that starts Account sign-in and device enrollment for that Computer. New-device approval determines whether the phone needs a separate Verification code. User-facing UI entries use the label **Add phone**.
 
 **Personal access token**:
 A named, revocable secret created in Settings that signs scripts, CI, the `sigo` CLI, and agent automation into an account without an interactive sign-in. It is shown only once, may expire, and acts with the account's authority on product APIs but can never manage personal access tokens, sign-in methods, or the account itself. It is an account credential, not a device: environments still decide device trust on their own ([ADR-0050](./docs/adr/0050-personal-access-tokens-for-cli-and-automation.md)).
