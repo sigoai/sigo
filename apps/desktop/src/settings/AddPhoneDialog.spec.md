@@ -21,15 +21,15 @@ Native phone-pairing flow aligned with `DeskAddPhone.dc.html` (`DP-039`, `Decisi
 
 ## States
 
-- `state`: waiting / connected
+- `state`: waiting / approval / connected
 
 Rust checks prerequisites before showing `Create QR code`. The waiting state renders the encoded QR modules with a four-module quiet zone and a countdown to the earlier credential expiry. Access-confirmed trust unlocks `Phone added`, the phone name when known, and `Add another` and `Done`. Recovery actions are available for sign-in, linking, service availability, and expired codes.
 
 ## Props mapping
 
-| Board prop | Component prop     | Notes                                    |
-| ---------- | ------------------ | ---------------------------------------- |
-| `state`    | `pairing.snapshot` | Maps `waiting` and `added` render states |
+| Board prop | Component prop     | Notes                                                 |
+| ---------- | ------------------ | ----------------------------------------------------- |
+| `state`    | `pairing.snapshot` | Maps `waiting`, `approval`, and `added` render states |
 
 ## Tokens
 
