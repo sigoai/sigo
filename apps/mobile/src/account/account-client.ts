@@ -148,7 +148,7 @@ export async function redeemAddDeviceLogin(service: URL, token: string) {
         writeVerified(cookie);
         if (!selectService()) throw new Error("Could not save the Service selection.");
       } catch (error) {
-        writeVerified(previous);
+        if (accountStorage.getItem(key) !== previous) writeVerified(previous);
         throw error;
       }
     },

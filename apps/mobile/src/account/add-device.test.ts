@@ -60,7 +60,7 @@ const code: AddDeviceCode = {
   code: "fixture-code",
   login: "fixture-login",
   account: "Same display name",
-  computer: "Computer",
+  computer: "Actual Computer",
 };
 const active = "active-session";
 const handoff = "candidate-session";
@@ -93,7 +93,10 @@ beforeEach(() => {
 test("reuses a signed-in account identified by the Service without redeeming its login handoff", async () => {
   fixture.preview.mockResolvedValue(account("old").user);
   const attempt = createPhonePairing(code);
-  await expect(attempt.review()).resolves.toMatchObject({ action: "Connect" });
+  await expect(attempt.review()).resolves.toMatchObject({
+    action: "Connect",
+    computer: "Actual Computer",
+  });
   const ready = await attempt.connect(() => undefined);
   expect(ready.computer).toEqual({ id: code.environmentId, name: "Actual Computer" });
   expect(fixture.redeem).not.toHaveBeenCalled();
@@ -114,6 +117,7 @@ test("identical display names still require an explicit account switch and activ
     current: { account: code.account, service: "api.example.test" },
   });
   expect(fixture.redeem).not.toHaveBeenCalled();
+  expect(fixture.readEnvironments).not.toHaveBeenCalled();
   fixture.connect.mockRejectedValueOnce(new Error("offline"));
   await expect(attempt.connect(() => undefined)).rejects.toThrow("offline");
   expect(fixture.activate).not.toHaveBeenCalled();
@@ -238,4 +242,22 @@ test("a signed-out phone must choose to sign in and connect", async () => {
     current: undefined,
   });
   expect(fixture.redeem).not.toHaveBeenCalled();
+});
+
+test("a candidate Account verifies the QR-provided Computer name before redeeming the Host ticket", async () => {
+  const attempt = createPhonePairing({ ...code, computer: "Different Computer" });
+  await expect(attempt.review()).resolves.toMatchObject({
+    computer: "Different Computer",
+    computerVerified: false,
+  });
+  expect(fixture.readEnvironments).not.toHaveBeenCalled();
+  await expect(attempt.connect(() => undefined)).rejects.toMatchObject({
+    name: "PairingComputerChanged",
+    computer: "Actual Computer",
+  });
+  expect(fixture.connect).not.toHaveBeenCalled();
+  const ready = await attempt.connect(() => undefined);
+  expect(ready.computer.name).toBe("Actual Computer");
+  expect(fixture.redeem).toHaveBeenCalledTimes(1);
+  expect(fixture.connect).toHaveBeenCalledTimes(1);
 });

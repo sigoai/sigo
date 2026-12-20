@@ -31,6 +31,13 @@ export type PhonePairingSnapshot =
       readonly code: string;
       readonly expiresAtMs: number;
     }
+  | {
+      readonly phase: "reconnecting";
+      readonly target: PhonePairingTarget;
+      readonly approvalPending: boolean;
+      readonly retryAvailable: boolean;
+    }
+  | { readonly phase: "outcomeUnavailable"; readonly target: PhonePairingTarget }
   | { readonly phase: "ready"; readonly target: PhonePairingTarget }
   | { readonly phase: "creating"; readonly target: PhonePairingTarget }
   | {
@@ -50,6 +57,8 @@ export interface SigoAddPhoneModule {
   open(): void;
   close(): void;
   refresh(): void;
+  retryStatus(): void;
+  signIn(reopen: boolean): Promise<void>;
   linkComputer(): void;
   createCode(): void;
   approvePhone(deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;

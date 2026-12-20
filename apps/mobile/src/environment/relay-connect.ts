@@ -18,7 +18,7 @@ import { readServiceRelay } from "../account/service-relay.ts";
 import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import { EnvironmentError } from "./connection.ts";
 import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
-import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
+import { loadDevice, loadOrCreateDevice, type NativeDeviceSigner } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused, type WaitingApproval } from "./join.ts";
 import type { PendingApproval, Target } from "./relay-target.ts";
@@ -40,6 +40,7 @@ const openSocket = countRelayTraffic((url, protocols) => {
 
 export interface PhoneConnectionOptions {
   readonly bearer: string;
+  readonly cancelPendingFor?: NativeDeviceSigner;
   readonly pending?: (
     waiting: WaitingApproval,
     cancel: (signal: AbortSignal) => Promise<void>,
@@ -97,7 +98,8 @@ export function createMobileConnector(
             target.credential = { token, issuedAt: Date.now() };
             return token;
           }),
-      warmOnly() ? loadDevice(scope) : loadOrCreateDevice(scope),
+      target.attempt?.cancelPendingFor ??
+        (warmOnly() ? loadDevice(scope) : loadOrCreateDevice(scope)),
     ]);
     prepare.throwIfAborted();
     if (!device || (entry && warmOnly() && !entry.online)) throw new ChannelPendingTrust();
@@ -133,7 +135,31 @@ export function createMobileConnector(
         async redeemAddDeviceCode(transport, attemptSignal) {
           const { redeemAddDeviceCode } = await import("@sigo/environment/device-enrollment");
           return redeemAddDeviceCode(transport, addDeviceCode, attemptSignal, {
-            ...(target.attempt?.pending && { pending: target.attempt.pending }),
+            ...(target.attempt?.cancelPendingFor && { cancelPending: true }),
+            ...(target.attempt?.pending && {
+              pending(waiting, cancel) {
+                target.attempt?.pending?.(waiting, async (cancelSignal) => {
+                  try {
+                    await cancel(cancelSignal);
+                  } catch {
+                    cancelSignal.throwIfAborted();
+                    const recovery: RelayTarget = {
+                      service,
+                      environmentId,
+                      pin,
+                      addDeviceCode,
+                      attempt: { bearer: session, cancelPendingFor: device },
+                      lifetime: cancelSignal,
+                      enroll: false,
+                      trusted: false,
+                    };
+                    const reconnect = createMobileConnector(new Map([[key, recovery]]), new Set());
+                    const result = await reconnect(key, undefined, cancelSignal);
+                    result.session.close();
+                  }
+                });
+              },
+            }),
           });
         },
       }),
@@ -182,6 +208,7 @@ export function createMobileConnector(
       connected = await connector(early, active);
       if (target.attempt) {
         await connected.approval;
+        if (target.attempt.cancelPendingFor) return connected;
         await negotiateMobileDaemonHello(connected.session, active);
         return { session: connected.session, earlyAccepted: false };
       }

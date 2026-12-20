@@ -701,6 +701,30 @@ impl SigoAddPhone {
         }
     }
 
+    /// Retry the same attempt against this Computer's Access authority.
+    pub fn retry_status(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.retry_status();
+        }
+    }
+
+    /// Open the Account browser flow and report a browser launch failure to Add phone.
+    pub async fn sign_in(reopen: bool) -> Result<(), ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                if reopen {
+                    account.open_browser_again().await
+                } else {
+                    account.begin_sign_in(None).await
+                }
+                .map(|_| ())
+            })
+            .await?
+    }
+
     /// Link this Computer to the signed-in Account.
     pub fn link_computer(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {

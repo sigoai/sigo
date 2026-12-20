@@ -3,17 +3,18 @@ import {
   type AccountSnapshot,
   type PhonePairingSnapshot,
   type PhonePairingTarget,
-  SigoAccount,
   SigoAddPhone,
 } from "sigo-native";
 
 import { Button, Dialog, Icon, IconButton, Scroll } from "../ui/index.ts";
 import { QrMatrix } from "../ui/QrMatrix.tsx";
+import { phonePairingMessage } from "./add-phone-message.ts";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel.tsx";
 
 interface PhonePairingActions {
   readonly snapshot: Accessor<PhonePairingSnapshot>;
   readonly refresh: () => void;
+  readonly retryStatus: () => void;
   readonly createCode: () => void;
   readonly linkComputer: () => void;
   readonly approvePhone: (id: string, code: string, expires: number) => Promise<boolean>;
@@ -85,6 +86,7 @@ function createPhonePairingProjection(account?: Accessor<AccountSnapshot>): Phon
     createCode: () => dispatch(() => SigoAddPhone.createCode()),
     linkComputer: () => dispatch(() => SigoAddPhone.linkComputer()),
     refresh: () => dispatch(() => SigoAddPhone.refresh()),
+    retryStatus: () => dispatch(() => SigoAddPhone.retryStatus()),
   };
 }
 
@@ -150,53 +152,10 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
   function signIn() {
     signInError.set(false);
     const signingIn = props.account?.().phase === "signingIn";
-    void (signingIn ? SigoAccount.openBrowserAgain() : SigoAccount.signIn("")).catch(() => {
+    void SigoAddPhone.signIn(signingIn).catch(() => {
       signInError.set(true);
     });
   }
-
-  const message = () => {
-    switch (presentation().phase) {
-      case "checking":
-        return "Checking your Account and this Computer...";
-      case "signedOut":
-        return props.account?.().phase === "signingIn"
-          ? "Finish signing in in your browser."
-          : "Sign in to add a phone to this Computer.";
-      case "sessionExpired":
-        return "Your Account session expired. Sign in again to continue.";
-      case "linkRequired":
-        return "Link this Computer to your Account to continue.";
-      case "accountMismatch":
-        return "This Computer is linked to a different Account or Service. Sign in to the linked Account on its Service.";
-      case "hostUnavailable":
-        return "This Computer is unavailable. Check that Sigo is running and try again.";
-      case "serviceUnavailable":
-        return "The Account Service is unavailable. Check your connection and try again.";
-      case "updateRequired":
-        return "Update Sigo on this Computer, then try again.";
-      case "pending":
-        return "Match this code on your phone before approving. You can also approve this request from Inbox.";
-      case "denied":
-        return "The request was declined. To try again, restore the phone in Account and devices and get a new code.";
-      case "cancelled":
-        return "The request was cancelled. Get a new code to try again.";
-      case "revoked":
-        return "This phone's access was revoked. Restore it in Account and devices before trying again.";
-      case "failed":
-        return "Could not finish adding your phone. Try again.";
-      case "expired":
-        return "This QR code is no longer available. Get a new code to continue.";
-      case "ready":
-        return "Create a single-use QR code for this Account and Computer.";
-      case "creating":
-        return "Creating your QR code...";
-      case "waiting":
-        return "Open Sigo and scan this code from Add computer. If you need Sigo, install it from the App Store on iPhone or Google Play on Android, then scan again.";
-      case "added":
-        return "";
-    }
-  };
 
   const actions = () => {
     const snapshot = presentation();
@@ -214,7 +173,16 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
           signIn,
         );
       case "linkRequired":
-        return primaryAction("Link this Computer", "desk-add-phone-link", pairing.linkComputer);
+        return (
+          <>
+            <Button variant="secondary" size="md" label="Check again" onPress={pairing.refresh} />
+            {primaryAction("Link this Computer", "desk-add-phone-link", pairing.linkComputer)}
+          </>
+        );
+      case "reconnecting":
+        return snapshot.retryAvailable
+          ? primaryAction("Try again", "desk-add-phone-retry-status", pairing.retryStatus)
+          : null;
       case "pending":
         return (
           <Button
@@ -243,6 +211,7 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
       case "revoked":
         return primaryAction("Get a new code", "desk-add-phone-retry", pairing.createCode);
       case "failed":
+      case "outcomeUnavailable":
       case "serviceUnavailable":
       case "hostUnavailable":
       case "updateRequired":
@@ -270,6 +239,11 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
 
   const body = () => {
     const snapshot = presentation();
+    const message = phonePairingMessage(snapshot, props.account?.().phase === "signingIn");
+    const signInAvailable =
+      snapshot.phase === "signedOut" ||
+      snapshot.phase === "sessionExpired" ||
+      snapshot.phase === "accountMismatch";
     return (
       <View
         class={
@@ -311,9 +285,9 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
           </View>
         ) : null}
         <View class={`min-w-0 flex-col gap-[18px] ${compact() ? "" : "flex-1"}`}>
-          {message() ? (
+          {message ? (
             <Text role="status" class="text-(--text-body) text-fg-muted select-none">
-              {message()}
+              {message}
             </Text>
           ) : null}
           {snapshot.phase === "pending" && approvalFailure() === snapshot.code ? (
@@ -321,7 +295,7 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
               Could not approve this request. Try again or check Inbox for the latest request.
             </Text>
           ) : null}
-          {signInError() ? (
+          {signInAvailable && signInError() ? (
             <Text role="status" class="text-(--text-body) text-fg-muted select-none">
               Could not open the sign-in page. Open your browser and try again.
             </Text>

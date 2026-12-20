@@ -14,6 +14,20 @@ export class PairingContextChanged extends Error {
   override name = "PairingContextChanged";
 }
 
+export class PairingSessionSaveFailed extends Error {
+  override name = "PairingSessionSaveFailed";
+}
+
+export class PairingComputerChanged extends Error {
+  override name = "PairingComputerChanged";
+  readonly computer: string;
+
+  constructor(computer: string) {
+    super("The verified Computer name changed.");
+    this.computer = computer;
+  }
+}
+
 const FINAL_CHECK_TIMEOUT_MS = 15_000;
 
 type Candidate = NonNullable<Awaited<ReturnType<typeof redeemAddDeviceLogin>>>;
@@ -21,13 +35,24 @@ type Candidate = NonNullable<Awaited<ReturnType<typeof redeemAddDeviceLogin>>>;
 export interface PairingReview {
   readonly current: { readonly account: string; readonly service: string } | undefined;
   readonly target: AddDeviceLoginAccount;
+  readonly computer: string;
+  readonly computerVerified: boolean;
   readonly action: "Connect" | "Sign in and connect" | "Switch account and connect";
 }
 
-export type PairingPending = (
-  waiting: WaitingApproval,
-  cancel: (signal: AbortSignal) => Promise<void>,
-) => void;
+export type PairingPending = (waiting: WaitingApproval & { readonly computer: string }) => void;
+
+export type ReadyPairing = Awaited<ReturnType<ReturnType<typeof createPhonePairing>["connect"]>>;
+
+function computerLabel(name: string): string {
+  // Match Desktop's handling of control characters and the QR contract's UTF-16 length limit.
+  let label = "";
+  for (const character of name.replaceAll(/[\p{Cc}\p{Cf}]/gu, "")) {
+    if (label.length + character.length > 64) break;
+    label += character;
+  }
+  return label.trim() || "This computer";
+}
 
 type ConfirmedConnection = Awaited<ReturnType<typeof redeemAddDeviceCode>>;
 
@@ -43,13 +68,15 @@ export function createPhonePairing(code: AddDeviceCode) {
         currentBearer: string | undefined;
         serviceBearer: string | undefined;
         reuse: boolean;
+        computer: string;
       }
     | undefined;
   let candidate: Candidate | undefined;
-  let enrollmentCancel: Parameters<PairingPending>[1] | undefined;
+  let enrollmentCancel: ((signal: AbortSignal) => Promise<void>) | undefined;
   let connection: ConfirmedConnection | undefined;
   let activated = false;
   let closed = false;
+  let cancellation: Promise<boolean> | undefined;
 
   function checkOpen() {
     if (closed) throw new DOMException("Phone pairing closed.", "AbortError");
@@ -76,8 +103,37 @@ export function createPhonePairing(code: AddDeviceCode) {
     return reviewed;
   }
 
-  function cancelEnrollment(cancel: Parameters<PairingPending>[1]) {
-    return cancel(AbortSignal.timeout(10_000)).catch(() => undefined);
+  function cancelEnrollment(cancel: NonNullable<typeof enrollmentCancel>) {
+    return cancel(AbortSignal.timeout(10_000)).then(
+      () => true,
+      (error: unknown) =>
+        error instanceof AddDeviceRefused && error.reason === "approval_cancelled",
+    );
+  }
+
+  function close(): Promise<boolean> {
+    if (cancellation) return cancellation;
+    closed = true;
+    if (enrollmentCancel) {
+      cancellation = cancelEnrollment(enrollmentCancel).finally(finish);
+    } else {
+      finish();
+      cancellation = Promise.resolve(true);
+    }
+    return cancellation;
+  }
+
+  async function readComputer(api: AccountApi) {
+    const directory = await api.readEnvironments(signal).catch((error: unknown) => {
+      if (error instanceof AccountSessionExpired) throw new AddDeviceRefused("login_rejected");
+      throw error;
+    });
+    const computer = directory.environments.find(({ id }) => id === code.environmentId);
+    if (!computer) throw new AddDeviceRefused("not_in_account");
+    if ((await environmentKeyFingerprint(computer.publicKey, sha256)) !== code.fingerprint)
+      throw new AddDeviceRefused("key_mismatch");
+    checkOpen();
+    return computer;
   }
 
   function finish() {
@@ -107,9 +163,12 @@ export function createPhonePairing(code: AddDeviceCode) {
       if (!target) throw new AddDeviceRefused("login_rejected");
       const currentAccount = previousService?.origin === service.origin ? session : current;
       const reuse = !!serviceBearer && session?.user.id === target.id;
-      reviewed = { target, currentBearer, serviceBearer, reuse };
+      const computer = computerLabel(reuse ? (await readComputer(api)).name : code.computer);
+      reviewed = { target, currentBearer, serviceBearer, reuse, computer };
       return {
         target,
+        computer,
+        computerVerified: reuse,
         current:
           currentAccount && previousService
             ? { account: currentAccount.user.name, service: previousService.host }
@@ -134,19 +193,14 @@ export function createPhonePairing(code: AddDeviceCode) {
       const bearer = selection.reuse ? selection.serviceBearer : candidate?.bearer;
       if (!bearer) throw new AddDeviceRefused("login_rejected");
       const api = new AccountApi(service, { bearer: async () => bearer });
-      const [session, directory] = await Promise.all([
-        api.readSession(signal),
-        api.readEnvironments(signal).catch((error: unknown) => {
-          if (error instanceof AccountSessionExpired) throw new AddDeviceRefused("login_rejected");
-          throw error;
-        }),
-      ]);
+      const [session, computer] = await Promise.all([api.readSession(signal), readComputer(api)]);
       if (session?.user.id !== selection.target.id) throw new AddDeviceRefused("login_rejected");
-      const computer = directory.environments.find(({ id }) => id === code.environmentId);
-      if (!computer) throw new AddDeviceRefused("not_in_account");
-      if ((await environmentKeyFingerprint(computer.publicKey, sha256)) !== code.fingerprint)
-        throw new AddDeviceRefused("key_mismatch");
       checkOpen();
+      const verifiedLabel = computerLabel(computer.name);
+      if (verifiedLabel !== selection.computer) {
+        reviewed = { ...selection, computer: verifiedLabel };
+        throw new PairingComputerChanged(verifiedLabel);
+      }
 
       const connected = (connection ??= await redeemAddDeviceCode(
         service,
@@ -162,7 +216,7 @@ export function createPhonePairing(code: AddDeviceCode) {
               return;
             }
             enrollmentCancel = cancel;
-            pending(waiting, cancel);
+            pending({ ...waiting, computer: verifiedLabel });
           },
         },
       ));
@@ -185,7 +239,7 @@ export function createPhonePairing(code: AddDeviceCode) {
       return {
         computer: { id: connected.environmentId, name: computer.name },
         service,
-        replaced: !selection.reuse,
+        replacementBearer: candidate?.bearer,
         async validate() {
           await checkContext();
         },
@@ -206,12 +260,9 @@ export function createPhonePairing(code: AddDeviceCode) {
       };
     },
 
+    cancel: close,
     dispose() {
-      if (closed) return;
-      closed = true;
-      // Let the pending request cancel over its live channel before shutting down that channel.
-      if (enrollmentCancel) void cancelEnrollment(enrollmentCancel).then(finish);
-      else finish();
+      void close();
     },
   };
 }

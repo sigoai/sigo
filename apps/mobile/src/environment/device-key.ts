@@ -41,7 +41,7 @@ async function aliasFor(scope: string) {
  * Validate native boundary return value: uncompressed P-256 public key, known level, non-exportable private key; otherwise fail closed.
  * The only exception is the iOS simulator: without Secure Enclave, native falls back to a keychain software key (real devices never fall back).
  */
-type NativeDeviceSigner = DeviceSigner & ChannelDeviceSigner;
+export type NativeDeviceSigner = DeviceSigner & ChannelDeviceSigner;
 
 function signer(alias: string, native: NativeDeviceKey): NativeDeviceSigner {
   const publicKey = fromBase64(native.publicKey);

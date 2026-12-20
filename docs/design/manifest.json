@@ -1326,6 +1326,12 @@
           "ticket": "SIGO-1129"
         },
         {
+          "state": { "state": "approval" },
+          "what": "When the Host daemon is unavailable, shows status recovery and an Inbox cue while keeping the same approval attempt",
+          "reason": "Decision 0161 gives completion to Access and keeps submitted requests available in Inbox",
+          "ticket": "SIGO-1126"
+        },
+        {
           "state": { "state": "connected" },
           "what": "Completion actions occupy a persistent row below the scrollable body",
           "reason": "Decision 0161 keeps primary actions visible in short windows while pairing content scrolls",
@@ -2481,7 +2487,15 @@
         "component": "apps/mobile/src/account/pair-screen.tsx#PairScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "signedOut|switch" },
+          "what": "Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs",
+          "reason": "Decision 0161 requires an authorized pairing target for either QR entry point",
+          "ticket": "SIGO-1126"
+        }
+      ]
     },
     {
       "board": "IOSStateEmpty",

@@ -116,14 +116,12 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     },
   );
 
-  const isPairingCommit = useEffectEvent(pairing.isCommitting);
   const serviceOrigin = service?.origin;
   useEffect(
     () =>
       mobileAccess.listen((scope) => {
         if (scope.origin !== serviceOrigin) return;
         if (scope.kind === "service") {
-          if (isPairingCommit()) return;
           setSignedIn(false);
           setNav(clearMobileNavigationService);
           setInlineReply(undefined);
@@ -412,6 +410,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
             initialCode={pairing.pending.code}
             onClose={pairing.close}
             onConfirm={pairing.confirm}
+            committed={pairing.committed}
           />
         </Modal>
       )}

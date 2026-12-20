@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=scan / signedOut / reuse / switch / waiting / retry / expired | ios | implemented | 0 |
+| state=scan / signedOut / reuse / switch / waiting / retry / expired | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSPair` into `docs/design/export/IOSPair/`, 2×, not committed):
 

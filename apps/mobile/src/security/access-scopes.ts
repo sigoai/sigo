@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { AccessRefused } from "@sigo/access/client";
 import { accountSessionSchema } from "@sigo/accounts/contract";
 import { accountQueryKeys, accountSessionCleanup } from "@sigo/accounts/headless";
@@ -21,6 +23,7 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
+import { readStoredBearer } from "../account/account-client.ts";
 import {
   eraseInboxSnapshots,
   loadInboxSnapshot,
@@ -118,7 +121,14 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
 const markerPrefix = "sigo.access-fence.";
 const serviceOrigin = z.string().refine((value) => readRelayOrigin(value)?.origin === value);
 const markerSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("service"), origin: serviceOrigin }),
+  z.object({
+    kind: z.literal("service"),
+    origin: serviceOrigin,
+    replacement: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+  }),
   z.object({
     kind: z.literal("environment"),
     origin: serviceOrigin,
@@ -132,22 +142,41 @@ function markerKey(scope: AccessScopeCleanup) {
   return `${markerPrefix}${scope.kind}.${scopeId}`;
 }
 
-function readMarker(key: string): AccessFenceEntry[] {
+function bearerReceipt(bearer: string): string {
+  return bytesToHex(sha256(new TextEncoder().encode(bearer)));
+}
+
+function readRecord(key: string) {
   try {
     const raw = key.startsWith(markerPrefix) ? SQLiteStorage.getItemSync(key) : null;
     const scope = raw ? markerSchema.safeParse(JSON.parse(raw)) : undefined;
-    if (!scope?.success || markerKey(scope.data) !== key) return [];
-    if (scope.data.kind === "service") return [{ scope: scope.data }];
-    return [{ scope: scope.data, reason: new AccessRefused("grant_rejected") }];
+    if (scope?.success && markerKey(scope.data) === key) return scope.data;
   } catch {
     // A malformed record must not skip the remaining fences.
-    return [];
   }
+}
+
+function readMarker(key: string): AccessFenceEntry[] {
+  const record = readRecord(key);
+  if (!record) return [];
+  if (record.kind === "environment")
+    return [{ scope: record, reason: new AccessRefused("grant_rejected") }];
+  if (record.replacement && !matchesReplacement(record.origin, record.replacement)) return [];
+  const { origin } = record;
+  return [{ scope: { kind: "service", origin } }];
+}
+
+function matchesReplacement(origin: string, receipt: string): boolean {
+  const bearer = readStoredBearer(new URL(origin));
+  return !!bearer && bearerReceipt(bearer) === receipt;
 }
 
 function markClosed(scope: AccessScopeCleanup): void {
   try {
-    SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
+    const key = markerKey(scope);
+    const record = readRecord(key);
+    if (record?.kind === "service" && record.replacement) return;
+    SQLiteStorage.setItemSync(key, JSON.stringify(scope));
   } catch {
     // Keep the in-memory fence when local storage is unavailable.
   }
@@ -168,14 +197,85 @@ terminalDrafts.bindAccess(mobileAccess);
 botDrafts.bindAccess(mobileAccess);
 terminalHistory.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
+const closureRevisions = new Map<string, number>();
+
+export function mobileServiceCloseRevision(origin: string): number {
+  return closureRevisions.get(origin) ?? 0;
+}
 
 export function restoreMobileAccessFences(): void {
   // Without `subscribe` there is nothing to follow, so stopping keeps every call a full replay.
   mobileLifecycle.restore()();
+  let entries: AccessFenceEntry[];
+  try {
+    entries = mobileFences.list();
+  } catch {
+    // SQLite may be unavailable at startup. The in-memory fences still apply.
+    return;
+  }
+  for (const { scope } of entries) {
+    if (scope.kind !== "service") continue;
+    const record = readRecord(markerKey(scope));
+    if (record?.kind !== "service" || !record.replacement) continue;
+    void finishServiceReplacement(scope.origin, record.replacement).catch(() => {
+      // Access stays fenced if storage cleanup needs another attempt.
+    });
+  }
 }
 
 export function authorizeMobileService(origin: string, commit?: () => void): Promise<void> {
   return mobileLifecycle.authorizeService(origin, commit);
+}
+
+/** The candidate cookie commits synchronously. The previous scope stays open if that write fails. */
+export function commitMobileServiceReplacement(
+  origin: string,
+  bearer: string,
+  commit: () => void,
+): () => Promise<void> {
+  const scope = { kind: "service", origin } as const;
+  const key = markerKey(scope);
+  const prior = SQLiteStorage.getItemSync(key);
+  const replacement = bearerReceipt(bearer);
+  SQLiteStorage.setItemSync(key, JSON.stringify({ ...scope, replacement }));
+  try {
+    commit();
+  } catch (error) {
+    if (matchesReplacement(origin, replacement)) {
+      // A failed rollback can still leave the candidate cookie installed. Keep its fence.
+      void mobileLifecycle.closeService(origin);
+      throw error;
+    }
+    if (prior) SQLiteStorage.setItemSync(key, prior);
+    else SQLiteStorage.removeItemSync(key);
+    throw error;
+  }
+  // Retire leases and invalidate old Account queries in the same turn as the credential swap.
+  void mobileLifecycle.closeService(origin);
+  return () => finishServiceReplacement(origin, replacement);
+}
+
+async function finishServiceReplacement(origin: string, receipt: string): Promise<void> {
+  const record = readRecord(markerKey({ kind: "service", origin }));
+  const revision = mobileServiceCloseRevision(origin);
+  if (
+    record?.kind !== "service" ||
+    record.replacement !== receipt ||
+    !matchesReplacement(origin, receipt)
+  )
+    throw new ServiceReplacementInterrupted();
+  try {
+    await mobileLifecycle.authorizeService(origin, () => {
+      if (!matchesReplacement(origin, receipt)) throw new ServiceReplacementInterrupted();
+    });
+  } catch (error) {
+    if (revision !== mobileServiceCloseRevision(origin)) throw new ServiceReplacementInterrupted();
+    throw error;
+  }
+}
+
+export class ServiceReplacementInterrupted extends Error {
+  override name = "ServiceReplacementInterrupted";
 }
 
 export function authorizeMobileEnvironment(scope: RemoteAccessScope): Promise<void> {
@@ -239,6 +339,13 @@ export function createMobileInboxSnapshotCache(origin: string): Omit<
 }
 
 export function clearMobileService(origin: string): Promise<void> {
+  closureRevisions.set(origin, mobileServiceCloseRevision(origin) + 1);
+  const scope = { kind: "service", origin } as const;
+  try {
+    SQLiteStorage.setItemSync(markerKey(scope), JSON.stringify(scope));
+  } catch {
+    // The closure still supersedes any in-process authorization.
+  }
   return mobileLifecycle.closeService(origin);
 }
 

@@ -35,23 +35,26 @@ const waiting: PhonePairingSnapshot = {
   ),
   expiresAtMs: Date.now() + 292_000,
 };
+const approval: PhonePairingSnapshot = {
+  phase: "pending",
+  target,
+  deviceId: "fixture-device",
+  deviceName: "iPhone 17 Pro",
+  code: "ABCD-EFGH",
+  expiresAtMs: Date.now() + 292_000,
+};
 const snapshot = signal<PhonePairingSnapshot>(
   phase.state === "connected"
     ? { phase: "added", target, deviceName: "iPhone 17 Pro" }
     : phase.state === "approval"
-      ? {
-          phase: "pending",
-          target,
-          deviceId: "fixture-device",
-          deviceName: "iPhone 17 Pro",
-          code: "ABCD-EFGH",
-          expiresAtMs: Date.now() + 292_000,
-        }
-      : phase.state === "ready"
-        ? { phase: "ready", target }
-        : phase.state === "expired"
-          ? { phase: "expired", target }
-          : waiting,
+      ? approval
+      : phase.state === "reconnecting"
+        ? { phase: "reconnecting", target, approvalPending: true, retryAvailable: true }
+        : phase.state === "ready"
+          ? { phase: "ready", target }
+          : phase.state === "expired"
+            ? { phase: "expired", target }
+            : waiting,
 );
 const pairing = {
   snapshot,
@@ -68,6 +71,7 @@ const pairing = {
     return true;
   },
   refresh: () => snapshot.set({ phase: "ready", target }),
+  retryStatus: () => snapshot.set(approval),
   createCode: () => snapshot.set(waiting),
   linkComputer: () => snapshot.set({ phase: "ready", target }),
 };

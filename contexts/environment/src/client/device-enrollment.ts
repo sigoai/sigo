@@ -162,7 +162,7 @@ export async function redeemAddDeviceCode(
   session: Session,
   { code, device }: AddDeviceCodeRedemption,
   signal: AbortSignal,
-  options: EnrollmentApproval = {},
+  options: EnrollmentApproval & { readonly cancelPending?: boolean } = {},
 ): Promise<{ approval?: Promise<void> }> {
   const callOptions = { deadlineMs: ACCESS_DEADLINE_MS, signal };
   const reply = await withRpc(session, async (rpc) => {
@@ -197,6 +197,11 @@ export async function redeemAddDeviceCode(
   const approval = reply.approval;
   if (!approval || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(approval.code) || approval.expiresAtMs <= 0)
     throw new AddDeviceRefused("invalid_ticket");
+
+  if (options.cancelPending) {
+    await withRpc(session, (rpc) => logOutDevice(rpc, signal));
+    return {};
+  }
 
   return observeApproval(
     session,

@@ -11,13 +11,15 @@ use sigo_service_client::account::AddDeviceLogin;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::{AccountController, ShellRuntime, WorkbenchManager};
 
 const HOST_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_AUTOMATIC_STATUS_FAILURES: u8 = 3;
+const OWNER_TICKET_RETENTION_MS: i64 = 60 * 60 * 1_000;
 
 #[derive(Clone, PartialEq, JsObject)]
 pub struct PhonePairingTarget {
@@ -36,6 +38,14 @@ pub enum PhonePairingSnapshot {
     LinkRequired,
     AccountMismatch,
     HostUnavailable,
+    Reconnecting {
+        target: PhonePairingTarget,
+        approval_pending: bool,
+        retry_available: bool,
+    },
+    OutcomeUnavailable {
+        target: PhonePairingTarget,
+    },
     ServiceUnavailable,
     UpdateRequired,
     Failed,
@@ -153,6 +163,7 @@ struct Active {
     generation: u64,
     stop: CancellationToken,
     ready: Option<Scope>,
+    retry_status: Arc<Notify>,
 }
 
 #[derive(Clone)]
@@ -177,6 +188,7 @@ impl PhonePairing {
                 generation: 0,
                 stop: CancellationToken::new(),
                 ready: None,
+                retry_status: Arc::new(Notify::new()),
             })),
             updates: watch::channel(PhonePairingSnapshot::Checking).0,
             account,
@@ -211,6 +223,19 @@ impl PhonePairing {
 
     pub fn refresh(&self, runtime: &ShellRuntime) {
         self.start(runtime, Intent::Refresh);
+    }
+
+    pub fn retry_status(&self) {
+        let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if matches!(
+            *self.updates.borrow(),
+            PhonePairingSnapshot::Reconnecting {
+                retry_available: true,
+                ..
+            }
+        ) {
+            active.retry_status.notify_one();
+        }
     }
 
     pub fn link(&self, runtime: &ShellRuntime) {
@@ -260,7 +285,7 @@ impl PhonePairing {
     }
 
     fn start(&self, runtime: &ShellRuntime, intent: Intent) {
-        let (generation, stop, confirmed) = {
+        let (generation, stop, retry_status, confirmed) = {
             let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
             if active.views == 0 {
                 return;
@@ -286,6 +311,7 @@ impl PhonePairing {
             active.stop.cancel();
             active.generation += 1;
             active.stop = CancellationToken::new();
+            active.retry_status = Arc::new(Notify::new());
             active.ready = None;
             let snapshot =
                 confirmed
@@ -296,7 +322,12 @@ impl PhonePairing {
                         }
                     });
             self.updates.send_replace(snapshot);
-            (active.generation, active.stop.clone(), confirmed)
+            (
+                active.generation,
+                active.stop.clone(),
+                active.retry_status.clone(),
+                confirmed,
+            )
         };
 
         let flow = self.clone();
@@ -309,7 +340,7 @@ impl PhonePairing {
                 (Ok(context), Some((scope, target)))
                     if context.scope == scope && context.target == target =>
                 {
-                    flow.issue(generation, &stop, context).await;
+                    flow.issue(generation, &stop, &retry_status, context).await;
                 }
                 (Ok(context), _) => flow.ready(generation, &context),
                 (Err(failure), _) => flow.publish(generation, failure.into(), None),
@@ -431,7 +462,13 @@ impl PhonePairing {
             && self.workbench.state_dir() == scope.state_dir
     }
 
-    async fn issue(&self, generation: u64, stop: &CancellationToken, context: PairingContext) {
+    async fn issue(
+        &self,
+        generation: u64,
+        stop: &CancellationToken,
+        retry_status: &Notify,
+        context: PairingContext,
+    ) {
         use PhonePairingSnapshot as View;
         let confirmed = tokio::select! {
             _ = stop.cancelled() => return,
@@ -481,7 +518,7 @@ impl PhonePairing {
             {
                 Ok(ticket) => {
                     let result = self
-                        .wait_for_access(generation, stop, &context, &login, &ticket)
+                        .wait_for_access(generation, stop, retry_status, &context, &login, &ticket)
                         .await;
                     let added = matches!(result, Some(View::Added { .. }));
                     if let Some(result) = result {
@@ -496,11 +533,19 @@ impl PhonePairing {
                         self.publish(generation, result, scope);
                     }
                     if !added {
-                        let _ = context
+                        if context
                             .host
                             .client
                             .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
-                            .await;
+                            .await
+                            .is_err()
+                            && let Some(host) = reconnect_host(&context.scope).await
+                        {
+                            let _ = host
+                                .client
+                                .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
+                                .await;
+                        }
                     }
                 }
                 Err(_) => self.publish(generation, View::HostUnavailable, None),
@@ -518,6 +563,7 @@ impl PhonePairing {
         &self,
         generation: u64,
         stop: &CancellationToken,
+        retry_status: &Notify,
         context: &PairingContext,
         login: &AddDeviceLogin,
         ticket: &IssuedAddDeviceCode,
@@ -551,38 +597,69 @@ impl PhonePairing {
             generation,
             View::Waiting {
                 target: context.target.clone(),
-                modules,
+                modules: modules.clone(),
                 expires_at_ms: expires.0,
             },
             None,
         );
 
         let mut awaiting_review = false;
+        let mut failures = 0;
+        let mut reconnected = None;
+        let retain_until = UnixMs(ticket.expires_at_ms + OWNER_TICKET_RETENTION_MS);
         loop {
-            let next_poll = if awaiting_review {
+            let retry_available = failures >= MAX_AUTOMATIC_STATUS_FAILURES;
+            let next_poll = if failures > 0 || awaiting_review {
                 Duration::from_secs(1)
             } else {
                 expires
                     .saturating_duration_since(SystemClock.now())
                     .min(Duration::from_secs(1))
             };
+            let remaining = retain_until.saturating_duration_since(SystemClock.now());
             tokio::select! {
                 _ = stop.cancelled() => return None,
-                _ = tokio::time::sleep(next_poll) => {}
+                _ = tokio::time::sleep(remaining) => {
+                    return Some(View::OutcomeUnavailable { target: context.target.clone() });
+                }
+                _ = retry_status.notified(), if retry_available => failures = 1,
+                _ = tokio::time::sleep(next_poll), if !retry_available => {}
             }
             if !self.is_current(&context.scope) {
                 return Some(View::Failed);
             }
             let status = tokio::select! {
                 _ = stop.cancelled() => return None,
-                status = context.host.client.get_add_device_code_status(&ticket.code, HOST_TIMEOUT) => status,
-            };
-            let Ok(status) = status else {
-                return Some(View::HostUnavailable);
+                status = async {
+                    if failures > 0 {
+                        reconnected = reconnect_host(&context.scope).await;
+                    }
+                    let host = if failures == 0 {
+                        Some(reconnected.as_ref().unwrap_or(&context.host))
+                    } else {
+                        reconnected.as_ref()
+                    };
+                    host?.client.get_add_device_code_status(&ticket.code, HOST_TIMEOUT).await.ok()
+                } => status,
             };
             if !self.is_current(&context.scope) {
                 return Some(View::Failed);
             }
+            let Some(status) = status else {
+                failures += 1;
+                self.publish(
+                    generation,
+                    View::Reconnecting {
+                        target: context.target.clone(),
+                        approval_pending: awaiting_review,
+                        retry_available: failures >= MAX_AUTOMATIC_STATUS_FAILURES,
+                    },
+                    None,
+                );
+                continue;
+            };
+            let recovered = failures > 0;
+            failures = 0;
             match status {
                 OwnerAddDeviceStatus::Redeemed { device_name } => {
                     return Some(View::Added {
@@ -619,7 +696,19 @@ impl PhonePairing {
                         target: context.target.clone(),
                     });
                 }
-                OwnerAddDeviceStatus::Waiting if SystemClock.now() < expires => continue,
+                OwnerAddDeviceStatus::Waiting if SystemClock.now() < expires => {
+                    if recovered {
+                        self.publish(
+                            generation,
+                            View::Waiting {
+                                target: context.target.clone(),
+                                modules: modules.clone(),
+                                expires_at_ms: expires.0,
+                            },
+                            None,
+                        );
+                    }
+                }
                 OwnerAddDeviceStatus::Waiting | OwnerAddDeviceStatus::Expired => {
                     return Some(View::Expired {
                         target: context.target.clone(),
@@ -628,6 +717,20 @@ impl PhonePairing {
             }
         }
     }
+}
+
+async fn reconnect_host(scope: &Scope) -> Option<PairingHost> {
+    let host = PairingHost::connect(&scope.state_dir).await.ok()?;
+    let local = host
+        .client
+        .local_computer_identity(HOST_TIMEOUT)
+        .await
+        .ok()?;
+    let link = host.client.local_account_link(HOST_TIMEOUT).await.ok()??;
+    (local.id == scope.environment_id
+        && link.service == scope.origin.as_str()
+        && link.account_id == scope.account_id)
+        .then_some(host)
 }
 
 fn account_failure(error: ServiceError) -> PairingFailure {

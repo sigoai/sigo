@@ -93,3 +93,16 @@ test("Add phone displays the reviewed code before showing Phone added", async ()
   await app.press("id:desk-add-phone-approve");
   await app.waitFor("id:desk-add-phone-connected");
 });
+
+test("Retry status returns to the pending approval without displaying another QR code", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    storage: { sigo_fixture_state: JSON.stringify({ state: "reconnecting" }) },
+  });
+  await app.waitFor("id:desk-add-phone-retry-status");
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  await app.press("id:desk-add-phone-retry-status");
+  await app.waitFor("id:desk-add-phone-approval-code");
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  expect(app.shows("id:desk-add-phone-connected")).toBe(false);
+});
