@@ -7,6 +7,8 @@ date: 2026-11-29
 
 # 0039 Settings is a dialog stacked over the workbench
 
+> [Decision 0156](./0156-macos-settings-window.md) supersedes the macOS Desktop presentation. This decision still describes browser Settings.
+
 ## Background
 
 Settings used to be a full page: a left navigation with a "Back to workbench" link, and content on the right. Opening settings took you away from the workbench, so terminals and agents were out of sight. Changing the theme or font size also meant you could not see how it looked on the workbench. The reference agent tools and terminals (Kero, Herdr, the Claude desktop app) all present settings as a large dialog stacked over the main UI.

@@ -40,7 +40,10 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const page = this.props.page ?? 'appearance';
-    const desktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const platform = this.props.platform ?? 'desktop';
+    // The macOS boards pass this platform to show the native window's sections.
+    const macosWindow = platform === 'macos';
+    const desktop = platform !== 'web';
     // Decision 0080: signed out, the account card is a placeholder avatar with 'Not Signed In' and no plan tag; it still opens Account and devices, which holds the only sign-in entry
     const signedIn = this.props.signedIn ?? true;
     // Section nav for the left column of the settings dialog: the ‘Settings’ title and close button belong to the dialog, not the component.
@@ -48,12 +51,22 @@ class Component extends DCLogic {
     const item = (id, name, href) => {
       const on = id === page;
       return {
-        // Decision 0152: a degraded module of this computer puts the notice dot on General, where This computer explains it
-        name, notice: id === 'general' && (this.props.computerNotice ?? false), href: href || '#', current: on ? 'page' : 'false',
+        // Decision 0156 gives the computer status its own section in the macOS window.
+        name, notice: id === (macosWindow ? 'computer' : 'general') && (this.props.computerNotice ?? false), href: href || '#', current: on ? 'page' : 'false',
         style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; color: ' + (on ? 'var(--fg); background: var(--fill-selected); font-weight: 500;' : 'var(--fg-muted);')
       };
     };
-    const nav = [
+    const nav = (macosWindow ? [
+      item('general', 'General', 'DeskSettingsGeneral.dc.html'),
+      item('shortcuts', 'Shortcuts', 'DeskKeyboardSettings.dc.html'),
+      item('terminal', 'Terminal'),
+      item('computer', 'This computer', 'DeskComputerService.dc.html'),
+      item('updates', 'Updates'),
+      item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
+      item('plan', 'Plan and usage', 'DeskPlanUsage.dc.html'),
+      item('models', 'Models', 'DeskModels.dc.html'),
+      item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html')
+    ] : [
       item('general', 'General'),
       item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
       item('shortcuts', 'Shortcuts'),
@@ -63,7 +76,7 @@ class Component extends DCLogic {
       // Personal access tokens (decision 0100, ADR-0050): its own section, separate from Account and devices; needs an account, so hidden when signed out
       item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html')
       // No Notifications or Labs items: neither has a page in the app (decision 0143)
-    ].filter((n) => (desktop || n.name !== 'General') && (signedIn || n.name !== 'Personal access tokens'));
+    ]).filter((n) => (desktop || n.name !== 'General') && (signedIn || n.name !== 'Personal access tokens'));
     const accountOn = page === 'account';
     // Plan tag on the account card: paid plans in accent, Free neutral
     const planTag = this.props.planTag ?? 'Pro';

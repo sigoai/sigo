@@ -11,6 +11,25 @@
 <helmet>
 <style>
 body{margin:0}
+/* Decision 0156: two independently focused macOS windows on one desktop. */
+.macos-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.macos-workbench{position:absolute;top:48px;left:36px;width:1380px;height:900px;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well)}
+.macos-settings{position:absolute;top:104px;left:612px;width:780px;display:flex;flex-direction:column;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well);overflow:hidden}
+.macos-settings-titlebar{position:relative;display:grid;place-items:center;height:38px;flex:none;border-bottom:1px solid var(--line-hair);font-size:13px;font-weight:600;background:var(--surface-card-dim)}
+.macos-settings-controls{position:absolute;left:16px;display:flex;gap:8px}
+.macos-settings-controls button{display:grid;place-items:center;width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.macos-settings-controls button:first-child{background:var(--danger);color:var(--fg-on-danger)}
+.macos-settings-body{display:grid;grid-template-columns:208px minmax(0,1fr);max-height:min(632px,calc(100vh - 156px));min-height:0}
+.macos-settings-sidebar{box-sizing:border-box;min-width:0;padding:12px 0 8px;background:var(--surface-card-dim);border-right:1px solid var(--line-hair)}
+.macos-settings-section{display:flex;flex-direction:column;min-height:0;min-width:0}
+.macos-settings-heading{margin:0;padding:16px 24px 0;font-size:16px;line-height:22px;font-weight:600}
+.macos-settings-scroll{min-height:0;overflow:auto}
+.macos-shortcuts .macos-settings-body{height:632px}
+.macos-shortcuts .ks{position:static;min-height:0;padding:12px 24px 24px}
+.macos-shortcuts .ks .scrim{z-index:1}
+.macos-shortcuts .ks .dialog{z-index:2}
+.shortcuts-browser-preview{width:720px;height:680px;overflow:hidden}
+
 /* Shortcuts page (decision 0143). Order follows use: find and edit a shortcut first, then the two terminal input preferences, then rarely used tools under Advanced.
    Form pattern: section label 13/18 600 fg, surface-group group (radius-card, elevation-rest), 44px rows with content and dividers 12px in from both edges.
    Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular, helper below (12/16 fg-subtle), an error replaces the helper in danger. Focus is a 2px line-focus ring */
@@ -69,6 +88,35 @@ body{margin:0}
 .dialog p{color:var(--fg-muted);line-height:20px}
 </style>
 </helmet>
+<div class="{{previewClass}} {{themeClass}}">
+  <sc-if value="{{showWindow}}" hint-placeholder-val="{{ true }}">
+  <div class="macos-workbench" role="region" aria-label="Sigo workbench window">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+  </div>
+  </sc-if>
+  <div class="{{windowClass}}" role="{{windowRole}}" aria-label="{{windowLabel}}">
+    <sc-if value="{{showWindow}}" hint-placeholder-val="{{ true }}">
+    <!-- The system provides the draggable title bar and the window controls. -->
+    <header class="macos-settings-titlebar">
+      <div class="macos-settings-controls" aria-label="Window controls">
+        <button type="button" aria-label="Close Settings"></button>
+        <button type="button" aria-label="Minimize" disabled></button>
+        <button type="button" aria-label="Zoom" disabled></button>
+      </div>
+      Settings
+    </header>
+    </sc-if>
+    <div class="{{bodyClass}}">
+      <sc-if value="{{showWindow}}" hint-placeholder-val="{{ true }}">
+      <aside class="macos-settings-sidebar">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="shortcuts" platform="macos" hint-size="100%,100%"></dc-import>
+      </aside>
+      </sc-if>
+      <div class="{{sectionClass}}">
+        <sc-if value="{{showWindow}}" hint-placeholder-val="{{ true }}">
+          <h1 class="macos-settings-heading">Shortcuts</h1>
+        </sc-if>
+        <div class="{{scrollClass}}" tabindex="{{scrollTabIndex}}" role="{{scrollRole}}" aria-label="{{scrollLabel}}">
 <!-- keyboard-settings: hosts such as TerminalKeyboardAccess drop the padding and min-height through this class -->
 <section class="ks keyboard-settings {{themeClass}}" aria-label="Shortcuts overview">
   <!-- Search: a visible label above the field (no placeholder standing in for it) -->
@@ -93,7 +141,7 @@ body{margin:0}
   </sc-if>
 
   <section class="section" aria-labelledby="actions-title">
-    <div class="head"><h2 id="actions-title">Shortcuts</h2></div>
+    <div class="head"><h2 id="actions-title">{{actionsTitle}}</h2></div>
     <ul class="group" aria-label="App actions">
       <li class="row {{editorRow}}">
         <div style="flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 12px">
@@ -242,13 +290,20 @@ body{margin:0}
     </div>
   </sc-if>
 </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"$preview":{"width":720,"height":680}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"embedded":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'list';
     const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const embedded = this.props.embedded === true || this.props.embedded === 'true';
+    const showWindow = isDesktop && !embedded;
     const exitUnbound = !isDesktop && (this.props.exitUnbound === true || this.props.exitUnbound === 'true');
     const isDisabled = state === 'disabled';
     const isTerminal = state === 'terminal';
@@ -272,6 +327,18 @@ class Component extends DCLogic {
     ];
     const conflictsOpen = state === 'browserConflicts' && !isDesktop;
     return {
+      theme, showWindow,
+      actionsTitle: showWindow ? 'Actions' : 'Shortcuts',
+      previewClass: showWindow ? 'macos-scene' : embedded ? '' : 'shortcuts-browser-preview',
+      windowClass: showWindow ? 'macos-settings macos-shortcuts' : '',
+      windowRole: showWindow ? 'dialog' : 'presentation',
+      windowLabel: showWindow ? 'Settings' : '',
+      bodyClass: showWindow ? 'macos-settings-body' : '',
+      sectionClass: showWindow ? 'macos-settings-section' : '',
+      scrollClass: showWindow ? 'macos-settings-scroll' : '',
+      scrollTabIndex: showWindow ? '0' : '-1',
+      scrollRole: showWindow ? 'region' : 'presentation',
+      scrollLabel: showWindow ? 'Shortcut settings' : '',
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       isDesktop, isWeb: !isDesktop, isDisabled, isTerminal, layoutConflict, showEditor,
       editorRow: showEditor ? 'editor-row' : '',

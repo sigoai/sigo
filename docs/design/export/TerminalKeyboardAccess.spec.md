@@ -3,7 +3,7 @@
 # Web · Terminal keyboard entry and exit (TerminalKeyboardAccess)
 
 - Source: [TerminalKeyboardAccess.dc.html](../TerminalKeyboardAccess.dc.html)
-- Source hash: `sha256:dff8faa9c9132ff1`
+- Source hash: `sha256:de95c1053edee517`
 - Page title: Terminal keyboard entry and exit
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/de
 
 - **DeskShell** (platform={{platform}}, theme={{theme}})
 - **TerminalViewport** (theme={{theme}}, state=latest)
-- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, exit-unbound={{isWeb}})
+- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, embedded=true, exit-unbound={{isWeb}})
 
 ## Token
 
