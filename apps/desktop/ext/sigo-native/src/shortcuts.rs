@@ -115,6 +115,7 @@ pub struct ShortcutsSnapshot {
     pub palette_restore_pane_id: String,
     pub settings_open: bool,
     pub settings_section: String,
+    pub settings_request: u64,
     pub scratch_open: bool,
     pub new_terminal_dialog_open: bool,
     pub new_terminal_target_space_id: String,
@@ -154,7 +155,8 @@ impl Default for ShortcutsSnapshot {
             palette_quick_switch_phase: String::from("idle"),
             palette_restore_pane_id: String::new(),
             settings_open: false,
-            settings_section: String::new(),
+            settings_section: String::from("general"),
+            settings_request: 0,
             scratch_open: false,
             new_terminal_dialog_open: false,
             new_terminal_target_space_id: String::new(),
@@ -514,11 +516,16 @@ impl ShortcutsController {
         })
     }
 
-    /// Updates Keyboard Settings modal visibility and active section.
+    /// Opens or closes the Settings window. An empty section retains the last selection.
     pub fn set_settings_state(&self, open: bool, section: String) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.settings_open = open;
-            inner.snapshot.settings_section = if open { section } else { String::new() };
+            if open {
+                if !section.is_empty() {
+                    inner.snapshot.settings_section = section;
+                }
+                inner.snapshot.settings_request = inner.snapshot.settings_request.saturating_add(1);
+            }
             if !open {
                 inner.snapshot.diagnostic_open = false;
                 inner.snapshot.diagnostic_focused = false;
@@ -1340,7 +1347,7 @@ impl ShortcutsController {
                 Ok(true)
             }
             "settings" => {
-                let _ = self.set_settings_state(true, String::from("general"));
+                let _ = self.set_settings_state(true, String::new());
                 Ok(true)
             }
             "toggle-sidebar" => {
@@ -1998,6 +2005,26 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn settings_reopen_remembers_section_and_directed_entry_takes_precedence() {
+        let dir = temp_dir("settings-window");
+        let controller = ShortcutsController::new(dir.clone());
+        let first = controller.set_settings_state(true, String::new());
+        assert_eq!(first.settings_section, "general");
+
+        let selected = controller.set_settings_state(true, String::from("terminal"));
+        assert_eq!(selected.settings_section, "terminal");
+        controller.set_settings_state(false, String::new());
+        let reopened = controller.set_settings_state(true, String::new());
+        assert_eq!(reopened.settings_section, "terminal");
+        let directed = controller.set_settings_state(true, String::from("computer"));
+        assert_eq!(directed.settings_section, "computer");
+        let repeated = controller.set_settings_state(true, String::new());
+        assert!(repeated.settings_request > directed.settings_request);
+        assert_eq!(repeated.settings_section, "computer");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -58,6 +58,7 @@ export type {
 } from "./PlanAndUsageSettingsPage.tsx";
 export { SettingsDialog } from "./SettingsDialog.tsx";
 export type { DesktopSettingsPageSlots, SettingsDialogProps } from "./SettingsDialog.tsx";
+export { openSettings, SettingsWindow, SETTINGS_WINDOW_ID } from "./SettingsWindow.tsx";
 export {
   buildDesktopSettingsPaletteItems,
   DESKTOP_SETTINGS_NAV_ITEMS,

@@ -18,7 +18,6 @@ import type { RightRailPresentation, SidebarPresentation } from "./narrow-window
  * | `sidebar.search`, `overlays.commandPalette`       | `SIGO-1109`  |
  * | `overlays.peek`, `overlays.newTerminal`, `overlays.worktreePicker`, `overlays.scratchSheet`, `overlays.toasts` | `SIGO-1111` |
  * | `rightRail.content` (`DeskFiles`, `FilePeek`)     | `SIGO-1112`  |
- * | `overlays.settingsDialog` (native 960x680 Settings) | `SIGO-1119` / `SIGO-1120` |
  */
 
 export type MainStageMode = "workbench" | "emptyWork" | "coreLost" | "webSurface";
@@ -90,11 +89,6 @@ export interface DeskShellOverlaySlots {
   readonly worktreePicker?: () => JSX.Element;
   /** Scratch sheet overlay (`SIGO-1111`). */
   readonly scratchSheet?: () => JSX.Element;
-  /** Native 960x680 Settings dialog (`SIGO-1119` / `SIGO-1120`; placeholder in `SIGO-1104`). */
-  readonly settingsDialog?: (props: {
-    readonly open: Accessor<boolean>;
-    readonly onOpenChange: (open: boolean) => void;
-  }) => JSX.Element;
   /** Toast viewport and UndoCloseToast (`SIGO-1111`). */
   readonly toasts?: () => JSX.Element;
 }

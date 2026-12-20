@@ -18,7 +18,7 @@ use nsh_platform_macos::objc2::runtime::{AnyObject, Bool};
 #[cfg(feature = "automation")]
 use nsh_platform_macos::objc2::{class, msg_send};
 #[cfg(feature = "automation")]
-use nsh_platform_macos::objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
+use nsh_platform_macos::objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "automation")]
 use tokio::sync::oneshot;
@@ -60,6 +60,22 @@ pub struct WindowPlacementSnapshot {
     pub bounds: Option<ScreenRect>,
     pub cursor: ScreenPoint,
     pub work_area: ScreenRect,
+}
+
+/// AppKit window identity, focus and frame for native Settings acceptance.
+#[cfg(feature = "automation")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsWindowSnapshot {
+    pub window_number: isize,
+    pub visible: bool,
+    pub focused: bool,
+    pub bounds: ScreenRect,
+    pub content_bounds: ScreenRect,
+    pub closable: bool,
+    pub minimizable: bool,
+    pub maximizable: bool,
+    pub movable: bool,
 }
 
 /// Computes centered window bounds (`min(1280, w) x min(900, h)`) inside `work_area` with
@@ -171,6 +187,11 @@ fn is_primary_workbench_window(level: isize, style_mask: usize, can_become_key: 
 /// Must be called on the AppKit main thread.
 #[cfg(feature = "automation")]
 pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
+    unsafe { find_window_on_main(false) }
+}
+
+#[cfg(feature = "automation")]
+unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
     // SAFETY: `+[NSApplication sharedApplication]` returns the process singleton.
     let app: Option<Retained<AnyObject>> =
         unsafe { msg_send![class!(NSApplication), sharedApplication] };
@@ -185,11 +206,55 @@ pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
         let style_mask: usize = unsafe { msg_send![&*window, styleMask] };
         // SAFETY: `canBecomeKeyWindow` is a standard `NSWindow` boolean getter.
         let can_become_key: Bool = unsafe { msg_send![&*window, canBecomeKeyWindow] };
-        if is_primary_workbench_window(level, style_mask, can_become_key.as_bool()) {
+        let title: Retained<NSString> = unsafe { msg_send![&*window, title] };
+        let is_settings = title.to_string() == "Settings" && style_mask & (1 << 3) == 0;
+        if is_primary_workbench_window(level, style_mask, can_become_key.as_bool())
+            && is_settings == settings
+        {
             return Some(window);
         }
     }
     None
+}
+
+/// Reads the real Settings NSWindow on the AppKit main thread.
+#[cfg(feature = "automation")]
+pub(crate) async fn settings_snapshot() -> Option<SettingsWindowSnapshot> {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        // SAFETY: Window lookup and all AppKit reads occur on the main queue.
+        let snapshot = unsafe {
+            find_window_on_main(true).map(|window| {
+                let frame: NSRect = msg_send![&*window, frame];
+                let content: NSRect = msg_send![&*window, contentRectForFrameRect: frame];
+                let visible: Bool = msg_send![&*window, isVisible];
+                let focused: Bool = msg_send![&*window, isKeyWindow];
+                let movable: Bool = msg_send![&*window, isMovable];
+                let window_number: isize = msg_send![&*window, windowNumber];
+                let enabled = |button: usize| {
+                    let control: Option<Retained<AnyObject>> =
+                        msg_send![&*window, standardWindowButton: button];
+                    control.is_some_and(|control| {
+                        let enabled: Bool = msg_send![&*control, isEnabled];
+                        enabled.as_bool()
+                    })
+                };
+                SettingsWindowSnapshot {
+                    window_number,
+                    visible: visible.as_bool(),
+                    focused: focused.as_bool(),
+                    bounds: nsrect_to_screen_rect(frame),
+                    content_bounds: nsrect_to_screen_rect(content),
+                    closable: enabled(0),
+                    minimizable: enabled(1),
+                    maximizable: enabled(2),
+                    movable: movable.as_bool(),
+                }
+            })
+        };
+        let _ = tx.send(snapshot);
+    });
+    rx.await.unwrap_or(None)
 }
 
 /// Centers the primary `NSWindow` on the cursor display's `visibleFrame` and ensures it is visible.

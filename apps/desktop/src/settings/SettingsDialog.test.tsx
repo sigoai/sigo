@@ -13,7 +13,7 @@ import {
   visibleSettingsNavItems,
 } from "./settings-sections.ts";
 
-test("settings section helpers enforce Decision 0158 ten-section order and aliases", () => {
+test("settings section helpers enforce Decision 0160 ten-section order and aliases", () => {
   expect(normalizeDesktopSettingsSection("keyboard", true)).toBe("shortcuts");
   expect(normalizeDesktopSettingsSection("unknown", true)).toBe("general");
   expect(normalizeDesktopSettingsSection("tokens", false)).toBe("account");
@@ -22,11 +22,11 @@ test("settings section helpers enforce Decision 0158 ten-section order and alias
   const signedInIds = visibleSettingsNavItems(true).map((item) => item.id);
   expect(signedInIds).toEqual([
     "general",
-    "appearance",
     "shortcuts",
     "terminal",
     "computer",
     "updates",
+    "appearance",
     "plan",
     "models",
     "tokens",

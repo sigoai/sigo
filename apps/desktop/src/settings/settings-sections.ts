@@ -37,11 +37,11 @@ export interface SettingsNavItemDescriptor {
  */
 export const DESKTOP_SETTINGS_NAV_ITEMS: readonly SettingsNavItemDescriptor[] = [
   { id: "general", label: "General", icon: "sliders-horizontal" },
-  { id: "appearance", label: "Appearance", icon: "sun" },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   { id: "terminal", label: "Terminal", icon: "terminal" },
   { id: "computer", label: "This computer", icon: "laptop" },
   { id: "updates", label: "Updates", icon: "refresh-cw" },
+  { id: "appearance", label: "Appearance", icon: "sun" },
   { id: "plan", label: "Plan and usage", icon: "sparkles" },
   { id: "models", label: "Models", icon: "bot" },
   { id: "tokens", label: "Personal access tokens", icon: "key", requiresSignIn: true },

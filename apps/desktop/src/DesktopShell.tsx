@@ -29,11 +29,7 @@ import {
   resolveSidebarSlots,
   resolveTitleBarSlots,
 } from "./desktop-shell-slots.tsx";
-import {
-  type DesktopSettingsPageSlots,
-  type DesktopSettingsSection,
-  normalizeDesktopSettingsSection,
-} from "./settings/index.ts";
+import { openSettings } from "./settings/index.ts";
 import {
   type CoreLostPhase,
   DEFAULT_RIGHT_RAIL_WIDTH,
@@ -69,8 +65,6 @@ export interface DesktopShellProps {
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
-  /** Optional Stage 5 (`SIGO-1120`) page overrides for `plan`, `models`, and `tokens`. */
-  readonly settingsPageSlots?: DesktopSettingsPageSlots;
 }
 
 /**
@@ -86,39 +80,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
-  const settingsOpen = signal(Boolean(props.shortcuts?.().settingsOpen));
-  const settingsSection = signal<DesktopSettingsSection>(
-    normalizeDesktopSettingsSection(
-      props.shortcuts?.().settingsSection,
-      props.account?.().phase === "signedIn",
-    ),
-  );
-  const settingsRestorePaneId = signal("");
   const addPhoneOpen = signal(false);
   const newTerminalOpen = signal(false);
-
-  // Sync Settings dialog visibility and target section with Rust `SigoShortcuts` state
-  // (driven by Cmd+, shortcut, Command palette `open-settings-page`, and tray menu).
-  let lastShortcutSettingsOpen = Boolean(props.shortcuts?.().settingsOpen);
-  effect(() => {
-    const snap = props.shortcuts?.();
-    if (!snap) return;
-    if (snap.settingsSection) {
-      settingsSection.set(
-        normalizeDesktopSettingsSection(
-          snap.settingsSection,
-          props.account?.().phase === "signedIn",
-        ),
-      );
-    }
-    if (snap.settingsOpen !== lastShortcutSettingsOpen) {
-      lastShortcutSettingsOpen = snap.settingsOpen;
-      if (snap.settingsOpen) {
-        settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
-      }
-      settingsOpen.set(snap.settingsOpen);
-    }
-  });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
   // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
@@ -249,29 +212,8 @@ export function DesktopShell(props: DesktopShellProps) {
   });
   cleanup(unbindFilesShortcut);
 
-  const handleOpenSettingsSection = (section?: DesktopSettingsSection) => {
-    if (section) {
-      settingsSection.set(section);
-    }
-    settingsRestorePaneId.set(props.windowChrome?.().activePaneId ?? "");
-    settingsOpen.set(true);
-    if (props.shortcuts) {
-      void SigoShortcuts.setSettingsState(true, section ?? settingsSection()).catch(() => {
-        // Non-fatal in standalone fixtures.
-      });
-    }
-  };
-
-  const handleOpenSettings = () => {
-    handleOpenSettingsSection();
-  };
-
   const handleOpenAddPhone = () => {
     addPhoneOpen.set(true);
-  };
-
-  const handleOpenAccountAndDevices = () => {
-    handleOpenSettingsSection("account");
   };
 
   const handleOpenSearch = () => {
@@ -301,7 +243,7 @@ export function DesktopShell(props: DesktopShellProps) {
     activeStageMode,
     onToggleSidebar: handleToggleSidebar,
     onToggleRightRail: handleToggleRightRail,
-    onOpenSettings: handleOpenSettings,
+    onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
     onNewTerminal: handleOpenNewTerminal,
   };
@@ -346,9 +288,9 @@ export function DesktopShell(props: DesktopShellProps) {
     computers: props.computers,
     activeWebRoute,
     resolvedTheme,
-    onOpenSettings: handleOpenSettings,
+    onOpenSettings: openSettings,
     onOpenAddPhone: handleOpenAddPhone,
-    onOpenAccountAndDevices: handleOpenAccountAndDevices,
+    onOpenAccountAndDevices: () => openSettings("account"),
   });
 
   const resolvedMainStageSlots = resolveMainStageSlots({
@@ -360,7 +302,7 @@ export function DesktopShell(props: DesktopShellProps) {
     emptyWorkKind,
     corePhase,
     onNewTerminal: handleOpenNewTerminal,
-    onOpenSettings: handleOpenSettings,
+    onOpenSettings: openSettings,
   });
 
   const resolvedRightRailSlot = resolveRightRailSlot({
@@ -419,15 +361,10 @@ export function DesktopShell(props: DesktopShellProps) {
         coreLost={dimWorkbench}
         newTerminalOpen={newTerminalOpen}
         onNewTerminalOpenChange={handleNewTerminalOpenChange}
-        settingsOpen={settingsOpen}
-        onSettingsOpenChange={(next) => settingsOpen.set(next)}
-        settingsSection={settingsSection}
-        settingsRestorePaneId={settingsRestorePaneId}
         addPhoneOpen={addPhoneOpen}
         onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
         resolvedTheme={resolvedTheme}
         windowWidth={windowWidth}
-        settingsPageSlots={props.settingsPageSlots}
       />
     </View>
   );
