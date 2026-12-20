@@ -16,13 +16,14 @@ The Desktop Settings dialog was sized for the longest page and dimmed the workbe
 ### Opening and closing
 
 - The macOS app has one independent, nonmodal Settings window. The app menu, Command-Comma, and the workbench Settings button open it or bring it to the front. People can move it aside and interact with the workbench while it remains open.
+- Center each new Settings window over the visible workbench and fit it within that display's work area. When the workbench is unavailable, center Settings in the primary display's work area. Bringing an open Settings window forward preserves its position.
 - When opened without a section, the window shows the last selected section, or General on first open. An entry point that names a section selects it in the same window, including a computer notice that opens This computer.
-- The system title bar supplies the close button. Command-W closes Settings when it has focus. Use standard macOS Settings window controls with minimize and zoom disabled.
+- Place the native macOS window controls at the top of the sidebar, aligned with the active section heading in the content column. Both header areas support window dragging. Command-W closes Settings when it has focus. Minimize and zoom are disabled.
 
 ### Layout and content
 
 - Put the existing app-level sections in a stable sidebar. General, Shortcuts, Terminal, This computer, Updates, Appearance, Account, Plan and usage, Models, and other available app-level sections all use the same window. Use Sigo's grouped settings controls and theme.
-- Keep the sidebar and content widths stable across sections. Fit the height to the section while keeping the top edge in place. When the content exceeds the available screen height, keep the title bar and section navigation in view and scroll the content pane.
+- Keep the window at 740 by 570 points across sections, limited by the display work area. The 208-point sidebar and the content pane scroll independently when needed. Keep the window controls and active section heading in view.
 - Changes apply immediately. Theme and terminal typography changes appear in the workbench while Settings is open.
 
 ### Startup recovery
@@ -32,7 +33,7 @@ The Desktop Settings dialog was sized for the longest page and dimmed the workbe
 
 ## Rationale
 
-One window gives Settings a consistent location across entry points. A stable sidebar supports the number of sections Sigo exposes, and the native title bar gives the two windows independent focus and close behavior. The recovery view gives people a next action where they expected to see the workbench. See [Apple's Settings guidelines](https://developer.apple.com/design/human-interface-guidelines/settings) and [SettingsLink](https://developer.apple.com/documentation/swiftui/settingslink).
+One window gives Settings a consistent location across entry points. A stable frame keeps the controls in place when switching sections, and the native window controls preserve independent focus and close behavior. The recovery view gives people a next action where they expected to see the workbench. See [Apple's Settings guidelines](https://developer.apple.com/design/human-interface-guidelines/settings) and [SettingsLink](https://developer.apple.com/documentation/swiftui/settingslink).
 
 ## Superseded old decisions
 
@@ -43,4 +44,4 @@ One window gives Settings a consistent location across entry points. A stable si
 ## Corresponding check rules
 
 - Update the Desktop boards for General, Shortcuts, and blocked startup. Use General and Shortcuts to settle the shared width and check short and scrolling content in light and dark appearances.
-- On macOS, verify that repeated entry points reuse the window, section links select their target, Command-W closes the focused Settings window, and the workbench remains interactive. Confirm live appearance changes with both windows visible and recovery from a blocked startup.
+- On macOS, verify that Settings opens centered over an off-center workbench, recenters on reopen, and keeps its position when brought forward. Verify that section links select their target, Command-W closes the focused Settings window, and the workbench remains interactive. Confirm live appearance changes with both windows visible and recovery from a blocked startup.

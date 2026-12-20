@@ -34,6 +34,8 @@ import {
   normalizeDesktopSettingsSection,
 } from "./settings-sections.ts";
 
+export const SETTINGS_WINDOW_HEADER_HEIGHT = 52;
+
 /**
  * Extension slots for Stage 5 (`SIGO-1120`) account Settings pages (`Plan and usage`, `Models`,
  * `Personal access tokens`). Each slot renders inside the scrollable 720px right-column body.
@@ -70,7 +72,6 @@ export interface SettingsContentProps extends Omit<
 > {
   readonly activeSection: Accessor<DesktopSettingsSection>;
   readonly onSelectSection: (section: DesktopSettingsSection) => void;
-  readonly onContentHeight?: (height: number) => void;
   readonly onClose?: () => void;
 }
 
@@ -157,35 +158,53 @@ export function SettingsContent(props: SettingsContentProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   const computerNotice = computed(() => hasComputerNotice(props.computerSnapshot?.()));
   const accountName = computed(() => props.account?.().accountName ?? "");
+  const inWindow = !props.onClose;
+  const navigation = () => (
+    <DeskSettingsNav
+      activeSection={activeSection}
+      onSelectSection={selectSection}
+      signedIn={signedIn}
+      accountName={accountName}
+      computerNotice={computerNotice}
+      {...(props.planTag ? { planTag: props.planTag } : {})}
+    />
+  );
 
   return (
     <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-card overflow-hidden">
       <View
         testID="desk-settings-sidebar"
-        class="w-[208px] shrink-0 flex-col pt-3 pb-2 bg-surface-card-dim border-r border-line-hair"
+        class={`w-[208px] shrink-0 flex-col pb-2 bg-surface-card-dim border-r border-line-hair ${inWindow ? "" : "pt-3"}`}
       >
-        {props.onClose ? (
+        {inWindow ? (
+          <View
+            class="shrink-0"
+            style={{ height: SETTINGS_WINDOW_HEADER_HEIGHT }}
+            desktop={{ windowDrag: true }}
+          />
+        ) : (
           <Text
             testID="desk-settings-dialog-title"
             class="px-[18px] text-(--text-body-lg) font-semibold text-fg select-none"
           >
             Settings
           </Text>
-        ) : null}
-        <DeskSettingsNav
-          activeSection={activeSection}
-          onSelectSection={selectSection}
-          signedIn={signedIn}
-          accountName={accountName}
-          computerNotice={computerNotice}
-          {...(props.planTag ? { planTag: props.planTag } : {})}
-        />
+        )}
+        {inWindow ? (
+          <Scroll class="flex-1">
+            <View class="pt-1">{navigation()}</View>
+          </Scroll>
+        ) : (
+          navigation()
+        )}
       </View>
 
       <View class="flex-1 min-w-0 flex-col bg-surface-card">
         <View
           testID="desk-settings-header"
-          class="h-[38px] shrink-0 flex-row items-end justify-between gap-3 px-6 pt-4"
+          class={`shrink-0 flex-row justify-between gap-3 px-6 ${inWindow ? "items-center" : "h-[38px] items-end pt-4"}`}
+          style={inWindow ? { height: SETTINGS_WINDOW_HEADER_HEIGHT } : {}}
+          desktop={{ windowDrag: inWindow }}
         >
           <Text
             testID="desk-settings-section-title"
@@ -206,10 +225,7 @@ export function SettingsContent(props: SettingsContentProps) {
         </View>
 
         <Scroll testID="desk-settings-dialog-scroll" class="flex-1">
-          <View
-            class="w-full shrink-0 px-6 pt-3 pb-5 flex-col"
-            onLayout={(event) => props.onContentHeight?.(event.bounds.size.height)}
-          >
+          <View class="w-full shrink-0 px-6 pt-3 pb-5 flex-col">
             {() => {
               const section = activeSection();
               switch (section) {

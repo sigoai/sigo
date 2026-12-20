@@ -2878,8 +2878,8 @@
             "platform": "desktop",
             "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
           },
-          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
-          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
+          "what": "App-level Settings uses an independent macOS window with integrated native controls and a stable frame",
+          "reason": "This board shows an in-window dialog. Decision 0160 and DeskSettingsGeneral specify the native window design."
         }
       ],
       "legacyDeviations": [
@@ -9147,8 +9147,8 @@
             "platform": "desktop",
             "state": "restore"
           },
-          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
-          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
+          "what": "App-level Settings uses an independent macOS window with integrated native controls and a stable frame",
+          "reason": "This board shows an in-window dialog. Decision 0160 and DeskSettingsGeneral specify the native window design."
         }
       ]
     },
