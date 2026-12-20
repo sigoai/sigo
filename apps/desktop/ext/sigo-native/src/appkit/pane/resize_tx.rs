@@ -88,7 +88,7 @@ pub(crate) fn present_for_live_resize(
 /// `CATransaction`, with zero QuickJS commits per frame (ADR-0087 section 4, SIGO-1117).
 pub(crate) fn apply_solved_geometry_for_live_resize(
     solved: &SolvedLayoutGeometry,
-    stage_view: Option<&NSView>,
+    stage_view: &NSView,
 ) {
     let surfaces: Vec<(String, Retained<SigoPaneSurfaceView>)> = LIVE_SURFACES.with(|cell| {
         cell.borrow()
@@ -101,36 +101,33 @@ pub(crate) fn apply_solved_geometry_for_live_resize(
         return;
     }
 
-    let stage_ptr = stage_view.map(|v| v as *const NSView as usize);
+    let stage_ptr = stage_view as *const NSView as usize;
 
     CATransaction::begin();
     CATransaction::setDisableActions(true);
 
-    if let Some(target_stage_ptr) = stage_ptr {
-        for pane_rect in &solved.panes {
-            if !pane_rect.visible {
-                continue;
-            }
-            if let Some((_, surface)) = surfaces.iter().find(|(id, _)| id == &pane_rect.pane_id) {
-                let target_frame = NSRect::new(
-                    NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
-                    NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
-                );
-                resize_pane_slot_chain(surface, target_stage_ptr, target_frame);
-            }
+    for pane_rect in &solved.panes {
+        if !pane_rect.visible {
+            continue;
         }
+        if let Some((_, surface)) = surfaces.iter().find(|(id, _)| id == &pane_rect.pane_id) {
+            let target_frame = NSRect::new(
+                NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
+                NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
+            );
+            resize_pane_slot_chain(surface, stage_ptr, target_frame);
+        }
+    }
 
-        for div_rect in &solved.dividers {
-            if let Some(div_view) = crate::appkit::divider::live_divider_view(
-                &div_rect.split_id,
-                div_rect.divider_index,
-            ) {
-                let frame = NSRect::new(
-                    NSPoint::new(div_rect.rect.x, div_rect.rect.y),
-                    NSSize::new(div_rect.rect.width, div_rect.rect.height),
-                );
-                div_view.setFrame(frame);
-            }
+    for div_rect in &solved.dividers {
+        if let Some(slot) =
+            crate::appkit::divider::live_divider_slot(&div_rect.split_id, div_rect.divider_index)
+        {
+            let frame = NSRect::new(
+                NSPoint::new(div_rect.rect.x, div_rect.rect.y),
+                NSSize::new(div_rect.rect.width, div_rect.rect.height),
+            );
+            slot.setFrame(frame);
         }
     }
 

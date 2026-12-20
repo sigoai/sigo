@@ -213,9 +213,8 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
       runDriver(["activate", String(app.pid)]);
       await new Promise((r) => setTimeout(r, 1_200));
 
-      const beforeLive = app.client
-        ? (await app.client.layoutSnapshot()).liveResizePresentCount
-        : 0;
+      const beforeDrag = await app.client?.layoutSnapshot();
+      const beforeLive = beforeDrag?.liveResizePresentCount ?? 0;
       const poller = startPanePresentPoller({
         client: app.client,
         paneIds: ["pane-0", "pane-1"],
@@ -253,7 +252,19 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
       await waitForChild(capture);
       const presentSamplesMs = await poller.stop();
       const quiet = await quietSampler.stop();
-      const afterLive = app.client ? (await app.client.layoutSnapshot()).liveResizePresentCount : 0;
+      const afterDrag = await app.client?.layoutSnapshot();
+      const afterLive = afterDrag?.liveResizePresentCount ?? 0;
+      const beforeRight = beforeDrag?.stagePanes?.find((pane) => pane.paneId === "pane-1");
+      if (beforeRight) {
+        const afterRight = afterDrag?.stagePanes?.find((pane) => pane.paneId === "pane-1");
+        const beforeSpan = beforeRight.x + beforeRight.width;
+        const afterSpan = afterRight ? afterRight.x + afterRight.width : 0;
+        if (Math.abs(beforeSpan - afterSpan) > 1) {
+          throw new Error(
+            `Divider drag changed the pane stage span from ${beforeSpan} to ${afterSpan} pt.`,
+          );
+        }
+      }
       const audit = auditResizeFrames(framesDir, join(dir, "audit.json"));
       const p50 = Math.round(percentileRank(presentSamplesMs, 0.5) * 100) / 100;
       const p95 = Math.round(percentileRank(presentSamplesMs, 0.95) * 100) / 100;

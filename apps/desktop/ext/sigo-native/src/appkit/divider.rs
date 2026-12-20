@@ -43,12 +43,12 @@ thread_local! {
         const { RefCell::new(BTreeMap::new()) };
 }
 
-/// Looks up a live `SigoDividerView` on the AppKit main thread by `(split_id, divider_index)`.
-pub(crate) fn live_divider_view(split_id: &str, divider_index: usize) -> Option<Retained<NSView>> {
+/// Looks up the NSH layout slot that hosts a live divider.
+pub(crate) fn live_divider_slot(split_id: &str, divider_index: usize) -> Option<Retained<NSView>> {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow()
             .get(&(split_id.to_owned(), divider_index))
-            .map(|v| Retained::into_super(v.clone()))
+            .and_then(|view| view.slot_view())
     })
 }
 
@@ -134,41 +134,27 @@ define_class!(
                 return;
             }
 
-            let point = event.locationInWindow();
-            // SAFETY: Called on the AppKit main thread inside `mouseDown:` on a live `NSView`.
-            let parent = unsafe { self.superview() };
-            let (stage_w, stage_h, fallback_extent) = parent
-                .as_ref()
-                .map(|parent| {
-                    let b = parent.bounds();
-                    let w = b.size.width.max(1.0);
-                    let h = b.size.height.max(1.0);
-                    let ext = if self.ivars().state.borrow().vertical_split {
-                        h
-                    } else {
-                        w
-                    };
-                    (w, h, ext)
-                })
-                .unwrap_or((1120.0, 740.0, 600.0));
-
+            let Some(stage) = self.stage_view() else {
+                return;
+            };
+            let stage_size = stage.bounds().size;
             let divider_index = self.ivars().state.borrow().divider_index;
-            let solved_extent = crate::layout_handles()
-                .ok()
-                .and_then(|(_, layout)| {
-                    layout.handle_native_divider_drag_start(
-                        &split_id,
-                        divider_index,
-                        stage_w,
-                        stage_h,
-                    )
-                })
-                .unwrap_or(fallback_extent);
+            let Ok((_, layout)) = crate::layout_handles() else {
+                return;
+            };
+            let Some(solved_extent) = layout.handle_native_divider_drag_start(
+                &split_id,
+                divider_index,
+                stage_size.width,
+                stage_size.height,
+            ) else {
+                return;
+            };
 
             {
                 let mut st = self.ivars().state.borrow_mut();
                 st.dragging = true;
-                st.start_point = point;
+                st.start_point = event.locationInWindow();
                 st.container_extent = solved_extent.max(1.0);
             }
             DIVIDER_DRAG_ACTIVE.store(true, Ordering::Release);
@@ -191,12 +177,11 @@ define_class!(
                 delta_px / st.container_extent
             };
 
-            if let Ok((_, layout)) = crate::layout_handles()
+            if let Some(stage) = self.stage_view()
+                && let Ok((_, layout)) = crate::layout_handles()
                 && let Some(solved) = layout.handle_native_divider_drag_update(delta_fraction)
             {
-                // SAFETY: Called on the AppKit main thread on a live `NSView`.
-                let stage_view = unsafe { self.superview() };
-                resize_tx::apply_solved_geometry_for_live_resize(&solved, stage_view.as_deref());
+                resize_tx::apply_solved_geometry_for_live_resize(&solved, &stage);
             }
         }
 
@@ -221,6 +206,19 @@ define_class!(
 );
 
 impl SigoDividerView {
+    fn slot_view(&self) -> Option<Retained<NSView>> {
+        // SAFETY: The view is main-thread-only.
+        unsafe { self.superview() }
+    }
+
+    fn stage_view(&self) -> Option<Retained<NSView>> {
+        // NSH fills the divider's own layout slot with this native view. The flat
+        // stage is the parent of that slot, alongside the pane slots.
+        let slot = self.slot_view()?;
+        // SAFETY: The slot is accessed on the AppKit main thread.
+        unsafe { slot.superview() }
+    }
+
     fn new(mtm: MainThreadMarker, context: ComponentContext) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(DividerIvars {
             state: RefCell::new(DividerDragState::default()),
