@@ -196,7 +196,7 @@ export function ChatPane(props: ChatPaneProps) {
     const unbind = keymap.bind(
       "ctrl+o",
       () => detailMode.set(detailMode() === "normal" ? "detailed" : "normal"),
-      { when: "always" },
+      { when: "always", overFocused: true },
     );
     return () => unbind();
   });

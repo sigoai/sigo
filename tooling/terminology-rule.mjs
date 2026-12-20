@@ -79,7 +79,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/routes\/(?:index|join\.\$token|computers\.\$environmentId)\.tsx$/,
   /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface)\.tsx$/,
   /^apps\/web\/src\/features\/shell\/browser-(?:shell|command-palette)\.tsx$/,
-  /^apps\/web\/src\/features\/desktop-host\/desktop-web-tab-pool(?:-state)?\.tsx?$/,
+  /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host-bridge-sync|palette-search)\.tsx?$/,
   /^packages\/desktop-bridge\/src\/(?:types|events)\.ts$/,
   /^apps\/desktop\/src\/sidebar-bots\//,
   /^apps\/desktop\/src\/DesktopShell\.tsx$/,

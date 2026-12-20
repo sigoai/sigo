@@ -1,5 +1,7 @@
 import { type LayoutShellSnapshot, SigoLayout, type StagePaneRectVm } from "sigo-native";
 
+import { parseResolvedDropZone } from "./pane-drag-parse.ts";
+
 export const PANE_DRAG_START_THRESHOLD = 4;
 export const OUTER_DROP_EDGE_BAND = 24;
 export const PANE_EDGE_DROP_FRACTION = 0.25;
@@ -185,7 +187,7 @@ export function resolveStageDropZone(params: {
       });
       const raw = SigoLayout.resolveDropZone(queryJson);
       if (!raw || raw === "null") return null;
-      return JSON.parse(raw) as ResolvedDropZone;
+      return parseResolvedDropZone(raw);
     } catch {
       // Fall through to local mirror if native bridge is unavailable in standalone fixture.
     }

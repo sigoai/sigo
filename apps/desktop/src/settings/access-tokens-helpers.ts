@@ -1,3 +1,5 @@
+import { isJsonRecord } from "../platform/json-record.ts";
+
 export interface PersonalAccessTokenSummaryData {
   readonly id: string;
   readonly name: string;
@@ -81,23 +83,21 @@ export function formatExpiryMeta(
 }
 
 export function parseTokenListJson(raw: string): readonly PersonalAccessTokenSummaryData[] {
-  const parsed = JSON.parse(raw) as unknown;
+  const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) return [];
-  return parsed.map((item) => {
-    const obj = item as Record<string, unknown>;
-    return {
-      id: asString(obj["id"]),
-      name: asString(obj["name"]),
-      displayPrefix: asString(obj["displayPrefix"]),
-      expiresAt: typeof obj["expiresAt"] === "number" ? obj["expiresAt"] : null,
-      lastUsedAt: typeof obj["lastUsedAt"] === "number" ? obj["lastUsedAt"] : null,
-      createdAt: Number(obj["createdAt"] ?? 0),
-    };
-  });
+  return parsed.filter(isJsonRecord).map((obj) => ({
+    id: asString(obj["id"]),
+    name: asString(obj["name"]),
+    displayPrefix: asString(obj["displayPrefix"]),
+    expiresAt: typeof obj["expiresAt"] === "number" ? obj["expiresAt"] : null,
+    lastUsedAt: typeof obj["lastUsedAt"] === "number" ? obj["lastUsedAt"] : null,
+    createdAt: Number(obj["createdAt"] ?? 0),
+  }));
 }
 
 export function parseCreatedTokenJson(raw: string): CreatedPersonalAccessTokenData {
-  const obj = JSON.parse(raw) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(raw);
+  const obj = isJsonRecord(parsed) ? parsed : {};
   return {
     id: asString(obj["id"]),
     name: asString(obj["name"]),

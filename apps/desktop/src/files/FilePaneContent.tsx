@@ -18,24 +18,32 @@ export interface FilePaneContentProps {
  * Replaces the empty terminal canvas / raw pane ID fallback when a pane carries a `filePath`.
  */
 export function FilePaneContent(props: FilePaneContentProps) {
-  const loaded = signal<FilePeekSliceVm | undefined>(undefined);
+  const loadedAccessor = signal<Accessor<FilePeekSliceVm> | undefined>(undefined);
   const viewMode = signal<"file" | "diff">("file");
 
   effect(() => {
     if (props.fixtureFile) return;
     const path = props.filePath();
+    loadedAccessor.set(undefined);
     if (!path) return;
-    try {
-      const vm = SigoFiles.readFileForPane(path);
-      loaded.set(vm);
-    } catch {
-      // Non-fatal in standalone fixtures without a connected core.
-    }
+    let active = true;
+    void SigoFiles.readFileForPane(path)
+      .then((sig) => {
+        if (active && props.filePath() === path) {
+          loadedAccessor.set(sig);
+        }
+      })
+      .catch(() => {
+        // Non-fatal in standalone fixtures without a connected core.
+      });
+    return () => {
+      active = false;
+    };
   });
 
   const file = computed<FilePeekSliceVm>(() => {
     if (props.fixtureFile) return props.fixtureFile();
-    const current = loaded();
+    const current = loadedAccessor()?.();
     if (current) return current;
     const path = props.filePath();
     const parts = path.split("/");

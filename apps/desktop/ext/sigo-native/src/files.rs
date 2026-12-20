@@ -6,7 +6,6 @@
 //! on-demand `Watch` / `WatchChanges` streams using tracked tasks cancelled immediately when
 //! the Files right rail closes.
 
-use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,7 +19,8 @@ use sigo_environment_client::{
 };
 use sigo_shell_client::{
     BoxFuture, FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice,
-    FilesRailSlice, ShellFilesPort, SliceReceiver,
+    FilesRailSlice, ShellFilesPort, SliceReceiver, build_direct_chat_patch_peek,
+    build_loading_pane_file_slice, build_local_fallback_peek, build_local_pane_file_slice,
 };
 
 use crate::computers::ComputersManager;
@@ -451,10 +451,9 @@ impl FilesController {
             let port = EnvironmentFilesPort {
                 client: client.clone(),
             };
-            let core_id = this.resolve_active_core_id(&space_id);
             let cancel = match this
                 .projection
-                .open_rail(&port, &environment_id, &core_id, &space_id, is_local, None)
+                .open_rail(&port, &environment_id, "", &space_id, is_local, None)
                 .await
             {
                 Ok(tok) => tok,
@@ -555,20 +554,12 @@ impl FilesController {
         let this = self.clone();
         self.runtime.spawn_tracked(async move {
             let env_id = this.projection.files_rail_snapshot().environment_id;
-            let core_id = this.resolve_active_core_id("");
             if let Ok((client, is_local)) = this.computers.resolve_environment_client(&env_id).await
             {
                 let port = EnvironmentFilesPort { client };
                 let _ = this
                     .projection
-                    .open_file_from_chat(
-                        &port,
-                        &env_id,
-                        &core_id,
-                        &path,
-                        is_local,
-                        diff_patch.as_deref(),
-                    )
+                    .open_file_from_chat(&port, &env_id, "", &path, is_local, diff_patch.as_deref())
                     .await;
             } else if let Some(patch) = diff_patch {
                 this.projection
@@ -588,7 +579,6 @@ impl FilesController {
         let state = state.clone();
         self.runtime.spawn_tracked(async move {
             let env_id = this.projection.files_rail_snapshot().environment_id;
-            let core_id = this.resolve_active_core_id("");
             if let Ok((client, _)) = this.computers.resolve_environment_client(&env_id).await {
                 let port = EnvironmentFilesPort { client };
                 let target = FilesTerminalTarget {
@@ -606,7 +596,7 @@ impl FilesController {
                     .open_file_from_terminal_link(
                         &port,
                         &env_id,
-                        &core_id,
+                        "",
                         &state.pane_id,
                         &target,
                         state.is_local,
@@ -620,8 +610,26 @@ impl FilesController {
                 }
             }
             // Fallback for local files when FilesService is unavailable.
+            let content = if state.is_local {
+                let resolved_for_fs = state.resolved_path.clone();
+                tokio::task::spawn_blocking(move || {
+                    std::fs::read_to_string(Path::new(&resolved_for_fs)).unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default()
+            } else {
+                String::new()
+            };
             this.projection
-                .apply_direct_file_peek(build_local_fallback_peek(&state));
+                .apply_direct_file_peek(build_local_fallback_peek(
+                    &state.raw_path,
+                    &state.resolved_path,
+                    content,
+                    state.is_local,
+                    state.can_open_externally,
+                    state.line,
+                    state.column,
+                ));
         });
     }
 
@@ -677,188 +685,40 @@ impl FilesController {
         Ok(())
     }
 
-    /// Reads file content for a `PaneContent::File` pane (Entry point #4).
-    pub fn read_file_for_pane(&self, path: String) -> FilePeekSliceVm {
+    /// Spawns an asynchronous file read for a `PaneContent::File` pane (Entry point #4) and
+    /// returns a watch receiver initialized to a `"loading"` slice that updates once I/O finishes.
+    #[must_use]
+    pub fn read_file_for_pane(&self, path: String) -> tokio::sync::watch::Receiver<FilePeekSlice> {
+        let initial = build_loading_pane_file_slice(&path);
+        let (tx, rx) = tokio::sync::watch::channel(initial);
         let this = self.clone();
-        let path_clone = path.clone();
-        let fetched = self.handle.block_on(async move {
+        self.handle.spawn(async move {
             let env_id = this.projection.files_rail_snapshot().environment_id;
-            let core_id = this.resolve_active_core_id("");
-            let (client, is_local) = this
-                .computers
-                .resolve_environment_client(&env_id)
-                .await
-                .ok()?;
-            let opened = client
-                .files_open_root_for_file(&env_id, &core_id, &path_clone, "pane-open")
-                .await
-                .ok()?;
-            let file = client
-                .files_read_file(
-                    &opened.root.handle,
-                    &opened.relative_path,
-                    Some(512 * 1024),
-                    FilesReadPurpose::Open,
-                    "pane-read",
-                )
-                .await
-                .ok()?;
-            let diff = client
-                .files_read_diff(&opened.root.handle, &opened.relative_path, "pane-diff")
-                .await
-                .ok();
-            let content = String::from_utf8_lossy(&file.bytes).into_owned();
-            let (diff_patch, added, removed, has_diff) = match diff {
-                Some(d) => {
-                    let p = d.to_unified_patch();
-                    let h = !p.is_empty() || d.meta.added > 0 || d.meta.removed > 0;
-                    (p, d.meta.added, d.meta.removed, h)
-                }
-                None => (String::new(), 0, 0, false),
+            let fetched = if let Ok((client, is_local)) =
+                this.computers.resolve_environment_client(&env_id).await
+            {
+                let port = EnvironmentFilesPort { client };
+                this.projection
+                    .read_file_for_pane(&port, &env_id, "", &path, is_local)
+                    .await
+                    .ok()
+            } else {
+                None
             };
-            let (name, dir) = split_name_dir(&opened.relative_path);
-            let line_count = file
-                .meta
-                .line_count
-                .unwrap_or_else(|| content.lines().count() as u64);
-            let md = is_markdown(&path_clone);
-            Some(FilePeekSliceVm {
-                open: true,
-                source: String::from("pane"),
-                environment_id: env_id,
-                root_handle: opened.root.handle,
-                path: opened.relative_path,
-                resolved_path: path_clone,
-                name,
-                dir,
-                view_mode: String::from("file"),
-                has_diff,
-                is_markdown: md,
-                kind: String::from("text"),
-                mime: file.meta.mime,
-                content,
-                diff_patch,
-                added,
-                removed,
-                line_count,
-                total_line_count: file.meta.total_line_count.unwrap_or(line_count),
-                truncated: file.meta.truncated || file.partial,
-                size_bytes: file.meta.size,
-                is_local: is_local && !opened.root.is_machine_target,
-                can_open_externally: is_local && !opened.root.is_machine_target,
-                can_pin_as_pane: false,
-                ..Default::default()
-            })
+            let slice = match fetched {
+                Some(slice) => slice,
+                None => {
+                    let path_for_fs = path.clone();
+                    let content = tokio::task::spawn_blocking(move || {
+                        std::fs::read_to_string(Path::new(&path_for_fs)).unwrap_or_default()
+                    })
+                    .await
+                    .unwrap_or_default();
+                    build_local_pane_file_slice(&path, content)
+                }
+            };
+            let _ = tx.send(slice);
         });
-        if let Some(vm) = fetched {
-            return vm;
-        }
-        build_local_pane_file_vm(&path)
-    }
-
-    fn resolve_active_core_id(&self, _space_id: &str) -> String {
-        String::new()
-    }
-}
-
-fn split_name_dir(path: &str) -> (String, String) {
-    match path.rsplit_once('/') {
-        Some((dir, name)) => (name.to_owned(), dir.to_owned()),
-        None => (path.to_owned(), String::new()),
-    }
-}
-
-fn is_markdown(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".md") || lower.ends_with(".mdx") || lower.ends_with(".markdown")
-}
-
-fn build_direct_chat_patch_peek(path: &str, patch: &str) -> FilePeekSlice {
-    let (name, dir) = split_name_dir(path);
-    let mut added = 0_u64;
-    let mut removed = 0_u64;
-    for line in patch.lines() {
-        if line.starts_with('+') && !line.starts_with("+++") {
-            added += 1;
-        } else if line.starts_with('-') && !line.starts_with("---") {
-            removed += 1;
-        }
-    }
-    FilePeekSlice {
-        open: true,
-        source: String::from("chat"),
-        path: path.to_owned(),
-        resolved_path: path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("diff"),
-        has_diff: true,
-        is_markdown: is_markdown(path),
-        kind: String::from("text"),
-        diff_patch: patch.to_owned(),
-        added,
-        removed,
-        is_local: true,
-        can_open_externally: true,
-        can_pin_as_pane: true,
-        origin_label: Some(String::from("Opened from Chat")),
-        ..Default::default()
-    }
-}
-
-fn build_local_fallback_peek(state: &FilePeekState) -> FilePeekSlice {
-    let (name, dir) = split_name_dir(&state.resolved_path);
-    let content = if state.is_local {
-        fs::read_to_string(Path::new(&state.resolved_path)).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    let line_count = content.lines().count() as u64;
-    FilePeekSlice {
-        open: true,
-        source: String::from("terminal"),
-        path: state.raw_path.clone(),
-        resolved_path: state.resolved_path.clone(),
-        name,
-        dir,
-        view_mode: String::from("file"),
-        has_diff: false,
-        is_markdown: is_markdown(&state.resolved_path),
-        kind: String::from("text"),
-        content,
-        line_count,
-        total_line_count: line_count,
-        is_local: state.is_local,
-        can_open_externally: state.can_open_externally,
-        can_pin_as_pane: true,
-        origin_label: Some(String::from("Opened from terminal")),
-        highlight_line: state.line,
-        highlight_column: state.column,
-        ..Default::default()
-    }
-}
-
-fn build_local_pane_file_vm(path: &str) -> FilePeekSliceVm {
-    let (name, dir) = split_name_dir(path);
-    let content = fs::read_to_string(Path::new(path)).unwrap_or_default();
-    let line_count = content.lines().count() as u64;
-    FilePeekSliceVm {
-        open: true,
-        source: String::from("pane"),
-        path: path.to_owned(),
-        resolved_path: path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("file"),
-        has_diff: false,
-        is_markdown: is_markdown(path),
-        kind: String::from("text"),
-        content,
-        line_count,
-        total_line_count: line_count,
-        is_local: true,
-        can_open_externally: true,
-        can_pin_as_pane: false,
-        ..Default::default()
+        rx
     }
 }

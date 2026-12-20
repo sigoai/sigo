@@ -1,10 +1,15 @@
-import type { DesktopBridgePaletteSearchResultItemInput } from "@sigo/desktop-bridge";
 import { useEffect, useRef } from "react";
 
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
+import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
+import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
+import {
+  searchDesktopPaletteItems,
+  type DesktopPaletteSearchSources,
+} from "./desktop-palette-search.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
 
 interface SigoWindowCaretHelper {
@@ -14,7 +19,8 @@ interface SigoWindowCaretHelper {
 /**
  * Synchronizes native NSH Desktop preferences (`SyncPreferences`), shortcuts (`SyncShortcuts`),
  * focus/caret restoration (`FocusWebSurface`), Explainer summary (`ReportExplainerSummary`),
- * Command palette search (`PaletteSearchRequest`/`PaletteSearchResponse`), and `WebSurfaceReady`
+ * Command palette search over loaded Tasks, Documents, and Explainers
+ * (`PaletteSearchRequest`/`PaletteSearchResponse`), and `WebSurfaceReady`
  * over `sigo.desktop_bridge.v1`.
  *
  * Mounted in `RootLayout` exclusively when running inside an NSH `sigo.webview` (`host: "desktop"`).
@@ -24,6 +30,22 @@ export function DesktopHostBridgeSync() {
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
   const explainerRowsRef = useRef<readonly { id: string; title: string; version: number }[]>([]);
+  // Open Workspace Tasks and Documents from the local replica; empty when no Workspace is loaded.
+  const taskSource = useTaskPaletteSource(true);
+  const workspaceItems = useWorkspacePaletteItems();
+  const workspaceName = useActiveWorkspaceTasksBridge()?.workspace.name;
+  const paletteSourcesRef = useRef<Omit<DesktopPaletteSearchSources, "explainers">>({
+    taskItems: [],
+    workspaceItems: [],
+  });
+  useEffect(() => {
+    paletteSourcesRef.current = {
+      taskItems: taskSource.items,
+      workspaceItems,
+      workspaceName,
+      taskRouteKey: taskSource.routeKey,
+    };
+  }, [taskSource, workspaceItems, workspaceName]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
   const explainerCount = explainerAccess.enabled ? activeRows.length : 0;
@@ -81,20 +103,10 @@ export function DesktopHostBridgeSync() {
     });
 
     const offPaletteSearch = desktopHost.onPaletteSearchRequest((req) => {
-      const needle = req.query.trim().toLowerCase();
-      const limit = Math.max(1, Math.min(req.limit || 20, 50));
-      const items: DesktopBridgePaletteSearchResultItemInput[] = [];
-      for (const row of explainerRowsRef.current) {
-        if (items.length >= limit) break;
-        if (needle && !row.title.toLowerCase().includes(needle)) continue;
-        items.push({
-          kind: "explainer",
-          id: row.id,
-          title: row.title,
-          subtitle: "Explainer",
-          route: `/?explainers=${encodeURIComponent(row.id)}`,
-        });
-      }
+      const items = searchDesktopPaletteItems(req.query, req.limit, {
+        ...paletteSourcesRef.current,
+        explainers: explainerRowsRef.current,
+      });
       desktopHost.respondPaletteSearch({
         requestId: req.requestId,
         query: req.query,

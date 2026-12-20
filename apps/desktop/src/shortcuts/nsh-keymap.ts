@@ -1,6 +1,6 @@
 // Pure converter generating NSH `keymap.bind(...)` registrations and native macOS menu items
 // directly from `@sigo/commands` + `@sigo/keymap` with zero hand-copied shortcut tables (SIGO-1057).
-import { desktopMenuOf, SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
+import { desktopMenuOf } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
   isFixedShortcut,
@@ -16,6 +16,8 @@ import {
   type ShortcutTrigger,
 } from "@sigo/keymap";
 import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
+
+import { desktopCommandTitle } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   host: "desktop",
@@ -323,8 +325,8 @@ export interface DesktopMenuContext {
 }
 
 /**
- * Builds native macOS menu item view-models from `DESKTOP_COMMAND_IDS`, `SHORTCUT_COMMAND_COPY`,
- * `desktopMenuOf`, and `sidebarCommandTitle`.
+ * Builds native macOS menu item view-models from `DESKTOP_COMMAND_IDS`, `desktopCommandTitle`,
+ * and `desktopMenuOf`.
  */
 export function buildDesktopMenuItems(
   effective: EffectiveShortcutBindings,
@@ -339,10 +341,7 @@ export function buildDesktopMenuItems(
   }
 
   return DESKTOP_COMMAND_IDS.map((action) => {
-    const title =
-      action === "toggle-sidebar"
-        ? sidebarCommandTitle(context.sidebarCollapsed)
-        : SHORTCUT_COMMAND_COPY[action][0];
+    const title = desktopCommandTitle(action, context.sidebarCollapsed);
     const primaryLabel = byAction.get(action)?.[0] ?? "";
     const displayLabel = primaryLabel ? `${title}  ${primaryLabel}` : title;
     const paletteEntry =

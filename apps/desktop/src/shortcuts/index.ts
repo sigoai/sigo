@@ -3,6 +3,12 @@ export {
   runDesktopCommand,
   type DesktopShortcutsBootstrapProps,
 } from "./DesktopShortcutsBootstrap.tsx";
+export {
+  desktopCommandTitle,
+  NEW_TERMINAL_DIALOG_COMMAND_TITLE,
+  routeTerminalCreationCommand,
+  type TerminalCreationRoute,
+} from "./desktop-command-routing.ts";
 export { KeyboardSettingsView, type KeyboardSettingsViewProps } from "./KeyboardSettingsView.tsx";
 export {
   buildDesktopMenuItems,

@@ -154,6 +154,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
       const unbind = keymap.bind("cmd+enter", () => void handleSubmit(), {
         when: "always",
         repeat: false,
+        overFocused: true,
       });
       cleanup(() => unbind());
     } catch {
@@ -264,36 +265,36 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
               testID="desk-new-terminal-program-group"
               class="flex-row gap-1.5"
             >
-              {() =>
-                programOptions().map((opt) => {
-                  const isSelected = selectedProgram() === opt.key;
-                  return (
-                    <View
-                      testID={`desk-new-terminal-program-${opt.key}`}
-                      role="radio"
-                      focusable={opt.available}
-                      accessibilityLabel={
-                        opt.subLabel ? `${opt.label}, ${opt.subLabel}` : opt.label
-                      }
-                      class={
-                        isSelected
-                          ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-selected border-2 border-accent cursor-default select-none"
-                          : opt.available
-                            ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-                            : "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular opacity-45 cursor-default select-none"
-                      }
-                      onPress={() => {
-                        if (opt.available) handleSelectProgram(opt.key);
-                      }}
-                    >
-                      <Text class="text-(--text-body) font-medium text-fg">{opt.label}</Text>
-                      {opt.subLabel.length > 0 ? (
-                        <Text class="text-(--text-caption) text-fg-subtle">{opt.subLabel}</Text>
-                      ) : null}
-                    </View>
-                  );
-                })
-              }
+              <Each of={programOptions()} key={(opt) => opt.key}>
+                {(opt) => (
+                  <View
+                    testID={`desk-new-terminal-program-${opt().key}`}
+                    role="radio"
+                    focusable={opt().available}
+                    accessibilityLabel={
+                      opt().subLabel ? `${opt().label}, ${opt().subLabel}` : opt().label
+                    }
+                    class={
+                      selectedProgram() === opt().key
+                        ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-selected border-2 border-accent cursor-default select-none"
+                        : opt().available
+                          ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular hover:bg-fill-hover cursor-default select-none"
+                          : "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular opacity-45 cursor-default select-none"
+                    }
+                    onPress={() => {
+                      const current = opt();
+                      if (current.available) handleSelectProgram(current.key);
+                    }}
+                  >
+                    <Text class="text-(--text-body) font-medium text-fg">{opt().label}</Text>
+                    {() =>
+                      opt().subLabel.length > 0 ? (
+                        <Text class="text-(--text-caption) text-fg-subtle">{opt().subLabel}</Text>
+                      ) : null
+                    }
+                  </View>
+                )}
+              </Each>
             </View>
             <Input
               testID="desk-new-terminal-command-input"

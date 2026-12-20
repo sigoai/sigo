@@ -897,38 +897,91 @@ impl FilesProjection {
                 .await
             }
             Err(_) if diff_patch.is_some() => {
-                let patch = diff_patch.unwrap_or_default().to_owned();
-                let (name, dir) = split_name_and_dir(path);
-                let (added, removed) = count_patch_lines(&patch);
+                let mut slice = build_direct_chat_patch_peek(path, diff_patch.unwrap_or_default());
+                slice.environment_id = environment_id.to_owned();
+                slice.is_local = is_local;
+                slice.can_open_externally = is_local;
                 {
                     let mut guard = self.lock_state();
-                    guard.peek = FilePeekSlice {
-                        open: true,
-                        source: String::from("chat"),
-                        environment_id: environment_id.to_owned(),
-                        path: path.to_owned(),
-                        resolved_path: path.to_owned(),
-                        name,
-                        dir,
-                        view_mode: String::from("diff"),
-                        has_diff: true,
-                        is_markdown: is_markdown_path(path),
-                        kind: String::from("text"),
-                        diff_patch: patch,
-                        added,
-                        removed,
-                        is_local,
-                        can_open_externally: is_local,
-                        can_pin_as_pane: true,
-                        origin_label: Some(String::from("Opened from Chat")),
-                        ..Default::default()
-                    };
+                    guard.peek = slice;
                 }
                 self.publish_peek();
                 Ok(())
             }
             Err(err) => Err(ShellClientError::Environment(err)),
         }
+    }
+
+    /// Entry point #4: Reads file content and optional diff for a `PaneContent::File` pane.
+    pub async fn read_file_for_pane<P: ShellFilesPort + ?Sized>(
+        &self,
+        port: &P,
+        environment_id: &str,
+        core_id: &str,
+        path: &str,
+        is_local: bool,
+    ) -> Result<FilePeekSlice, ShellClientError> {
+        let open_op = self.next_operation_id("pane-open");
+        let opened = port
+            .open_root_for_file(environment_id, core_id, path, &open_op)
+            .await?;
+        let read_op = self.next_operation_id("pane-read");
+        let file = port
+            .read_file(
+                &opened.root.handle,
+                &opened.relative_path,
+                Some(DEFAULT_READ_MAX_BYTES),
+                FilesReadPurpose::Open,
+                &read_op,
+            )
+            .await?;
+        let diff_op = self.next_operation_id("pane-diff");
+        let diff = port
+            .read_diff(&opened.root.handle, &opened.relative_path, &diff_op)
+            .await
+            .ok();
+        let content = String::from_utf8_lossy(&file.bytes).into_owned();
+        let (diff_patch, added, removed, has_diff) = match diff {
+            Some(d) => {
+                let patch = d.to_unified_patch();
+                let has = !patch.is_empty() || d.meta.added > 0 || d.meta.removed > 0;
+                (patch, d.meta.added, d.meta.removed, has)
+            }
+            None => (String::new(), 0, 0, false),
+        };
+        let (name, dir) = split_name_and_dir(&opened.relative_path);
+        let line_count = file
+            .meta
+            .line_count
+            .unwrap_or_else(|| content.lines().count() as u64);
+        let effective_local = is_local && !opened.root.is_machine_target;
+        Ok(FilePeekSlice {
+            open: true,
+            source: String::from("pane"),
+            environment_id: environment_id.to_owned(),
+            root_handle: opened.root.handle,
+            path: opened.relative_path,
+            resolved_path: path.to_owned(),
+            name,
+            dir,
+            view_mode: String::from("file"),
+            has_diff,
+            is_markdown: is_markdown_path(path),
+            kind: String::from("text"),
+            mime: file.meta.mime,
+            content,
+            diff_patch,
+            added,
+            removed,
+            line_count,
+            total_line_count: file.meta.total_line_count.unwrap_or(line_count),
+            truncated: file.meta.truncated || file.partial,
+            size_bytes: file.meta.size,
+            is_local: effective_local,
+            can_open_externally: effective_local,
+            can_pin_as_pane: false,
+            ..Default::default()
+        })
     }
 
     /// Switches `FilePeek` view mode between `"file"`, `"diff"`, and `"preview"`.
@@ -1345,6 +1398,122 @@ fn join_root_and_rel(root_path: Option<&str>, rel: &str) -> String {
             )
         }
         _ => rel.to_owned(),
+    }
+}
+
+/// Builds a `FilePeekSlice` directly from a Chat turn-change diff patch when `FilesService`
+/// is unavailable.
+#[must_use]
+pub fn build_direct_chat_patch_peek(path: &str, patch: &str) -> FilePeekSlice {
+    let (name, dir) = split_name_and_dir(path);
+    let (added, removed) = count_patch_lines(patch);
+    FilePeekSlice {
+        open: true,
+        source: String::from("chat"),
+        path: path.to_owned(),
+        resolved_path: path.to_owned(),
+        name,
+        dir,
+        view_mode: String::from("diff"),
+        has_diff: true,
+        is_markdown: is_markdown_path(path),
+        kind: String::from("text"),
+        diff_patch: patch.to_owned(),
+        added,
+        removed,
+        is_local: true,
+        can_open_externally: true,
+        can_pin_as_pane: true,
+        origin_label: Some(String::from("Opened from Chat")),
+        ..Default::default()
+    }
+}
+
+/// Builds a local fallback `FilePeekSlice` for a terminal `Cmd+click` file link when
+/// `FilesService` is unavailable.
+#[must_use]
+pub fn build_local_fallback_peek(
+    raw_path: &str,
+    resolved_path: &str,
+    content: String,
+    is_local: bool,
+    can_open_externally: bool,
+    highlight_line: Option<u32>,
+    highlight_column: Option<u32>,
+) -> FilePeekSlice {
+    let (name, dir) = split_name_and_dir(resolved_path);
+    let line_count = content.lines().count() as u64;
+    FilePeekSlice {
+        open: true,
+        source: String::from("terminal"),
+        path: raw_path.to_owned(),
+        resolved_path: resolved_path.to_owned(),
+        name,
+        dir,
+        view_mode: String::from("file"),
+        has_diff: false,
+        is_markdown: is_markdown_path(resolved_path),
+        kind: String::from("text"),
+        content,
+        line_count,
+        total_line_count: line_count,
+        is_local,
+        can_open_externally,
+        can_pin_as_pane: true,
+        origin_label: Some(String::from("Opened from terminal")),
+        highlight_line,
+        highlight_column,
+        ..Default::default()
+    }
+}
+
+/// Builds an initial `"loading"` `FilePeekSlice` for a `PaneContent::File` pane while its
+/// asynchronous read is in flight.
+#[must_use]
+pub fn build_loading_pane_file_slice(path: &str) -> FilePeekSlice {
+    let (name, dir) = split_name_and_dir(path);
+    FilePeekSlice {
+        open: true,
+        source: String::from("pane"),
+        path: path.to_owned(),
+        resolved_path: path.to_owned(),
+        name,
+        dir,
+        view_mode: String::from("file"),
+        has_diff: false,
+        is_markdown: is_markdown_path(path),
+        kind: String::from("loading"),
+        is_local: true,
+        can_open_externally: true,
+        can_pin_as_pane: false,
+        ..Default::default()
+    }
+}
+
+/// Builds a local fallback `FilePeekSlice` for a `PaneContent::File` pane from already-read
+/// content when `FilesService` is unavailable.
+#[must_use]
+pub fn build_local_pane_file_slice(path: &str, content: String) -> FilePeekSlice {
+    let (name, dir) = split_name_and_dir(path);
+    let line_count = content.lines().count() as u64;
+    FilePeekSlice {
+        open: true,
+        source: String::from("pane"),
+        path: path.to_owned(),
+        resolved_path: path.to_owned(),
+        name,
+        dir,
+        view_mode: String::from("file"),
+        has_diff: false,
+        is_markdown: is_markdown_path(path),
+        kind: String::from("text"),
+        content,
+        line_count,
+        total_line_count: line_count,
+        is_local: true,
+        can_open_externally: true,
+        can_pin_as_pane: false,
+        ..Default::default()
     }
 }
 
@@ -1957,5 +2126,70 @@ mod tests {
             port.open_files_calls.lock().unwrap().last().unwrap(),
             &Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn pure_peek_builders_handle_chat_patches_local_fallback_and_pane_files() {
+        let chat = build_direct_chat_patch_peek(
+            "docs/README.md",
+            "--- a/docs/README.md\n+++ b/docs/README.md\n@@ -1,1 +1,2 @@\n-old\n+new\n+more\n",
+        );
+        assert_eq!(chat.name, "README.md");
+        assert_eq!(chat.dir, "docs");
+        assert!(chat.is_markdown);
+        assert_eq!(chat.added, 2);
+        assert_eq!(chat.removed, 1);
+        assert_eq!(chat.view_mode, "diff");
+
+        let fallback = build_local_fallback_peek(
+            "src/lib.rs",
+            "/repo/src/lib.rs",
+            String::from("fn a() {}\nfn b() {}\n"),
+            true,
+            true,
+            Some(2),
+            Some(4),
+        );
+        assert_eq!(fallback.name, "lib.rs");
+        assert_eq!(fallback.dir, "/repo/src");
+        assert_eq!(fallback.line_count, 2);
+        assert_eq!(fallback.highlight_line, Some(2));
+        assert_eq!(fallback.highlight_column, Some(4));
+
+        let loading = build_loading_pane_file_slice("src/main.rs");
+        assert_eq!(loading.source, "pane");
+        assert_eq!(loading.kind, "loading");
+        assert!(!loading.can_pin_as_pane);
+
+        let local_pane = build_local_pane_file_slice("notes/spec.mdx", String::from("# Hi\n"));
+        assert_eq!(local_pane.source, "pane");
+        assert_eq!(local_pane.kind, "text");
+        assert!(local_pane.is_markdown);
+        assert_eq!(local_pane.line_count, 1);
+    }
+
+    #[tokio::test]
+    async fn read_file_for_pane_returns_pane_slice_with_diff_metadata() {
+        let port = FakeFilesPort::new();
+        let proj = FilesProjection::new("sess-pane");
+        let slice = proj
+            .read_file_for_pane(
+                &port,
+                "env-1",
+                "core-1",
+                "apps/desktop/src/files/FilesRail.tsx",
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(slice.open);
+        assert_eq!(slice.source, "pane");
+        assert_eq!(slice.name, "FilesRail.tsx");
+        assert_eq!(slice.dir, "apps/desktop/src/files");
+        assert!(slice.has_diff);
+        assert!(!slice.can_pin_as_pane);
+        assert!(slice.content.contains("export function Files()"));
+        assert_eq!(slice.added, 1);
+        assert_eq!(slice.mime, "text/typescript");
     }
 }

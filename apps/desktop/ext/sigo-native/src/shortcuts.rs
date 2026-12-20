@@ -640,9 +640,28 @@ impl ShortcutsController {
 
     /// Dismisses the New Terminal dialog state.
     pub fn close_new_terminal_dialog(&self) -> ShortcutsSnapshot {
+        self.set_new_terminal_dialog_state(false, "")
+    }
+
+    /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id`.
+    ///
+    /// Opening without a target Space is a no-op so the sidebar `+`, native menu, and Command
+    /// palette `New terminal...` entries never open a dialog that cannot create a terminal.
+    pub fn set_new_terminal_dialog_state(
+        &self,
+        open: bool,
+        target_space_id: &str,
+    ) -> ShortcutsSnapshot {
+        if open && target_space_id.is_empty() {
+            return self.snapshot();
+        }
         self.commit(|inner| {
-            inner.snapshot.new_terminal_dialog_open = false;
-            inner.snapshot.new_terminal_target_space_id.clear();
+            inner.snapshot.new_terminal_dialog_open = open;
+            if open {
+                target_space_id.clone_into(&mut inner.snapshot.new_terminal_target_space_id);
+            } else {
+                inner.snapshot.new_terminal_target_space_id.clear();
+            }
         })
     }
 
@@ -1380,10 +1399,7 @@ impl ShortcutsController {
                 if target_space.is_empty() {
                     return Ok(false);
                 }
-                let _ = self.commit(|inner| {
-                    inner.snapshot.new_terminal_dialog_open = true;
-                    inner.snapshot.new_terminal_target_space_id = target_space;
-                });
+                let _ = self.set_new_terminal_dialog_state(true, &target_space);
                 Ok(true)
             }
             "split-right" => {
@@ -1982,6 +1998,25 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn new_terminal_dialog_state_opens_for_target_space_and_ignores_missing_space() {
+        let dir = temp_dir("new-terminal-dialog");
+        let controller = ShortcutsController::new(dir.clone());
+
+        let ignored = controller.set_new_terminal_dialog_state(true, "");
+        assert!(!ignored.new_terminal_dialog_open);
+        assert!(ignored.new_terminal_target_space_id.is_empty());
+
+        let opened = controller.set_new_terminal_dialog_state(true, "sp-1");
+        assert!(opened.new_terminal_dialog_open);
+        assert_eq!(opened.new_terminal_target_space_id, "sp-1");
+
+        let closed = controller.close_new_terminal_dialog();
+        assert!(!closed.new_terminal_dialog_open);
+        assert!(closed.new_terminal_target_space_id.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

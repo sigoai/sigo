@@ -1,3 +1,5 @@
+import type { Accessor } from "nsh";
+
 /**
  * Files right sidebar (`DeskFiles`) and `FilePeek` projection slice and action types
  * (ADR-0087, `SIGO-1112`).
@@ -100,5 +102,5 @@ export interface SigoFilesModule {
   closeFilePeek(): void;
   openFilePeekExternally(): string;
   revealInFinder(path: string): void;
-  readFileForPane(path: string): FilePeekSliceVm;
+  readFileForPane(path: string): Promise<Accessor<FilePeekSliceVm>>;
 }

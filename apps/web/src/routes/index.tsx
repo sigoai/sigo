@@ -27,19 +27,12 @@ export const Route = createFileRoute("/")({
   },
   loaderDeps: ({ search }) => ({
     service: search.service,
-    settings: search.settings,
     workspaces: search.workspaces,
     explainers: search.explainers,
   }),
   loader: async ({ context: { queryClient, desktopHost }, deps, location }) => {
     const service = selectedService(deps, desktopHost);
-    if (
-      !service ||
-      deps.workspaces ||
-      deps.explainers ||
-      (desktopHost && (deps.settings === "tokens" || deps.settings === "appearance"))
-    )
-      return;
+    if (!service || deps.workspaces || deps.explainers) return;
     if (desktopHost) {
       const session = await queryClient.ensureQueryData(accountSessionQuery(service, desktopHost));
       if (!session) return;

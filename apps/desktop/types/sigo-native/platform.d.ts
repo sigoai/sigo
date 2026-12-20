@@ -265,6 +265,7 @@ export interface SigoShortcutsModule {
   syncDiagnosticState(updateJson: string): Promise<ShortcutsSnapshot>;
   openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
   closePalette(): Promise<ShortcutsSnapshot>;
+  setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
   toggleScratch(): Promise<ShortcutsSnapshot>;
   recordSpaceVisit(spaceId: string): Promise<void>;
   focusTerminalPane(paneId: string): Promise<void>;

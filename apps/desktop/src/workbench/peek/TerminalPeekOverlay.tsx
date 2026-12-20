@@ -111,7 +111,9 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     const disposers: Array<() => void> = [];
     const bind = (chord: string, fn: () => void) => {
       try {
-        disposers.push(keymap.bind(chord, fn, { when: "always", repeat: false }));
+        disposers.push(
+          keymap.bind(chord, fn, { when: "always", repeat: false, overFocused: true }),
+        );
       } catch {
         // Non-fatal in headless test environments.
       }

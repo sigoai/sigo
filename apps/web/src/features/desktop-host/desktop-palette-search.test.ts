@@ -1,0 +1,108 @@
+import type { PaletteItem } from "@sigo/commands";
+import { describe, expect, test } from "vitest";
+
+import { clampPaletteSearchLimit, searchDesktopPaletteItems } from "./desktop-palette-search.ts";
+
+function taskItem(taskId: string, title: string): PaletteItem {
+  return {
+    ref: { kind: "task", workspaceId: "ws-1", taskId },
+    title,
+    subtitle: "Acme · In progress",
+    searchTerms: [],
+    primaryCommand: "open-task",
+    enterable: false,
+  };
+}
+
+function documentItem(documentId: string, title: string): PaletteItem {
+  return {
+    ref: { kind: "document", workspaceId: "ws-1", documentId },
+    title,
+    searchTerms: [],
+    primaryCommand: "open-document",
+    enterable: false,
+  };
+}
+
+const workspaceRow: PaletteItem = {
+  ref: { kind: "workspace", workspaceId: "ws-1" },
+  title: "Acme roadmap workspace",
+  searchTerms: [],
+  primaryCommand: "open-workspace",
+  enterable: true,
+};
+
+describe("searchDesktopPaletteItems", () => {
+  test("returns matching Tasks, Documents, and Explainers with Web routes", () => {
+    const items = searchDesktopPaletteItems("roadmap", 20, {
+      taskItems: [taskItem("t-1", "SIGO-1 Roadmap review"), taskItem("t-2", "SIGO-2 Unrelated")],
+      workspaceItems: [workspaceRow, documentItem("d-1", "Roadmap 2027")],
+      explainers: [{ id: "e-1", title: "Roadmap explainer" }],
+      workspaceName: "Acme",
+      taskRouteKey: (taskId) => (taskId === "t-1" ? "SIGO-1" : undefined),
+    });
+
+    expect(items).toEqual([
+      {
+        kind: "task",
+        id: "t-1",
+        title: "SIGO-1 Roadmap review",
+        subtitle: "Acme · In progress",
+        route: "/?workspaces=ws-1&task=SIGO-1",
+        workspaceId: "ws-1",
+        workspaceName: "Acme",
+      },
+      {
+        kind: "document",
+        id: "d-1",
+        title: "Roadmap 2027",
+        subtitle: "Document",
+        route: "/?workspaces=ws-1&document=d-1",
+        workspaceId: "ws-1",
+        workspaceName: "Acme",
+      },
+      {
+        kind: "explainer",
+        id: "e-1",
+        title: "Roadmap explainer",
+        subtitle: "Explainer",
+        route: "/?explainers=e-1",
+      },
+    ]);
+  });
+
+  test("omits Tasks and Documents gracefully when no Workspace is loaded", () => {
+    const items = searchDesktopPaletteItems("", 20, {
+      taskItems: [],
+      workspaceItems: [],
+      explainers: [{ id: "e-1", title: "Only explainer" }],
+    });
+    expect(items.map((item) => item.kind)).toEqual(["explainer"]);
+  });
+
+  test("merges kinds round-robin within the requested limit", () => {
+    const items = searchDesktopPaletteItems("", 4, {
+      taskItems: [taskItem("t-1", "A"), taskItem("t-2", "B"), taskItem("t-3", "C")],
+      workspaceItems: [documentItem("d-1", "Doc")],
+      explainers: [{ id: "e-1", title: "Explainer" }],
+    });
+    expect(items.map((item) => `${item.kind}:${item.id}`)).toEqual([
+      "task:t-1",
+      "document:d-1",
+      "explainer:e-1",
+      "task:t-2",
+    ]);
+  });
+
+  test("falls back to the Task id route key and clamps the limit", () => {
+    const [first] = searchDesktopPaletteItems("sigo-9", 0, {
+      taskItems: [taskItem("t-9", "SIGO-9 Fix")],
+      workspaceItems: [],
+      explainers: [],
+    });
+    expect(first?.route).toBe("/?workspaces=ws-1&task=t-9");
+    expect(clampPaletteSearchLimit(0)).toBe(20);
+    expect(clampPaletteSearchLimit(500)).toBe(50);
+    expect(clampPaletteSearchLimit(-3)).toBe(1);
+  });
+});

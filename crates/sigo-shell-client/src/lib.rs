@@ -23,7 +23,8 @@ pub use coalesce::{
 pub use error::ShellClientError;
 pub use files::{
     FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
-    ShellFilesPort,
+    ShellFilesPort, build_direct_chat_patch_peek, build_loading_pane_file_slice,
+    build_local_fallback_peek, build_local_pane_file_slice,
 };
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,

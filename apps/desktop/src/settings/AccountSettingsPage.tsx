@@ -4,7 +4,7 @@ import { type AccountSnapshot, type ComputersSnapshot, SigoAccount } from "sigo-
 
 import { AccountPanel } from "../account/index.ts";
 import { ComputersPanel } from "../computers/index.ts";
-import { Button, Icon } from "../ui/index.ts";
+import { Button } from "../ui/index.ts";
 import { AddPhoneContent } from "./AddPhoneDialog.tsx";
 
 export interface AccountDevicesSettingsPageProps {
@@ -170,60 +170,6 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
           </View>
         );
       }}
-    </View>
-  );
-}
-
-export interface AccountSectionPlaceholderProps {
-  readonly section: "plan" | "models" | "tokens";
-  readonly title: string;
-  readonly description: string;
-  readonly signedIn: Accessor<boolean>;
-  readonly onGoToAccount: () => void;
-}
-
-/**
- * Clean Stage 5 slot fallback for `Plan and usage`, `Models`, and `Personal access tokens`
- * (`SIGO-1120`), showing sign-in guidance when signed out (Decision 0158).
- */
-export function AccountSectionPlaceholder(props: AccountSectionPlaceholderProps) {
-  return (
-    <View
-      testID={`desk-settings-page-${props.section}`}
-      class="rounded-(--radius-card) bg-surface-card border border-line-hair p-5 flex-col gap-3"
-    >
-      {() =>
-        props.signedIn() ? (
-          <View class="flex-col gap-2">
-            <Text class="text-(--text-body-lg) font-semibold text-fg select-none">
-              {props.title}
-            </Text>
-            <Text class="text-(--text-body) text-fg-muted select-none">{props.description}</Text>
-          </View>
-        ) : (
-          <View testID={`desk-settings-signed-out-${props.section}`} class="flex-col gap-3">
-            <View class="flex-row items-center gap-2">
-              <Icon name="user" size="md" tone="muted" />
-              <Text class="text-(--text-body-lg) font-semibold text-fg select-none">
-                Sign in to view {props.title}
-              </Text>
-            </View>
-            <Text class="text-(--text-body) text-fg-muted select-none">
-              Sign in from Account and devices to manage your cloud plan, models, and tokens.
-            </Text>
-            <View class="flex-row">
-              <Button
-                testID={`desk-settings-go-account-${props.section}`}
-                variant="primary"
-                size="sm"
-                label="Open Account and devices"
-                accessibilityLabel="Open Account and devices to sign in"
-                onPress={props.onGoToAccount}
-              />
-            </View>
-          </View>
-        )
-      }
     </View>
   );
 }

@@ -92,107 +92,117 @@ export function ChatComposerSettingsBar(props: ChatComposerSettingsBarProps) {
       class="h-[28px] flex-row items-center justify-between gap-2 px-1"
     >
       <View class="flex-row items-center gap-0.5">
-        {() =>
-          props.configOptions().map((opt) => {
-            const isOpen = openConfigId() === opt.id;
-            const displayVal = opt.label ?? opt.value;
-            return (
-              <Popover
-                open={isOpen}
-                placement="top"
-                align="start"
-                size="md"
-                testID={`chat-config-menu-${opt.id}`}
-                onOpenChange={({ open }) => {
-                  if (!open && openConfigId() === opt.id) {
-                    openConfigId.set(null);
-                  }
-                }}
-                trigger={
-                  <View
-                    testID={`chat-config-trigger-${opt.id}`}
-                    role="button"
-                    accessibilityLabel={`${opt.name}: ${displayVal}`}
-                    class={
-                      isOpen
-                        ? "h-[28px] max-w-[160px] flex-row items-center gap-1 rounded-(--radius-capsule) bg-fill-hover px-2 cursor-default"
-                        : "h-[28px] max-w-[160px] flex-row items-center gap-1 rounded-(--radius-capsule) px-2 hover:bg-fill-hover cursor-default"
-                    }
-                    onPress={() => openConfigId.set(isOpen ? null : opt.id)}
-                  >
-                    <Text class="text-(--text-label) text-fg-muted truncate">
-                      {`${opt.name}: ${displayVal}`}
-                    </Text>
-                    <Icon name="chevron-down" size="xs" tone="subtle" />
-                  </View>
+        <Each of={props.configOptions()} key={(opt) => opt.id}>
+          {(opt) => (
+            <Popover
+              open={openConfigId() === opt().id}
+              placement="top"
+              align="start"
+              size="md"
+              testID={`chat-config-menu-${opt().id}`}
+              onOpenChange={({ open }) => {
+                if (!open && openConfigId() === opt().id) {
+                  openConfigId.set(null);
                 }
-              >
-                <View class="w-[260px] gap-1">
-                  <Text class="px-2 py-0.5 text-(--text-caption) font-medium text-fg-subtle">
-                    {opt.name}
+              }}
+              trigger={
+                <View
+                  testID={`chat-config-trigger-${opt().id}`}
+                  role="button"
+                  accessibilityLabel={`${opt().name}: ${opt().label ?? opt().value}`}
+                  class={
+                    openConfigId() === opt().id
+                      ? "h-[28px] max-w-[160px] flex-row items-center gap-1 rounded-(--radius-capsule) bg-fill-hover px-2 cursor-default"
+                      : "h-[28px] max-w-[160px] flex-row items-center gap-1 rounded-(--radius-capsule) px-2 hover:bg-fill-hover cursor-default"
+                  }
+                  onPress={() => {
+                    const id = opt().id;
+                    openConfigId.set(openConfigId() === id ? null : id);
+                  }}
+                >
+                  <Text class="text-(--text-label) text-fg-muted truncate">
+                    {`${opt().name}: ${opt().label ?? opt().value}`}
                   </Text>
-                  {opt.choices.map((choice) => {
-                    const selected = choice.value === opt.value;
-                    return (
-                      <View
-                        testID={`chat-config-choice-${opt.id}-${choice.value}`}
-                        role="menuitemradio"
-                        accessibilityLabel={`${choice.name}${selected ? ", selected" : ""}`}
-                        class={
-                          selected
-                            ? "gap-0.5 rounded-(--radius-row) bg-fill-selected px-2 py-1.5 cursor-default"
-                            : "gap-0.5 rounded-(--radius-row) px-2 py-1.5 hover:bg-fill-hover cursor-default"
+                  <Icon name="chevron-down" size="xs" tone="subtle" />
+                </View>
+              }
+            >
+              <View class="w-[260px] gap-1">
+                <Text class="px-2 py-0.5 text-(--text-caption) font-medium text-fg-subtle">
+                  {opt().name}
+                </Text>
+                <Each of={opt().choices} key={(choice) => choice.value}>
+                  {(choice) => (
+                    <View
+                      testID={`chat-config-choice-${opt().id}-${choice().value}`}
+                      role="menuitemradio"
+                      accessibilityLabel={`${choice().name}${choice().value === opt().value ? ", selected" : ""}`}
+                      class={
+                        choice().value === opt().value
+                          ? "gap-0.5 rounded-(--radius-row) bg-fill-selected px-2 py-1.5 cursor-default"
+                          : "gap-0.5 rounded-(--radius-row) px-2 py-1.5 hover:bg-fill-hover cursor-default"
+                      }
+                      onPress={() => {
+                        openConfigId.set(null);
+                        props.onSelectConfig(opt().id, choice().value);
+                      }}
+                    >
+                      <View class="flex-row items-center justify-between gap-2">
+                        <Text
+                          class={
+                            choice().danger
+                              ? "text-(--text-body) font-medium text-danger"
+                              : "text-(--text-body) font-medium text-fg"
+                          }
+                        >
+                          {choice().name}
+                        </Text>
+                        {() =>
+                          choice().value === opt().value ? (
+                            <Icon name="check" size="xs" tone="accent" />
+                          ) : null
                         }
-                        onPress={() => {
-                          openConfigId.set(null);
-                          props.onSelectConfig(opt.id, choice.value);
-                        }}
-                      >
-                        <View class="flex-row items-center justify-between gap-2">
-                          <Text
-                            class={
-                              choice.danger
-                                ? "text-(--text-body) font-medium text-danger"
-                                : "text-(--text-body) font-medium text-fg"
-                            }
-                          >
-                            {choice.name}
-                          </Text>
-                          {selected ? <Icon name="check" size="xs" tone="accent" /> : null}
-                        </View>
-                        {choice.description ? (
-                          <Text class="text-(--text-caption) text-fg-subtle">
-                            {choice.description}
-                          </Text>
-                        ) : null}
                       </View>
-                    );
-                  })}
-                  {opt.more ? (
+                      {() =>
+                        choice().description ? (
+                          <Text class="text-(--text-caption) text-fg-subtle">
+                            {choice().description}
+                          </Text>
+                        ) : null
+                      }
+                    </View>
+                  )}
+                </Each>
+                {() => {
+                  const more = opt().more;
+                  return more ? (
                     <View
                       role="menuitem"
-                      accessibilityLabel={opt.more.name}
+                      accessibilityLabel={more.name}
                       class="border-t border-line-hair mt-1 pt-1.5 px-2 cursor-default"
                       onPress={() => {
                         openConfigId.set(null);
                         props.onOpenTerminal();
                       }}
                     >
-                      <Text class="text-(--text-caption) text-fg-muted">{opt.more.name}</Text>
+                      <Text class="text-(--text-caption) text-fg-muted">{more.name}</Text>
                     </View>
-                  ) : null}
-                  {opt.note ? (
+                  ) : null;
+                }}
+                {() => {
+                  const note = opt().note;
+                  return note ? (
                     <Text class="px-2 pt-1 text-(--text-caption) text-fg-subtle">
                       {props.streaming()
-                        ? `Switches when ${props.agentName()} is idle · ${opt.note}`
-                        : opt.note}
+                        ? `Switches when ${props.agentName()} is idle · ${note}`
+                        : note}
                     </Text>
-                  ) : null}
-                </View>
-              </Popover>
-            );
-          })
-        }
+                  ) : null;
+                }}
+              </View>
+            </Popover>
+          )}
+        </Each>
 
         <View
           testID="chat-detail-mode-toggle"

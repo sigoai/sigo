@@ -6,6 +6,7 @@ import {
   SigoModels,
 } from "sigo-native";
 
+import { parseJsonRecord } from "../platform/json-record.ts";
 import { Button, Icon, toast } from "../ui/index.ts";
 import { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
 import {
@@ -14,6 +15,7 @@ import {
   type ModelCredentialBalanceData,
   type ModelCredentialSummaryData,
   type ModelsComputerOverviewEntry,
+  parseCredentialBalanceJson,
   parseOverviewJson,
 } from "./models-types.ts";
 import { ModelsComputerSection } from "./ModelsComputerSection.tsx";
@@ -119,8 +121,8 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
           for (const cred of overview.credentials) {
             try {
               const rawBal = await SigoModels.getCredentialBalance(target.environmentId, cred.id);
-              const parsedBal = JSON.parse(rawBal) as ModelCredentialBalanceData;
-              if (parsedBal.status === "available") {
+              const parsedBal = parseCredentialBalanceJson(rawBal);
+              if (parsedBal?.status === "available") {
                 balances[cred.id] = parsedBal;
               }
             } catch {
@@ -170,11 +172,12 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
   async function handleStartCodingPlanSignIn(environmentId: string, codingPlan: string) {
     try {
       const raw = await SigoModels.startCodingPlanSignIn(environmentId, codingPlan);
-      const parsed = JSON.parse(raw) as { command?: string };
+      const command = parseJsonRecord(raw)["command"];
       toast({
-        title: parsed.command
-          ? `Opened sign-in terminal (${parsed.command}).`
-          : "Opened coding plan sign-in terminal.",
+        title:
+          typeof command === "string" && command.length > 0
+            ? `Opened sign-in terminal (${command}).`
+            : "Opened coding plan sign-in terminal.",
       });
       activeFlow.set(undefined);
     } catch {

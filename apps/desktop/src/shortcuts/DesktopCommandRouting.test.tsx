@@ -1,0 +1,67 @@
+import { expect, test } from "nsh/test";
+
+import { buildRustCommandInputs } from "../palette/palette-model.ts";
+import {
+  desktopCommandTitle,
+  NEW_TERMINAL_DIALOG_COMMAND_TITLE,
+  routeTerminalCreationCommand,
+} from "./desktop-command-routing.ts";
+import {
+  buildDesktopMenuItems,
+  DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  resolveDesktopBindings,
+} from "./nsh-keymap.ts";
+
+test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
+  expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
+    kind: "open-dialog",
+    targetSpaceId: "sp-1",
+  });
+  expect(routeTerminalCreationCommand("new-terminal", "")).toEqual({ kind: "unavailable" });
+  expect(routeTerminalCreationCommand("new-tab", "sp-1")).toEqual({ kind: "create-tab" });
+  expect(routeTerminalCreationCommand("new-tab", "")).toEqual({ kind: "create-tab" });
+  expect(routeTerminalCreationCommand("split-right", "sp-1")).toEqual({
+    kind: "not-terminal-creation",
+  });
+});
+
+test("desktop command titles mark the dialog-opening new-terminal command", () => {
+  expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
+  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
+  expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
+    desktopCommandTitle("toggle-sidebar", false),
+  );
+});
+
+test("native application menu and Command palette expose New terminal...", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+
+  const menuItems = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    hasActiveSpace: true,
+    hasFocusedPane: true,
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  });
+  const menuNewTerminal = menuItems.find((item) => item.id === "new-terminal");
+  expect(menuNewTerminal?.title).toBe("New terminal...");
+  expect(menuNewTerminal?.enabled).toBe(true);
+  const menuNewTab = menuItems.find((item) => item.id === "new-tab");
+  expect(menuNewTab?.title).toBe("New tab");
+
+  const disabledMenu = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    hasActiveSpace: false,
+    hasFocusedPane: false,
+    activeSpaceId: "",
+    menuGeneration: 2,
+  });
+  expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
+
+  const paletteCommands = buildRustCommandInputs(undefined, effective, false);
+  const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
+  expect(paletteNewTerminal?.title).toBe("New terminal...");
+  expect(paletteNewTerminal?.kind).toBe("command");
+});

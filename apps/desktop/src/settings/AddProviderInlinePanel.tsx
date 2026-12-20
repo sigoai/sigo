@@ -1,6 +1,7 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { SigoModels } from "sigo-native";
 
+import { parseJsonRecord } from "../platform/json-record.ts";
 import { IconButton, toast } from "../ui/index.ts";
 import { AddProviderKeyForm } from "./AddProviderKeyForm.tsx";
 import {
@@ -127,8 +128,10 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
         protocol(),
         apiKeyDraft().trim(),
       );
-      const parsed = JSON.parse(raw) as { models?: readonly string[] };
-      const list = Array.isArray(parsed.models) ? parsed.models : [];
+      const rawModels = parseJsonRecord(raw)["models"];
+      const list = Array.isArray(rawModels)
+        ? rawModels.filter((item): item is string => typeof item === "string")
+        : [];
       discoveredModels.set(list);
       if (list[0]) selectedCustomModel.set(list[0]);
     } catch {
@@ -169,10 +172,11 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
     recheckNotice.set("");
     try {
       const raw = await SigoModels.recheckCredential(props.environmentId, props.credential.id);
-      const parsed = JSON.parse(raw) as { ok?: boolean; errorCode?: string };
-      recheckNotice.set(
-        parsed.ok ? "Working · checked just now" : `Check failed (${parsed.errorCode ?? "error"})`,
-      );
+      const parsed = parseJsonRecord(raw);
+      const ok = parsed["ok"] === true;
+      const errorCode = parsed["errorCode"];
+      const errCode = typeof errorCode === "string" ? errorCode : "error";
+      recheckNotice.set(ok ? "Working · checked just now" : `Check failed (${errCode})`);
       props.onChanged?.();
     } catch {
       recheckNotice.set("Could not verify right now.");

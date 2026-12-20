@@ -1,5 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
+import { parseResolvedDropZone } from "./pane-drag-parse.ts";
+
 test("PaneDrag reuses a single highlight overlay across all drop zones, enforces 8px hysteresis, disables grip in solo/zoom/offline, and cancels on conflict", async () => {
   const app = await open("./PaneDrag.fixture.tsx", {
     width: 960,
@@ -61,4 +63,32 @@ test("PaneDrag reuses a single highlight overlay across all drop zones, enforces
   await app.press("id:btn-bump-version");
   expect(app.shows("text:state:cancelled-conflict")).toBe(true);
   expect(app.shows("text:active:none")).toBe(true);
+});
+
+test("parseResolvedDropZone narrows native drop zone payloads and rejects malformed ones", () => {
+  const rect = { x: 1, y: 2, width: 30, height: 40 };
+  expect(
+    parseResolvedDropZone(
+      JSON.stringify({
+        target: { kind: "pane", paneId: "p1", zone: "left" },
+        highlightRect: rect,
+        isSwap: false,
+        isOuter: false,
+      }),
+    ),
+  ).toEqual({
+    target: { kind: "pane", paneId: "p1", zone: "left" },
+    highlightRect: rect,
+    isSwap: false,
+    isOuter: false,
+  });
+  expect(
+    parseResolvedDropZone(
+      JSON.stringify({ target: { kind: "outer", zone: "center" }, highlightRect: rect }),
+    ),
+  ).toBe(null);
+  expect(
+    parseResolvedDropZone(JSON.stringify({ target: { kind: "tabBarEmpty" }, highlightRect: {} })),
+  ).toBe(null);
+  expect(parseResolvedDropZone("[]")).toBe(null);
 });

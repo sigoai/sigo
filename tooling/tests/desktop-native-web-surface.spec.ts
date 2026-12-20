@@ -160,11 +160,11 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     const signedIn = await signInNativeDesktop(session, site, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
 
-    // Open Appearance settings Web tab and verify default Comfortable + Dark.
+    // Open a Web tab (Settings are native under host: desktop) and verify default Comfortable + Dark.
     await session.client.webviewOpenTab({
       tabId: "appearance-tab",
-      route: "/?settings=appearance",
-      title: "Appearance",
+      route: "/",
+      title: "My computers",
     });
 
     await expect

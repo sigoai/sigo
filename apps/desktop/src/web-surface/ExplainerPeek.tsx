@@ -71,7 +71,11 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
   effect(() => {
     if (!props.webSurface().peekOpen) return;
     try {
-      const unbind = keymap.bind("escape", handleClose, { when: "always", repeat: false });
+      const unbind = keymap.bind("escape", handleClose, {
+        when: "always",
+        repeat: false,
+        overFocused: true,
+      });
       cleanup(() => unbind());
     } catch {
       // Non-fatal in headless test environments.

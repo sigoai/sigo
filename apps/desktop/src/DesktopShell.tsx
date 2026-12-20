@@ -120,6 +120,17 @@ export function DesktopShell(props: DesktopShellProps) {
     }
   });
 
+  // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
+  // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
+  let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
+  effect(() => {
+    const snap = props.shortcuts?.();
+    if (!snap) return;
+    if (snap.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
+    lastShortcutNewTerminalOpen = snap.newTerminalDialogOpen;
+    newTerminalOpen.set(snap.newTerminalDialogOpen);
+  });
+
   // Keep user-collapsed state synced with layout intents dispatched from Rust/shortcuts.
   let lastLayoutCollapsed = Boolean(props.layout?.().sidebarCollapsed);
   effect(() => {
@@ -269,8 +280,17 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
+  const handleNewTerminalOpenChange = (open: boolean) => {
+    newTerminalOpen.set(open);
+    if (!props.shortcuts) return;
+    const targetSpaceId = props.layout?.().activeSpaceId ?? "";
+    void SigoShortcuts.setNewTerminalDialogState(open, open ? targetSpaceId : "").catch(() => {
+      // Non-fatal in standalone fixtures.
+    });
+  };
+
   const handleOpenNewTerminal = () => {
-    newTerminalOpen.set(true);
+    handleNewTerminalOpenChange(true);
   };
 
   const chromeContext: DeskShellChromeContext = {
@@ -398,7 +418,7 @@ export function DesktopShell(props: DesktopShellProps) {
         sidebarCollapsed={() => sidebarMode() !== "inline"}
         coreLost={dimWorkbench}
         newTerminalOpen={newTerminalOpen}
-        onNewTerminalOpenChange={(next) => newTerminalOpen.set(next)}
+        onNewTerminalOpenChange={handleNewTerminalOpenChange}
         settingsOpen={settingsOpen}
         onSettingsOpenChange={(next) => settingsOpen.set(next)}
         settingsSection={settingsSection}

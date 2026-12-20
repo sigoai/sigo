@@ -9,6 +9,7 @@ import {
 } from "sigo-native";
 
 import { confirmAlert, getBrandAsset } from "../ui/index.ts";
+import { isJsonRecord } from "./json-record.ts";
 
 export interface TrayItemProjection {
   readonly id: string;
@@ -31,21 +32,21 @@ export interface QuitEvaluation {
 
 export function parseTrayProjection(rawJson: string): TrayProjection | null {
   try {
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    if (typeof parsed.status !== "string" || !Array.isArray(parsed.items)) return null;
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!isJsonRecord(parsed)) return null;
+    if (typeof parsed["status"] !== "string" || !Array.isArray(parsed["items"])) return null;
     const items: TrayItemProjection[] = [];
-    for (const entry of parsed.items) {
-      if (!entry || typeof entry !== "object") continue;
-      const obj = entry as Record<string, unknown>;
-      if (typeof obj.id === "string" && typeof obj.label === "string") {
+    for (const entry of parsed["items"]) {
+      if (!isJsonRecord(entry)) continue;
+      if (typeof entry["id"] === "string" && typeof entry["label"] === "string") {
         items.push({
-          id: obj.id,
-          label: obj.label,
-          enabled: obj.enabled === true,
+          id: entry["id"],
+          label: entry["label"],
+          enabled: entry["enabled"] === true,
         });
       }
     }
-    return { status: parsed.status, items };
+    return { status: parsed["status"], items };
   } catch {
     return null;
   }
@@ -53,13 +54,22 @@ export function parseTrayProjection(rawJson: string): TrayProjection | null {
 
 export function parseQuitEvaluation(rawJson: string): QuitEvaluation {
   try {
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!isJsonRecord(parsed)) {
+      return {
+        proceed: true,
+        stopManagedDaemon: false,
+        needsConfirmation: false,
+        dialogId: 0,
+        message: "",
+      };
+    }
     return {
-      proceed: parsed.proceed === true,
-      stopManagedDaemon: parsed.stopManagedDaemon === true,
-      needsConfirmation: parsed.needsConfirmation === true,
-      dialogId: typeof parsed.dialogId === "number" ? parsed.dialogId : 0,
-      message: typeof parsed.message === "string" ? parsed.message : "",
+      proceed: parsed["proceed"] === true,
+      stopManagedDaemon: parsed["stopManagedDaemon"] === true,
+      needsConfirmation: parsed["needsConfirmation"] === true,
+      dialogId: typeof parsed["dialogId"] === "number" ? parsed["dialogId"] : 0,
+      message: typeof parsed["message"] === "string" ? parsed["message"] : "",
     };
   } catch {
     return {

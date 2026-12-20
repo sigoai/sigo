@@ -11,6 +11,7 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
@@ -60,9 +61,15 @@ export function runDesktopCommand(
       void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" }));
       return;
     case "new-tab":
-    case "new-terminal":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createTab" }));
+    case "new-terminal": {
+      const route = routeTerminalCreationCommand(action, layoutSnap?.activeSpaceId ?? "");
+      if (route.kind === "create-tab") {
+        void SigoLayout.dispatch(JSON.stringify({ type: "createTab" }));
+      } else if (route.kind === "open-dialog") {
+        void SigoShortcuts.setNewTerminalDialogState(true, route.targetSpaceId);
+      }
       return;
+    }
     case "split-right":
       void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "right" }));
       return;

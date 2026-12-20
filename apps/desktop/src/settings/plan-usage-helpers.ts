@@ -1,3 +1,5 @@
+import { isJsonRecord } from "../platform/json-record.ts";
+
 export interface CloudEnvironmentUsageItem {
   readonly environmentId: string;
   readonly name: string;
@@ -74,9 +76,10 @@ export function formatCloudStateLabel(
 }
 
 export function parseCloudUsageJson(raw: string): CloudUsageSummaryData {
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const envs = Array.isArray(parsed["environments"])
-    ? (parsed["environments"] as readonly Record<string, unknown>[]).map((env) => ({
+  const parsed: unknown = JSON.parse(raw);
+  const root = isJsonRecord(parsed) ? parsed : {};
+  const envs = Array.isArray(root["environments"])
+    ? root["environments"].filter(isJsonRecord).map((env) => ({
         environmentId: asString(env["environmentId"]),
         name: asString(env["name"], "Cloud computer"),
         state:
@@ -90,16 +93,16 @@ export function parseCloudUsageJson(raw: string): CloudUsageSummaryData {
       }))
     : [];
   return {
-    accountId: asString(parsed["accountId"]),
-    day: asString(parsed["day"]),
-    plan: asString(parsed["plan"], "free"),
-    limitSeconds: Number(parsed["limitSeconds"] ?? 0),
-    usedSeconds: Number(parsed["usedSeconds"] ?? 0),
-    remainingSeconds: Number(parsed["remainingSeconds"] ?? 0),
-    usageRatio: Number(parsed["usageRatio"] ?? 0),
-    warning80: Boolean(parsed["warning80"]),
-    exhausted: Boolean(parsed["exhausted"]),
-    resetsAt: asString(parsed["resetsAt"]),
+    accountId: asString(root["accountId"]),
+    day: asString(root["day"]),
+    plan: asString(root["plan"], "free"),
+    limitSeconds: Number(root["limitSeconds"] ?? 0),
+    usedSeconds: Number(root["usedSeconds"] ?? 0),
+    remainingSeconds: Number(root["remainingSeconds"] ?? 0),
+    usageRatio: Number(root["usageRatio"] ?? 0),
+    warning80: Boolean(root["warning80"]),
+    exhausted: Boolean(root["exhausted"]),
+    resetsAt: asString(root["resetsAt"]),
     environments: envs,
   };
 }

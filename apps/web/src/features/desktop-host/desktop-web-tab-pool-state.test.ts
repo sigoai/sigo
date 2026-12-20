@@ -64,7 +64,7 @@ describe("desktop-web-tab-pool-state", () => {
     expect(pool.activeTabId).toBe("tab-a");
   });
 
-  test("parseDesktopWebRoute maps workspaces, explainers, and settings routes", () => {
+  test("parseDesktopWebRoute maps workspaces and explainers routes", () => {
     expect(
       parseDesktopWebRoute("/?workspaces=ws-1&tab=projects&taskLabel=lbl-bug&project=proj-9"),
     ).toEqual({
@@ -82,11 +82,16 @@ describe("desktop-web-tab-pool-state", () => {
       requested: "exp-42",
       followUpId: "fu-1",
     });
-    expect(parseDesktopWebRoute("/?settings=appearance")).toEqual({
-      kind: "settings-appearance",
-    });
-    expect(parseDesktopWebRoute("/?settings=tokens")).toEqual({
-      kind: "settings-tokens",
+  });
+
+  test("never routes Settings pages to Web content under host: desktop", () => {
+    for (const page of ["appearance", "tokens", "account", "devices", "models"]) {
+      expect(parseDesktopWebRoute(`/?settings=${page}`)).toEqual({ kind: "home" });
+    }
+    expect(parseDesktopWebRoute("/?settings=models&bot=b-1&env=e-1")).toEqual({
+      kind: "bot",
+      botId: "b-1",
+      environmentId: "e-1",
     });
   });
 });

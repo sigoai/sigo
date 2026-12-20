@@ -2,10 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import {
-  createdPersonalAccessTokenSchema,
-  personalAccessTokenListSchema,
-} from "../../contexts/accounts/src/contract.ts";
+import { personalAccessTokenListSchema } from "../../contexts/accounts/src/contract.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
@@ -16,7 +13,6 @@ import {
   decodeWebToNativeBase64,
   DensityPreference,
   encodeNativeToWebBase64,
-  SensitiveActionErrorCode,
   ThemePreference,
   type NativeToWebInit,
   type WebToNative,
@@ -26,8 +22,6 @@ import { startAccountSite } from "./account-fixture.ts";
 // S4 seam Playwright tests for `apps/web` `host: "desktop"` mode (ADR-0087 §5, SIGO-1044):
 // runs the built SPA against a real local Miniflare `apps/server` (with SIGO-1042 credential
 // classes) using a fake native bridge speaking real `sigo.desktop_bridge.v1` protobuf wire bytes.
-
-const TOKEN_PATTERN = /^sigo_pat_[A-Za-z0-9]{36}$/;
 
 async function mintAccountJwt(service: TestService, sessionToken: string): Promise<string> {
   const response = await service.fetch("/api/auth/token", {
@@ -335,14 +329,13 @@ test("host: desktop loads Workspace list & Task data with bridged JWT and refres
   }
 });
 
-test("host: desktop creates PAT via native confirmation while direct JWT create returns 403", async ({
+test("host: desktop never renders Web Personal access tokens settings while direct JWT create returns 403", async ({
   page,
 }) => {
   const site = await startAccountSite();
   try {
     const account = await createTestAccount(await site.service.d1(), { name: "Alan Turing" });
     const jwt = await mintAccountJwt(site.service, account.sessionToken);
-    let nativeConfirmedPatCreate = false;
 
     const bridge = await installFakeDesktopBridge(
       page,
@@ -362,73 +355,19 @@ test("host: desktop creates PAT via native confirmation while direct JWT create 
               },
             },
           });
-          return;
-        }
-        if (
-          msg.payload.case === "sensitiveAccountAction" &&
-          msg.payload.value.action.case === "createPersonalAccessToken"
-        ) {
-          nativeConfirmedPatCreate = true;
-          const intent = msg.payload.value.action.value;
-          // Native host confirms and calls real Service with the interactive session bearer.
-          const res = await site.service.fetch("/api/auth/personal-access-token/create", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${account.sessionToken}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              name: intent.name,
-              expiresInDays: intent.expiresInDays ?? null,
-            }),
-          });
-          if (!res.ok) {
-            await deliver({
-              requestId: msg.requestId,
-              payload: {
-                case: "sensitiveAccountAction",
-                value: {
-                  outcome: {
-                    case: "error",
-                    value: {
-                      code: SensitiveActionErrorCode.SERVICE_ERROR,
-                      message: `HTTP ${res.status}`,
-                      httpStatus: res.status,
-                    },
-                  },
-                },
-              },
-            });
-            return;
-          }
-          const created = createdPersonalAccessTokenSchema.parse(await res.json());
-          await deliver({
-            requestId: msg.requestId,
-            payload: {
-              case: "sensitiveAccountAction",
-              value: {
-                outcome: {
-                  case: "createdPersonalAccessToken",
-                  value: {
-                    id: created.id,
-                    name: created.name,
-                    displayPrefix: created.displayPrefix,
-                    ...(created.expiresAt !== null && { expiresAtMs: BigInt(created.expiresAt) }),
-                    createdAtMs: BigInt(created.createdAt),
-                    token: created.token,
-                  },
-                },
-              },
-            },
-          });
         }
       },
     );
 
+    // Personal access tokens are managed in native Settings (ADR-0087); `?settings=tokens` must not
+    // render the Web tokens page inside the Desktop Web surface.
     await page.goto(`${site.entry}&settings=tokens`, { waitUntil: "domcontentloaded" });
-    await expect(
-      page.getByRole("heading", { name: "No Personal access tokens yet" }),
-    ).toBeVisible();
+    await expect
+      .poll(() => bridge.received.some((msg) => msg.payload.case === "webSurfaceReady"))
+      .toBe(true);
+    await expect(page.getByRole("heading", { name: "Personal access tokens" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Create token" })).toHaveCount(0);
+    await expect(page.locator('[data-layout="settings"]')).toHaveCount(0);
 
     // Direct page fetch to PAT create with the Account JWT must be refused with 403.
     const directCreateStatus = await page.evaluate(
@@ -446,24 +385,6 @@ test("host: desktop creates PAT via native confirmation while direct JWT create 
       { origin: site.service.origin.origin, token: jwt },
     );
     expect(directCreateStatus).toBe(403);
-
-    // Creating a PAT through the UI routes via native confirmation over sigo.desktop_bridge.v1.
-    await page.getByRole("button", { name: "Create token" }).click();
-    const createDialog = page.getByRole("dialog", { name: "Create Personal access token" });
-    await createDialog.getByLabel("Name").fill("Desktop Native PAT");
-    await createDialog.getByRole("button", { name: "Create token" }).click();
-
-    const createdDialog = page.getByRole("dialog", { name: "Copy your new token" });
-    await expect(createdDialog).toBeVisible();
-    const createdToken =
-      (await createdDialog.getByLabel("Personal access token").textContent()) ?? "";
-    expect(TOKEN_PATTERN.test(createdToken)).toBe(true);
-    expect(nativeConfirmedPatCreate).toBe(true);
-
-    await createdDialog.getByRole("button", { name: "Done" }).click();
-    const list = page.getByRole("list", { name: "Personal access tokens" });
-    await expect(list.getByRole("listitem")).toHaveCount(1);
-    await expect(list).toContainText("Desktop Native PAT");
 
     // Verify sandboxed Explainer iframe (`sandbox="allow-scripts"`, opaque origin) cannot reach the desktop bridge.
     await page.evaluate(() => {
@@ -489,15 +410,6 @@ test("host: desktop creates PAT via native confirmation while direct JWT create 
     expect(iframeCheck).toEqual({ origin: "null", ownBridge: false, parentBlocked: true });
     await page.evaluate(() => document.getElementById("sigo-explainer-sandbox-probe")?.remove());
 
-    // Revoking via bridged JWT works and leaves the Service with 0 PATs.
-    await list.getByRole("button", { name: "Revoke Desktop Native PAT" }).click();
-    await page
-      .getByRole("alertdialog", { name: "Revoke Desktop Native PAT?" })
-      .getByRole("button", { name: "Revoke token" })
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "No Personal access tokens yet" }),
-    ).toBeVisible();
     const listed = personalAccessTokenListSchema.parse(
       await (
         await site.service.fetch("/api/auth/personal-access-token/list", {
@@ -586,7 +498,8 @@ test("host: desktop hides Web chrome, preserves mounted tab pool across switches
       )
       .toEqual({ dark: false, density: "compact", reduced: "true" });
 
-    // NavigateWebSurface mounts a second tab (Appearance) while keeping the first tab mounted.
+    // NavigateWebSurface mounts a second tab while keeping the first tab mounted. `?settings=` routes
+    // never render Web Settings under host: desktop (native Settings owns them, ADR-0087).
     await bridge.deliver({
       requestId: "",
       payload: {
@@ -612,20 +525,12 @@ test("host: desktop hides Web chrome, preserves mounted tab pool across switches
       },
     });
 
-    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(
+      page.locator('[data-slot="desktop-web-tab"][data-tab-id="tab-appearance"]'),
+    ).toHaveAttribute("data-active", "true");
     await expect(page.locator('[data-slot="desktop-web-tab"]')).toHaveCount(3);
-
-    // Changing theme in Web Appearance settings emits UpdatePreferencesIntent back to native.
-    await page.getByRole("radio", { name: "Dark" }).click();
-    await expect
-      .poll(() =>
-        bridge.received.some(
-          (msg) =>
-            msg.payload.case === "updatePreferences" &&
-            msg.payload.value.theme === ThemePreference.DARK,
-        ),
-      )
-      .toBe(true);
+    await expect(page.getByRole("heading", { name: "Appearance" })).toHaveCount(0);
+    await expect(page.locator('[data-layout="settings"]')).toHaveCount(0);
 
     // Switching back to tab-ws keeps it mounted without remounting; CloseWebTab evicts tab-appearance.
     await bridge.deliver({

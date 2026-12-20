@@ -126,10 +126,6 @@ export function closeWebTabPool(state: WebTabPoolState, tabId: string): WebTabPo
 }
 
 export type ParsedDesktopWebRoute =
-  | { readonly kind: "settings-tokens" }
-  | { readonly kind: "settings-appearance" }
-  | { readonly kind: "settings-account"; readonly environmentId: string | undefined }
-  | { readonly kind: "settings-models"; readonly environmentId: string | undefined }
   | { readonly kind: "bot"; readonly botId: string; readonly environmentId: string | undefined }
   | {
       readonly kind: "explainers";
@@ -161,16 +157,8 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
     return { kind: "home" };
   }
 
-  const settings = params.get("settings");
+  // Settings pages are native under `host: "desktop"` (ADR-0087); `?settings=` never renders Web Settings.
   const environmentId = params.get("env") ?? params.get("environment") ?? undefined;
-  if (settings === "tokens") return { kind: "settings-tokens" };
-  if (settings === "appearance") return { kind: "settings-appearance" };
-  if (settings === "account" || settings === "devices") {
-    return { kind: "settings-account", environmentId };
-  }
-  if (settings === "models") {
-    return { kind: "settings-models", environmentId };
-  }
 
   const botId = params.get("bot");
   if (botId) {

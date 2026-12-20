@@ -1624,6 +1624,19 @@ impl SigoShortcuts {
         Ok(updated)
     }
 
+    /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
+    /// menu, and Command palette `New terminal...`).
+    pub fn set_new_terminal_dialog_state(
+        open: bool,
+        target_space_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        Ok(active
+            .shortcuts
+            .set_new_terminal_dialog_state(open, &target_space_id))
+    }
+
     /// Closes the native Command palette.
     pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
@@ -2392,10 +2405,22 @@ impl SigoFiles {
         active.files.reveal_in_finder(&path)
     }
 
-    /// Reads file content for a `PaneContent::File` pane.
-    pub fn read_file_for_pane(path: String) -> Result<FilePeekSliceVm, ShellError> {
-        let active = root()?;
-        Ok(active.files.read_file_for_pane(path))
+    /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
+    /// the main thread.
+    pub fn read_file_for_pane(path: String, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let initial: FilePeekSliceVm =
+            sigo_shell_client::build_loading_pane_file_slice(&path).into();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.read_file_for_pane(path);
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilePeekSliceVm = rx.borrow_and_update().clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
     }
 }
 

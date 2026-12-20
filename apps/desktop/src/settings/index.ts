@@ -5,11 +5,8 @@ export type {
   CreatedPersonalAccessTokenData,
   PersonalAccessTokenSummaryData,
 } from "./AccessTokensSettingsPage.tsx";
-export { AccountDevicesSettingsPage, AccountSectionPlaceholder } from "./AccountSettingsPage.tsx";
-export type {
-  AccountDevicesSettingsPageProps,
-  AccountSectionPlaceholderProps,
-} from "./AccountSettingsPage.tsx";
+export { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
+export type { AccountDevicesSettingsPageProps } from "./AccountSettingsPage.tsx";
 export { AddPhoneContent, AddPhoneDialog } from "./AddPhoneDialog.tsx";
 export type {
   AddPhoneContentProps,

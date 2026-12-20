@@ -1,3 +1,5 @@
+import { isJsonRecord } from "../platform/json-record.ts";
+
 export interface ModelCredentialSummaryData {
   readonly id: string;
   readonly environmentId: string;
@@ -275,22 +277,35 @@ function asString(value: unknown, fallback = ""): string {
 }
 
 function parseSlotTarget(value: unknown): ModelSlotTargetData | null {
-  if (!value || typeof value !== "object") return null;
-  const obj = value as Record<string, unknown>;
+  if (!isJsonRecord(value)) return null;
   return {
-    mode: asString(obj["mode"]),
-    provider: asString(obj["provider"]),
-    modelId: asString(obj["modelId"]),
-    credentialId: asString(obj["credentialId"]),
-    cliKind: asString(obj["cliKind"]),
-    effort: asString(obj["effort"]),
+    mode: asString(value["mode"]),
+    provider: asString(value["provider"]),
+    modelId: asString(value["modelId"]),
+    credentialId: asString(value["credentialId"]),
+    cliKind: asString(value["cliKind"]),
+    effort: asString(value["effort"]),
+  };
+}
+
+export function parseCredentialBalanceJson(raw: string): ModelCredentialBalanceData | null {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isJsonRecord(parsed)) return null;
+  const status = asString(parsed["status"]);
+  if (!status) return null;
+  return {
+    credentialId: asString(parsed["credentialId"]),
+    provider: asString(parsed["provider"]),
+    status,
+    formatted: asString(parsed["formatted"]),
   };
 }
 
 export function parseOverviewJson(raw: string): ModelAccessOverviewData {
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const credentials = Array.isArray(parsed["credentials"])
-    ? (parsed["credentials"] as readonly Record<string, unknown>[]).map((c) => ({
+  const parsed: unknown = JSON.parse(raw);
+  const root = isJsonRecord(parsed) ? parsed : {};
+  const credentials = Array.isArray(root["credentials"])
+    ? root["credentials"].filter(isJsonRecord).map((c) => ({
         id: asString(c["id"]),
         environmentId: asString(c["environmentId"]),
         provider: asString(c["provider"]),
@@ -305,8 +320,8 @@ export function parseOverviewJson(raw: string): ModelAccessOverviewData {
         updatedAt: Number(c["updatedAt"] ?? 0),
       }))
     : [];
-  const detectedClis = Array.isArray(parsed["detectedClis"])
-    ? (parsed["detectedClis"] as readonly Record<string, unknown>[]).map((c) => ({
+  const detectedClis = Array.isArray(root["detectedClis"])
+    ? root["detectedClis"].filter(isJsonRecord).map((c) => ({
         id: asString(c["id"]),
         binary: asString(c["binary"]),
         displayName: asString(c["displayName"]),
@@ -316,9 +331,9 @@ export function parseOverviewJson(raw: string): ModelAccessOverviewData {
         version: asString(c["version"]),
       }))
     : [];
-  const codingPlans = Array.isArray(parsed["codingPlans"])
-    ? (parsed["codingPlans"] as readonly Record<string, unknown>[]).map((cp) => {
-        const readiness = (cp["readiness"] as Record<string, unknown> | null) ?? {};
+  const codingPlans = Array.isArray(root["codingPlans"])
+    ? root["codingPlans"].filter(isJsonRecord).map((cp) => {
+        const readiness = isJsonRecord(cp["readiness"]) ? cp["readiness"] : {};
         return {
           codingPlan: asString(cp["codingPlan"]),
           displayName: asString(cp["displayName"]),
@@ -328,16 +343,16 @@ export function parseOverviewJson(raw: string): ModelAccessOverviewData {
         };
       })
     : [];
-  const botModels = Array.isArray(parsed["botModels"])
-    ? (parsed["botModels"] as readonly Record<string, unknown>[]).map((bm) => ({
+  const botModels = Array.isArray(root["botModels"])
+    ? root["botModels"].filter(isJsonRecord).map((bm) => ({
         botId: asString(bm["botId"]),
         brain: parseSlotTarget(bm["brain"]),
         routineCheap: parseSlotTarget(bm["routineCheap"]),
         updatedAt: Number(bm["updatedAt"] ?? 0),
       }))
     : [];
-  const quotaWindows = Array.isArray(parsed["quotaWindows"])
-    ? (parsed["quotaWindows"] as readonly Record<string, unknown>[]).map((q) => ({
+  const quotaWindows = Array.isArray(root["quotaWindows"])
+    ? root["quotaWindows"].filter(isJsonRecord).map((q) => ({
         subscriptionKey: asString(q["subscriptionKey"]),
         environmentId: asString(q["environmentId"]),
         status: asString(q["status"], "ok"),
@@ -346,7 +361,7 @@ export function parseOverviewJson(raw: string): ModelAccessOverviewData {
       }))
     : [];
   return {
-    environmentId: asString(parsed["environmentId"]),
+    environmentId: asString(root["environmentId"]),
     credentials,
     detectedClis,
     codingPlans,

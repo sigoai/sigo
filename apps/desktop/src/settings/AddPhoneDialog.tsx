@@ -1,6 +1,7 @@
 import { type Accessor, effect, signal, Text, View } from "nsh";
 import { type AccountSnapshot, SigoAccount } from "sigo-native";
 
+import { parseJsonRecord } from "../platform/json-record.ts";
 import { Button, Dialog, Icon, IconButton } from "../ui/index.ts";
 import { QrMatrix } from "../ui/QrMatrix.tsx";
 
@@ -21,11 +22,12 @@ function parseIssuedLogin(
   raw: string,
 ): { readonly token: string; readonly expiresAt: number } | null {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (typeof parsed.token === "string" && parsed.token.length > 0) {
-      const expiresAt =
-        typeof parsed.expiresAt === "number" ? parsed.expiresAt : Date.now() + 300_000;
-      return { token: parsed.token, expiresAt };
+    const parsed = parseJsonRecord(raw);
+    const token = parsed["token"];
+    if (typeof token === "string" && token.length > 0) {
+      const rawExpiresAt = parsed["expiresAt"];
+      const expiresAt = typeof rawExpiresAt === "number" ? rawExpiresAt : Date.now() + 300_000;
+      return { token, expiresAt };
     }
   } catch {
     // Malformed JSON handled as an error state by caller.

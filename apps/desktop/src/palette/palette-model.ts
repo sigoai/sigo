@@ -8,7 +8,6 @@ import {
   serializeFavorites,
   serializePaletteMemory,
   SHORTCUT_COMMAND_COPY,
-  sidebarCommandTitle,
   stepQuickSwitch,
   type Favorites,
   type ItemRef,
@@ -27,6 +26,7 @@ import {
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
+import { desktopCommandTitle } from "../shortcuts/desktop-command-routing.ts";
 import {
   currentTimestampMs,
   decodeInitialScope,
@@ -123,10 +123,7 @@ export function buildRustCommandInputs(
   const commands: RustCommandInput[] = [];
   for (const action of DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
-    const title =
-      action === "toggle-sidebar"
-        ? sidebarCommandTitle(layout?.sidebarCollapsed ?? false)
-        : copy[0];
+    const title = desktopCommandTitle(action, layout?.sidebarCollapsed ?? false);
     const binding = shortcuts.get(action)?.[0] ?? null;
     commands.push({
       id: `command:${action}`,
