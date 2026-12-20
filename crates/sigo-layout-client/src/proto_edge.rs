@@ -185,6 +185,31 @@ fn map_edit_response(resp: EditLayoutResponse) -> Result<LayoutEditResult, Layou
             }),
             needs_confirmation: s.needs_confirmation,
         }),
+        Some(edit_layout_response::Result::TerminalCreated(created)) => {
+            let document = map_proto_doc(created.snapshot)?;
+            let valid_position =
+                document
+                    .model
+                    .locate_pane(&created.pane_id)
+                    .is_some_and(|(space, tab, _)| {
+                        space.id == created.space_id && tab.id == created.tab_id
+                    });
+            if !valid_position {
+                return Err(LayoutClientError::Transport(String::from(
+                    "EditLayout returned a terminal position missing from its snapshot",
+                )));
+            }
+            Ok(LayoutEditResult::Settled {
+                document,
+                obsolete: false,
+                created_tab_id: created.tab_created.then_some(created.tab_id),
+                created_pane_id: Some(created.pane_id),
+                focused_pane_id: None,
+                release_failures: Vec::new(),
+                restored: None,
+                needs_confirmation: false,
+            })
+        }
         Some(edit_layout_response::Result::Conflict(c)) => Ok(LayoutEditResult::Conflict {
             latest: map_proto_doc(c.snapshot)?,
         }),

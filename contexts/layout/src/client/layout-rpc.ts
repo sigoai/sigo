@@ -184,6 +184,15 @@ async function sendLayoutEdit(
     switch (result.case) {
       case "settled":
         return { receipt: decodeReceipt(result.value) };
+      case "terminalCreated":
+        return {
+          receipt: layoutReceiptSchema.parse({
+            snapshot: decodeVersionedLayout(result.value.snapshot),
+            obsolete: false,
+            ...(result.value.tabCreated && { createdTabId: result.value.tabId }),
+            createdPaneId: result.value.paneId,
+          }),
+        };
       case "conflict":
         return { conflict: decodeVersionedLayout(result.value.snapshot) };
       case "rejected": {

@@ -217,9 +217,16 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     expect(leftAfterWeb.renderThreadSpawnCount).toBe(1);
 
     // DP-077: Tab navigation skips unavailable tab (`tb-empty`) and restores keyboard focus to active pane.
+    const secondRendersBeforeStep = (await session.client.paneMetrics("p-second")).renderCount;
     const stepped = await session.client.layoutDispatchIntent({ type: "stepTab", delta: 1 });
     expect(stepped.activeTabId).toBe("tb-second");
     expect(stepped.focusedPaneId).toBe("p-second");
+
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("p-second")).renderCount, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(secondRendersBeforeStep);
 
     // Deliver input to newly focused tab pane to prove restored keyboard focus reaches its real PTY.
     await session.client.dispatchIntent({
@@ -232,16 +239,16 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .toBe("6e");
 
     // Step back to `tb-split`, verify hidden-tab panes stayed alive and focus restored to `p-left`.
+    const leftRendersBeforeReturn = (await session.client.paneMetrics("p-left")).renderCount;
     const back = await session.client.layoutDispatchIntent({ type: "stepTab", delta: -1 });
     expect(back.activeTabId).toBe("tb-split");
     expect(back.focusedPaneId).toBe("p-left");
-    // Wait for tab switch back to tb-split to finish mounting p-left before measuring split stability.
+    // Measure split stability only after the restored tab has presented a frame.
     await expect
-      .poll(async () => (await session!.client.paneMetrics("p-left")).renderThreadAlive, {
+      .poll(async () => (await session!.client.paneMetrics("p-left")).renderCount, {
         timeout: 10_000,
       })
-      .toBe(true);
-    await new Promise((r) => setTimeout(r, 150));
+      .toBeGreaterThan(leftRendersBeforeReturn);
 
     // DP-061: Splitting left and up works against real daemon without rebuilding p-left.
     const leftBeforeSplit = await session.client.paneMetrics("p-left");

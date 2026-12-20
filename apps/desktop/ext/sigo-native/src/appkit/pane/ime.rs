@@ -6,7 +6,7 @@
 //! coordinates so the macOS candidate window follows the cursor, and every composition commits
 //! exactly once with zero duplicate commits in vim or Claude Code.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use nsh_platform_macos::objc2::rc::Retained;
@@ -267,6 +267,7 @@ pub(crate) struct ImeIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
     shared: Arc<PaneRenderShared>,
     session: RefCell<ImeSession>,
+    focus_on_attach: Cell<bool>,
 }
 
 fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
@@ -323,6 +324,15 @@ define_class!(
             // Transparent to pointer, scroll, and drag-and-drop hit testing so `SigoPaneInputView`
             // receives all non-IME pointer events cleanly.
             None
+        }
+
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn did_move_to_window(&self) {
+            // SAFETY: Invokes the superclass lifecycle method on the AppKit main thread.
+            let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            if self.window().is_some() && self.ivars().focus_on_attach.replace(false) {
+                self.request_focus();
+            }
         }
 
         #[unsafe(method(becomeFirstResponder))]
@@ -498,9 +508,24 @@ impl SigoPaneImeView {
             pane: RefCell::new(None),
             shared,
             session: RefCell::new(ImeSession::default()),
+            focus_on_attach: Cell::new(false),
         });
         // SAFETY: `NSView`'s designated initializer `init`.
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Makes the terminal the keyboard responder when NSH attaches its native view.
+    pub(crate) fn request_focus(&self) {
+        if let Some(window) = self.window() {
+            self.ivars().focus_on_attach.set(false);
+            window.makeFirstResponder(Some(self));
+        } else {
+            self.ivars().focus_on_attach.set(true);
+        }
+    }
+
+    pub(crate) fn cancel_pending_focus(&self) {
+        self.ivars().focus_on_attach.set(false);
     }
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {

@@ -73,6 +73,10 @@ const CAPABILITIES: &[&str] = &[
     "pane.metrics",
     "pane.interactions",
     "test.clipboard",
+    #[cfg(target_os = "macos")]
+    "test.window.keyDown",
+    #[cfg(target_os = "macos")]
+    "test.window.clickTerminal",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -1495,6 +1499,45 @@ async fn dispatch_method(
                 }
                 Err(err) => rpc_shortcut_error(id, err),
             }
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.clickTerminal" => {
+            let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected pane ID", None);
+            };
+            let clicked = crate::appkit::pane::automation::click_terminal(pane_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.keyDown" => {
+            let window_pane = params.get("windowPaneId").and_then(Value::as_str);
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|text| text.len() == 1 && text.is_ascii());
+            let key_code = params
+                .get("keyCode")
+                .and_then(Value::as_u64)
+                .and_then(|code| u16::try_from(code).ok());
+            let expected_pane = params.get("expectedPaneId").and_then(Value::as_str);
+            let (Some(window_pane), Some(text), Some(key_code), Some(expected_pane)) =
+                (window_pane, text, key_code, expected_pane)
+            else {
+                return RpcResponse::err(
+                    id,
+                    -32602,
+                    "expected window pane, ASCII key, key code, and expected pane",
+                    None,
+                );
+            };
+            let focused = crate::appkit::pane::automation::send_window_key(
+                window_pane.to_owned(),
+                text.to_owned(),
+                key_code,
+                expected_pane.to_owned(),
+            )
+            .await;
+            RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
         }
         "shortcuts.dispatchKey" => {
             let event: ShortcutKeyEvent = match serde_json::from_value(params) {

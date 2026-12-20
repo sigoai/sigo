@@ -87,6 +87,11 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             if let Some(window) = self.window() {
+                self.with_pane(|pane| {
+                    if let Ok((_, layout)) = crate::layout_handles() {
+                        layout.focus_native_terminal(pane.pane_id());
+                    }
+                });
                 let ime_view = self.ivars().ime_view.borrow().clone();
                 if let Some(ime_view) = ime_view {
                     window.makeFirstResponder(Some(&ime_view));

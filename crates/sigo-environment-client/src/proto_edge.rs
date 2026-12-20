@@ -472,6 +472,27 @@ pub(crate) fn map_edit_layout(
             created_pane_id: settled.created_pane_id,
             focused_pane_id: settled.focused_pane_id,
         }),
+        Some(edit_layout_response::Result::TerminalCreated(created)) => {
+            let Some(snapshot) = created.snapshot else {
+                return Err(EnvironmentClientError::Transport(String::from(
+                    "EditLayout returned a created terminal without a snapshot",
+                )));
+            };
+            if created.space_id.is_empty()
+                || created.tab_id.is_empty()
+                || created.pane_id.is_empty()
+            {
+                return Err(EnvironmentClientError::Transport(String::from(
+                    "EditLayout returned an incomplete terminal position",
+                )));
+            }
+            Ok(LayoutEditOutcome::Settled {
+                version: snapshot.version,
+                created_tab_id: created.tab_created.then_some(created.tab_id),
+                created_pane_id: Some(created.pane_id),
+                focused_pane_id: None,
+            })
+        }
         Some(edit_layout_response::Result::Conflict(conflict)) => Ok(LayoutEditOutcome::Conflict {
             current_version: conflict.snapshot.map_or(0, |s| s.version),
         }),

@@ -301,8 +301,10 @@ export function PaneChrome(props: PaneChromeProps) {
       fontSizePx: fontSizePx(),
       onSetViewMode: setViewMode,
       onSetChatDetailMode: (mode) => chatDetailMode.set(mode),
-      onSplitRight: () => dispatchLayout({ type: "createSplit", direction: "right" }),
-      onSplitDown: () => dispatchLayout({ type: "createSplit", direction: "down" }),
+      onSplitRight: () =>
+        dispatchLayout({ type: "createSplit", paneId: props.paneId, direction: "right" }),
+      onSplitDown: () =>
+        dispatchLayout({ type: "createSplit", paneId: props.paneId, direction: "down" }),
       onToggleZoom: () => dispatchLayout({ type: "toggleZoomPane" }),
       onStepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
       onStartRename: startRename,

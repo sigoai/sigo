@@ -236,6 +236,10 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       paletteOpen: snap.paletteOpen,
       hasActiveSpace: Boolean(layoutSnap?.activeSpaceId),
       hasFocusedPane: Boolean(layoutSnap?.focusedPaneId),
+      hasFocusedTerminal:
+        layoutSnap?.panes.some(
+          (pane) => pane.paneId === layoutSnap.focusedPaneId && pane.terminalId.length > 0,
+        ) ?? false,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
     });

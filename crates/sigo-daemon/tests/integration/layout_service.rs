@@ -353,42 +353,72 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
 
     // 6. CreateTerminal + CloseTab(End) lifecycle.
     let create_id = Uuid::new_v4().to_string();
+    let create_request = EditLayoutRequest {
+        core_id: core_id.clone(),
+        version: 3,
+        intent: Some(edit_layout_request::Intent::CreateTerminal(
+            CreateTerminalIntent {
+                id: create_id.clone(),
+                placement: Some(TerminalPlacement {
+                    kind: Some(terminal_placement::Kind::Tab(TabPlacement {
+                        space_id: "sp1".to_owned(),
+                    })),
+                }),
+                run: Some(TerminalLaunch {
+                    kind: Some(terminal_launch::Kind::Command(CommandLaunch {
+                        command: "sleep 30".to_owned(),
+                    })),
+                }),
+                worktree: None,
+                new_worktree: None,
+                name: Some("worker".to_owned()),
+            },
+        )),
+    };
     let created: EditLayoutResponse = rpc
         .unary(
             layout_methods::EDIT_LAYOUT,
-            &EditLayoutRequest {
-                core_id: core_id.clone(),
-                version: 3,
-                intent: Some(edit_layout_request::Intent::CreateTerminal(
-                    CreateTerminalIntent {
-                        id: create_id.clone(),
-                        placement: Some(TerminalPlacement {
-                            kind: Some(terminal_placement::Kind::Tab(TabPlacement {
-                                space_id: "sp1".to_owned(),
-                            })),
-                        }),
-                        run: Some(TerminalLaunch {
-                            kind: Some(terminal_launch::Kind::Command(CommandLaunch {
-                                command: "sleep 30".to_owned(),
-                            })),
-                        }),
-                        worktree: None,
-                        new_worktree: None,
-                        name: Some("worker".to_owned()),
-                    },
-                )),
-            },
+            &create_request,
             RpcCallOptions::default(),
         )
         .await
         .expect("EditLayout create-terminal");
-    let created_settled = match created.result {
-        Some(edit_layout_response::Result::Settled(s)) => s,
-        other => panic!("expected settled create, got {other:?}"),
+    let created = match created.result {
+        Some(edit_layout_response::Result::TerminalCreated(created)) => created,
+        other => panic!("expected created terminal, got {other:?}"),
     };
-    assert_eq!(created_settled.snapshot.as_ref().unwrap().version, 4);
-
     let tab_id = format!("tb{}", create_id.replace('-', ""));
+    assert_eq!(created.snapshot.as_ref().unwrap().version, 4);
+    assert_eq!(created.space_id, "sp1");
+    assert_eq!(created.tab_id, tab_id);
+    assert!(created.tab_created);
+    assert_eq!(created.pane_id, format!("p{}", create_id.replace('-', "")));
+    // Repeating the same request, even with its original version, returns the same creation.
+    let duplicate: EditLayoutResponse = rpc
+        .unary(
+            layout_methods::EDIT_LAYOUT,
+            &create_request,
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("EditLayout duplicate create-terminal");
+    let Some(edit_layout_response::Result::TerminalCreated(duplicate)) = duplicate.result else {
+        panic!("expected the original creation receipt on replay");
+    };
+    assert_eq!(duplicate.space_id, created.space_id);
+    assert_eq!(duplicate.tab_id, created.tab_id);
+    assert_eq!(duplicate.pane_id, created.pane_id);
+    assert_eq!(duplicate.tab_created, created.tab_created);
+    let previous = created.snapshot.unwrap();
+    let replayed = duplicate.snapshot.unwrap();
+    assert_eq!(replayed.version, previous.version);
+    let layout_value =
+        |json: Option<String>| serde_json::from_str::<serde_json::Value>(&json.unwrap()).unwrap();
+    assert_eq!(
+        layout_value(replayed.value_json),
+        layout_value(previous.value_json)
+    );
+
     let closed: EditLayoutResponse = rpc
         .unary(
             layout_methods::EDIT_LAYOUT,

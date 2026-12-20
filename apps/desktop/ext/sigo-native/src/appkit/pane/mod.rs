@@ -8,6 +8,8 @@
 //! - `input.rs`: child `NSView` owning first-responder keyboard input (`SIGO-1052` extends with `ime.rs`, `SIGO-1068` adds pointer/clipboard/drag/AX).
 
 pub(crate) mod accessibility;
+#[cfg(feature = "automation")]
+pub(crate) mod automation;
 pub(crate) mod clipboard;
 pub(crate) mod drag_drop;
 pub(crate) mod ime;
@@ -132,12 +134,6 @@ impl PaneComponent {
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);
         self.pane_id = Some(pane_id.clone());
-        resize_tx::register_surface(&pane_id, self.surface_view.clone());
-        LIVE_PANE_RESPONDERS.with(|cell| {
-            cell.borrow_mut()
-                .insert(pane_id.clone(), self.ime_view.clone());
-        });
-
         let Ok((rt_handle, workbench)) = crate::workbench_handles() else {
             return;
         };
@@ -151,6 +147,12 @@ impl PaneComponent {
         self.ime_view.set_pane(Some(Arc::clone(&pane)));
         #[cfg(feature = "automation")]
         ime::automation_bridge::register(&pane_id, &self.ime_view);
+        resize_tx::register_surface(&pane_id, self.surface_view.clone());
+        LIVE_PANE_RESPONDERS.with(|cell| {
+            cell.borrow_mut()
+                .insert(pane_id.clone(), self.ime_view.clone());
+        });
+
         self.surface_view.sync_geometry();
 
         let Some(layer) = self.surface_view.metal_layer() else {
@@ -175,10 +177,7 @@ impl PaneComponent {
     }
 
     fn focus_input(&self) {
-        if let Some(window) = self.surface_view.window() {
-            let responder: &NSResponder = &self.ime_view;
-            window.makeFirstResponder(Some(responder));
-        }
+        self.ime_view.request_focus();
     }
 }
 
@@ -244,6 +243,8 @@ impl NativeComponent for PaneComponent {
                 }
                 if focused {
                     self.focus_input();
+                } else {
+                    self.ime_view.cancel_pending_focus();
                 }
             }
             _ => {}

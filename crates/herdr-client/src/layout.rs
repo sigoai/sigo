@@ -1904,63 +1904,51 @@ pub fn closing_terminals(doc: &Value, intent: &LayoutIntent) -> Vec<String> {
         .collect()
 }
 
-/// Locate the Tab and Pane IDs hosting an externally-mounted terminal after a concurrent write
-/// (matching `create-terminal.ts` `placeWithRetry`).
-pub fn find_placed_terminal_ids(
+/// The committed position of a terminal in the shared layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalPosition {
+    pub space_id: String,
+    pub tab_id: String,
+    pub pane_id: String,
+}
+
+pub fn created_terminal_position(doc: &Value, intent_id: &str) -> Option<TerminalPosition> {
+    let pane_id = layout_ids(intent_id).pane_id;
+    terminal_position(doc, |root| {
+        let pane = find_block_by_id(root, &pane_id)?;
+        pane.get("content")?.get("terminal")?.as_str()?;
+        Some(pane)
+    })
+}
+
+pub fn mounted_terminal_position(doc: &Value, address: &str) -> Option<TerminalPosition> {
+    terminal_position(doc, |root| find_block_by_terminal(root, address))
+}
+
+fn terminal_position(
     doc: &Value,
-    placement: &CreateTerminalPlacement,
-    address: &str,
-) -> (Option<String>, Option<String>) {
-    let (space_id, tab_hint, is_tab_cd) = match placement {
-        CreateTerminalPlacement::SplitCurrentDirectory {
-            space_id, tab_id, ..
-        } => (space_id.as_str(), Some(tab_id.as_str()), false),
-        CreateTerminalPlacement::TabCurrentDirectory { space_id, .. } => {
-            (space_id.as_str(), None, true)
+    find_block: impl Fn(&Value) -> Option<&Value>,
+) -> Option<TerminalPosition> {
+    for space in doc.get("spaces")?.as_array()? {
+        let (Some(space_id), Some(tabs)) =
+            (node_id(space), space.get("tabs").and_then(Value::as_array))
+        else {
+            continue;
+        };
+        for tab in tabs {
+            if let (Some(tab_id), Some(pane_id)) = (
+                node_id(tab),
+                tab.get("root").and_then(&find_block).and_then(node_id),
+            ) {
+                return Some(TerminalPosition {
+                    space_id: space_id.to_owned(),
+                    tab_id: tab_id.to_owned(),
+                    pane_id: pane_id.to_owned(),
+                });
+            }
         }
-        _ => return (None, None),
-    };
-    let Some(spaces) = doc
-        .as_object()
-        .and_then(|o| o.get("spaces"))
-        .and_then(Value::as_array)
-    else {
-        return (None, None);
-    };
-    let Some(space) = spaces.iter().find(|s| node_id(s) == Some(space_id)) else {
-        return (None, None);
-    };
-    let Some(tabs) = space
-        .as_object()
-        .and_then(|o| o.get("tabs"))
-        .and_then(Value::as_array)
-    else {
-        return (None, None);
-    };
-    let tab = if let Some(tid) = tab_hint {
-        tabs.iter().find(|t| node_id(t) == Some(tid))
-    } else {
-        tabs.iter().find(|t| {
-            t.as_object()
-                .and_then(|o| o.get("root"))
-                .is_some_and(|root| find_block_by_terminal(root, address).is_some())
-        })
-    };
-    let Some(tab) = tab else {
-        return (None, None);
-    };
-    let pane_id = tab
-        .as_object()
-        .and_then(|o| o.get("root"))
-        .and_then(|root| find_block_by_terminal(root, address))
-        .and_then(node_id)
-        .map(ToOwned::to_owned);
-    let created_tab_id = if is_tab_cd {
-        node_id(tab).map(ToOwned::to_owned)
-    } else {
-        None
-    };
-    (created_tab_id, pane_id)
+    }
+    None
 }
 
 fn find_block_by_terminal<'a>(node: &'a Value, address: &str) -> Option<&'a Value> {

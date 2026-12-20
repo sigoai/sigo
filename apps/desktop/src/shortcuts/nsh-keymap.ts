@@ -320,6 +320,7 @@ export interface DesktopMenuContext {
   readonly paletteOpen: boolean;
   readonly hasActiveSpace: boolean;
   readonly hasFocusedPane: boolean;
+  readonly hasFocusedTerminal: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
 }
@@ -353,7 +354,8 @@ export function buildDesktopMenuItems(
       (!context.paletteOpen || paletteEntry) &&
       (action !== "new-terminal" || context.hasActiveSpace) &&
       (action !== "new-tab" || context.hasActiveSpace) &&
-      (action !== "close-pane" || context.hasFocusedPane);
+      (action !== "close-pane" || context.hasFocusedPane) &&
+      (!action.startsWith("split-") || context.hasFocusedTerminal);
 
     return {
       id: action,

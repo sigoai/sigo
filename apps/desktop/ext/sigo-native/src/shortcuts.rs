@@ -1409,43 +1409,20 @@ impl ShortcutsController {
                 let _ = self.set_new_terminal_dialog_state(true, &target_space);
                 Ok(true)
             }
-            "split-right" => {
+            "split-right" | "split-down" | "split-left" | "split-up" => {
+                if !layout.can_split_focused_terminal() {
+                    return Ok(false);
+                }
+                let direction = match action {
+                    "split-right" => SplitDirection::Right,
+                    "split-down" => SplitDirection::Down,
+                    "split-left" => SplitDirection::Left,
+                    _ => SplitDirection::Up,
+                };
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::CreateSplit {
-                        direction: SplitDirection::Right,
-                        command: None,
-                        name: None,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "split-down" => {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CreateSplit {
-                        direction: SplitDirection::Down,
-                        command: None,
-                        name: None,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "split-left" => {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CreateSplit {
-                        direction: SplitDirection::Left,
-                        command: None,
-                        name: None,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "split-up" => {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CreateSplit {
-                        direction: SplitDirection::Up,
+                        pane_id: None,
+                        direction,
                         command: None,
                         name: None,
                     })

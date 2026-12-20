@@ -139,6 +139,118 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     }
   });
 
+  for (const firstDown of [false, true]) {
+    test(`continues splitting from the new pane after splitting ${firstDown ? "down" : "right"}`, async () => {
+      const sigoBin = resolveSigoBin();
+      test.skip(!hc || !sigoBin, "Requires an isolated real core and compiled Sigo Host daemon.");
+      if (!sigoBin) throw new Error("Missing Sigo Host daemon");
+
+      root = mkdtempSync("/tmp/sigo-split-focus-");
+      chmodSync(root, 0o700);
+      mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+      const coreSocket = join(root, "herdr-core", "default.sock");
+      core = await startCore(join(root, "core"), "split-source", coreSocket, {
+        extraTerminals: ["split-neighbor"],
+      });
+      const [neighbor] = core.extraAddresses;
+      if (!neighbor) throw new Error("Missing neighboring terminal");
+      await layoutRpc(coreSocket, "doc.set", {
+        version: 0,
+        value: {
+          spaces: [
+            {
+              id: "sp-splits",
+              folder: root,
+              tabs: [
+                {
+                  id: "tb-splits",
+                  root: {
+                    id: "split",
+                    type: firstDown ? "column" : "row",
+                    children: [block("neighbor", "t7"), block("source", neighbor)],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      session = await launchNativeDesktop(root, {
+        coreSocket,
+        env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+      });
+      const { client } = session;
+      await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(2);
+      expect((await client.layoutSnapshot()).focusedPaneId).toBe("neighbor");
+      await expect
+        .poll(() => client.call("test.window.clickTerminal", { paneId: "source" }))
+        .toEqual({ clicked: true });
+      await expect.poll(async () => (await client.layoutSnapshot()).focusedPaneId).toBe("source");
+      const before = await client.layoutSnapshot();
+
+      const split = async (shift: boolean) => {
+        if (!session) throw new Error("Missing Desktop session");
+        const outcome = await dispatchShortcutKey(session, {
+          key: "d",
+          code: "KeyD",
+          meta: true,
+          shift,
+          focus: "terminal",
+        });
+        expect(outcome).toMatchObject({
+          action: shift ? "split-down" : "split-right",
+          consumed: true,
+        });
+      };
+      await split(firstDown);
+      await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(3);
+      const first = await client.layoutSnapshot();
+      const firstPane = first.stagePanes?.find(
+        ({ paneId }) => paneId !== "neighbor" && paneId !== "source",
+      );
+      if (!firstPane) throw new Error("First split pane did not mount");
+      expect(first.focusedPaneId).toBe(firstPane.paneId);
+
+      await split(!firstDown);
+      await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(4);
+      const second = await client.layoutSnapshot();
+      const secondPane = second.stagePanes?.find(
+        ({ paneId }) => !first.stagePanes?.some((pane) => pane.paneId === paneId),
+      );
+      if (!secondPane) throw new Error("Second split pane did not mount");
+      expect(second.focusedPaneId).toBe(secondPane.paneId);
+      await expect
+        .poll(() =>
+          client.call("test.window.keyDown", {
+            windowPaneId: "neighbor",
+            expectedPaneId: secondPane.paneId,
+            text: "z",
+            keyCode: 6,
+          }),
+        )
+        .toEqual({ firstResponderPaneId: secondPane.paneId });
+      await expect
+        .poll(async () => (await client.paneGridText(secondPane.paneId)).text.trimEnd())
+        .toMatch(/z$/);
+      await client.paneIme(secondPane.paneId, { action: "insertText", text: "你好" });
+      await expect
+        .poll(async () => (await client.paneGridText(secondPane.paneId)).text.trimEnd())
+        .toMatch(/z你好$/);
+      const firstResized = second.stagePanes?.find(({ paneId }) => paneId === firstPane.paneId);
+      if (!firstResized) throw new Error("First split pane disappeared");
+      if (firstDown) {
+        expect(secondPane.x).toBeGreaterThanOrEqual(firstResized.x + firstResized.width);
+      } else {
+        expect(secondPane.y).toBeGreaterThanOrEqual(firstResized.y + firstResized.height);
+      }
+      expect(firstDown ? secondPane.y : secondPane.x).toBe(firstDown ? firstPane.y : firstPane.x);
+      expect(second.stagePanes?.find(({ paneId }) => paneId === "neighbor")).toEqual(
+        before.stagePanes?.find(({ paneId }) => paneId === "neighbor"),
+      );
+    });
+  }
+
   test("DP-107, DP-108, DP-109, DP-110, DP-111: immediate rebind, held-key single New Space, unified creation shortcuts, shared sidebar action, and stale menu target rejection", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core PTY probe verification.");

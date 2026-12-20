@@ -578,6 +578,11 @@ impl WorkbenchSceneMachine {
         self.zoomed_pane_id.clone()
     }
 
+    /// Shows the split tree again after creating and focusing a split.
+    pub fn clear_pane_zoom(&mut self) {
+        self.zoomed_pane_id = None;
+    }
+
     /// Returns the terminal ID to copy for `Copy terminal ID` (`DP-049`):
     /// prefers an open Terminal Peek's terminal ID, otherwise the focused pane's terminal ID.
     #[must_use]

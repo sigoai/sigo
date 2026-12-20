@@ -75,6 +75,25 @@ pub(super) fn settled_response(
     })
 }
 
+pub(super) fn terminal_created_response(
+    snapshot: &VersionedSnapshot,
+    position: TerminalPosition,
+    intent_id: &str,
+) -> Result<EditLayoutResponse, Trailer> {
+    let tab_created = position.tab_id == layout_ids(intent_id).tab_id;
+    Ok(EditLayoutResponse {
+        result: Some(edit_layout_response::Result::TerminalCreated(
+            LayoutTerminalCreated {
+                snapshot: Some(snapshot.to_proto()?),
+                space_id: position.space_id,
+                tab_id: position.tab_id,
+                pane_id: position.pane_id,
+                tab_created,
+            },
+        )),
+    })
+}
+
 pub(super) fn rejected_response(code: &str) -> EditLayoutResponse {
     EditLayoutResponse {
         result: Some(edit_layout_response::Result::Rejected(LayoutEditRejected {
