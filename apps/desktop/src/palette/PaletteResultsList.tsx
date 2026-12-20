@@ -35,9 +35,15 @@ export function PaletteHeader(props: PaletteHeaderProps) {
     } as const;
     const unbindDown = keymap.bind("down", () => props.onMoveSelection(1), options);
     const unbindUp = keymap.bind("up", () => props.onMoveSelection(-1), options);
+    // AppKit drops field-editor focus on Escape unless NSH consumes it first.
+    const unbindEscape = keymap.bind("escape", props.onEscape, {
+      when: "always",
+      forFocus: true,
+    });
     cleanup(() => {
       unbindDown();
       unbindUp();
+      unbindEscape();
     });
   });
 
@@ -77,9 +83,7 @@ export function PaletteHeader(props: PaletteHeaderProps) {
           onBlur={() => searchFocused.set(false)}
           onSubmit={props.onSubmit}
           onKeyPress={({ key }) => {
-            if (key === "Escape") {
-              props.onEscape();
-            } else if (key === "Backspace" && props.query().length === 0) {
+            if (key === "Backspace" && props.query().length === 0) {
               props.onBackspaceEmpty();
             }
           }}
