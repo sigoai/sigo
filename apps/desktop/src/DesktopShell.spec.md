@@ -15,7 +15,7 @@ Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decisio
 - **264px flat drawer Sidebar (`apps/desktop/src/shell/DeskSidebarDrawer.tsx`)**: flat solid `bg-surface-ground` rail (no border, radius, shadow, or vibrancy per Decision 0058), `LayoutAnimation` width transition (`264px <-> 0px`, instant under `reduceMotion()`), right-anchored `264px` inner track preventing text reflow, and mounted child sections while collapsed so shortcuts and live streams stay active.
 - **Persistent Main Stage (`apps/desktop/src/shell/DeskMainStage.tsx`)**: switches between Workbench (`SplitTree`), `DeskStateEmptyWorkView`, `DeskStateCoreLostView`, and resident `WebSurfaceView` (`sigo.webview`) by toggling visibility and pointer-events without unmounting (zero `sigo.pane` rebuilds).
 - **Narrow-window rules (`apps/desktop/src/shell/narrow-window.ts`, Decision 0159)**: `>= 1080px` docks both rails while stage width `>= 480px`; `820..1079px` degrades Files rail to overlay first; `< 820px` auto-collapses sidebar with manual overlay reveal and auto-restore on widening.
-- **Native Settings modal (`apps/desktop/src/settings/SettingsDialog.tsx`)**: centered 960x680 native `<Dialog size="settings">` hosting all 10 native Settings sections (`General`, `Appearance`, `Shortcuts`, `Terminal`, `This computer`, `Updates`, `Account and devices`, `Plan and usage`, `Models`, `Personal access tokens`).
+- **Native Settings window (`apps/desktop/src/settings/SettingsWindow.tsx`)**: independent macOS window hosting all 10 native Settings sections (`General`, `Appearance`, `Shortcuts`, `Terminal`, `This computer`, `Updates`, `Account and devices`, `Plan and usage`, `Models`, `Personal access tokens`).
 - **Slot contracts & ownership (`apps/desktop/src/shell/slots.ts`, `apps/desktop/types/sigo-native/*.d.ts`)**: `SIGO-1105` owns `sidebar.spaces` + `sidebar.inbox`; `SIGO-1106` owns `sidebar.bots` + `sidebar.explainers` + `sidebar.footer`; `SIGO-1107` owns `titleBar.leading` + `titleBar.tabs` + `titleBar.trailing`; `SIGO-1118` owns `PaneChrome`; `SIGO-1108` owns Chat view; `SIGO-1109` owns `sidebar.search` + `overlays.commandPalette`; `SIGO-1111` owns Peek/NewTerminal/WorktreePicker/ScratchSheet/Toasts; `SIGO-1112` owns `rightRail.content` (Files); `SIGO-1119`/`SIGO-1120` own `overlays.settingsDialog`.
 
 ## Variants
@@ -89,7 +89,7 @@ Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decisio
 ## Accessibility
 
 - Every interactive control in `DeskTitleBar`, `DeskSidebarDrawer`, and the Right Rail carries `role` and `accessibilityLabel`.
-- Narrow-window overlay drawers (Sidebar and Right Rail) and `SettingsDialog` dismiss on `Escape` and outside scrim press.
+- Narrow-window overlay drawers (Sidebar and Right Rail) dismiss on `Escape` and outside scrim press. Settings closes using its native window controls or Command-W.
 - Sidebar text uses `select-none` and system arrow cursor (`cursor-default`).
 
 ## Do not

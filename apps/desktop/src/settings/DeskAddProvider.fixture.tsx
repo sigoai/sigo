@@ -10,7 +10,7 @@ import {
   type AddProviderErrorCode,
   AddProviderInlinePanel,
   type AddProviderStep,
-  SettingsDialog,
+  SettingsContent,
 } from "./index.ts";
 import { makeSettingsAccountSnap } from "./settings-account-fixture-data.ts";
 
@@ -58,7 +58,6 @@ async function readBoot() {
 }
 
 const boot = await readBoot();
-const open = signal(true);
 const theme = signal<"dark" | "light">(boot.theme);
 const shellSnap = signal(makeFixtureShellSnapshot(true));
 const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, false, true));
@@ -83,11 +82,10 @@ const sampleCred = {
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskAddProvider Fixture">
     {() => (
-      <View class="relative flex-1 bg-surface-ground">
-        <SettingsDialog
-          open={open}
-          onOpenChange={(next) => open.set(next)}
-          initialSection="models"
+      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+        <SettingsContent
+          activeSection={() => "models"}
+          onSelectSection={() => {}}
           theme={theme}
           snapshot={shellSnap}
           layout={layoutSnap}

@@ -11,7 +11,7 @@ import {
   SETTINGS_WINDOW_HEADER_HEIGHT,
   SettingsContent,
   type SettingsContentProps,
-} from "./SettingsDialog.tsx";
+} from "./SettingsContent.tsx";
 
 export const SETTINGS_WINDOW_ID = "settings";
 const SETTINGS_WINDOW_SIZE = { width: 740, height: 570 };
@@ -23,7 +23,7 @@ export function openSettings(section?: DesktopSettingsSection): void {
 
 type SettingsWindowProps = Omit<
   SettingsContentProps,
-  "activeSection" | "onSelectSection" | "onClose" | "shortcuts"
+  "activeSection" | "onSelectSection" | "shortcuts"
 > & {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly confirmationActive?: Accessor<boolean>;

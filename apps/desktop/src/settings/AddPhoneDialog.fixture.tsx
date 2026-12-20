@@ -2,6 +2,7 @@ import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { AccountSnapshot } from "sigo-native";
 
+import { Button } from "../ui/index.ts";
 import { AddPhoneDialog, type AddPhonePhase } from "./index.ts";
 
 /**
@@ -26,7 +27,9 @@ async function readPhase(): Promise<AddPhonePhase> {
 }
 
 const phase = await readPhase();
-const open = signal(true);
+const compact = (await Storage.getItem("sigo_fixture_compact")) === "true";
+const initiallyClosed = (await Storage.getItem("sigo_fixture_closed")) === "true";
+const open = signal(!initiallyClosed);
 const account = signal<AccountSnapshot>({
   phase: "signedIn",
   serviceOrigin: "https://api.sigo.ai",
@@ -58,9 +61,20 @@ const account = signal<AccountSnapshot>({
 });
 
 mount(() => (
-  <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskAddPhone Fixture">
+  <Window
+    id={FIXTURE_WINDOW_ID}
+    defaultSize={compact ? { width: 640, height: 420 } : FIXTURE_SIZE}
+    title="DeskAddPhone Fixture"
+  >
     {() => (
-      <View class="relative flex-1 bg-surface-ground">
+      <View testID="desk-add-phone-fixture-window" class="relative flex-1 bg-surface-ground">
+        {initiallyClosed ? (
+          <Button
+            label="Open Add phone"
+            testID="desk-add-phone-fixture-trigger"
+            onPress={() => open.set(true)}
+          />
+        ) : null}
         <AddPhoneDialog
           open={open}
           onOpenChange={(next) => open.set(next)}

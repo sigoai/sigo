@@ -6,7 +6,7 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../shell/fixture-snapshots.ts";
-import { PlanAndUsageSettingsPage, SettingsDialog } from "./index.ts";
+import { PlanAndUsageSettingsPage, SettingsContent } from "./index.ts";
 import {
   makePlanUsageFixture,
   makeSettingsAccountSnap,
@@ -37,7 +37,6 @@ async function readBoot() {
 }
 
 const boot = await readBoot();
-const open = signal(true);
 const theme = signal<"dark" | "light">(boot.theme);
 const shellSnap = signal(makeFixtureShellSnapshot(true));
 const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, false, true));
@@ -49,11 +48,10 @@ const usageData = signal(makePlanUsageFixture(boot.plan));
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskPlanUsage Fixture">
     {() => (
-      <View class="relative flex-1 bg-surface-ground">
-        <SettingsDialog
-          open={open}
-          onOpenChange={(next) => open.set(next)}
-          initialSection="plan"
+      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+        <SettingsContent
+          activeSection={() => "plan"}
+          onSelectSection={() => {}}
           theme={theme}
           snapshot={shellSnap}
           layout={layoutSnap}

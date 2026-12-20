@@ -10,7 +10,7 @@ Inline right-column provider setup, custom endpoint, management, replacement, an
 
 ## Structure
 
-- Expands inline inside the 720px Settings right column (no stacked modal over `SettingsDialog`).
+- Expands inline inside the scrollable Settings right column.
 - Header with conditional back button (`Back to providers`), dynamic title, and `Close` icon button.
 - Step-driven body:
   - `list`: Coding plans, BYOK API key providers, and Self-hosted Custom endpoint.
@@ -49,5 +49,5 @@ Inline right-column provider setup, custom endpoint, management, replacement, an
 
 ## Do not
 
-- Do not stack a second modal dialog on top of `SettingsDialog`.
+- Do not stack a second modal dialog on top of the Settings window.
 - Do not write API key plaintext to any view-model slice, snapshot, log, or automation payload; clear the local input signal immediately on submit, cancel, or unmount.

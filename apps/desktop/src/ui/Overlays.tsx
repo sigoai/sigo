@@ -79,7 +79,7 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-export type DialogSize = "sm" | "md" | "palette" | "settings";
+export type DialogSize = "sm" | "md" | "palette" | "add-phone";
 
 export interface DialogProps {
   open?: boolean;
@@ -105,7 +105,7 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   sm: "w-[420px] max-w-[92%] p-4 rounded-(--radius-panel)",
   md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
   palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
-  settings: "w-[960px] h-[680px] max-w-[94%] max-h-[90%] rounded-(--radius-card) overflow-hidden",
+  "add-phone": "w-[640px] max-w-[92%] max-h-[90%] rounded-(--radius-panel) overflow-hidden",
 };
 
 /**
@@ -114,7 +114,7 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
 export function Dialog(props: DialogProps) {
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "md"];
-    const base = `bg-surface-modal border border-line corner-squircle ${size}`;
+    const base = `m-auto bg-surface-modal border border-line corner-squircle ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 

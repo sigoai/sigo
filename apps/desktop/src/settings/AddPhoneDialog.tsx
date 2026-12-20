@@ -1,8 +1,8 @@
-import { type Accessor, effect, signal, Text, View } from "nsh";
+import { type Accessor, cleanup, effect, signal, Text, View } from "nsh";
 import { type AccountSnapshot, SigoAccount } from "sigo-native";
 
 import { parseJsonRecord } from "../platform/json-record.ts";
-import { Button, Dialog, Icon, IconButton } from "../ui/index.ts";
+import { Button, Dialog, Icon, IconButton, Scroll } from "../ui/index.ts";
 import { QrMatrix } from "../ui/QrMatrix.tsx";
 
 export type AddPhonePhase = "idle" | "loading" | "waiting" | "connected" | "error";
@@ -58,7 +58,23 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
   const token = signal("");
   const expiresAt = signal(0);
   const errorMessage = signal("");
-  const connectedName = signal(props.connectedDeviceName ?? "Phone");
+  const connectedName = props.connectedDeviceName ?? "Phone";
+  const compact = signal(false);
+
+  function cancelLogin(token: string) {
+    const cancel =
+      props.cancelLogin ?? ((value: string) => SigoAccount.cancelAddDeviceLogin(value));
+    void cancel(token).catch(() => {
+      // The code expires on the service if cancellation cannot reach it.
+    });
+  }
+
+  let dismissed = false;
+  cleanup(() => {
+    dismissed = true;
+    const activeToken = token();
+    if (activeToken && phase() === "waiting") cancelLogin(activeToken);
+  });
 
   async function startPairing() {
     phase.set("loading");
@@ -67,6 +83,10 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
       const issued = props.issueLogin
         ? await props.issueLogin()
         : parseIssuedLogin(await SigoAccount.issueAddDeviceLogin());
+      if (dismissed) {
+        if (issued) cancelLogin(issued.token);
+        return;
+      }
       if (!issued) {
         phase.set("error");
         errorMessage.set("Could not create a pairing code. Try again.");
@@ -76,28 +96,12 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
       expiresAt.set(issued.expiresAt);
       phase.set("waiting");
     } catch (err) {
+      if (dismissed) return;
       phase.set("error");
       errorMessage.set(
         err instanceof Error ? err.message : "Could not create a pairing code. Try again.",
       );
     }
-  }
-
-  async function cancelAndClose() {
-    const activeToken = token();
-    if (activeToken && phase() === "waiting") {
-      try {
-        if (props.cancelLogin) {
-          await props.cancelLogin(activeToken);
-        } else {
-          await SigoAccount.cancelAddDeviceLogin(activeToken);
-        }
-      } catch {
-        // Non-fatal cleanup when dismissing an active pairing code.
-      }
-      token.set("");
-    }
-    props.onClose();
   }
 
   // Automatically issue a single-use pairing code when opened in interactive mode.
@@ -120,12 +124,164 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
 
   const accountName = () => props.account?.().accountName || "alex-chen";
 
+  const retryButton = () => (
+    <Button
+      testID="desk-add-phone-retry"
+      variant="secondary"
+      size="sm"
+      label="Try again"
+      accessibilityLabel="Try generating pairing code again"
+      onPress={() => void startPairing()}
+    />
+  );
+
+  const pinActions = () => !props.inline && (phase() === "connected" || phase() === "error");
+
+  const actions = () =>
+    phase() === "error" && !props.inline ? (
+      <View class="flex-row justify-end">{retryButton()}</View>
+    ) : phase() === "connected" ? (
+      <View class="mt-auto flex-row justify-end gap-2">
+        <Button
+          testID="desk-add-phone-add-another"
+          variant="secondary"
+          size="md"
+          label="Add another"
+          accessibilityLabel="Add another phone"
+          onPress={() => void startPairing()}
+        />
+        <Button
+          testID="desk-add-phone-done"
+          variant="primary"
+          size="md"
+          label="Done"
+          accessibilityLabel="Done adding phone"
+          onPress={() => props.onClose()}
+        />
+      </View>
+    ) : (
+      <View class="flex-row items-center gap-2">
+        <Icon name="loader-2" size="sm" tone="muted" />
+        <Text testID="desk-add-phone-waiting" class="text-(--text-body) text-fg-muted select-none">
+          Waiting for phone scan...
+        </Text>
+      </View>
+    );
+
+  const body = () => (
+    <View
+      class={
+        compact() ? "flex-col gap-7 px-6 pt-[18px] pb-6" : "flex-row gap-7 px-6 pt-[18px] pb-6"
+      }
+    >
+      <View
+        class={`w-[212px] shrink-0 flex-col items-center gap-2.5 ${compact() ? "self-center" : ""}`}
+      >
+        {() => {
+          const current = phase();
+          if (current === "connected") {
+            return (
+              <View
+                testID="desk-add-phone-connected"
+                class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 px-3"
+              >
+                <Icon name="check-circle-2" size="lg" tone="done" />
+                <Text class="text-(--text-body-lg) font-semibold text-fg select-none">
+                  {`${connectedName} connected`}
+                </Text>
+              </View>
+            );
+          }
+          if (current === "error") {
+            return (
+              <View
+                testID="desk-add-phone-error"
+                class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 p-4"
+              >
+                <Icon name="alert-circle" size="lg" tone="attention" />
+                <Text class="text-(--text-label) text-fg-muted select-none">{errorMessage()}</Text>
+                {props.inline ? retryButton() : null}
+              </View>
+            );
+          }
+          return (
+            <View class="flex-col items-center gap-2.5">
+              <QrMatrix value={token() || "sigo-add-phone-pending"} />
+              <Text
+                testID="desk-add-phone-expiry"
+                class="text-(--text-label) text-fg-subtle select-none"
+              >
+                {current === "loading"
+                  ? "Generating code..."
+                  : `Refreshes in ${expiresAt() > 0 ? formatCountdown(expiresAt()) : "4:52"} · single use`}
+              </Text>
+            </View>
+          );
+        }}
+      </View>
+
+      <View class="grow min-w-0 flex-col gap-[18px]">
+        <View class="flex-col gap-3.5">
+          <View class="flex-row gap-3">
+            <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
+              <Text class="text-(--text-label) font-semibold text-fg select-none">1</Text>
+            </View>
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) font-semibold text-fg select-none">
+                Scan with your phone camera
+              </Text>
+              <Text class="text-(--text-body) text-fg-muted select-none">
+                If Sigo is not installed, the App Store or Google Play opens first; setup continues
+                automatically after install.
+              </Text>
+            </View>
+          </View>
+
+          <View class="flex-row gap-3">
+            <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
+              <Text class="text-(--text-label) font-semibold text-fg select-none">2</Text>
+            </View>
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) font-semibold text-fg select-none">
+                Phone signs in to your account automatically
+              </Text>
+              <Text class="text-(--text-body) text-fg-muted select-none">
+                No password needed on the phone. This computer and your other computers on the
+                account will appear.
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View
+          testID="desk-add-phone-account-card"
+          class="flex-row items-center gap-2.5 px-3.5 py-2.5 rounded-(--radius-card) bg-fill-regular"
+        >
+          <View class="w-6 h-6 shrink-0 rounded-(--radius-capsule) bg-fill-strong items-center justify-center">
+            <Text class="text-(--text-caption) font-semibold text-fg select-none">
+              {() => accountInitial(accountName())}
+            </Text>
+          </View>
+          <View class="flex-1 flex-col">
+            <Text class="text-(--text-body) font-medium text-fg select-none">{accountName}</Text>
+            <Text class="text-(--text-label) text-fg-subtle select-none">{providerLabel}</Text>
+          </View>
+        </View>
+
+        {() => (pinActions() ? null : actions())}
+      </View>
+    </View>
+  );
+
   return (
     <View
       testID={props.inline ? "desk-add-phone-inline" : "desk-add-phone-content"}
-      class="flex-col bg-surface-card"
+      class="min-h-0 shrink flex-col bg-surface-card"
+      onLayout={({ bounds }) => {
+        if (!props.inline) compact.set(bounds.size.width < 600);
+      }}
     >
-      <View class="flex-row items-center gap-3 pt-[18px] pr-4 pb-0 pl-6">
+      <View class="shrink-0 flex-row items-center gap-3 pt-[18px] pr-4 pb-0 pl-6">
         {props.inline ? (
           <Button
             testID="desk-add-phone-back"
@@ -134,11 +290,12 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
             icon="chevron-left"
             label="Account and devices"
             accessibilityLabel="Back to Account and devices"
-            onPress={() => void cancelAndClose()}
+            onPress={props.onClose}
           />
         ) : (
           <Text
             testID="desk-add-phone-title"
+            role="header"
             class="flex-1 text-(--text-title) font-semibold text-fg select-none"
           >
             Add phone
@@ -151,149 +308,23 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
             size="sm"
             variant="ghost"
             accessibilityLabel="Close Add phone"
-            onPress={() => void cancelAndClose()}
+            onPress={props.onClose}
           />
         )}
       </View>
 
-      <View class="flex-row gap-7 px-6 pt-[18px] pb-6">
-        <View class="w-[212px] shrink-0 flex-col items-center gap-2.5">
-          {() => {
-            const current = phase();
-            if (current === "connected") {
-              return (
-                <View
-                  testID="desk-add-phone-connected"
-                  class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 px-3"
-                >
-                  <Icon name="check-circle-2" size="lg" tone="done" />
-                  <Text class="text-(--text-body-lg) font-semibold text-fg select-none">
-                    {`${connectedName()} connected`}
-                  </Text>
-                </View>
-              );
-            }
-            if (current === "error") {
-              return (
-                <View
-                  testID="desk-add-phone-error"
-                  class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 p-4"
-                >
-                  <Icon name="alert-circle" size="lg" tone="attention" />
-                  <Text class="text-(--text-label) text-fg-muted select-none">
-                    {errorMessage()}
-                  </Text>
-                  <Button
-                    testID="desk-add-phone-retry"
-                    variant="secondary"
-                    size="sm"
-                    label="Try again"
-                    accessibilityLabel="Try generating pairing code again"
-                    onPress={() => void startPairing()}
-                  />
-                </View>
-              );
-            }
-            return (
-              <View class="flex-col items-center gap-2.5">
-                <QrMatrix value={token() || "sigo-add-phone-pending"} />
-                <Text
-                  testID="desk-add-phone-expiry"
-                  class="text-(--text-label) text-fg-subtle select-none"
-                >
-                  {current === "loading"
-                    ? "Generating code..."
-                    : `Refreshes in ${expiresAt() > 0 ? formatCountdown(expiresAt()) : "4:52"} · single use`}
-                </Text>
-              </View>
-            );
-          }}
-        </View>
+      {props.inline ? (
+        body()
+      ) : (
+        <>
+          <Scroll testID="desk-add-phone-body" class="min-h-0 shrink">
+            {body()}
+          </Scroll>
+          {() => (pinActions() ? <View class="shrink-0 px-6 pb-4">{actions()}</View> : null)}
+        </>
+      )}
 
-        <View class="flex-1 min-w-[260px] flex-col gap-[18px]">
-          <View class="flex-col gap-3.5">
-            <View class="flex-row gap-3">
-              <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
-                <Text class="text-(--text-label) font-semibold text-fg select-none">1</Text>
-              </View>
-              <View class="flex-1 flex-col gap-0.5">
-                <Text class="text-(--text-body) font-semibold text-fg select-none">
-                  Scan with your phone camera
-                </Text>
-                <Text class="text-(--text-body) text-fg-muted select-none">
-                  If Sigo is not installed, the App Store or Google Play opens first; setup
-                  continues automatically after install.
-                </Text>
-              </View>
-            </View>
-
-            <View class="flex-row gap-3">
-              <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
-                <Text class="text-(--text-label) font-semibold text-fg select-none">2</Text>
-              </View>
-              <View class="flex-1 flex-col gap-0.5">
-                <Text class="text-(--text-body) font-semibold text-fg select-none">
-                  Phone signs in to your account automatically
-                </Text>
-                <Text class="text-(--text-body) text-fg-muted select-none">
-                  No password needed on the phone. This computer and your other computers on the
-                  account will appear.
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View
-            testID="desk-add-phone-account-card"
-            class="flex-row items-center gap-2.5 px-3.5 py-2.5 rounded-(--radius-card) bg-fill-regular"
-          >
-            <View class="w-6 h-6 shrink-0 rounded-(--radius-capsule) bg-fill-strong items-center justify-center">
-              <Text class="text-(--text-caption) font-semibold text-fg select-none">
-                {() => accountInitial(accountName())}
-              </Text>
-            </View>
-            <View class="flex-1 flex-col">
-              <Text class="text-(--text-body) font-medium text-fg select-none">{accountName}</Text>
-              <Text class="text-(--text-label) text-fg-subtle select-none">{providerLabel}</Text>
-            </View>
-          </View>
-
-          {() =>
-            phase() === "connected" ? (
-              <View class="mt-auto flex-row justify-end gap-2">
-                <Button
-                  testID="desk-add-phone-add-another"
-                  variant="secondary"
-                  size="md"
-                  label="Add another"
-                  accessibilityLabel="Add another phone"
-                  onPress={() => void startPairing()}
-                />
-                <Button
-                  testID="desk-add-phone-done"
-                  variant="primary"
-                  size="md"
-                  label="Done"
-                  accessibilityLabel="Done adding phone"
-                  onPress={() => props.onClose()}
-                />
-              </View>
-            ) : (
-              <View class="flex-row items-center gap-2">
-                <Icon name="loader-2" size="sm" tone="muted" />
-                <Text
-                  testID="desk-add-phone-waiting"
-                  class="text-(--text-body) text-fg-muted select-none"
-                >
-                  Waiting for phone scan...
-                </Text>
-              </View>
-            )
-          }
-        </View>
-      </View>
-
-      <View class="px-6 pt-3 pb-4 border-t border-line-hair">
+      <View class="shrink-0 px-6 pt-3 pb-4 border-t border-line-hair">
         <Text class="text-(--text-label) text-fg-subtle select-none">
           Can&apos;t scan? Open Sigo on your phone and sign in with the same account.
         </Text>
@@ -320,10 +351,12 @@ export function AddPhoneDialog(props: AddPhoneDialogProps) {
     <Dialog
       open={props.open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
-      size="md"
+      size="add-phone"
+      animation="fade"
+      closeOnEscape
       accessibilityLabel="Add phone"
       testID="desk-add-phone-dialog"
-      class="w-[640px] max-w-[92%] p-0 overflow-hidden bg-surface-card"
+      class="bg-surface-card"
     >
       {() =>
         props.open() ? (

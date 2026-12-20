@@ -152,9 +152,9 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
   expect(quitCalled).toBe(true);
 });
 
-test("SettingsDialog navigates all 7 local/account pages, expands Add phone inline, and never creates WebViews", async () => {
-  const app = await open("./SettingsDialog.fixture.tsx");
-  await app.waitFor("id:desk-settings-dialog");
+test("Settings window navigates all 7 local/account pages, expands Add phone inline, and never creates WebViews", async () => {
+  const app = await open("./SettingsDialog.fixture.tsx", { platform: "macos" });
+  await app.waitFor("id:desk-settings-content");
 
   // Default section is General.
   await app.waitFor("id:desk-settings-page-general");
@@ -194,10 +194,10 @@ test("SettingsDialog navigates all 7 local/account pages, expands Add phone inli
   expect(app.shows("id:desk-settings-nav-tokens")).toBe(true);
 
   // Close button dismisses Settings; toggling signed-out and reopening shows sign-in guidance and hides PAT nav item.
-  await app.press("id:desk-settings-dialog-close");
+  await app.window("fixture").pressClose();
   await app.press("id:fixture-toggle-signed-in");
   await app.press("id:fixture-open-settings");
-  await app.waitFor("id:desk-settings-dialog");
+  await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-plan");
   await app.waitFor("id:desk-settings-signed-out-plan");
   expect(app.shows("id:desk-settings-nav-tokens")).toBe(false);
@@ -205,7 +205,7 @@ test("SettingsDialog navigates all 7 local/account pages, expands Add phone inli
   // WKWebView count unchanged throughout Settings open/close/reopen lifecycle.
   expect(app.shows("text:webviews:1")).toBe(true);
 
-  await app.press("id:desk-settings-dialog-close");
+  await app.window("fixture").pressClose();
 });
 
 test("AddPhoneDialog renders standalone waiting state cleanly", async () => {

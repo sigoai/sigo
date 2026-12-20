@@ -20,7 +20,7 @@ Decision 0160 presents app-level Settings in one independent native macOS window
 - Call `openSettings()` to open the last selected section (General on first entry), or `openSettings(section)` to select a target. Both use `SigoShortcuts.setSettingsState` and increment `settingsRequest` on every open request, so repeated requests focus the same window.
 - `SettingsContent` renders existing native pages with application-owned snapshot accessors. Use the supplied `onNavigateSection` or `openSettings(section)` for directed entries.
 - SIGO-1123 and SIGO-1124 own remaining page-specific migration and legacy entries. SIGO-1125 can open Settings from the recovery view without creating another presenter.
-- The old `SettingsDialog` is used by the existing page fixtures. The application root has a single `SettingsWindow` presenter.
+- The application root has one `SettingsWindow` presenter. Page fixtures render `SettingsContent` directly, and the Settings window fixture exercises close and reopen.
 - Native automation exposes `settingsWindowSnapshot()` (RPC `window.settingsSnapshot`), reporting the real AppKit window number, bounds, content bounds, visibility, focus, and control states.
 
 ## Variants

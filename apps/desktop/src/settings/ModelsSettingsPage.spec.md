@@ -10,7 +10,7 @@ Native Settings `Models` section (`DeskModels.dc.html`, Decisions 0132 & 0158, `
 
 ## Structure
 
-- Renders inside the 720px right-column body of `SettingsDialog` with zero `sigo.webview` usage.
+- Renders inside the scrollable right column of the Settings window with zero `sigo.webview` usage.
 - Intro caption explaining coding plans and locally encrypted API keys.
 - Empty quick-start card (`Anthropic key`, `OpenRouter key`, `Add provider`) when no Computer has a connected coding plan or credential.
 - Per-Computer sections (`This computer`, `Cloud computer`, offline computers) with `Add provider` button, Coding plan rows (`Sign in` via `StartCodingPlanSignIn`), and API key rows (status dot, last-4 mask, live balance, `Replace key`, click to manage).
@@ -30,7 +30,7 @@ Native Settings `Models` section (`DeskModels.dc.html`, Decisions 0132 & 0158, `
 
 | Board prop | Component prop                                       | Notes                                              |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| `platform` | native desktop                                       | Rendered natively inside `SettingsDialog`          |
+| `platform` | native desktop                                       | Rendered natively inside the Settings window       |
 | `view`     | `initialEntries` / `initialLoading` / `initialError` | Drives empty, connected, attention, loading, error |
 
 ## Tokens
@@ -44,5 +44,5 @@ Native Settings `Models` section (`DeskModels.dc.html`, Decisions 0132 & 0158, `
 
 ## Do not
 
-- Do not stack a modal dialog on top of `SettingsDialog`; expand `AddProviderInlinePanel` inline.
+- Do not stack a modal dialog on top of the Settings window; expand `AddProviderInlinePanel` inline.
 - Do not store API key plaintext in any view-model slice, snapshot, or log.
