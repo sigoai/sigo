@@ -1616,7 +1616,10 @@ impl ComputersManager {
     /// Creates a new Space or terminal tab on `environment_id`'s core (`DP-034`).
     ///
     /// Refuses while the computer is pending approval, refused, or offline (`can_create == false`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub async fn create_terminal_on_computer(
         &self,
         environment_id: &str,

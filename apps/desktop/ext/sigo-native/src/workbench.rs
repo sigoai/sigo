@@ -1364,7 +1364,10 @@ impl WorkbenchManager {
 
     /// Mounts a terminal pane with explicit `auto_take` control (`false` for `Observing` Peek
     /// mounts, `true` for interactive workbench panes).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub async fn mount_pane_with_options(
         &self,
         pane_id: String,

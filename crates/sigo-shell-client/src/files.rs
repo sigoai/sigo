@@ -734,7 +734,10 @@ impl FilesProjection {
     }
 
     /// Opens `FilePeek` for a path inside the active root (Entry point #1: Files rail / Changes).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub async fn open_file_peek<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
@@ -811,7 +814,10 @@ impl FilesProjection {
 
     /// Entry point #2: Resolves a terminal `Cmd+click` path via `ResolveTerminalPath` against
     /// the terminal's active cell cwd and opens `FilePeek`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub async fn open_file_from_terminal_link<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,
@@ -1028,7 +1034,10 @@ impl FilesProjection {
         self.publish_peek();
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     async fn load_file_and_diff_into_peek<P: ShellFilesPort + ?Sized>(
         &self,
         port: &P,

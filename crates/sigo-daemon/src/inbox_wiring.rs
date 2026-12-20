@@ -369,7 +369,10 @@ pub struct InboxStack {
 }
 
 /// Builds the Host daemon Inbox stack with constructor-injected immutable dependencies.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn build_inbox_stack(
     environment_id: String,
     state_dir: &Path,
@@ -443,7 +446,10 @@ pub fn agent_rpc_service(
 }
 
 /// Wires the Host daemon Inbox stack with the default production notifications manager.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn wire_inbox_default(
     environment_id: String,
     state_dir: &Path,

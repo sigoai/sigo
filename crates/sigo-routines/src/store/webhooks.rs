@@ -177,8 +177,7 @@ impl RoutineStore {
         self.sqlite.read(|conn| {
             let row = conn
                 .query_row(
-                    "SELECT delivery_id, routine_id, route_id, bot_id, dedup_key, status,
-                            received_at, processed_at, coalesced_count, payload_summary, entity_key
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
                      FROM routine_inbound_deliveries
                      WHERE routine_id = ?1 AND dedup_key = ?2
                      LIMIT 1",
@@ -190,7 +189,10 @@ impl RoutineStore {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn record_delivery(
         &self,
         delivery_id: &str,
@@ -235,7 +237,10 @@ impl RoutineStore {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn coalesce_queued_delivery(
         &self,
         delivery_id: &str,
@@ -325,8 +330,7 @@ impl RoutineStore {
             let mut out = Vec::new();
             if let Some(ref rid) = routine_id {
                 let mut stmt = conn.prepare(
-                    "SELECT delivery_id, routine_id, route_id, bot_id, dedup_key, status,
-                            received_at, processed_at, coalesced_count, payload_summary, entity_key
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
                      FROM routine_inbound_deliveries
                      WHERE routine_id = ?1 AND status = 'queued'
                      ORDER BY received_at ASC",
@@ -336,8 +340,7 @@ impl RoutineStore {
                 }
             } else {
                 let mut stmt = conn.prepare(
-                    "SELECT delivery_id, routine_id, route_id, bot_id, dedup_key, status,
-                            received_at, processed_at, coalesced_count, payload_summary, entity_key
+                    "SELECT delivery_id, routine_id, received_at, coalesced_count, payload_summary
                      FROM routine_inbound_deliveries
                      WHERE status = 'queued'
                      ORDER BY received_at ASC",
@@ -373,7 +376,6 @@ impl RoutineStore {
     ///
     /// Returns `Ok(true)` if newly committed, or `Ok(false)` if `operation_id` already ran
     /// (preventing cross-restart double-firing).
-    #[allow(clippy::too_many_arguments)]
     pub fn record_execution_atomic(
         &self,
         operation_id: &str,
@@ -653,8 +655,7 @@ impl RoutineStore {
         let card_id = card_id.to_owned();
         self.sqlite.read(move |conn| {
             conn.query_row(
-                "SELECT id, bot_id, card_id, action, target_routine_id, expected_version,
-                        proposal_json, status, stale_reason
+                "SELECT id, bot_id, proposal_json, status, stale_reason
                  FROM routine_proposals
                  WHERE card_id = ?1
                  LIMIT 1",
@@ -663,13 +664,9 @@ impl RoutineStore {
                     Ok(RoutineProposalRecord {
                         id: row.get(0)?,
                         bot_id: row.get(1)?,
-                        card_id: row.get(2)?,
-                        action: row.get(3)?,
-                        target_routine_id: row.get(4)?,
-                        expected_version: row.get(5)?,
-                        proposal_json: row.get(6)?,
-                        status: row.get(7)?,
-                        stale_reason: row.get(8)?,
+                        proposal_json: row.get(2)?,
+                        status: row.get(3)?,
+                        stale_reason: row.get(4)?,
                     })
                 },
             )

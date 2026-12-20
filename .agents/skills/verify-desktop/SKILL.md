@@ -19,7 +19,7 @@ node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
 ```
 
 - **GUI session**: Packaging and running `Sigo.app` interactively requires a macOS login GUI session. In headless SSH/CI environments, run headless `pnpm --filter @sigo/desktop test:nsh` and Rust `cargo test`, and mark native GUI checks `Unverified`.
-- **NSH runtime**: `apps/desktop/scripts/nsh-cli.mjs` resolves `nsh` (`>=0.10.1`) from `NSH_BIN`, `PATH`, or `~/.cache/sigo-nsh/nsh-v0.10.1/target/release/nsh`.
+- **NSH runtime**: `apps/desktop/scripts/nsh-cli.mjs` resolves `nsh` (`>=0.10.1`) from `NSH_BIN`, `PATH`, or `~/.cache/sigo-nsh/nsh-v0.10.1/bin/nsh` (the path `cargo install --root ~/.cache/sigo-nsh/nsh-v0.10.1` produces; CI installs it with the `setup-nsh` composite action).
 - **UI primitives & theme**: Desktop styling uses `apps/desktop/theme.json` (generated from `@sigo/design-tokens`) and `apps/desktop/src/ui/` (wrapping `nsh/base`, `<Icon>`, `<AgentMark>`, `popupMenu`, `setApplicationMenuThrottled`, and `showAlertDialog`).
 - **Python 3**: required by `docs/prototypes/dual-viewer/probe.py` and `tooling/tests/direct-viewer.py`.
 
@@ -63,7 +63,7 @@ ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"
 hc run --bg --no-parent --no-notify --name other-terminal /bin/sleep 120
 ```
 
-Local core resolution order (`contexts/environment/src/infrastructure/core-source.ts`):
+Local core resolution order (`crates/sigo-daemon/src/core_manage.rs`):
 
 1. Explicit `HC_SOCKET` (must be an absolute path).
 2. Persisted user selection in `$SIGO_STATE_DIR/environment.sqlite` (stays pinned even if offline so the user can choose another socket).
@@ -82,26 +82,30 @@ bash tooling/accept/isolated-core.sh desktop "$ROOT"
 3. **Takeover**: verify window focus, tab switching, and reconnect trigger attention takeover without emitting input bytes; hidden background panes do not steal control ([ADR-0016](../../../docs/adr/0016-size-follows-attention.md)).
 4. **Input & CJK**: press Enter on the terminal viewport, type ASCII + Enter, paste `你好` + Enter (`e4bda0e5a5bd0d`), press `Shift+Escape` to exit input mode, and confirm exact probe `keys` and constant `pid`. Verify real OS IME composition separately.
 5. **Layout**: create projects/tabs and split/close panes; verify core layout persists across switches.
-6. **Direct CLI interop**: connect via `hc attach <address>` (or `tooling/tests/direct-viewer.py`) and confirm CLI input/resize works without showing `<Device> just typed` in Desktop.
-7. **Window close & reopen**: close the window (restore from Dock on macOS or relaunch on Linux; if verifying tray restoration, restore specifically from the tray menu), verify layout and running terminal recover with unchanged `pid` and no extra `keys`.
+6. **Direct CLI interop**: connect via `hc attach <address>` and confirm CLI input/resize works without showing `<Device> just typed` in Desktop.
+7. **Window close & reopen**: close the window (restore from the Dock; if verifying menu bar restoration, restore specifically from the menu bar menu), verify layout and running terminal recover with unchanged `pid` and no extra `keys`.
 
 For final acceptance, also exercise the four ADR-0083 checkpoints on the isolated `daemon.sock`: the full workbench workflow (native Metal terminal with CJK/IME input, Files, Chat, Inbox, Bots, `ModelAccess`, `Routines`, `Connectors`) over Unix socket RPCs with no daemon loopback HTTP listener; `EnvironmentService/PrepareRestart` seamless recovery in `< 100 ms` with zero lost or duplicated terminal bytes and no offline flash; offline `daemon-health.json` recovery plus non-blocking `HelloResponse.degraded` display in `This computer` Settings; and an isolated Live Preview window on its `previewOrigin`. Drive setup and assertions through typed Protobuf helpers and the native automation surface (`tooling/tests/desktop-native-fixture.ts`), never through loopback HTTP `/api/*` forwarding.
 
 ## 5. Automated Desktop Verification Commands
 
-```sh
-# Full desktop + real core spec
-pnpm build:e2e
-SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" \
-  pnpm exec playwright test --config tooling/tests/playwright.config.ts desktop.spec.ts
+Desktop specs are `tooling/tests/desktop-native-*.spec.ts`, tagged `@desktop-native` and run only by the `desktop-native` Playwright project on Apple Silicon macOS. They launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP`, or build it with `pnpm --filter @sigo/desktop package:automation`.
 
-# Tab / Space switching suite (when touching prewarm, canvas caching, or scene handoff)
-pnpm build:e2e && SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test:desktop:switch
+```sh
+# All Desktop specs against a real isolated core
+pnpm build:e2e
+SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
+
+# The smoke spec CI runs in .github/workflows/desktop-e2e.yml
+pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
+
+# Headless NSH unit tests (no GUI session needed)
+pnpm --filter @sigo/desktop test:nsh
 ```
 
-Additional focused suites: `desktop-host-daemon.spec.ts` (account login + Host daemon lifecycle), `desktop-cli-host-daemon.spec.ts` (single-instance CLI/Desktop handoff), `desktop-devices.spec.ts` (Account & Devices settings), `desktop-handoff.spec.ts` (powerMonitor lock/unlock handoff), and `spaces-by-computer.spec.ts` (multi-core sidebar grouping).
+Focused suites: `desktop-native-local-terminal.spec.ts` and `desktop-native-terminal-interactions.spec.ts` (terminals, takeover, input), `desktop-native-workbench-layout.spec.ts` (tabs, splits, Peek, resize), `desktop-native-host-daemon.spec.ts` (managed Host daemon, planned restart, login item), `desktop-native-account.spec.ts` (sign-in), `desktop-native-handoff.spec.ts`, `desktop-native-cross-computer.spec.ts`, and `desktop-native-web-surface.spec.ts` (`sigo-app://web` surfaces).
 
-If `SIGO_TEST_DESKTOP=1` is omitted, desktop specs skip—never report skipped specs as passed.
+Outside Apple Silicon macOS the specs skip; never report skipped specs as passed.
 
 ## 6. Evidence & Cleanup
 
@@ -119,7 +123,7 @@ Never run `pkill Sigo` or `pkill hc`.
 
 ## 7. Failure Diagnosis & Unverified Scope
 
-- **Spec skipped**: ensure both `SIGO_TEST_DESKTOP=1` and `SIGO_TEST_HC="$(command -v hc)"` are set in a GUI session.
+- **Spec skipped**: run on Apple Silicon macOS in a GUI session with `--project=desktop-native`, and set `SIGO_TEST_HC="$(command -v hc)"` for real-core specs.
 - **Blank Web surface**: run `pnpm --filter @sigo/web build` before `pnpm --filter @sigo/desktop package:automation` so `web-dist` is bundled into `Sigo.app`.
 - **Daily core appears in list**: verify temporary `HOME`/`XDG_*`/`SIGO_STATE_DIR` reached `Sigo.app`.
 - Explicitly note unverified areas when not tested: signed DMG packaging (see `package-desktop`), live OAuth/OS deep links, and multi-core switching.

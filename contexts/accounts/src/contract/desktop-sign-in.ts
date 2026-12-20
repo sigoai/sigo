@@ -15,7 +15,7 @@ export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`
 export const DESKTOP_RETRY_URL: string = `${DESKTOP_PROTOCOL}:/auth/retry`;
 /** Latest Sigo Desktop installer download page (shared by Web and Mobile across official and self-hosted Services). */
 export const DESKTOP_DOWNLOAD_URL = "https://github.com/sigoai/sigo/releases/latest";
-/** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
+/** Native client Relay origin scheme: `sigo-local://workbench` is a fixed Origin string that no web page can produce, presented by Rust Relay initiators (Desktop, Host daemon peers). */
 export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
 export const DESKTOP_WORKBENCH_HOST = "workbench";
 /**

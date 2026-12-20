@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared by several test targets; each target uses a different subset"
+)]
 //! Shared test fakes and mock HTTP server for `sigo-notifications` black-box contract tests.
 
 use std::collections::HashSet;

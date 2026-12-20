@@ -1618,7 +1618,10 @@ fn project_active_tab_and_panes(
     (tab_bar, pane_slices, viewer_presence)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn build_tab_item(
     tab: &TabModel,
     panes: &[&PaneNode],

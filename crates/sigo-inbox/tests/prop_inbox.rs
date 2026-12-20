@@ -105,35 +105,6 @@ fn arb_entry() -> impl Strategy<Value = InboxEntry> {
         )
 }
 
-fn assert_strict_weak_order(a: &str, b: &str, c: &str, cmp: impl Fn(&str, &str) -> Ordering) {
-    let aa = cmp(a, a);
-    assert_eq!(aa, Ordering::Equal, "reflexive");
-    let ab = cmp(a, b);
-    let ba = cmp(b, a);
-    assert!(
-        !(ab == Ordering::Less && ba == Ordering::Less),
-        "asymmetric: a<b and b<a"
-    );
-    assert!(
-        !(ab == Ordering::Greater && ba == Ordering::Greater),
-        "asymmetric: a>b and b>a"
-    );
-    if ab == Ordering::Equal {
-        assert_eq!(ba, Ordering::Equal, "equivalence symmetric");
-    }
-    let bc = cmp(b, c);
-    let ac = cmp(a, c);
-    if ab == Ordering::Less && bc == Ordering::Less {
-        assert_eq!(ac, Ordering::Less, "transitive: a<b and b<c => a<c");
-    }
-    if ab != Ordering::Greater && bc != Ordering::Greater {
-        assert!(
-            ac != Ordering::Greater,
-            "transitive preorder: a<=b and b<=c => a<=c"
-        );
-    }
-}
-
 proptest! {
     #![proptest_config(sigo_types::proptest_config!(PropTier::Unit))]
 
@@ -320,10 +291,4 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     tokio::task::yield_now().await;
     assert!(tracker.current().is_none());
     let _ = probe_entry();
-}
-
-// Keep string comparison helper used for future property coverage.
-#[allow(dead_code)]
-fn assert_string_order(a: &str, b: &str, c: &str) {
-    assert_strict_weak_order(a, b, c, icu_root_cmp);
 }

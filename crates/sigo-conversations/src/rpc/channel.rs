@@ -153,7 +153,10 @@ fn draft_matches_returned(returned: &str, terminal_draft: &str) -> bool {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn send_chat_message_to_terminal(
     service: &Conversations,
     caller: &ConversationCaller,
@@ -447,7 +450,10 @@ fn publish_needs_terminal(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_channel_coordinator(
     mut in_rx: mpsc::UnboundedReceiver<ChannelRequest>,
     ctx: RpcContext,
@@ -575,7 +581,10 @@ async fn run_channel_coordinator(
                                 guard.remove(&id);
                             }
                         }
-                        #[allow(deprecated)]
+                        #[expect(
+                            deprecated,
+                            reason = "sets retired `refuses_images` (ADR-0086)"
+                        )]
                         let opened = OpenedEvent {
                             conversation_id: feed.conversation_id.clone(),
                             entries: initial_entries,
@@ -791,7 +800,10 @@ async fn run_channel_coordinator(
                                 }
                                 last_sent_text_by_sub.lock_unpoisoned().remove(&id);
                                 stopped_returned_draft_by_sub.lock_unpoisoned().remove(&id);
-                                #[allow(deprecated)]
+                                #[expect(
+                                    deprecated,
+                                    reason = "sets retired `refuses_images` (ADR-0086)"
+                                )]
                                 let opened = OpenedEvent {
                                     conversation_id,
                                     entries,
@@ -1512,7 +1524,10 @@ async fn run_channel_coordinator(
     tasks.close();
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn answer_open_question(
     service: &Conversations,
     caller: &ConversationCaller,
@@ -1648,7 +1663,10 @@ fn remove_screen_permission(
 /// Re-reads the live terminal screen immediately before pressing keys to confirm the exact same
 /// permission prompt is still open; rejects with `Stale` and zero keys if it already closed or
 /// changed.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn answer_screen_permission(
     service: &Conversations,
     caller: &ConversationCaller,

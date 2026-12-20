@@ -65,7 +65,13 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
         while let Some(current) = control.as_ref() {
             if current.cmsg_level == libc::SOL_SOCKET && current.cmsg_type == libc::SCM_RIGHTS {
                 // `cmsg_len` is `usize` on Linux glibc and `u32` on macOS and Linux musl.
-                #[allow(clippy::unnecessary_cast)]
+                #[cfg_attr(
+                    all(target_os = "linux", target_env = "gnu"),
+                    expect(
+                        clippy::unnecessary_cast,
+                        reason = "`cmsg_len` is already `usize` on glibc"
+                    )
+                )]
                 let cmsg_len = current.cmsg_len as usize;
                 let payload = cmsg_len.saturating_sub(libc::CMSG_LEN(0) as usize);
                 let data = libc::CMSG_DATA(control).cast::<libc::c_int>();

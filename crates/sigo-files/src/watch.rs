@@ -438,7 +438,10 @@ impl LocalFilesWatcher {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_coalescer_loop(
     inner: Arc<WatcherInner>,
     root_handle: String,
@@ -540,7 +543,10 @@ async fn run_coalescer_loop(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn ingest_raw_event(
     root_path: &Path,
     ignored_dirs: &HashSet<String>,

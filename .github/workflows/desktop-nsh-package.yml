@@ -12,11 +12,6 @@ on:
         required: false
         default: "0.1.0"
         type: string
-      pause_feed:
-        description: Stage release artifacts without advancing nsh/stable/latest.json
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -89,6 +84,7 @@ jobs:
         with:
           playwright-cache: "false"
       - uses: ./.github/actions/setup-herdr-core
+      - uses: ./.github/actions/setup-nsh
       - name: Build arm64 Rust Host daemon (sigo)
         env:
           SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}

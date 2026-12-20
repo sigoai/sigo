@@ -1,4 +1,5 @@
-// Terminology guard for D1 migrations (ADR-0056, SIGO-629), run by `pnpm terms:check` inside `pnpm check`.
+// Terminology guard for D1 migrations (ADR-0056, SIGO-629). `pnpm check` covers it through
+// `tooling/tests/terminology.test.mjs`; `pnpm terms:check` and `pnpm check:affected` (migration changes) run it directly.
 // JS/TS sources are covered by the `sigo/terminology` oxlint rule; both share tooling/terminology-rule.mjs.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

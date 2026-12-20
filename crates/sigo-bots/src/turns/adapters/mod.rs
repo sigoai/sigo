@@ -274,7 +274,10 @@ fn classify_error_code(msg: &str) -> (&'static str, bool) {
 
 /// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
 /// through `CliMcpBridge`, enforcing first-event/idle deadlines, and streaming incremental events.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,

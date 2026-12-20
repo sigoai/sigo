@@ -4,6 +4,8 @@ status: accepted
 
 # Dependency-Driven CI
 
+> **Revised 2026-12-20.** The incremental planner was removed without ever being enabled: `tooling/check/verification-plan.mjs`, the `SIGO_CI_PLAN=incremental` mode, the `verification-shadow` comparison job, and the `ci-benchmark` tooling. `tooling/check/ci-scope.mjs` selects jobs by tier: docs-only changes run formatting and docs checks, other PRs and pushes to `main` run the required tier, and nightly, manual dispatch, and PRs labeled `ci:full` run the full matrix. The Rust job keeps crate-level pruning through `tooling/check/rust-affected.mjs` ([ADR-0080](./0080-rust-workspace-governance-and-harness.md)). The impact analysis and rollout experiments below remain the target design; a new planner needs a new decision record.
+
 CI minimizes elapsed time from a push or pull request update to `ci-ok`, including runner queue time. GitHub Actions schedules the planned work and aggregates results. Turbo models package tasks and reuses results across runs. This replaces the fixed required job list in [ADR-0041](./0041-ci-tiers-and-trunk-promotion.md). [ADR-0048](./0048-targeted-release-verification.md) defines the separate release gate.
 
 ## Impact and coverage

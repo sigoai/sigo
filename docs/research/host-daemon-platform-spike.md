@@ -11,7 +11,7 @@
 
 ## Reproduction and observations
 
-The probes live in [tooling/spikes/host-daemon-platform](../../tooling/spikes/host-daemon-platform). Runs used macOS 27.2.1 (26B131) on arm64 and Debian 13.4 on arm64 with the Docker Desktop LinuxKit 6.5.11 kernel. The Linux container used an unprivileged UID 1000 and a read-only source mount. Its runtime image was `oven/bun:1.3.14` (manifest digest `sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4`). No Sigo services or core were required.
+The Bun-era probes were removed from the tree after the Rust daemon replaced the Bun Host daemon. They are preserved at [tooling/spikes/host-daemon-platform@8523b653e](https://github.com/sigoai/sigo/tree/8523b653e6a79ead481c5d7d6edeba18275b67e9/tooling/spikes/host-daemon-platform); to rerun them, check out that commit (for example `git worktree add /tmp/sigo-spike 8523b653e6a79ead481c5d7d6edeba18275b67e9`) and run the commands below from its root. Runs used macOS 27.2.1 (26B131) on arm64 and Debian 13.4 on arm64 with the Docker Desktop LinuxKit 6.5.11 kernel. The Linux container used an unprivileged UID 1000 and a read-only source mount. Its runtime image was `oven/bun:1.3.14` (manifest digest `sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4`). No Sigo services or core were required.
 
 ### Unix socket peer and worker handoff
 

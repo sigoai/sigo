@@ -1,6 +1,5 @@
 name: CI
-# The compatibility tier remains the default during plan validation (ADR-0047).
-# SIGO_CI_PLAN=incremental enables the dependency plan on regular PR and main runs.
+# PRs and pushes to main run the required tier; docs-only changes run formatting and docs checks (ADR-0047).
 # Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
 on:
@@ -53,7 +52,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
           CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
         run: node tooling/check/ci-scope.mjs
   static:
@@ -219,6 +217,8 @@ jobs:
           cargo nextest run --locked --profile ci --workspace
           -E 'test(/(^|::)(prop|sim)_/) | binary(/^(prop|sim)_/)'
       - name: Run herdr-client real-hc contract tests
+        # Needs the hc binary that setup-herdr-core installs only for a non-empty Rust scope.
+        if: steps.rust-plan.outputs.scope != 'none'
         run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
         if: steps.rust-plan.outputs.run-channel-interop == 'true'
@@ -294,8 +294,6 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm test:unit:run --coverage-only
-        env:
-          SIGO_RENDERER_NO_GPU: "1"
       # Listing process-backed specs imports the workspace library exports used by their fixtures.
       - if: >-
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
@@ -481,7 +479,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          # Only Linux builds @sigo/web (WASM terminal renderer + VT) for standalone CLI E2E;
+          # Only Linux builds @sigo/web for standalone CLI E2E;
           # macOS only builds @sigo/server and @sigo/relay-worker for daemon-service.spec.ts.
           rust: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
@@ -748,15 +746,11 @@ jobs:
           if-no-files-found: ignore
   desktop:
     # Native Apple Silicon NSH Desktop E2E verification (ADR-0087).
-    needs: [plan, test-discovery, sigo-bin]
+    needs: [plan, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
     uses: ./.github/workflows/desktop-e2e.yml
     with:
-      coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
-      force: ${{ needs.plan.outputs.force == 'true' }}
       sigo-bin-artifact: sigo-bin-macos-15
-    secrets:
-      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
   clean-build:
     # Fresh checkout and production build with Turbo task-result caching disabled.
     needs: plan
@@ -832,50 +826,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tooling/check/ci-summary.mjs
-  verification-shadow:
-    # Report proposed checks while preserving the workflow conclusion used by manual release.
-    if: ${{ !cancelled() }}
-    continue-on-error: true
-    needs:
-      [
-        plan,
-        static,
-        types,
-        rust,
-        test,
-        test-discovery,
-        test-web,
-        test-integration,
-        test-browser,
-        mobile-bundle,
-        sigo-bin,
-        e2e,
-        cli-binary,
-        gallery-linux,
-        e2e-real-core,
-        desktop,
-      ]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Compare the proposed plan with CI results
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          CI_RESULTS: ${{ toJSON(needs) }}
-        run: node tooling/check/verification-shadow.mjs > verification-shadow.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: verification-shadow
-          path: verification-shadow.json
-          if-no-files-found: error
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
     # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.

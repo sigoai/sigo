@@ -75,7 +75,10 @@ async fn send_attach_reply(
     stream.close();
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) async fn handle_attach_stream(
     config: &Config,
     pool: &PeerEnvironmentPool,

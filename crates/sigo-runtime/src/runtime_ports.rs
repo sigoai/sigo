@@ -260,7 +260,6 @@ impl RoutinesPort for RoutinesAdapter {
             .propose_delete_from_tool(args, |proposal_id, payload| open_card(proposal_id, payload))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn import_migration_routines_tx(
         &self,
         tx: &rusqlite::Connection,

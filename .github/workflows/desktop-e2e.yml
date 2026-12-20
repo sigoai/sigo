@@ -3,36 +3,18 @@ name: Desktop E2E
 on:
   workflow_call:
     inputs:
-      coverage:
-        description: Discovery digests when called by the CI workflow.
-        type: string
-        default: ""
-      force:
-        description: Execute Turbo tasks without restoring cached results.
-        type: boolean
-        default: false
       sigo-bin-artifact:
-        description: Optional prebuilt sigo release binary artifact name to download instead of compiling Rust.
+        description: Prebuilt sigo release binary artifact name (uploaded by the caller's sigo-bin job).
         type: string
-        default: ""
-    secrets:
-      TURBO_TOKEN:
-        required: false
+        required: true
 permissions:
   contents: read
-env:
-  CI_TEST_COVERAGE: ${{ inputs.coverage }}
-  TURBO_FORCE: ${{ inputs.force }}
 jobs:
   desktop-native-smoke:
     # ADR-0087 section 7: drive the packaged Apple Silicon NSH app through its test-only automation
     # endpoint and prove release builds strip the automation endpoint.
     runs-on: macos-15
     timeout-minutes: 30
-    env:
-      TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
-      TURBO_TEAM: sigo
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,33 +26,17 @@ jobs:
       - uses: ./.github/actions/setup-sccache
       - uses: ./.github/actions/setup-herdr-core
       - name: Download prepared sigo release binary
-        if: inputs.sigo-bin-artifact != ''
         uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.sigo-bin-artifact }}
           path: target/release
       - name: Mark sigo release binary executable
-        if: inputs.sigo-bin-artifact != ''
         run: chmod +x target/release/sigo
-      - name: Build sigo release binary when not provided
-        if: inputs.sigo-bin-artifact == ''
-        run: pnpm build:cli
-      - name: Restore cached NSH v0.10.1 CLI
-        id: nsh-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/sigo-nsh/nsh-v0.10.1/bin
-          key: nsh-cli-v0.10.1-macos-arm64
-      - name: Install NSH v0.10.1 CLI
-        if: steps.nsh-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$HOME/.cache/sigo-nsh/nsh-v0.10.1"
-          cargo install --locked --git https://github.com/longbridge/nsh.git --tag v0.10.1 --root "$HOME/.cache/sigo-nsh/nsh-v0.10.1" nsh-cli
+      - uses: ./.github/actions/setup-nsh
       - name: Verify NSH app check, packaging, and automation smoke spec
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-desktop-native-smoke.json
         run: |
-          export NSH_BIN="$HOME/.cache/sigo-nsh/nsh-v0.10.1/bin/nsh"
           pnpm --filter @sigo/desktop check
           pnpm --filter @sigo/desktop package:automation
           pnpm --filter @sigo/desktop package:mac

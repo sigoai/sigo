@@ -10,7 +10,7 @@ function makeProbes(overrides = {}) {
   return {
     gui: () => ({
       available: true,
-      detail: "macOS Aqua session (SIGO_TEST_DESKTOP=1)",
+      detail: "macOS Aqua session (pnpm test:e2e --project=desktop-native)",
       remedy: null,
     }),
     hc: () => ({
@@ -89,7 +89,7 @@ test("status --json prints structured capability report and always exits 0", asy
   ]);
   assert.deepEqual(parsed.capabilities.gui, {
     available: true,
-    detail: "macOS Aqua session (SIGO_TEST_DESKTOP=1)",
+    detail: "macOS Aqua session (pnpm test:e2e --project=desktop-native)",
     remedy: null,
   });
   assert.deepEqual(parsed.capabilities.devCore, {
@@ -118,7 +118,7 @@ test("status prints human-readable lines for all items and remedies only for una
   assert.equal(stderr.join(""), "");
 
   const output = stdout.join("");
-  assert.match(output, /\[ok\] gui: macOS Aqua session \(SIGO_TEST_DESKTOP=1\)/);
+  assert.match(output, /\[ok\] gui: macOS Aqua session \(pnpm test:e2e --project=desktop-native\)/);
   assert.match(output, /\[ok\] hc: hc 0\.1\.23 \(on PATH\)/);
   assert.match(
     output,
@@ -297,16 +297,13 @@ async function runStatusJson(options) {
   return JSON.parse(stdout.join("")).capabilities;
 }
 
-test("gui probe detects macOS Aqua, Linux DISPLAY/WAYLAND_DISPLAY, and headless sessions", async () => {
+test("gui probe accepts only a macOS Aqua session", async () => {
   const macAqua = await runStatusJson({
-    system: makeSystem({
-      platform: "darwin",
-      env: { HOME: "/Users/tester", SIGO_TEST_DESKTOP: "1" },
-    }),
+    system: makeSystem({ platform: "darwin", env: { HOME: "/Users/tester" } }),
   });
   assert.equal(macAqua.gui.available, true);
   assert.match(macAqua.gui.detail, /Aqua/);
-  assert.match(macAqua.gui.detail, /SIGO_TEST_DESKTOP=1/);
+  assert.match(macAqua.gui.detail, /--project=desktop-native/);
   assert.equal(macAqua.gui.remedy, null);
 
   const macBackground = await runStatusJson({
@@ -320,7 +317,7 @@ test("gui probe detects macOS Aqua, Linux DISPLAY/WAYLAND_DISPLAY, and headless 
   });
   assert.equal(macBackground.gui.available, false);
   assert.match(macBackground.gui.detail, /Background/);
-  assert.match(macBackground.gui.remedy, /SIGO_TEST_DESKTOP=1/);
+  assert.match(macBackground.gui.remedy, /Aqua.*--project=desktop-native/);
 
   const linuxDisplay = await runStatusJson({
     system: makeSystem({
@@ -328,28 +325,9 @@ test("gui probe detects macOS Aqua, Linux DISPLAY/WAYLAND_DISPLAY, and headless 
       env: { HOME: "/home/tester", DISPLAY: ":99" },
     }),
   });
-  assert.equal(linuxDisplay.gui.available, true);
-  assert.match(linuxDisplay.gui.detail, /DISPLAY=:99/);
-  assert.equal(linuxDisplay.gui.remedy, null);
-
-  const linuxWayland = await runStatusJson({
-    system: makeSystem({
-      platform: "linux",
-      env: { HOME: "/home/tester", WAYLAND_DISPLAY: "wayland-0" },
-    }),
-  });
-  assert.equal(linuxWayland.gui.available, true);
-  assert.match(linuxWayland.gui.detail, /WAYLAND_DISPLAY=wayland-0/);
-
-  const linuxHeadless = await runStatusJson({
-    system: makeSystem({
-      platform: "linux",
-      env: { HOME: "/home/tester", SIGO_TEST_DESKTOP: "1" },
-    }),
-  });
-  assert.equal(linuxHeadless.gui.available, false);
-  assert.match(linuxHeadless.gui.detail, /DISPLAY|WAYLAND_DISPLAY/);
-  assert.match(linuxHeadless.gui.remedy, /xvfb-run/);
+  assert.equal(linuxDisplay.gui.available, false);
+  assert.match(linuxDisplay.gui.detail, /native macOS app; this host is linux/);
+  assert.match(linuxDisplay.gui.remedy, /macOS/);
 });
 
 test("hc probe prefers SIGO_TEST_HC, falls back to PATH, and reports remedy when missing", async () => {
@@ -701,15 +679,13 @@ test("canvasSync and designRender share one design CLI call", async () => {
   assert.equal(calls, 1);
 });
 
-const SYSROOT = "/rust/1.99.1";
-
 /** A complete Rust toolchain, minus the `cargo` subcommands in `missing`. */
-function rustSystem({ missing = [], rustc = "rustc 1.99.1 (abc 2026-11-01)", wasm = true } = {}) {
+function rustSystem({ missing = [], rustc = "rustc 1.99.1 (abc 2026-11-01)" } = {}) {
   return makeSystem({
     run: async (command, args, options) => {
       if (command === "rustc") {
         if (rustc === null) throw new Error("spawn rustc ENOENT");
-        return { stdout: `${args[0] === "--version" ? rustc : SYSROOT}\n`, stderr: "" };
+        return { stdout: `${rustc}\n`, stderr: "" };
       }
       if (command === "cargo") {
         if (missing.includes(args[0])) throw new Error(`no such command: ${args[0]}`);
@@ -717,8 +693,6 @@ function rustSystem({ missing = [], rustc = "rustc 1.99.1 (abc 2026-11-01)", was
       }
       return defaultRun(command, args, options);
     },
-    fileExists: (target) =>
-      target === `${SYSROOT}/lib/rustlib/wasm32-unknown-unknown` ? wasm : true,
   });
 }
 
@@ -730,7 +704,6 @@ test("rust probe reports every tool when the toolchain is complete", async () =>
     "rustc 1.99.1",
     "rustfmt",
     "clippy",
-    "wasm32-unknown-unknown",
     "cargo-nextest",
     "cargo-deny",
     "cargo-machete",
@@ -744,17 +717,15 @@ test("rust probe names each missing tool with its own remedy", async () => {
   const { rust } = await runStatusJson({
     system: rustSystem({
       missing: ["fmt", "clippy", "nextest", "deny", "machete", "bloat"],
-      wasm: false,
     }),
   });
   assert.equal(rust.available, false);
-  assert.match(rust.detail, /missing rustfmt, clippy, wasm32-unknown-unknown, cargo-nextest/);
+  assert.match(rust.detail, /missing rustfmt, clippy, cargo-nextest/);
   assert.equal(
     rust.remedy,
     [
       "rustup component add rustfmt --toolchain 1.99.1",
       "rustup component add clippy --toolchain 1.99.1",
-      "rustup target add wasm32-unknown-unknown --toolchain 1.99.1",
       "cargo binstall cargo-nextest",
       "cargo binstall cargo-deny",
       "cargo binstall cargo-machete",

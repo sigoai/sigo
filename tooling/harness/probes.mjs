@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
-import { inspectRustTools, RUST_VERSION, WASM_TARGET } from "../check/rust-toolchain.mjs";
+import { inspectRustTools, RUST_VERSION } from "../check/rust-toolchain.mjs";
 import { designStatusSchema } from "../design/src/status.ts";
 
 const execFileAsync = promisify(execFile);
@@ -39,12 +39,12 @@ const AGENT_DEVICE_STATE_REMEDY =
 /** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
 const DESIGN_STATUS_TIMEOUT_MS = 3000;
 
+const GUI_E2E_COMMAND = "pnpm test:e2e --project=desktop-native";
 const RUST_TOOLCHAIN_REMEDY = `rustup toolchain install ${RUST_VERSION}`;
 const RUST_TOOLS = [
   "cargo",
   "rustfmt",
   "clippy",
-  WASM_TARGET,
   "cargo-nextest",
   "cargo-deny",
   "cargo-machete",
@@ -66,7 +66,7 @@ const INHERITED_CORE_VARIABLES = [
 ];
 
 export const FALLBACK_REMEDIES = {
-  gui: "Run inside a graphical session with SIGO_TEST_DESKTOP=1",
+  gui: `Run from a macOS graphical login session (Aqua), then ${GUI_E2E_COMMAND}`,
   hc: 'Install herdr-core (hc) and export SIGO_TEST_HC="$(command -v hc)"',
   devCore: "pnpm dev --dev-core",
   multica: "multica auth login",
@@ -160,72 +160,24 @@ function parseJson(raw) {
   }
 }
 
-function guiRemedyFor(platform) {
-  if (platform === "linux") {
-    return "xvfb-run -a env SIGO_TEST_DESKTOP=1 pnpm test:e2e --project=desktop";
-  }
-  if (platform === "darwin") {
-    return "Run from a macOS graphical login session (Aqua) with SIGO_TEST_DESKTOP=1";
-  }
-  return FALLBACK_REMEDIES.gui;
-}
-
+/** Desktop E2E drives the native macOS app (ADR-0087), so only a macOS Aqua session counts as a GUI. */
 async function probeGui(system, signal) {
-  const desktopEnabled = system.env.SIGO_TEST_DESKTOP === "1";
-  const envNote = desktopEnabled
-    ? "SIGO_TEST_DESKTOP=1"
-    : "SIGO_TEST_DESKTOP unset; set SIGO_TEST_DESKTOP=1 for desktop E2E";
-
-  if (system.platform === "darwin") {
-    const { stdout } = await system.run("launchctl", ["managername"], { env: system.env, signal });
-    const manager = stdout.trim();
-    if (manager === "Aqua") {
-      return { available: true, detail: `macOS Aqua session (${envNote})`, remedy: null };
-    }
+  if (system.platform !== "darwin") {
     return {
       available: false,
-      detail: `macOS GUI session unavailable (launchctl managername: ${manager || "empty"})`,
-      remedy: guiRemedyFor("darwin"),
+      detail: `Desktop E2E needs the native macOS app; this host is ${system.platform}`,
+      remedy: FALLBACK_REMEDIES.gui,
     };
   }
-
-  if (system.platform === "linux") {
-    if (system.env.DISPLAY) {
-      return {
-        available: true,
-        detail: `Linux X11 (DISPLAY=${system.env.DISPLAY}; ${envNote})`,
-        remedy: null,
-      };
-    }
-    if (system.env.WAYLAND_DISPLAY) {
-      return {
-        available: true,
-        detail: `Linux Wayland (WAYLAND_DISPLAY=${system.env.WAYLAND_DISPLAY}; ${envNote})`,
-        remedy: null,
-      };
-    }
-    return {
-      available: false,
-      detail: `No DISPLAY or WAYLAND_DISPLAY set (${desktopEnabled ? "SIGO_TEST_DESKTOP=1" : "SIGO_TEST_DESKTOP unset"})`,
-      remedy: guiRemedyFor("linux"),
-    };
+  const { stdout } = await system.run("launchctl", ["managername"], { env: system.env, signal });
+  const manager = stdout.trim();
+  if (manager === "Aqua") {
+    return { available: true, detail: `macOS Aqua session (${GUI_E2E_COMMAND})`, remedy: null };
   }
-
-  if (system.platform === "win32") {
-    if (!system.env.SSH_CONNECTION && !system.env.SSH_TTY) {
-      return { available: true, detail: `Windows desktop session (${envNote})`, remedy: null };
-    }
-    return {
-      available: false,
-      detail: "Headless SSH session detected on Windows",
-      remedy: guiRemedyFor("win32"),
-    };
-  }
-
   return {
     available: false,
-    detail: `Unsupported platform for GUI detection: ${system.platform}`,
-    remedy: guiRemedyFor(system.platform),
+    detail: `macOS GUI session unavailable (launchctl managername: ${manager || "empty"})`,
+    remedy: FALLBACK_REMEDIES.gui,
   };
 }
 
@@ -467,7 +419,7 @@ async function probeRust(system, signal) {
       ({ stdout }) => stdout.trim(),
       () => null,
     ),
-    inspectRustTools(RUST_TOOLS, { run, fileExists: system.fileExists }),
+    inspectRustTools(RUST_TOOLS, { run }),
   ]);
   const versionMatches = rustc?.split(" ")[1] === RUST_VERSION;
   const missing = tools.filter((tool) => !tool.available);

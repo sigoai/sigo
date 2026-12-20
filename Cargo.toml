@@ -117,6 +117,10 @@ ignored = [
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
 # clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests.
 [workspace.lints.clippy]
+# Suppressions use `#[expect(lint, reason = "...")]` so stale ones fail the build; wrap a
+# target-specific one in `cfg_attr`. Inner `#![allow]` (shared test modules) still needs a reason.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

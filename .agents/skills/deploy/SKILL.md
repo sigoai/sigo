@@ -5,7 +5,7 @@ description: Deploy the Sigo static Web workbench, API Worker, and Relay Worker 
 
 # Deploy — Web, API & Relay Rollout, Verification, and Rollback
 
-Authoritative sources: [ADR-0040](../../../docs/adr/0040-separate-api-and-relay-origins.md), [README.md](../../../README.md), [docs/self-host.md](../../../docs/self-host.md), `apps/web`, `apps/server`, `apps/relay`, `apps/self-host`, `contexts/relay`, and `packages/relay-tunnel`. This skill covers deployment procedures, verification, and rollback.
+Authoritative sources: [ADR-0040](../../../docs/adr/0040-separate-api-and-relay-origins.md), [README.md](../../../README.md), [docs/self-host.md](../../../docs/self-host.md), `apps/web`, `apps/server`, `apps/relay`, `apps/self-host`, and `contexts/relay`. This skill covers deployment procedures, verification, and rollback.
 
 ## Hard Constraints
 

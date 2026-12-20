@@ -93,7 +93,10 @@ pub struct InboxService {
 }
 
 impl InboxService {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn new(
         config: Config,
         agents: AgentProjectionManager,
