@@ -3,51 +3,1011 @@
   "version": 1,
   "results": [
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-appearance-picker.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-attachments.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-appearance-picker.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-attachments.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-default.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-detailed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-default.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-detailed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-filled.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-markdown.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-filled.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-markdown.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-repository-suggestions.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-notices.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-desktop__state-repository-suggestions.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
+      "board": "ChatBlocks",
+      "file": "block-notices.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-subagent.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-subagent.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-turn.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatBlocks",
+      "file": "block-turn.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-command.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-command.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-idle.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-idle.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-image.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-image.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-mention.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-mention.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-plus.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-plus.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-skill.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-skill.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-typing.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-typing.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-usage.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatComposer",
+      "file": "state-usage.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-agents.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-agents.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-collapsed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "activity-collapsed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "jumpToLatest-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "loadingOlder-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-folded.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-folded.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-options__status-open__activity-none__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-terminal__status-open__activity-none__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "requestMode-terminal__status-open__activity-none__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-notStarted.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-notStarted.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-done.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-done.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-agents__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-open.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-open__activity-collapsed__plan-open.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-unavailable.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatThread",
+      "file": "status-unavailable.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatThread.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-failed__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolGroup",
+      "file": "state-running__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolGroup.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-failed__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-interrupted__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-interrupted__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-running__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-command__status-running__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-edit__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-file__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-other__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-search__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ChatToolRow",
+      "file": "kind-thinking__status-done__expanded-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatToolRow.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-created.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-created.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-limit.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-limit.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-list.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-list.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-revoke.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAccessTokens",
+      "file": "platform-desktop__view-revoke.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAccessTokens.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connect__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connect__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connected__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-connected__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-custom__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-custom__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-disconnect__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-disconnect__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-modelUnavailable.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-modelUnavailable.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-network.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-network.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-outOfCredit.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-outOfCredit.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-rateLimited.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-rateLimited.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-toolUnsupported.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-failed__error-toolUnsupported.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-filled__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-filled__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-list__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-list__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-manage__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-manage__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-replace__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-replace__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-verifying__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-verifying__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-wrongProvider__error-invalidKey.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskAddProvider",
+      "file": "platform-desktop__step-wrongProvider__error-invalidKey.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-error.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskModels",
+      "file": "platform-desktop__view-error.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskModels.fixture.tsx",
       "status": "over-threshold"
     },
     {
@@ -100,18 +1060,6 @@
     },
     {
       "board": "DeskNewTask",
-      "file": "platform-desktop__state-project.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewTask",
-      "file": "platform-desktop__state-project.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewTask",
       "file": "platform-web__state-project.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
@@ -123,171 +1071,135 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskNewTerminal",
+      "file": "default.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskNewTerminal",
+      "file": "default.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/new-terminal/DeskNewTerminalDialog.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-actions.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-actions.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-inside.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-inside.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-empty.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-all-done-member__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-empty.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-long.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-long.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-mixed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-deleted__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-mixed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-similar.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-labels-similar.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-pane-commands.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-documents__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/project-documents.spec.ts#Project Documents actions and list in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-pane-commands.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-pane-name.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-pane-name.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-spaces-switching.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-guest__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-spaces-switching.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-spaces.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-overview__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-desktop__state-tasks__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "board": "DeskPalette",
+      "file": "view-spaces.light.png",
+      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },
     {
@@ -460,54 +1372,6 @@
     },
     {
       "board": "DeskProjectList",
-      "file": "platform-desktop__state-closed.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-closed.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-empty.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-empty.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-guest.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-guest.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-list.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
-      "file": "platform-desktop__state-list.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectList",
       "file": "platform-web__state-closed.dark.png",
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
       "status": "over-threshold"
@@ -555,27 +1419,231 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "board": "DeskSettingsNav",
+      "file": "page-account__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "board": "DeskSettingsNav",
+      "file": "page-account__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "board": "DeskSettingsNav",
+      "file": "page-appearance__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"
     },
     {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-sub-task__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "board": "DeskSettingsNav",
+      "file": "page-appearance__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-computer__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-computer__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-general__signedIn-true__platform-desktop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "file": "page-general__signedIn-true__platform-desktop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-empty__workspaces-off.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-empty__workspaces-off.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-localOffline__workspaces-off.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-localOffline__workspaces-off.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-off.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-off.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-shared.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-shared.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-solo.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-populated__workspaces-solo.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-quotaExhausted__workspaces-off.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-quotaExhausted__workspaces-off.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-signedOut.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__bots-signedOut.light.png",
+      "fixture": "desktop-native:apps/desktop/src/sidebar-bots/DeskSidebarBots.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__fullScreen-true__sidebarCollapsed-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__tabCreateOpen-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskShell",
+      "file": "platform-desktop__tabCreateOpen-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/tabs/TabBar.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-connected.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-connected.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-grace.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-grace.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-reconnecting.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "file": "platform-desktop__phase-reconnecting.light.png",
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noCore.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noCore.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noTerminals.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "file": "kind-noTerminals.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
       "status": "over-threshold"
     },
     {
@@ -604,18 +1672,6 @@
     },
     {
       "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-group.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-group.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
       "file": "platform-web__tab-tasks__state-project-group.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
@@ -624,6 +1680,654 @@
       "board": "DeskTaskList",
       "file": "platform-web__tab-tasks__state-project-group.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-new.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-new.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-open.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-open.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-binary.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-binary.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-diff.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-diff.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-file.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-file.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-fromTerminal.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-fromTerminal.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-gone.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-gone.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-image.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-image.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-markdown.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-markdown.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-oversized.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-oversized.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-pane.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-pane.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-selection.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeek",
+      "file": "peek-selection.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-diff.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-diff.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-selection.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "FilePeekWide",
+      "file": "peek-selection.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeekWide.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainInboxPins",
+      "file": "pins-pinned.light.png",
+      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainUndoClose",
+      "file": "undo-offer.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainUndoClose",
+      "file": "undo-offer.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainUndoClose",
+      "file": "undo-several.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "MainUndoClose",
+      "file": "undo-several.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dragSource.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dragSource.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropBottom.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropBottom.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropLeft.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropLeft.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropOuter.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropOuter.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropRight.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropRight.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropSwap.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropSwap.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropTop.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-dropTop.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-ghost.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-ghost.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-grip.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-grip.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-none.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "drag-none.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-true.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-options__settled-true.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-question__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-question__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-terminal__settled-false.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "RequestCard",
+      "file": "platform-desk__requestMode-terminal__settled-false.light.png",
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-core-lost.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-core-lost.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-hidden.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-hidden.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-offline.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-offline.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-open.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-open.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-running-dot.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-running-dot.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-with-peek.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-with-peek.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-zoomed.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "ScratchTerminal",
+      "file": "scratch-zoomed.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-control.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-control.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-exited.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-exited.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-fitted.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-fitted.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-loading.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-loading.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-menu.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-menu.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-nested.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-nested.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-observing.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "TerminalPeek",
+      "file": "peek-observing.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/peek/TerminalPeekOverlay.fixture.tsx",
       "status": "over-threshold"
     }
   ]

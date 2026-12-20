@@ -49,8 +49,7 @@ impl ForegroundFailure {
 pub struct ForegroundReadyRecord {
     #[serde(rename = "type")]
     pub record_type: &'static str,
-    pub origin: String,
-    pub workbench_url: String,
+    pub socket: String,
     pub core: CoreReportJson,
 }
 
@@ -122,15 +121,6 @@ fn parse_core_sockets() -> Result<Option<Vec<PathBuf>>, ForegroundFailure> {
     }
 }
 
-fn parse_port() -> Result<u16, ForegroundFailure> {
-    let raw = std::env::var("SIGO_PORT").unwrap_or_default();
-    if raw.is_empty() {
-        return Ok(0);
-    }
-    raw.parse::<u16>()
-        .map_err(|_| ForegroundFailure::usage("Invalid SIGO_PORT. Use a port between 0 and 65535."))
-}
-
 fn validate_optional_positive_ms(name: &str) -> Result<(), ForegroundFailure> {
     if let Ok(raw) = std::env::var(name)
         && !raw.is_empty()
@@ -161,10 +151,6 @@ fn validate_optional_nonneg_ms(name: &str) -> Result<(), ForegroundFailure> {
 pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
     let explicit_sockets = match parse_core_sockets() {
         Ok(sockets) => sockets,
-        Err(err) => return output.failure(err.kind, err.message, err.next),
-    };
-    let port = match parse_port() {
-        Ok(port) => port,
         Err(err) => return output.failure(err.kind, err.message, err.next),
     };
     if let Err(err) = validate_optional_positive_ms("SIGO_INBOX_SNOOZE_MS") {
@@ -219,7 +205,6 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             state_dir: state_dir.clone(),
             app_version: app_version.clone(),
             host,
-            port,
             managed,
             core_config: core_config.clone(),
             handoff_path,
@@ -269,13 +254,10 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || probe(&probe_state_dir));
                 if !json_mode {
-                    output.write_stdout_line(&format!("Listening at {}", daemon.origin));
-                    if !managed {
-                        output.write_stdout_line(&format!(
-                            "Local workbench (use sigo open later to reopen):\n{}",
-                            daemon.workbench_url
-                        ));
-                    }
+                    output.write_stdout_line(&format!(
+                        "Listening on {}",
+                        daemon.socket_path.display()
+                    ));
 
                     let diag = daemon.probe_core().await;
                     let core_line = describe_core_human(&daemon.core_config, &diag);
@@ -289,8 +271,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     let report = format_core_report_json(&daemon.core_config, &diag);
                     let record = ForegroundReadyRecord {
                         record_type: "daemon_ready",
-                        origin: daemon.origin.clone(),
-                        workbench_url: daemon.workbench_url.clone(),
+                        socket: daemon.socket_path.to_string_lossy().into_owned(),
                         core: report,
                     };
                     output.record_ready(&record);

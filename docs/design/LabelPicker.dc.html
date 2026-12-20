@@ -142,7 +142,7 @@ class Component extends DCLogic {
     const countOf = (name) => !selecting ? 0 : added.includes(name) ? TOTAL : on.includes(name) ? counts[name] ?? 0 : 0;
 
     const dot = (color, o) => 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';' + (o || '');
-    // Menu row (decision 0160): 28px, 13/18 regular; the keyboard cursor is fill-strong only
+    // Menu row (decision 0166): 28px, 13/18 regular; the keyboard cursor is fill-strong only
     const rowBase = 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;';
     const lit = ' background: var(--fill-strong);';
     // Round marks: one per Task. Square marks: any number

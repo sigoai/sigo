@@ -481,7 +481,7 @@ describe("ChatComposer agent settings (decision 0109)", () => {
     await user.click(screen.getByRole("menuitem", { name: "More models in terminal" }));
     expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
     expect(onTerminal).toHaveBeenCalledOnce();
-    // A dangerous choice comes last, after a rule, but is a choice, not an action: no danger colour (decision 0160).
+    // A dangerous choice comes last, after a rule, but is a choice, not an action: no danger colour (decision 0166).
     await user.click(screen.getByRole("button", { name: "Permissions: Default" }));
     const names = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
     expect(names).toEqual(["Default", "Full Access"]);

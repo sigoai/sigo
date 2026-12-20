@@ -149,7 +149,10 @@ pub(crate) async fn probe_responder(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn save_authorization(
     state_dir: &Path,
     account_id: &str,
@@ -615,7 +618,10 @@ async fn advance_waiting_original(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn deliver_to_original_terminal(
     state: &ExplainerDeps,
     scope: &str,

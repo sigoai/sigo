@@ -1,17 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 
 const origin = "https://pages.sigo.sh";
 const bindings = {
@@ -193,7 +186,8 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
       return route.abort();
     });
     const reader = await outside.newPage();
-    await reader.goto(href!);
+    if (!href) throw new Error("Expected published Explainer link href.");
+    await reader.goto(href);
     const pageContent = reader.frameLocator('iframe[title="Explainer content"]');
     await expect(pageContent.getByText("Use the same request ID.")).toBeVisible();
     await expect(pageContent.locator("body")).not.toHaveAttribute("data-script-ran");
@@ -224,41 +218,5 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
   } finally {
     await outside.close();
     await site.dispose();
-  }
-});
-
-test("approves a reviewed version through the Desktop Account proxy @desktop", async () => {
-  test.skip(
-    process.env.SIGO_TEST_DESKTOP !== "1",
-    "Requires a graphical session able to run Electron.",
-  );
-  test.setTimeout(120_000);
-  const root = mkdtempSync(join(tmpdir(), "sigo-explainer-public-desktop-"));
-  const github = fakeGitHub();
-  const site = await startAccountSite({ github, bindings });
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    const token = await signInOnWeb(site.service, github);
-    const id = await publishExplainer(site.service, token);
-    app = await launchDesktop(root, site.service.origin, {
-      env: { HC_SOCKET: join(root, "unused.sock") },
-    });
-    const page = await app.firstWindow({ timeout: 20_000 });
-    await page.goto(new URL("/?settings=account", page.url()).href);
-    await signInDesktop(app, page, site.service, github, "keyboard");
-    await page.goto(new URL(`/?explainers=${id}`, page.url()).href);
-    const review = await openReview(page);
-    await expect(review.getByText("No secrets found by automatic check")).toBeVisible();
-    await capture(page, "DeskExplainerPublicReview", "clean");
-    await review.getByRole("switch", { name: "Show my name" }).click();
-    await expect(review.getByText("Readers see no author")).toHaveCount(0);
-    await capture(page, "DeskExplainerPublicReview", "named");
-    await review.getByRole("button", { name: "Make v1 public" }).press("Enter");
-    await expect(page.getByRole("button", { name: "Public v1 Share" })).toBeVisible();
-    await checkPublicReviewStates(page, site.service, token, id);
-  } finally {
-    await app?.close();
-    await site.dispose();
-    rmSync(root, { recursive: true, force: true });
   }
 });

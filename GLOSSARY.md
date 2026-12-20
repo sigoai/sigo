@@ -1,6 +1,6 @@
 # Sigo
 
-Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work across desktop, web, and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+Sigo is an AI workbench: users run and supervise coding agents in terminals on their own environments and continue that work from the desktop app and mobile devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 
 ## Language
 
@@ -46,7 +46,7 @@ Another core linked from the local core via `hc machine`, shown as a target unde
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
 
 **AI workbench**:
-Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices. A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: ADE, agent development environment, IDE
 
 **Local workbench**:
@@ -54,7 +54,7 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web surface**:
-One Web view (a Workspace, Task, Document, Bot, Explainer, or settings page) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme.
+One Web view (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: Workspaces webview, embedded web, web tab
 
 **Host daemon**:
@@ -74,7 +74,7 @@ A Sigo CLI call whose process ancestry includes a coding agent (such as Claude C
 _Avoid_: Agent mode, sandbox, untrusted caller
 
 **New-device approval**:
-An optional environment setting. When off, a new device signed into the same account is trusted immediately and existing devices receive a "new device connected" notice; when on, the new device must match a verification code and be approved by an existing trusted device or the local owner.
+An environment setting that controls when an eligible new device becomes trusted. When off, eligible devices are trusted immediately. When on, the local owner or an existing Trusted device approves the new device after matching a Verification code.
 
 **Verification code**:
 A short code shown simultaneously on a pending new device and on the approving side so both sides can verify they are connecting the same environment and device.
@@ -84,7 +84,7 @@ _Avoid_: Verify code, OTP, pairing code
 The short login code displayed by `sigo computer link --device-code` on a headless server to link that environment to an account. Distinct from a `Verification code`.
 
 **Add-device code**:
-A one-time QR code displayed locally on an environment that lets a scanning device complete account sign-in and device trust in one step without a separate verification code. User-facing UI entries use the label **Add phone**.
+A one-time QR code displayed on the local Computer that starts Account sign-in and device enrollment for that Computer. New-device approval determines whether the phone needs a separate Verification code. User-facing UI entries use the label **Add phone**.
 
 **Personal access token**:
 A named, revocable secret created in Settings that signs scripts, CI, the `sigo` CLI, and agent automation into an account without an interactive sign-in. It is shown only once, may expire, and acts with the account's authority on product APIs but can never manage personal access tokens, sign-in methods, or the account itself. It is an account credential, not a device: environments still decide device trust on their own ([ADR-0050](./docs/adr/0050-personal-access-tokens-for-cli-and-automation.md)).
@@ -225,7 +225,7 @@ One rolling allowance window of an agent's vendor subscription on an environment
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Needs you` (including `Error`), `Done`, `In progress`, and `Idle`. Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `In progress`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Done**:
@@ -247,6 +247,10 @@ Per-environment user triage state shared across trusted devices (Task rows keep 
 
 **Pin**:
 Keeping an actively tracked agent fixed in the pinned section at the top of `Inbox` while preserving its live agent state and removing it from the lower state group. Independent of mute and snooze, cleared when the terminal ends, and owned by Sigo rather than core.
+
+**Snoozed**:
+The group at the end of `Inbox`, collapsed by default, holding rows temporarily deferred by a snooze mark (such as `Remind in 1 hour`). A snoozed row leaves its active priority group until its snooze expires, is cleared, or a new urgent event wakes it.
+_Avoid_: Deferred, Hidden, Later (as the Inbox group name)
 
 **Interrupted**:
 A terminal that stopped because its computer restarted or its host process was lost rather than exiting normally or being ended. An interrupted agent can be resumed in its original directory and pane slot.

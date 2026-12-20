@@ -5,15 +5,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BotAvatar } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useOpenTerminalPane as useOpenWorkbenchTerminal } from "../environment/use-open-terminal-pane.ts";
 import { useBotRoutines } from "../routines/routines-api.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { useReportBotRightRailBlocked } from "../shell/right-rail-context.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
-import { useReportBotRightRailBlocked } from "../workbench/right-rail-state.ts";
-import { useNow } from "../workbench/use-now.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import { BOT_SESSION_CARD } from "./bot-chat-cards.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatGate } from "./bot-chat-gate.tsx";
@@ -50,8 +50,8 @@ export function BotChatView({
 }) {
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
-  const workbench = useWorkbench();
-  const desktopBridge = useDesktopBridge();
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
   const cloudUsage = useCloudUsage();
   const {
     open: homeOpen,
@@ -148,7 +148,7 @@ export function BotChatView({
   } = useBotProofViewers({
     environmentId,
     workbench,
-    desktopBridge,
+    desktopHost,
     conversation: { fetchProofDiff, openPreview },
     proofs,
   });
@@ -192,7 +192,7 @@ export function BotChatView({
     setComposerDraft,
     setClaimedWebhookUrl,
     openTerminal: (terminal) => {
-      void openTerminal({
+      openTerminal({
         environmentId: terminal.environmentId,
         coreId: terminal.coreId,
         terminalId: terminal.address,

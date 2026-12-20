@@ -3,7 +3,7 @@
 # Desktop · Explainer entry (DeskExplainerEntry)
 
 - Source: [DeskExplainerEntry.dc.html](../DeskExplainerEntry.dc.html)
-- Source hash: `sha256:68dededad92d55dd`
+- Source hash: `sha256:9cbf8cff54a72e97`
 - Page title: Desktop / Web - Explainer requests and search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -25,9 +25,6 @@ Manifest records (`docs/design/manifest.json`):
 | view=first-publish | desktop | partial | 1 |
 | view=share-request / public-request / delete-request | desktop | partial | 0 |
 | view=search | desktop | partial | 0 |
-| view=first-publish | web | partial | 1 |
-| view=share-request / public-request / delete-request | web | partial | 0 |
-| view=search | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerEntry` into `docs/design/export/DeskExplainerEntry/`, 2×, not committed):
 

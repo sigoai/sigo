@@ -35,11 +35,11 @@ export interface PlanAndUsageViewProps {
   readonly onOpenModels?: (() => void) | undefined;
 }
 
-/** From this share of a limit, usage that grows by itself turns `status-attention` (decision 0159). */
+/** From this share of a limit, usage that grows by itself turns `status-attention` (decision 0165). */
 const NEAR_LIMIT = 0.8;
 
 /**
- * Bar color rule (decision 0159): limits filled one at a time (`slot`: Workspaces, Bots, Routines, custom MCP servers)
+ * Bar color rule (decision 0165): limits filled one at a time (`slot`: Workspaces, Bots, Routines, custom MCP servers)
  * stay neutral even when full; usage that grows by itself and can stop work (`use`: Active Tasks, Storage, Cloud
  * computer time) warns from `NEAR_LIMIT`.
  */
@@ -114,7 +114,7 @@ function UsageMeter({
   );
 }
 
-/** Cloud computers on the account: state leads the second line, then the Bots on it (decision 0159 row anatomy). */
+/** Cloud computers on the account: state leads the second line, then the Bots on it (decision 0165 row anatomy). */
 function CloudEnvironmentRows({
   usage,
   locked,
@@ -191,7 +191,7 @@ function NotIncluded({ onComparePlans }: { onComparePlans: (() => void) | undefi
 }
 
 /**
- * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, decisions 0158 and 0159, ADR-0046). The plan
+ * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, decisions 0164 and 0165, ADR-0046). The plan
  * is the page's one filled block, bleeding by its own padding so its text sits on the column edge; its main button is
  * the one primary action when it upgrades. Usage shows what the code meters today, cloud computer time; the board's
  * Workspace, Task, Bot, Routine, MCP and storage limits wait for ADR-0044.

@@ -130,12 +130,6 @@ test("deletes a Task subtree, undoes it, and restores it from a descendant", asy
   await verifySubtreeDeletion(browser, "web");
 });
 
-test("deletes and restores a Task subtree in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(150_000);
-  await verifySubtreeDeletion(browser, "desktop");
-});
-
 async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -218,10 +212,4 @@ async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform
 test("recovers a sub-task after its parent was deleted while offline", async ({ browser }) => {
   test.setTimeout(150_000);
   await verifyOfflineRecovery(browser, "web");
-});
-
-test("recovers an offline sub-task in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(150_000);
-  await verifyOfflineRecovery(browser, "desktop");
 });

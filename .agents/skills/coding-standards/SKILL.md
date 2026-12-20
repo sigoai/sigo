@@ -19,7 +19,7 @@ pnpm check:affected # fast iterative gate for affected packages
 pnpm check          # full local gate (excludes Playwright); run affected Playwright specs for UI/protocol changes
 ```
 
-`pnpm lint` runs type-aware `oxlint` (`.oxlintrc.json`) with `--deny-warnings`, covering `correctness`, `suspicious`, `perf`, native `typescript`/`react`/`import`/`unicorn`/`oxc`/`node`/`vitest` plugins, `jsx-a11y` on web, React Compiler rules via `react-hooks-js`, and custom JS rules: `sigo/boundaries`, `sigo/disable-reason`, `sigo/english-comments` (no CJK characters or CJK/full-width punctuation in code comments—always write English comments with ASCII punctuation even when conversing in Chinese), `sigo/shell-visual-literal` (no literal colors or hardcoded font sizes in web/mobile shell code; no raw `px` values in web), `sigo/ui-copy`, `sigo/no-test-doubles` (production code under `apps/`, `contexts/`, and `packages/` never imports scripted models such as `@sigo/*/testing` entries or the Pi faux provider, nor names test-only switches; ADR-0057), `sigo/terminology` (names retired by ADR-0056: `Project`/`Pages` UI copy, `/v1/spaces`, `space` D1 names and identifiers in Workspace code, `workspace` identifiers outside Workspace code; allowlists in `tooling/terminology-rule.mjs`, D1 migrations checked by `pnpm terms:check`), and design-decision rules (`sigo/blue-in-progress-only`, `sigo/no-unread-dot`, `sigo/no-dim-unfocused-pane`, `sigo/no-emoji-icon`). Custom rule unit tests live in `tooling/tests/boundaries.test.mjs`, `tooling/tests/design-decision-rules.test.mjs`, and `tooling/tests/terminology.test.mjs`. Disable comments must follow `// oxlint-disable-next-line <rule> -- <reason>`; missing reasons or unused disables fail lint.
+`pnpm lint` runs type-aware `oxlint` (`.oxlintrc.json`) with `--deny-warnings`, covering `correctness`, `suspicious`, `perf`, native `typescript`/`react`/`import`/`unicorn`/`oxc`/`node`/`vitest` plugins, `jsx-a11y` on web, React Compiler rules via `react-hooks-js`, and custom JS rules: `sigo/boundaries`, `sigo/disable-reason`, `sigo/english-comments` (no CJK characters or CJK/full-width punctuation in code comments—always write English comments with ASCII punctuation even when conversing in Chinese), `sigo/shell-visual-literal` (no literal colors or hardcoded font sizes in web/mobile/desktop shell code outside `src/ui/`; no raw `px` values in web), `sigo/ui-copy`, `sigo/no-test-doubles` (production code under `apps/`, `contexts/`, and `packages/` never imports scripted models such as `@sigo/*/testing` entries or the Pi faux provider, nor names test-only switches; ADR-0057), `sigo/terminology` (names retired by ADR-0056: `Project`/`Pages` UI copy, `/v1/spaces`, `space` D1 names and identifiers in Workspace code, `workspace` identifiers outside Workspace code; allowlists in `tooling/terminology-rule.mjs`, D1 migrations checked by `pnpm terms:check`), and design-decision rules (`sigo/blue-in-progress-only`, `sigo/no-unread-dot`, `sigo/no-dim-unfocused-pane`, `sigo/no-emoji-icon`). Custom rule unit tests live in `tooling/tests/boundaries.test.mjs`, `tooling/tests/design-decision-rules.test.mjs`, and `tooling/tests/terminology.test.mjs`. Disable comments must follow `// oxlint-disable-next-line <rule> -- <reason>`; missing reasons or unused disables fail lint.
 
 When touching user flows or terminal protocols, run the relevant Playwright specs; for real-core tests, use an isolated core per [acceptance.md](../../../docs/agents/acceptance.md):
 
@@ -52,25 +52,26 @@ Default runs use protocol fixtures and skip real-core tests; always distinguish 
 
 ## Layering & React-Free Code
 
-Four top-level zones:
+Four top-level zones. This list is the single owner of the repository layout; `CONTRIBUTING.md` and other docs link here instead of copying it:
 
-- `apps/` - runnable applications (`web`, `desktop`, `mobile`, `host-daemon`, `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `turbo-cache` (CI turbo remote cache Worker)).
+- `apps/` - runnable applications: `web` (account pages, Web surfaces, and settings), `desktop` (native macOS NSH app with the `sigo-native` Rust extension), `mobile` (Expo), `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `explainer-public` (public Explainer pages), and `turbo-cache` (CI turbo remote cache Worker).
+- `crates/` - Rust workspace: the `sigo` CLI and Host daemon (`sigo-daemon`, `sigo-host-core`), `herdr-core` clients, and native domain crates ([ADR-0072](../../../docs/adr/0072-rust-host-daemon-and-sigo-cli.md), [ADR-0080](../../../docs/adr/0080-rust-workspace-governance-and-harness.md)).
 - `contexts/` - domain contexts holding domain constraints, contracts, and projections.
-- `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.).
+- `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `commands`, `state`, `sync-client`, `terminal-vt`, `desktop-bridge`, etc.).
 - `tooling/` - quality gates (`tooling/check/`), custom lint rules, design harness, test configurations, and maintainer-only ticket tooling (`tooling/ticket/`).
 
 - Keep context `domain/`, `application/`, and `infrastructure/` layers and all `packages/` React-free: no imports from `react`, `react-dom`, `react-native`, `@types/react*`, or `@tanstack/react-query`, and no JSX or hooks (`sigo/boundaries` enforces this).
 - Put I/O in `infrastructure/`, domain rules in `domain/`, and cross-object orchestration in `application/`.
-- Keep React rendering inside client shells (`apps/web/src`, `apps/mobile/src`). Desktop reuses the Web shell; Electron main process stays React-free.
-- Web three-layer structure ([ADR-0011](../../../docs/adr/0011-web-on-tanstack-start-spa.md)): `src/routes/` holds route definitions only; domain views and logic live under `src/features/<domain>/`; `src/ui/` is the shared UI component library. Navigate via TanStack Router (`Link`, `navigate`, `redirect`); avoid direct `window.location`/`history` access outside `features/account/page-location.ts`. Read the desktop bridge from router context (`useDesktopBridge`), not module-level `window`.
+- Keep React rendering inside Web and Mobile client shells (`apps/web/src`, `apps/mobile/src`). Desktop (`apps/desktop`) is a native macOS NSH + Rust (`sigo-native`) application (ADR-0087): it does not use Electron or React, uses NSH fine-grained reactivity (`signal`, `<Each>`, no prop destructuring, no signals inside virtualized `<List>` rows), consumes generated `apps/desktop/theme.json`, and builds features from `apps/desktop/src/ui/`.
+- Web three-layer structure ([ADR-0011](../../../docs/adr/0011-web-on-tanstack-start-spa.md)): `src/routes/` holds route definitions only; domain views and logic live under `src/features/<domain>/`; `src/ui/` is the shared UI component library. Navigate via TanStack Router (`Link`, `navigate`, `redirect`); avoid direct `window.location`/`history` access outside `features/account/page-location.ts`. Talk to the Desktop host only through `@sigo/desktop-bridge` (see `apps/web/src/features/desktop-host/`), not module-level `window`.
 - Hooks shared by multiple clients go in `contexts/<name>/src/headless/` and must be declared in `package.json` `exports`. Single-client hooks stay in that app shell.
 - React-free modules must not import from `src/headless/`.
 
 ## `/contract`, `/client`, and `/server`
 
 - `/contract`: wire shapes, Zod schemas, pure functions, and types only—no Node/Worker APIs, I/O, React, or mutable singletons. Safe for client import.
-- `/server`: non-rendering runtime services (Node or Worker APIs allowed, still React-free). Forbidden in `apps/web` and `apps/mobile`; allowed in Host daemon, Relay, and Desktop main process.
-- `/client`: React-free device-side flows using cross-runtime Web APIs (`fetch`, `WebSocket`, WebCrypto), with platform-specific storage/signing injected via ports. Allowed in Web, Mobile, and Desktop main process (`@sigo/access/client`, `@sigo/accounts/client`, `@sigo/relay/client`). Consolidate duplicated client protocol flows here.
+- `/server`: non-rendering runtime services (Node or Worker APIs allowed, still React-free). Forbidden in `apps/web` and `apps/mobile`; allowed in the Workers (`apps/server`, `apps/relay`, `apps/self-host`) and `tooling/`.
+- `/client`: React-free device-side flows using cross-runtime Web APIs (`fetch`, `WebSocket`, WebCrypto), with platform-specific storage/signing injected via ports. Allowed in Web, Mobile, and Workers (`@sigo/access/client`, `@sigo/accounts/client`, `@sigo/relay/client`). Consolidate duplicated client protocol flows here.
 - Import across packages only through declared `package.json` `exports`; never reach into `@sigo/*/src/...` or climb relative paths across packages.
 - When adding wire fields or commands, update schema, server parsing, client calls, and tests together.
 
@@ -83,7 +84,7 @@ For any UI change (including pure styling), follow three steps:
    - **PNG for visual feel**: run `pnpm design:render <Board>` and inspect `docs/design/export/<Board>/<state>.<theme>.png` (untracked build output).
    - **`spec.md` for completeness**: check `docs/design/export/<Board>.spec.md` for state axes, copy, shared components, and tokens.
    - **`.dc.html` source for exact values**: inspect `docs/design/<Board>.dc.html` and imported shared boards for exact spacing, typography, radii, token names, and state branches. If PNG and source disagree, trust the source and report the renderer discrepancy.
-3. **Route through tokens and UI components**: Implement visual values via `packages/design-tokens` and `apps/{web,mobile}/src/ui`. Fix token/component mismatches at the source via `design-system` instead of overriding locally in shell code. Register intentional board differences as explicit exceptions in `docs/design/manifest.json`.
+3. **Route through tokens and UI components**: Implement visual values via `packages/design-tokens` and `apps/{web,mobile,desktop}/src/ui`. Fix token/component mismatches at the source via `design-system` instead of overriding locally in shell code. Register intentional board differences as explicit exceptions in `docs/design/manifest.json`.
 
 Four machine-checked design decisions are enforced by `oxlint` (`tooling/design-decision-rules.mjs`): blue `status-active*` only through status mapping helpers (0008), unread uses bold weight only without unread dots/badges (0009), SVG icons only with no UI emoji or `✓`/`✕` glyphs (0019), and no opacity dimming on unfocused panes (0023).
 
@@ -97,7 +98,7 @@ Follow [ADR-0010](../../../docs/adr/0010-motion-system.md):
 - On Web, import `m`, `AnimatePresence`, hooks, and presets exclusively from `apps/web/src/ui/motion/index.ts` (enforced by `sigo/motion` and `LazyMotion strict`).
 - Never hardcode duration/easing/spring literals in `transition`; extend `@sigo/design-tokens` or `presets.ts` instead. Keep motion displacements subtle.
 - `MotionProvider` enforces `reducedMotion="user"`; only read `useReducedMotion` when motion conveys semantic information.
-- Vitest skips animations globally; Playwright runs with `reducedMotion: "reduce"` by default (override with `page.emulateMedia({ reducedMotion: "no-preference" })` only when testing animation itself, as in `tooling/tests/motion.spec.ts`).
+- Vitest skips animations globally; Playwright runs with `reducedMotion: "reduce"` by default (override with `page.emulateMedia({ reducedMotion: "no-preference" })` only when testing animation itself).
 
 ## React & React Compiler
 
@@ -117,7 +118,7 @@ Follow [ADR-0042](../../../docs/adr/0042-client-state-management.md).
 - Define stores with `@sigo/state`. Use explicit selectors through `@sigo/state/react` and keyed subscriptions for high-frequency entity projections. Register only device-wide preferences and dispose of scoped resources with their owner.
 - Use `createPersistedStore` for synchronous, Zod-validated preferences and document every persisted key in the storage data dictionary. Keep credentials and cryptographic keys in secure platform storage.
 - Use `createSigoQueryClient` in application roots and `createTestQueryClient` in tests. Keep HTTP cache data in Query. Use the Service, Environment, and host key helpers and register related cleanup with the relevant scope.
-- Keep the client state stack out of contracts, server code, Workers, Host daemon, and Desktop main. Keep React bindings in headless modules or client shells.
+- Keep the client state stack out of contracts, server code, and Workers. Keep React bindings in headless modules or client shells.
 
 ## Error Handling
 
@@ -147,7 +148,7 @@ Use these additional signals when deciding where to split:
 
 - Use Playwright (`tooling/tests/*.spec.ts`) for user-visible behavior and HTTP/terminal protocol flows (protocol fixture by default; `SIGO_TEST_HC` for real core). Drive public entrypoints without mocking internals.
 - Use Vitest for boundary rules, pure functions, schema helpers, and in-process services (never `node --test` or `tsx`; standalone TS scripts run under Node native type stripping via `node script.ts`).
-  - Place package tests inside each package (`apps/server/test`, `apps/relay/test`, `apps/host-daemon/test`, `apps/web/src/**/*.test.{ts,tsx}`, `apps/mobile/src/**/*.test.{ts,tsx}`), registered in both the package's `vitest.config.ts` and the root `vitest.config.ts` `projects` list.
+  - Place package tests inside each package (`apps/server/test`, `apps/relay/test`, `apps/web/src/**/*.test.{ts,tsx}`, `apps/mobile/src/**/*.test.{ts,tsx}`), registered in both the package's `vitest.config.ts` and the root `vitest.config.ts` `projects` list.
   - Cross-package boundary and repository checks live in `tooling/tests/*.test.mjs` (`tooling` project).
   - Run a single project with `pnpm vitest run --project <name>` (run `pnpm build` first when testing against built workspace `dist` exports).
 - Derive expected values from independent sources (specs, literals, real probe output), never by recomputing with the same algorithm as the implementation.

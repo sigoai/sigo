@@ -1,5 +1,30 @@
 import { terminalPalette, terminalPaletteName, type TerminalPalette } from "@sigo/design-tokens";
-import { ANSI_SLOTS, type TerminalTheme } from "@sigo/terminal-view";
+
+const ANSI_SLOTS = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const;
+
+export interface TerminalTheme {
+  background: string;
+  foreground: string;
+  cursor: string;
+  [slot: string]: string | undefined;
+}
 
 import {
   readAppearance,
@@ -9,7 +34,7 @@ import {
   type TerminalFont,
 } from "./appearance.ts";
 
-// Terminal appearance (DeskAppearance "Terminal" section) mapped onto the terminal view (@sigo/terminal-view): font family and color scheme.
+// Terminal appearance (DeskAppearance "Terminal" section) mapped onto native terminal appearance settings: font family and color scheme.
 // Font size comes directly from preferences as a number without conversion.
 
 interface TerminalFontOption {

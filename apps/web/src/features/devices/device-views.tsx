@@ -8,7 +8,7 @@ import { RevokeDeviceDialog } from "./revoke-device-dialog.tsx";
 // Device rows and "new device connected" notices for "Devices that can access this computer" (DeskDevices, decisions
 // 0143, 0158 and 0159): state leads each row's second line, one quiet action on the right, notices bleed by their padding.
 
-/** A notice above the device rows: tinted, with a 16px gap so icon, text and buttons line up with the rows (decision 0159). */
+/** A notice above the device rows: tinted, with a 16px gap so icon, text and buttons line up with the rows (decision 0165). */
 export const NOTICE_CLASS =
   "flex items-center gap-4 rounded-card bg-fill-faint px-3.5 py-3 text-body ring-hairline ring-line-hair ring-inset";
 
@@ -103,7 +103,7 @@ function deviceName(device: { name: string | null }) {
   return device.name ?? "Unnamed device";
 }
 
-/** A device's second line (decision 0159): its state first, then how it was added: `Online · signed in just now`. */
+/** A device's second line (decision 0165): its state first, then how it was added: `Online · signed in just now`. */
 export function deviceLine(device: TrustedDevice, now: number): string {
   const state = device.online
     ? "Online"

@@ -250,13 +250,6 @@ test("deletes a status into another, undoes it, and reports notices", async ({ b
   await verifyStatusDelete(browser, "web");
 });
 
-test("deletes a status into another, undoes it, and reports notices in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 for desktop E2E.");
-  await verifyStatusDelete(browser, "desktop");
-});
-
 test("shows the deleted status notice after an offline Task status write replays", async ({
   browser,
 }) => {

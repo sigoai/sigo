@@ -1,0 +1,73 @@
+import { mount, signal, Storage, View } from "nsh";
+import { Window } from "nsh/desktop";
+import type { FilesRailSliceVm } from "sigo-native";
+
+import { makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
+import { FilesRail } from "./FilesRail.tsx";
+
+/**
+ * Screenshot & interactive fixture for `DeskFiles` (`docs/design/DeskFiles.dc.html`, SIGO-1112).
+ */
+export const FIXTURE_BOARD = "DeskFiles";
+export const FIXTURE_WINDOW_ID = "fixture";
+export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  { files: "ready", titlebar: "mac" },
+  { files: "loading", titlebar: "mac" },
+  { files: "changed", titlebar: "mac" },
+  { files: "filter", titlebar: "mac" },
+  { files: "offline", titlebar: "mac" },
+  { files: "drag", titlebar: "mac" },
+  { files: "menu", titlebar: "mac" },
+] as const;
+
+async function readBootState(): Promise<{
+  readonly files: string;
+  readonly theme: "dark" | "light";
+}> {
+  try {
+    const rawState = await Storage.getItem("sigo_fixture_state");
+    const rawTheme = await Storage.getItem("sigo_fixture_theme");
+    const theme = rawTheme === "light" ? "light" : "dark";
+    if (!rawState) return { files: "ready", theme };
+    const parsed = JSON.parse(rawState) as Record<string, unknown>;
+    const files = typeof parsed["files"] === "string" ? parsed["files"] : "ready";
+    return { files, theme };
+  } catch {
+    return { files: "ready", theme: "dark" };
+  }
+}
+
+const boot = await readBootState();
+const railSlice = signal<FilesRailSliceVm>(makeFixtureFilesRailSlice(boot.files));
+const railWidth = signal(288);
+
+mount(() => (
+  <Window
+    id={FIXTURE_WINDOW_ID}
+    title="DeskFiles Fixture"
+    defaultSize={FIXTURE_SIZE}
+    titleBar={{ style: "hidden", height: 44 }}
+  >
+    <View class="flex-1 flex-row bg-surface-ground overflow-hidden">
+      <View class="flex-1 bg-surface-pane m-2 rounded-(--radius-panel)" />
+      <View class="h-full shrink-0" style={{ width: railWidth() }}>
+        <FilesRail
+          slice={railSlice}
+          mode={() => "inline"}
+          width={railWidth}
+          onWidthChange={(w) => railWidth.set(w)}
+          onClose={() => undefined}
+          onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
+          onSelectPath={(path) => railSlice.set({ ...railSlice(), selectedPath: path })}
+          onTogglePin={() => railSlice.set({ ...railSlice(), pinned: !railSlice().pinned })}
+          onSetFilter={(open, query) =>
+            railSlice.set({ ...railSlice(), filterOpen: open, filterQuery: query })
+          }
+          skipNativeMenuPopup
+        />
+      </View>
+    </View>
+  </Window>
+));

@@ -15,7 +15,7 @@ export const DESKTOP_CALLBACK_URL: string = `${DESKTOP_PROTOCOL}:/auth/callback`
 export const DESKTOP_RETRY_URL: string = `${DESKTOP_PROTOCOL}:/auth/retry`;
 /** Latest Sigo Desktop installer download page (shared by Web and Mobile across official and self-hosted Services). */
 export const DESKTOP_DOWNLOAD_URL = "https://github.com/sigoai/sigo/releases/latest";
-/** Desktop workbench protocol: renderer pages are served under `sigo-local://workbench/` (standard secure scheme registered by Electron). */
+/** Native client Relay origin scheme: `sigo-local://workbench` is a fixed Origin string that no web page can produce, presented by Rust Relay initiators (Desktop, Host daemon peers). */
 export const DESKTOP_WORKBENCH_SCHEME = "sigo-local";
 export const DESKTOP_WORKBENCH_HOST = "workbench";
 /**
@@ -23,6 +23,13 @@ export const DESKTOP_WORKBENCH_HOST = "workbench";
  * webpages cannot produce this origin. Relay accepts only this exact canonical string rather than matching by scheme prefix.
  */
 export const DESKTOP_WORKBENCH_ORIGIN: string = `${DESKTOP_WORKBENCH_SCHEME}://${DESKTOP_WORKBENCH_HOST}`;
+/**
+ * Native Desktop Web surface scheme and origin (ADR-0087 §5): bundled `apps/web` served by a custom `WKURLSchemeHandler`
+ * at `sigo-app://web/`. Admitted by Service CORS, Sync/Collab WebSockets, and auth trustedOrigins, but NOT by Relay.
+ */
+export const DESKTOP_WEB_SURFACE_SCHEME = "sigo-app";
+export const DESKTOP_WEB_SURFACE_HOST = "web";
+export const DESKTOP_WEB_SURFACE_ORIGIN: string = `${DESKTOP_WEB_SURFACE_SCHEME}://${DESKTOP_WEB_SURFACE_HOST}`;
 /** Desktop opens `${DESKTOP_SIGN_IN_PATH}?state=&code_challenge=` (redirecting to Web `/login` to choose a provider) or `${DESKTOP_SIGN_IN_PATH}/<provider>?state=&code_challenge=` in the system browser to begin sign-in. */
 export const DESKTOP_SIGN_IN_PATH = "/v1/desktop/sign-in";
 /** Query parameters passed to Web `/login` when choosing a provider for Desktop sign-in. */

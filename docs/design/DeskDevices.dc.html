@@ -38,7 +38,7 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Settings open list (decisions 0143, 0158): sections of heading, optional one-line description, rows of at least 52px with a hairline above each. Device and computer icons are drawn bare, without tiles (decision 0134) -->
+          <!-- Settings open list (decisions 0143, 0164): sections of heading, optional one-line description, rows of at least 52px with a hairline above each. Device and computer icons are drawn bare, without tiles (decision 0134) -->
           <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 36px">
       <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
       <section style="{{section}}">
@@ -244,7 +244,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const approval = this.props.requireApproval ?? false;
-    // Settings form kit (decisions 0143, 0158), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
+    // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
     // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
     // A row's second line is 12/16 fg-muted and only says what the title does not
     const section = 'display: flex; flex-direction: column; gap: 10px;';

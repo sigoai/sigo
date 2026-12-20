@@ -83,19 +83,20 @@ body{margin:0}
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover); font-size: 13px">
+    <!-- Desktop Pane menu uses native macOS NSMenu (decision 0156) -->
+    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg); font-size: 13px">
       <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
         <sc-if value="{{mi.divider}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
+          <div role="separator" style="height: .5px; margin: 4px 5px; background: var(--line-hair)"></div>
         </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="menuitem" style="{{mi.style}}">
-            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{mi.label}}</span>
+            <span style="flex: 1; white-space: nowrap">{{mi.label}}</span>
             <sc-if value="{{mi.hasId}}" hint-placeholder-val="{{ false }}">
               <!-- Terminal ID (decision 0144): readable without copying. A long machine name truncates; the ID after the slash never does -->
-              <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
+              <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
             </sc-if>
-            <kbd style="flex: none; font-family: var(--font-sans); font-size: 12px; color: var(--fg-subtle)">{{mi.kbd}}</kbd>
+            <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd>
           </button>
         </sc-if>
       </sc-for>
@@ -434,8 +435,7 @@ class Component extends DCLogic {
     const menuKey = menu === true ? '' : (menu ?? '');
     const menuItem = (key, label, kbd, tone, id) => ({ isItem: true, divider: false, label, kbd: kbd || '',
       hasId: !!id, idMachine: id && id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', idTail: id ? id.slice(Math.max(id.lastIndexOf('/'), 0)) : '',
-      // Menu row (decision 0160): 28px, 13/18 regular; the pointed row is fill-strong only
-      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap; color: ' + (tone === 'danger' ? 'var(--danger)' : 'inherit') + '; background: ' + (menuKey === key ? 'var(--fill-strong)' : 'transparent') + ';' });
+      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (tone === 'danger' ? 'var(--danger)' : 'inherit') + '; background: ' + (menuKey === key ? 'var(--fill-selected)' : 'transparent') + ';' });
     // Aligned with existing menu items in apps/web/src/features/workbench/pane-menu.tsx; "Insert file…", "Rename pane" and "Copy terminal ID" are new
     const menuItems = [
       // View includes Changes, which is opened from the pane menu.
@@ -457,9 +457,8 @@ class Component extends DCLogic {
       menuItem('insertFile', 'Insert file…', '⌘⇧O'),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
       menuItem('close', 'Close pane (keep running)', '⌘W'),
-      // Ending the terminal can't be undone: the danger row stands last, after a separator (decision 0160)
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('end', 'End terminal', '', 'danger')
+      // Native NSMenu ignores destructive styling; End terminal stays separated by a divider and confirms via NSAlert (decision 0156)
+      menuItem('end', 'End terminal')
     ];
 
     const btnBase = 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';

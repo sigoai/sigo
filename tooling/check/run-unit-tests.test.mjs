@@ -29,23 +29,23 @@ test("preserves the force flag when it can still write safe results", () => {
   ).toEqual(["--force"]);
 });
 
-test("ordinary lane rejects test tasks that transitively require the Rust terminal renderer build", () => {
+test("ordinary lane rejects test tasks that transitively require a forbidden native build", () => {
   const tasks = [
     {
       task: "build",
-      taskId: "@sigo/terminal-renderer#build",
-      command: "tsdown && node scripts/build.ts",
+      taskId: "@sigo/example-native#build",
+      command: "cargo build",
       dependencies: [],
     },
     {
       task: "build",
       taskId: "@sigo/web#build",
       command: "vite build",
-      dependencies: ["@sigo/terminal-renderer#build"],
+      dependencies: ["@sigo/example-native#build"],
     },
     {
       task: "test",
-      taskId: "@sigo/desktop#test",
+      taskId: "@sigo/web#test",
       command: "vitest run",
       dependencies: ["@sigo/web#build"],
     },
@@ -56,7 +56,7 @@ test("ordinary lane rejects test tasks that transitively require the Rust termin
       dependencies: ["@sigo/web#build"],
     },
   ];
-  expect(auditOrdinaryLaneDependencies(tasks)).toEqual([
-    "@sigo/example-ordinary#test: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on @sigo/terminal-renderer#build",
+  expect(auditOrdinaryLaneDependencies(tasks, new Set(["@sigo/example-native#build"]))).toEqual([
+    "@sigo/example-ordinary#test: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on @sigo/example-native#build",
   ]);
 });

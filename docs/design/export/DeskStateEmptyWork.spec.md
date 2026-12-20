@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=noTerminals | desktop | implemented | 0 |
-| kind=noCore | desktop | implemented | 0 |
+| kind=noTerminals | desktop | partial | 0 |
+| kind=noCore | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 

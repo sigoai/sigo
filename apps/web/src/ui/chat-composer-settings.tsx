@@ -32,7 +32,7 @@ interface ChatSetting {
     value: string;
     name: string;
     description?: string | undefined;
-    /** Comes last, after a rule (Codex's Full Access); a choice, not an action, so it keeps the row's text colour (decision 0160). */
+    /** Comes last, after a rule (Codex's Full Access); a choice, not an action, so it keeps the row's text colour (decision 0166). */
     danger?: true | undefined;
   }[];
 }

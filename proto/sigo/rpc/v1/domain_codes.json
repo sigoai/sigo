@@ -14,6 +14,7 @@
     "bot_stop_pending",
     "caller_identity_unavailable",
     "cancelled",
+    "carrier_service_denied",
     "checkout_skill_read_only",
     "cloud_wake_failed",
     "command_install_failed",

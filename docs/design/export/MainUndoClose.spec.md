@@ -23,11 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | undo=offer / several | desktop | partial | 0 |
-| undo=fallback / partial | desktop | partial | 1 |
-| undo=failed | desktop | partial | 1 |
-| undo=offer / several | web | partial | 0 |
-| undo=fallback / partial | web | partial | 1 |
-| undo=failed | web | partial | 1 |
+| undo=fallback / partial | desktop | implemented | 1 |
+| undo=failed | desktop | implemented | 1 |
 
 State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/export/MainUndoClose/`, 2×, not committed):
 

@@ -33,7 +33,6 @@ pub fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
         is_local_owner: peer.is_local_owner,
         origin: match peer.origin {
             PeerOrigin::UnixSocket => CallerOrigin::UnixSocket,
-            PeerOrigin::LoopbackCookie => CallerOrigin::LoopbackCookie,
         },
     }
 }
@@ -370,7 +369,10 @@ pub struct InboxStack {
 }
 
 /// Builds the Host daemon Inbox stack with constructor-injected immutable dependencies.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn build_inbox_stack(
     environment_id: String,
     state_dir: &Path,
@@ -444,7 +446,10 @@ pub fn agent_rpc_service(
 }
 
 /// Wires the Host daemon Inbox stack with the default production notifications manager.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn wire_inbox_default(
     environment_id: String,
     state_dir: &Path,

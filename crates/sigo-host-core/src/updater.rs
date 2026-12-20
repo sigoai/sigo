@@ -31,7 +31,6 @@ use uuid::Uuid;
 
 use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::health::record_startup_failure;
-use crate::local_owner::read_local_owner_info;
 use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
 use crate::service::{
     ServiceRegistration, daemon_registration, has_service_definition, query_service_status,
@@ -67,7 +66,7 @@ pub const REHEARSED_SQLITE_STORES: &[&str] = &[
     "daemon-state.sqlite",
 ];
 
-const REHEARSED_STATE_FILES: &[&str] = &["account-link.json", "local-owner.key"];
+const REHEARSED_STATE_FILES: &[&str] = &["account-link.json"];
 
 const STORE_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PROGRESS_THRESHOLD_MS: u64 = 2_000;
@@ -727,6 +726,8 @@ fn run_candidate_rehearsal_subprocess(
 #[derive(Debug, Clone)]
 pub struct CutoverOptions {
     pub health_timeout: Duration,
+    /// Explicit Desktop bootstrap may replace a daemon owned by Desktop.
+    pub activate_desktop: bool,
     /// Optional fallback executable to respawn on rollback if `<runtime_store>/current` was unset.
     pub fallback_previous_executable: Option<PathBuf>,
 }
@@ -744,6 +745,7 @@ impl Default for CutoverOptions {
             .map(PathBuf::from);
         Self {
             health_timeout: timeout,
+            activate_desktop: false,
             fallback_previous_executable,
         }
     }
@@ -787,6 +789,7 @@ struct RealRollbackPorts<'a> {
     state_dir: &'a Path,
     options: &'a CutoverOptions,
     supervision: &'a Supervision,
+    desktop_host: bool,
 }
 
 impl ActivationRollbackPorts for RealRollbackPorts<'_> {
@@ -847,7 +850,9 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
             Supervision::Service(reg) => restart_service(reg)
                 .map(|status| status.pid.unwrap_or(0))
                 .map_err(std::io::Error::other),
-            Supervision::Detached => spawn_daemon_process(executable, state_dir, port),
+            Supervision::Detached => {
+                spawn_daemon_process(executable, state_dir, port, self.desktop_host)
+            }
         }
     }
 
@@ -879,7 +884,10 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
 /// 3. restore the previous `current` link (or remove it when none existed),
 /// 4. keep a still-serving old daemon, otherwise wait for exit and relaunch the previous executable
 ///    (or fallback executable).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
     ports: &P,
     state_dir: &Path,
@@ -965,7 +973,7 @@ pub async fn activate_staged_candidate(
     let live_holder = read_instance_holder(state_dir, false)
         .ok()
         .flatten()
-        .filter(|h| h.host == "cli");
+        .filter(|h| h.host == "cli" || (options.activate_desktop && h.host == "desktop"));
 
     let Some(holder) = live_holder else {
         tx.swap_current_link(&target_rel)?;
@@ -977,10 +985,8 @@ pub async fn activate_staged_candidate(
     };
 
     let old_pid = holder.pid;
-    let previous_port = read_local_owner_info(state_dir)
-        .and_then(|info| url::Url::parse(&info.origin).ok())
-        .and_then(|u| u.port())
-        .filter(|&p| p > 0);
+    let desktop_host = holder.host == "desktop";
+    let previous_port: Option<u16> = None;
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
     let supervision = supervision_of(state_dir, old_pid).await;
 
@@ -991,11 +997,15 @@ pub async fn activate_staged_candidate(
     // 2. Replace the serving daemon the way its supervisor allows.
     let replaced = match &supervision {
         Supervision::Service(reg) => restart_supervised_daemon(reg.clone()).await,
-        Supervision::Detached => {
-            hand_off_or_relaunch(state_dir, old_pid, &candidate_exe, previous_port)
-                .await
-                .map(Some)
-        }
+        Supervision::Detached => hand_off_or_relaunch(
+            state_dir,
+            old_pid,
+            &candidate_exe,
+            previous_port,
+            desktop_host,
+        )
+        .await
+        .map(Some),
     };
 
     let (failure_reason, failed_candidate_pid) = match replaced {
@@ -1027,6 +1037,7 @@ pub async fn activate_staged_candidate(
         state_dir,
         options,
         supervision: &supervision,
+        desktop_host,
     };
     Err(rollback_failed_activation(
         &ports,
@@ -1099,11 +1110,13 @@ async fn hand_off_or_relaunch(
     old_pid: u32,
     candidate_exe: &Path,
     port: Option<u16>,
+    desktop_host: bool,
 ) -> Result<u32, CutoverError> {
     match request_daemon_prepare_restart(state_dir, candidate_exe).await {
         Err(CutoverError::PrepareRestart(LocalClientError::UpdateDaemon { .. })) => {
             stop_process(old_pid, DAEMON_STOP_GRACE).await;
-            spawn_daemon_process(candidate_exe, state_dir, port).map_err(CutoverError::Spawn)
+            spawn_daemon_process(candidate_exe, state_dir, port, desktop_host)
+                .map_err(CutoverError::Spawn)
         }
         handed_off => handed_off,
     }
@@ -1111,7 +1124,10 @@ async fn hand_off_or_relaunch(
 
 /// Stages and rehearses a verified release archive under the exclusive runtime store lock without
 /// switching `current` yet, returning the handoff metadata for a detached cutover subprocess.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn stage_and_rehearse_verified_archive(
     home: &Path,
     state_dir: &Path,
@@ -1237,7 +1253,10 @@ pub async fn run_internal_runtime_cutover(
 }
 
 /// Convenience helper for full-archive local installation (used by both `sigo update` and tests).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn install_verified_archive_release(
     home: &Path,
     state_dir: &Path,
@@ -1365,7 +1384,10 @@ async fn converge_serving_daemon(
 /// - Never moves backwards when the store already selects the same or newer version.
 /// - Repairs missing or broken selections (such as `current` pointing at a removed directory).
 /// - Rehearses store migrations on consistent SQLite snapshots before switching `current`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn install_bundled_runtime(
     home: &Path,
     state_dir: &Path,
@@ -1410,7 +1432,7 @@ pub async fn install_bundled_runtime(
     let rehearsal = rehearse_store_migrations_on_copy(opts)?;
 
     // Only attempt live handoff if there was an existing usable selection and a live daemon.
-    if installed.is_some() {
+    if installed.is_some() || cutover_options.activate_desktop {
         let outcome = activate_staged_candidate(
             &tx,
             state_dir,
@@ -1577,11 +1599,16 @@ fn spawn_daemon_process(
     executable: &Path,
     state_dir: &Path,
     port: Option<u16>,
+    desktop_host: bool,
 ) -> Result<u32, std::io::Error> {
     let mut cmd = Command::new(executable);
     cmd.args(["daemon", "run"])
         .env_remove(ENV_HANDOFF_PATH)
         .env("SIGO_STATE_DIR", state_dir)
+        .env(
+            "SIGO_DAEMON_HOST",
+            if desktop_host { "desktop" } else { "cli" },
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -1847,7 +1874,7 @@ mod tests {
             ),
         );
 
-        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123))
+        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123), false)
             .await
             .unwrap();
         server.await.unwrap();
@@ -1877,7 +1904,7 @@ mod tests {
         let candidate = root.join("sigo");
         write_script(&candidate, "#!/bin/sh\nexit 0\n");
 
-        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None)
+        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None, false)
             .await
             .unwrap_err();
         assert!(matches!(error, CutoverError::Connect(_)), "{error}");

@@ -20,8 +20,8 @@ import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
 import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
-// Files channel protocol matrix (loopback, Desktop MessagePort, Relay x identities) and
-// Files rail browser E2E (root following focused pane, per-root state, pin) (ADR-0038, SIGO-420).
+// Files channel protocol matrix (local Unix socket and Relay x identities, ADR-0038, SIGO-420).
+// Loopback WebSocket and browser Files rail E2E were retired in ADR-0087 §6/§8.
 
 async function findTerminalReference(
   fetchDirectory: () => Promise<Response>,
@@ -127,10 +127,11 @@ async function assertFixtureTreeContract(
 }
 
 test.describe("Files channel protocol matrix (transport x identity)", () => {
-  test("loopback WebSocket: local owner succeeds; missing cookie, wrong origin, and wrong subprotocol are rejected", async () => {
-    const root = mkdtempSync("/tmp/sf-lb-");
+  test("local daemon channel: local owner succeeds and enforces outside_root security boundaries", async () => {
+    const root = mkdtempSync("/tmp/sf-pt-");
+    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture();
-    const core = await startCore(join(root, "c"), "files-loopback", undefined, {
+    const core = await startCore(join(root, "c"), "files-port", undefined, {
       probeCwd: fixture.nonRepoDir,
       extraTerminals: [
         { name: "repo-term", cwd: fixture.nestedDir },
@@ -140,25 +141,19 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
     const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     try {
       const owner = await env.owner();
+
+      // Invalid cookie rejected immediately.
+      const rejected = await openLoopbackFilesChannel(env.origin, "sigo_local=invalid");
+      expect(rejected.status).not.toBe(200);
+
       const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
       const nonRepoRef = await findTerminalReference(() => owner("/api/terminals"), "plain-term");
 
-      // Unauthorized identities are rejected.
-      const noCookie = await openLoopbackFilesChannel(env.origin, undefined);
-      expect(noCookie.status).not.toBe(200);
-      const wrongOrigin = await openLoopbackFilesChannel(env.origin, owner.cookie, {
-        originHeader: "http://evil.example",
-      });
-      expect(wrongOrigin.status).not.toBe(200);
-      const wrongProto = await openLoopbackFilesChannel(env.origin, owner.cookie, {
-        protocol: "sigo.wrong.v1",
-      });
-      expect(wrongProto.status).not.toBe(200);
-
-      // Local owner succeeds across the full fixture contract.
-      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
+      const opened = isProtoTestBackend()
+        ? await openProtoUnixFilesChannel(stateDirectory)
+        : await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
-      if (!opened.channel) throw new Error("Expected open loopback Files channel.");
+      if (!opened.channel) throw new Error("Expected open local Files channel.");
       try {
         await assertFixtureTreeContract(opened.channel, repoRef, nonRepoRef, fixture);
 
@@ -232,45 +227,6 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         } finally {
           rmSync(outsideDir, { recursive: true, force: true });
         }
-      } finally {
-        opened.channel.close();
-      }
-    } finally {
-      await env.dispose();
-      await core.stop();
-      fixture.cleanup();
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("local daemon channel: local owner succeeds; invalid cookie is rejected", async () => {
-    const root = mkdtempSync("/tmp/sf-pt-");
-    const stateDirectory = join(root, "state");
-    const fixture = createFilesRepoFixture();
-    const core = await startCore(join(root, "c"), "files-port", undefined, {
-      extraTerminals: [
-        { name: "repo-term", cwd: fixture.nestedDir },
-        { name: "plain-term", cwd: fixture.nonRepoDir },
-      ],
-    });
-    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    try {
-      const owner = await env.owner();
-
-      // Invalid cookie rejected immediately.
-      const rejected = await openLoopbackFilesChannel(env.origin, "sigo_local=invalid");
-      expect(rejected.status).not.toBe(200);
-
-      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
-      const nonRepoRef = await findTerminalReference(() => owner("/api/terminals"), "plain-term");
-
-      const opened = isProtoTestBackend()
-        ? await openProtoUnixFilesChannel(stateDirectory)
-        : await openLoopbackFilesChannel(env.origin, owner.cookie);
-      expect(opened.status).toBe(200);
-      if (!opened.channel) throw new Error("Expected open local Files channel.");
-      try {
-        await assertFixtureTreeContract(opened.channel, repoRef, nonRepoRef, fixture);
       } finally {
         opened.channel.close();
       }
@@ -394,137 +350,6 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
       await linked.dispose();
       await core.stop();
       fixture.cleanup();
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-test.describe("Files rail browser E2E", () => {
-  test("follows focused pane across roots, preserves per-root expansion and selection, and respects pin", async ({
-    page,
-  }) => {
-    const root = mkdtempSync("/tmp/sf-ui-");
-    const fixtureA = createFilesRepoFixture("sigo-files-repo-a-");
-    const fixtureB = createFilesRepoFixture("sigo-files-repo-b-");
-    const core = await startCore(join(root, "c"), "files-ui", undefined, {
-      extraTerminals: [
-        { name: "pane-a", cwd: fixtureA.nestedDir },
-        { name: "pane-b", cwd: fixtureB.nonRepoDir },
-      ],
-    });
-    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    try {
-      const owner = await env.owner();
-      const refA = await findTerminalReference(() => owner("/api/terminals"), "pane-a");
-      const refB = await findTerminalReference(() => owner("/api/terminals"), "pane-b");
-
-      // Seed a split layout with pane-a (Git repo) on the left and pane-b (plain folder) on the right.
-      const currentDoc = (await layoutRpc(core.socketPath, "doc.get")).result as {
-        version: number;
-      };
-      const layoutDoc = {
-        spaces: [
-          {
-            id: "space-files",
-            name: "Files Demo",
-            folder: fixtureA.repoDir,
-            tabs: [
-              {
-                id: "tab-files",
-                name: "Main",
-                root: {
-                  type: "row",
-                  id: "tab-files",
-                  children: [
-                    { id: "pane-left", type: "block", content: { terminal: refA.terminalId } },
-                    { id: "pane-right", type: "block", content: { terminal: refB.terminalId } },
-                  ],
-                },
-              },
-            ],
-          },
-        ],
-      };
-      expect(
-        (
-          await layoutRpc(core.socketPath, "doc.set", {
-            version: currentDoc.version,
-            value: layoutDoc,
-          })
-        ).result,
-      ).toEqual({ version: currentDoc.version + 1 });
-
-      await env.signIn(page);
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(env.href);
-
-      const leftPane = page.locator('[data-layout-pane="pane-left"]');
-      const rightPane = page.locator('[data-layout-pane="pane-right"]');
-      await expect(leftPane).toBeVisible({ timeout: 15_000 });
-      await expect(rightPane).toBeVisible({ timeout: 15_000 });
-
-      // Focus left pane and open the Files rail via the tab-bar toggle button.
-      await leftPane.click();
-      const showFilesBtn = page.getByRole("button", { name: "Show files" });
-      await expect(showFilesBtn).toBeVisible();
-      await showFilesBtn.click();
-
-      const filesRail = page.getByRole("complementary", { name: "Files" });
-      await expect(filesRail).toBeVisible();
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("repo");
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("main");
-
-      // Expand compacted folder `apps/web/src` and select `index.ts` in repo A.
-      const appsWebSrc = filesRail.getByRole("treeitem", { name: "apps/web/src" });
-      await expect(appsWebSrc).toBeVisible();
-      await appsWebSrc.click();
-      const indexFile = filesRail.getByRole("treeitem", { name: "index.ts" });
-      await expect(indexFile).toBeVisible();
-      await indexFile.click();
-      await expect(indexFile).toHaveAttribute("aria-selected", "true");
-      // Close the File Peek overlay (which covers the pane grid at 1440x900 per Decision 0081) before clicking the right pane.
-      await page.keyboard.press("Escape");
-
-      // Focus right pane (plain-folder) -> Files rail switches root automatically.
-      await rightPane.click();
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("plain-folder");
-      await expect(filesRail.getByRole("treeitem", { name: "plain.txt" })).toBeVisible();
-
-      // Focus left pane again -> repo A's expansion and selection are preserved!
-      await leftPane.click();
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("repo");
-      await expect(filesRail.getByRole("treeitem", { name: "apps/web/src" })).toHaveAttribute(
-        "aria-expanded",
-        "true",
-      );
-      await expect(filesRail.getByRole("treeitem", { name: "index.ts" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-
-      // Pin repo A -> focusing right pane keeps Files rail on repo A.
-      const pinBtn = filesRail.getByRole("button", { name: "Keep this folder" });
-      await pinBtn.click();
-      await expect(pinBtn).toHaveAttribute("aria-pressed", "true");
-      await rightPane.click();
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("repo");
-      await expect(filesRail.getByRole("treeitem", { name: "index.ts" })).toBeVisible();
-
-      // Unpin -> Files rail snaps back to the currently focused right pane (plain-folder).
-      await pinBtn.click();
-      await expect(pinBtn).toHaveAttribute("aria-pressed", "false");
-      await expect(filesRail.locator('[data-slot="files-root-row"]')).toContainText("plain-folder");
-      await expect(filesRail.getByRole("treeitem", { name: "plain.txt" })).toBeVisible();
-
-      // Hide files via persistent right anchor -> rail hibernates hidden and toggle flips back to Show files.
-      await page.getByRole("button", { name: "Hide files" }).click();
-      await expect(filesRail).toBeHidden();
-      await expect(page.getByRole("button", { name: "Show files" })).toBeVisible();
-    } finally {
-      await env.dispose();
-      await core.stop();
-      fixtureA.cleanup();
-      fixtureB.cleanup();
       rmSync(root, { recursive: true, force: true });
     }
   });

@@ -69,6 +69,17 @@ function manualNote(target: FixtureTarget): { note: string; command: string | un
         command:
           "Follow the verify-mobile skill to start the simulator and open sigo://dev/gallery",
       };
+    case "desktop-native":
+      if (target.mode === "fixture") {
+        return {
+          note: `Capture component state matrix ${target.path} with nsh test --target macos`,
+          command: `pnpm --filter @sigo/desktop capture:fixtures -- ${shellQuote(target.path)}`,
+        };
+      }
+      return {
+        note: `Capture native desktop window screenshot via sigo.automation.v1 in "${target.title}"`,
+        command: `pnpm exec playwright test --config tooling/tests/playwright.config.ts ${shellQuote(target.spec)} -g ${shellQuote(target.title)}`,
+      };
     case "e2e":
       return {
         note: `Take a screenshot after Playwright case "${target.title}" passes`,

@@ -3,7 +3,7 @@
 # Desktop · New Project (DeskNewProject)
 
 - Source: [DeskNewProject.dc.html](../DeskNewProject.dc.html)
-- Source hash: `sha256:cb1f74896149183f`
+- Source hash: `sha256:691bd8c2ecd3c890`
 - Page title: Desktop · New Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900

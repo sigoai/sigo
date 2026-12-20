@@ -3,7 +3,7 @@
 # Desktop · Workspace · Share popover (DeskWorkspaceShare)
 
 - Source: [DeskWorkspaceShare.dc.html](../DeskWorkspaceShare.dc.html)
-- Source hash: `sha256:f8110501af1acca6`
+- Source hash: `sha256:d9acd635f34d4ad3`
 - Page title: Desktop · Workspace · Share popover
 - Group: Desktop / Web
 - Preview size: 1440 × 900

@@ -13,9 +13,9 @@ import {
   isRustInput,
   loadRustWorkspaceMetadata,
   rustAffected,
-  WASM_RENDERER_CRATE,
 } from "./rust-affected.mjs";
 
+const RENDERER_CRATE = "sigo-terminal-renderer";
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
@@ -178,7 +178,8 @@ function syntheticMetadata() {
         source: "registry+https://github.com/rust-lang/crates.io-index",
       },
     ]),
-    pkg(WASM_RENDERER_CRATE, "packages/terminal-renderer/crates/renderer"),
+    pkg(RENDERER_CRATE, "crates/sigo-terminal-renderer"),
+    pkg("sigo-native", "apps/desktop/ext/sigo-native"),
   ];
   return {
     workspace_root: root,
@@ -195,7 +196,6 @@ test("returns scope none when no Rust or Rust-external files changed", () => {
   expect(result).toEqual({
     scope: "none",
     crates: [],
-    includesWasmRenderer: false,
     reasons: [],
   });
 });
@@ -208,7 +208,6 @@ test("selects only the leaf crate when a leaf crate changes", () => {
   expect(result).toEqual({
     scope: "partial",
     crates: ["sigo"],
-    includesWasmRenderer: false,
     reasons: ["sigo: crates/sigo/src/main.rs"],
   });
 });
@@ -225,7 +224,6 @@ test("propagates transitively along normal, build, and dev reverse dependencies"
     "sigo-daemon",
     "sigo-protocol",
   ]);
-  expect(normalPropagation.includesWasmRenderer).toBe(false);
 
   const buildPropagation = computeAffectedRustCrates({
     changedFiles: ["crates/sigo-build-helper/src/lib.rs"],
@@ -249,7 +247,6 @@ test("maps external inputs and propagates to reverse dependents", () => {
   });
   expect(protoResult.scope).toBe("partial");
   expect(protoResult.crates).toEqual(["sigo", "sigo-daemon", "sigo-protocol"]);
-  expect(protoResult.includesWasmRenderer).toBe(false);
 
   const herdrLockResult = computeAffectedRustCrates({
     changedFiles: ["herdr.lock.toml"],
@@ -301,7 +298,6 @@ test.each([
   expect(result.crates).toEqual(
     metadata.packages.map((pkg) => pkg.name).sort((a, b) => a.localeCompare(b)),
   );
-  expect(result.includesWasmRenderer).toBe(true);
   expect(result.reasons).toEqual([`Global Rust input: ${file}`]);
   expect(isRustGlobalInput(file)).toBe(true);
   expect(isRustInput(file)).toBe(true);
@@ -316,16 +312,15 @@ test("does not treat rust-*.test.mjs unit tests as global Rust invalidation inpu
   expect(isRustGlobalInput("tooling/check/rust-affected.test.mjs")).toBe(false);
 });
 
-test("detects WASM renderer changes accurately without pulling in native crates", () => {
+test("detects renderer leaf changes without pulling in unrelated crates", () => {
   const result = computeAffectedRustCrates({
-    changedFiles: ["packages/terminal-renderer/crates/renderer/src/lib.rs"],
+    changedFiles: ["crates/sigo-terminal-renderer/src/lib.rs"],
     metadata: syntheticMetadata(),
   });
   expect(result).toEqual({
     scope: "partial",
-    crates: [WASM_RENDERER_CRATE],
-    includesWasmRenderer: true,
-    reasons: [`${WASM_RENDERER_CRATE}: packages/terminal-renderer/crates/renderer/src/lib.rs`],
+    crates: [RENDERER_CRATE],
+    reasons: [`${RENDERER_CRATE}: crates/sigo-terminal-renderer/src/lib.rs`],
   });
 });
 
@@ -355,7 +350,9 @@ test("classifies CLI binary inputs accurately for verification planning", () => 
   expect(isRustCliBinaryInput("clippy.toml")).toBe(false);
   expect(isRustCliBinaryInput("rustfmt.toml")).toBe(false);
   expect(isRustCliBinaryInput(".config/nextest.toml")).toBe(false);
-  expect(isRustCliBinaryInput("packages/terminal-renderer/crates/renderer/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-terminal-renderer/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-vt/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-vt-sys/src/lib.rs")).toBe(false);
 });
 
 test("loads real repository Cargo metadata offline and resolves real workspace crates", () => {
@@ -370,17 +367,15 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
   expect(protoAffected.crates).toContain("sigo-daemon");
   expect(protoAffected.crates).toContain("sigo-runtime");
   expect(protoAffected.crates).toContain("sigo");
-  expect(protoAffected.includesWasmRenderer).toBe(false);
 
   const rendererAffected = computeAffectedRustCrates({
-    changedFiles: ["packages/terminal-renderer/crates/renderer/src/gpu.rs"],
+    changedFiles: ["crates/sigo-terminal-renderer/src/gpu.rs"],
     metadata,
     workspaceRoot: REPO_ROOT,
   });
   expect(rendererAffected).toEqual({
     scope: "partial",
-    crates: [WASM_RENDERER_CRATE],
-    includesWasmRenderer: true,
-    reasons: [`${WASM_RENDERER_CRATE}: packages/terminal-renderer/crates/renderer/src/gpu.rs`],
+    crates: ["sigo-native", RENDERER_CRATE],
+    reasons: [`${RENDERER_CRATE}: crates/sigo-terminal-renderer/src/gpu.rs`],
   });
 });

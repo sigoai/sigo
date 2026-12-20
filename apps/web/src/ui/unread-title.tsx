@@ -7,7 +7,7 @@ interface UnreadTitleProps extends React.ComponentProps<"span"> {
 }
 
 /**
- * Item title: medium weight (500, decision 0157) in primary color when unread; regular weight in muted color when read.
+ * Item title: medium weight (500, decision 0163) in primary color when unread; regular weight in muted color when read.
  * Appends screen-reader-only "Unread" text outside the title element when unread so the title text
  * itself remains unchanged.
  */

@@ -128,7 +128,7 @@ impl SpawnedDaemon {
             if n == 0 {
                 break;
             }
-            if line.starts_with("Listening at http://127.0.0.1:") {
+            if line.starts_with("Listening on ") {
                 ready = true;
                 break;
             }

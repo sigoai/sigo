@@ -1,0 +1,41 @@
+import type { SigoFilesModule } from "./sigo-native/files.d.ts";
+import type { SigoModelsModule } from "./sigo-native/models.d.ts";
+import type {
+  SigoAccountModule,
+  SigoComputerModule,
+  SigoComputersModule,
+  SigoMenuProbeModule,
+  SigoShortcutsModule,
+  SigoUpdaterModule,
+} from "./sigo-native/platform.d.ts";
+import type { SigoProjectionModule } from "./sigo-native/projection.d.ts";
+import type { SigoWebSurfaceModule } from "./sigo-native/web-surface.d.ts";
+import type {
+  SigoChatModule,
+  SigoInboxModule,
+  SigoLayoutModule,
+  SigoScratchModule,
+  SigoShellModule,
+} from "./sigo-native/workbench.d.ts";
+
+export type * from "./sigo-native/models.d.ts";
+export type * from "./sigo-native/platform.d.ts";
+export type * from "./sigo-native/projection.d.ts";
+export type * from "./sigo-native/web-surface.d.ts";
+export type * from "./sigo-native/workbench.d.ts";
+
+export const SigoShell: SigoShellModule;
+export const SigoLayout: SigoLayoutModule;
+export const SigoChat: SigoChatModule;
+export const SigoAccount: SigoAccountModule;
+export const SigoComputers: SigoComputersModule;
+export const SigoUpdater: SigoUpdaterModule;
+export const SigoComputer: SigoComputerModule;
+export const SigoShortcuts: SigoShortcutsModule;
+export const SigoMenuProbe: SigoMenuProbeModule;
+export const SigoScratch: SigoScratchModule;
+export const SigoInbox: SigoInboxModule;
+export const SigoProjection: SigoProjectionModule;
+export const SigoFiles: SigoFilesModule;
+export const SigoWebSurface: SigoWebSurfaceModule;
+export const SigoModels: SigoModelsModule;

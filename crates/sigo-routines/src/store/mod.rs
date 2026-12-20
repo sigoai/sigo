@@ -236,20 +236,13 @@ pub struct UpsertWebhookEndpoint {
 }
 
 /// Persisted inbound webhook delivery record (`routine_inbound_deliveries`).
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct InboundDeliveryRecord {
     pub delivery_id: String,
     pub routine_id: String,
-    pub route_id: String,
-    pub bot_id: String,
-    pub dedup_key: String,
-    pub status: String,
     pub received_at: i64,
-    pub processed_at: Option<i64>,
     pub coalesced_count: u32,
     pub payload_summary: Option<String>,
-    pub entity_key: Option<String>,
 }
 
 /// Parameters for inserting a new Routine.
@@ -653,14 +646,9 @@ pub struct InsertRoutineProposal {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct RoutineProposalRecord {
     pub id: String,
     pub bot_id: String,
-    pub card_id: Option<String>,
-    pub action: String,
-    pub target_routine_id: Option<String>,
-    pub expected_version: Option<u32>,
     pub proposal_json: String,
     pub status: String,
     pub stale_reason: Option<String>,

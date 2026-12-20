@@ -113,7 +113,7 @@ export function ApprovalBanner({
   );
 }
 
-/** "Ask before a new device connects": the second line says what the current value does (decisions 0143, 0159). */
+/** "Ask before a new device connects": the second line says what the current value does (decisions 0143, 0165). */
 export function ApprovalPolicyRow({
   policy,
   pending,

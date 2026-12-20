@@ -107,11 +107,3 @@ test("shows Task Activity attribution and groups label changes", async ({ browse
   test.setTimeout(150_000);
   await verifyTaskAttribution(browser, "web");
 });
-
-test("shows Task Activity attribution and groups label changes in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
-  test.setTimeout(150_000);
-  await verifyTaskAttribution(browser, "desktop");
-});

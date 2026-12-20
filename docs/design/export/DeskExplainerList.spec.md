@@ -3,7 +3,7 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:35dd137710ce6d4b`
+- Source hash: `sha256:5e7510a4a88a2818`
 - Page title: Desktop / Web - Explainers list
 - Group: Desktop / Web
 - Preview size: 1440 × 900

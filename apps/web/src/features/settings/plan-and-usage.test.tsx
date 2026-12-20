@@ -32,7 +32,7 @@ const BASE_PRO_USAGE: CloudUsageSummary = {
   ],
 };
 
-describe("meterWarns (decision 0159 bar color rule)", () => {
+describe("meterWarns (decision 0165 bar color rule)", () => {
   test("usage that grows by itself warns from 80%", () => {
     expect(meterWarns("use", 0.79)).toBe(false);
     expect(meterWarns("use", 0.8)).toBe(true);

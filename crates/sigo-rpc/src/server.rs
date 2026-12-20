@@ -506,7 +506,10 @@ async fn wait_revocation(rx: &mut Option<watch::Receiver<bool>>) -> bool {
 
 /// Runs the handler until it returns, the deadline expires, or session/revocation grace elapses.
 /// Either way it is dropped on return, so it cannot send anything before the trailer.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_handler(
     stream: &MuxStream,
     mut work: RpcHandlerFuture,

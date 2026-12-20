@@ -31,7 +31,7 @@ Opening registers the dialog in the modal stack so nested dialogs transfer the s
 | —     | `size`             | Maps desktop modal widths (`lg` = 560px, `palette` = 680px)                                    |
 | —     | `anchor`           | `top` for command palette and form dialogs, `center` for standard modals                       |
 | —     | `showCloseButton`  | Toggles the built-in 28px circular close button                                                |
-| —     | `overlayClassName` | Classes for this dialog's scrim, such as Settings' lighter `fill-scrim` at 55% (decision 0158) |
+| —     | `overlayClassName` | Classes for this dialog's scrim, such as Settings' lighter `fill-scrim` at 55% (decision 0164) |
 
 ## Tokens
 

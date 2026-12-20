@@ -1,6 +1,6 @@
 import type { BindingIssue, ShortcutId, ShortcutObservation, ShortcutOverride } from "@sigo/keymap";
 
-import type { ShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
+import type { ShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 
 export function replaceOverrides(
   entries: readonly ShortcutOverride[],

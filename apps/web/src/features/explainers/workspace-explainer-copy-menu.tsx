@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
   toast,
 } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { workspaceExplainerHref } from "./explainer-links.ts";
 import { useSetExplainerCopyProject, useShareProjects } from "./use-explainer-sharing.ts";
@@ -28,14 +27,13 @@ export function WorkspaceExplainerCopyMenu({
   page: SharedExplainerVersion;
   onRemove: () => void;
 }) {
-  const desktop = useDesktopBridge();
   const [showProjects, setShowProjects] = useState(false);
   const projects = useShareProjects(access, page.entryId, showProjects ? workspace.id : undefined);
   const update = useSetExplainerCopyProject(access, workspace.id, page.entryId);
 
   async function copyLink() {
     try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(
+      await navigator.clipboard.writeText(
         workspaceExplainerHref(workspace.id, page.entryId, access.origin),
       );
       toast.success("Link copied");

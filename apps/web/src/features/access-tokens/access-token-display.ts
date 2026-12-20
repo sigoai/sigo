@@ -1,6 +1,6 @@
 import type { PersonalAccessTokenSummary } from "@sigo/accounts/contract";
 
-// Display labels for the Personal access tokens section (board DeskAccessTokens, decisions 0100 and 0159). Pure functions
+// Display labels for the Personal access tokens section (board DeskAccessTokens, decisions 0100 and 0165). Pure functions
 // of the token metadata and the current time so the list, Gallery fixtures, and tests read the same copy.
 
 const MINUTE_MS = 60 * 1000;
@@ -18,7 +18,7 @@ export type TokenExpiry =
 export interface TokenRowDisplay {
   /** Masked prefix, for example `sigo_pat_Ab3x…`; the full token is never available after creation. */
   readonly prefix: string;
-  /** Creation date, shown in the row's tooltip (decision 0159). */
+  /** Creation date, shown in the row's tooltip (decision 0165). */
   readonly created: string;
   readonly used: string;
   readonly expiry: TokenExpiry;
@@ -60,7 +60,7 @@ function lastUsedLabel(lastUsedAt: number | null, now: number): string {
 }
 
 function tokenExpiry(expiresAt: number | null, now: number): TokenExpiry {
-  // The list says "Never expires"; the expiry picker keeps the choice "No expiry" (decision 0159).
+  // The list says "Never expires"; the expiry picker keeps the choice "No expiry" (decision 0165).
   if (expiresAt === null) return { kind: "none", label: "Never expires" };
   const remaining = expiresAt - now;
   if (remaining <= 0) return { kind: "expired", label: `Expired ${shortDate(expiresAt, now)}` };
@@ -80,7 +80,7 @@ export function tokenRowDisplay(token: TokenTimes, now: number): TokenRowDisplay
 }
 
 /**
- * A token row's second line (decision 0159): last use, then expiry; a token close to expiry or expired leads with its
+ * A token row's second line (decision 0165): last use, then expiry; a token close to expiry or expired leads with its
  * expiry instead, so what needs you comes first.
  */
 export function tokenSecondLine({ used, expiry }: TokenRowDisplay): {

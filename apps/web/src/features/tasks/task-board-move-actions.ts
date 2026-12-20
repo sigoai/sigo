@@ -4,7 +4,7 @@ import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import type { TaskBoardPosition, TaskBoardMoveResult } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 
-import { WORKBENCH_COMMANDS } from "../workbench/workbench-commands.ts";
+import { TASK_MOVE_COMMANDS } from "./task-move-commands.ts";
 import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
 import type { WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.ts";
 
@@ -17,11 +17,8 @@ export function moveWorkspaceBoardTasks(
   if (!positions.length) return;
   const previous = inverseTaskBoardPositions(session, positions);
   if (previous.length !== positions.length) return;
-  runCommand(WORKBENCH_COMMANDS, "move-board-tasks", {
+  runCommand(TASK_MOVE_COMMANDS, "move-board-tasks", {
     platform: isAppleTaskKeyboard ? "macos" : "linux",
-    handler: () => undefined,
-    localComputer: false,
-    botsHidden: false,
     moveBoardTasks: () => {
       const move = moveTaskBoardOptimistically(session, { positions: [...positions] });
       let acknowledged: TaskBoardMoveResult | undefined;

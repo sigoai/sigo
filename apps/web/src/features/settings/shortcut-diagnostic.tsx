@@ -11,13 +11,13 @@ import {
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button, NativeSelect, NativeSelectOption, SettingsRow } from "../../ui/index.ts";
-import { isKeyboardLayoutPending, semanticCharacter } from "../workbench/keyboard-layout.ts";
+import { isKeyboardLayoutPending, semanticCharacter } from "../keyboard/keyboard-layout.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import {
   isComposingKey,
   shortcutAvailableNow,
   useShortcutConfiguration,
-} from "../workbench/shortcuts.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+} from "../keyboard/shortcuts.ts";
 import { SettingsField } from "./settings-field.tsx";
 import { isDesktopMacBrowser, webShortcutImpact } from "./web-shortcut-impact.ts";
 
@@ -137,7 +137,7 @@ export function ShortcutDiagnostic() {
         : browserFallback
           ? `Host: ${browserFallback}`
           : action
-            ? `App: ${commandTitle(action)} · ${shortcutAvailableNow(action) ? "Available now" : "Unavailable now; not consumed, downstream owner unconfirmed"}`
+            ? `App: ${shortcutCommandTitle(action)} · ${shortcutAvailableNow(action) ? "Available now" : "Unavailable now; not consumed, downstream owner unconfirmed"}`
             : passedToTerminal
               ? "Passed to terminal"
               : "Unmatched; owner unconfirmed";

@@ -180,15 +180,15 @@ test("Web reconnect keeps a revoked key blocked until the owner restores it", as
   });
   await linked.signIn(page);
   await page.goto(linked.remoteHref);
-  const terminal = page.getByRole("link", { name: "device-restore" });
-  await expect(terminal).toBeVisible();
+  const connectedSurface = page.locator('[data-slot="computer-surface"][data-connected="true"]');
+  await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
   expect(grants).toBe(1);
   const added = [...ids()].find((id) => id && !previous.has(id));
   if (!added) throw new Error("The Workbench device was not enrolled.");
   expect((await runDevicesAsync(linked.env, "revoke", added)).code).toBe(0);
   await expect(page.getByText(/revoked on this computer/)).toBeVisible();
   await page.getByRole("button", { name: "Reconnect" }).click();
-  await expect(terminal).toHaveCount(0);
+  await expect(connectedSurface).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reconnect" })).toBeEnabled();
   expect(grants).toBe(1);
 
@@ -208,7 +208,7 @@ test("Web reconnect keeps a revoked key blocked until the owner restores it", as
     }).toPass({ timeout: 30_000 });
     expect(grants).toBe(2);
     expect((await runDevicesAsync(linked.env, "approve", added)).code).toBe(0);
-    await expect(terminal).toBeVisible({ timeout: 15_000 });
+    await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
   } finally {
     await runDevicesAsync(linked.env, "approval", "off");
   }

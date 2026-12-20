@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:8d2a5e4a8a29f646`
+- Source hash: `sha256:a9a78ff063178174`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -50,23 +50,15 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 1 |
-| platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | implemented | 0 |
+| platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | partial | 0 |
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
-| platform=web | web | partial | 1 |
-| platform=web, focus=claude, claudeView=terminal, requestMode=options, sidebarCollapsed=false, bots=signedOut | web | partial | 2 |
-| claudeView=chat, platform=web | web | not-started | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
-| claudeView=changes, platform=web | web | not-started | 0 |
-| tabCreateOpen=true / false, platform=web | web | implemented | 0 |
-| tabCreateOpen=true / false, platform=desktop | desktop | implemented | 0 |
-| tabCreateOpen=true, platform=web | web | implemented | 0 |
+| tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=web, workspaces=off | web | partial | 0 |
-| workspaces=solo / shared, bots=populated, platform=desktop | desktop | not-started | 0 |
-| workspaces=solo / shared, bots=populated, platform=web | web | not-started | 0 |
-| bots=signedOut, platform=desktop | desktop | implemented | 0 |
+| workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
+| bots=signedOut, platform=desktop | desktop | partial | 0 |
+| platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):
 
@@ -104,42 +96,8 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop | light | `DeskShell/platform-desktop.light.png` |
 | claudeView=chat, platform=desktop | dark | `DeskShell/claudeView-chat__platform-desktop.dark.png` |
 | claudeView=chat, platform=desktop | light | `DeskShell/claudeView-chat__platform-desktop.light.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=web, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-web__sidebarCollapsed-true__bots-signedOut.light.png` |
-| platform=web | dark | `DeskShell/platform-web.dark.png` |
-| platform=web | light | `DeskShell/platform-web.light.png` |
-| claudeView=chat, platform=web | dark | `DeskShell/claudeView-chat__platform-web.dark.png` |
-| claudeView=chat, platform=web | light | `DeskShell/claudeView-chat__platform-web.light.png` |
 | claudeView=changes, platform=desktop | dark | `DeskShell/claudeView-changes__platform-desktop.dark.png` |
 | claudeView=changes, platform=desktop | light | `DeskShell/claudeView-changes__platform-desktop.light.png` |
-| claudeView=changes, platform=web | dark | `DeskShell/claudeView-changes__platform-web.dark.png` |
-| claudeView=changes, platform=web | light | `DeskShell/claudeView-changes__platform-web.light.png` |
-| platform=web, tabCreateOpen=true | dark | `DeskShell/platform-web__tabCreateOpen-true.dark.png` |
-| platform=web, tabCreateOpen=true | light | `DeskShell/platform-web__tabCreateOpen-true.light.png` |
-| platform=web, tabCreateOpen=false | dark | `DeskShell/platform-web__tabCreateOpen-false.dark.png` |
-| platform=web, tabCreateOpen=false | light | `DeskShell/platform-web__tabCreateOpen-false.light.png` |
 | platform=desktop, tabCreateOpen=true | dark | `DeskShell/platform-desktop__tabCreateOpen-true.dark.png` |
 | platform=desktop, tabCreateOpen=true | light | `DeskShell/platform-desktop__tabCreateOpen-true.light.png` |
 | platform=desktop, tabCreateOpen=false | dark | `DeskShell/platform-desktop__tabCreateOpen-false.dark.png` |
@@ -152,24 +110,14 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=localOffline, workspaces=off | light | `DeskShell/platform-desktop__bots-localOffline__workspaces-off.light.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.dark.png` |
 | platform=desktop, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-desktop__bots-quotaExhausted__workspaces-off.light.png` |
-| platform=web, bots=empty, workspaces=off | dark | `DeskShell/platform-web__bots-empty__workspaces-off.dark.png` |
-| platform=web, bots=empty, workspaces=off | light | `DeskShell/platform-web__bots-empty__workspaces-off.light.png` |
-| platform=web, bots=populated, workspaces=off | dark | `DeskShell/platform-web__bots-populated__workspaces-off.dark.png` |
-| platform=web, bots=populated, workspaces=off | light | `DeskShell/platform-web__bots-populated__workspaces-off.light.png` |
-| platform=web, bots=localOffline, workspaces=off | dark | `DeskShell/platform-web__bots-localOffline__workspaces-off.dark.png` |
-| platform=web, bots=localOffline, workspaces=off | light | `DeskShell/platform-web__bots-localOffline__workspaces-off.light.png` |
-| platform=web, bots=quotaExhausted, workspaces=off | dark | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.dark.png` |
-| platform=web, bots=quotaExhausted, workspaces=off | light | `DeskShell/platform-web__bots-quotaExhausted__workspaces-off.light.png` |
 | platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
 | platform=desktop, bots=populated, workspaces=shared | light | `DeskShell/platform-desktop__bots-populated__workspaces-shared.light.png` |
-| platform=web, bots=populated, workspaces=solo | dark | `DeskShell/platform-web__bots-populated__workspaces-solo.dark.png` |
-| platform=web, bots=populated, workspaces=solo | light | `DeskShell/platform-web__bots-populated__workspaces-solo.light.png` |
-| platform=web, bots=populated, workspaces=shared | dark | `DeskShell/platform-web__bots-populated__workspaces-shared.dark.png` |
-| platform=web, bots=populated, workspaces=shared | light | `DeskShell/platform-web__bots-populated__workspaces-shared.light.png` |
 | platform=desktop, bots=signedOut | dark | `DeskShell/platform-desktop__bots-signedOut.dark.png` |
 | platform=desktop, bots=signedOut | light | `DeskShell/platform-desktop__bots-signedOut.light.png` |
+| platform=web | dark | `DeskShell/platform-web.dark.png` |
+| platform=web | light | `DeskShell/platform-web.light.png` |
 
 ## Shared components
 
@@ -177,7 +125,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
@@ -188,8 +136,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - svg
 - if `{{sidebarOpen}}`
   - aside
-    - button aria-label=“New terminal” type=“button” title=“New terminal”
-      - svg
     - button aria-label=“Jump to terminal or Space” type=“button”
       - svg
       - “Search”
@@ -225,21 +171,22 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{pausedBotsLabel}}”
       - section aria-label=“Spaces”
         - button aria-expanded=“{{spacesSec.expanded}}” type=“button” “Spaces”
-        - button aria-label=“Filter by computer” type=“button” title=“All computers”
+        - button aria-label=“Filter by computer” type=“button”
+          - “All computers”
           - svg
         - if `{{spacesSec.open}}`
           - each `{{machines}}` as `m`
             - section aria-label=“{{m.name}}”
-              - div role=“button” aria-expanded=“true”
-                - svg
-                - “{{m.name}}”
-                - if `{{m.offline}}` “{{m.offlineFor}}”
+              - “{{m.name}}”
+              - if `{{m.offline}}` “{{m.offlineFor}}”
+              - button aria-label=“New Space on this computer” type=“button”
                 - svg
               - each `{{m.spaces}}` as `s`
-                - a aria-current=“{{s.current}}” title=“{{s.tip}}”
-                  - svg
+                - a aria-current=“{{s.current}}”
+                  - “{{s.letter}}”
                   - “{{s.name}}”
                   - “{{s.branch}}”
+                  - if `{{s.hasSync}}` “{{s.sync}}”
                 - each `{{s.worktrees}}` as `w`
                   - a title=“{{w.branch}}”
                     - svg
@@ -282,19 +229,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{a.hasMenu}}`
                   - div role=“menu” aria-label=“{{a.title}} actions”
                     - each `{{rowMenu}}` as `rm`
-                      - if `{{rm.sepBefore}}`
-                        - div role=“separator”
                       - button role=“menuitem” type=“button”
-                        - if `{{rm.isPin}}`
-                          - svg
-                        - if `{{rm.isRead}}`
-                          - svg
-                        - if `{{rm.isUnread}}`
-                          - svg
-                        - if `{{rm.isSnooze}}`
-                          - svg
-                        - if `{{rm.isMute}}`
-                          - svg
                         - “{{rm.label}}”
                         - “{{rm.note}}”
                 - each `{{a.helpers}}` as `h`
@@ -338,7 +273,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main
   - header
     - if `{{sidebarCollapsed}}`
-      - svg
+      - “H”
       - “sigo”
     - div role=“tablist” aria-label=“sigo tabs”
       - each `{{tabs}}` as `t`
@@ -361,6 +296,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{isDesktop}}` “⌘T”
         - button role=“menuitem” type=“button”
           - svg
+          - “New terminal...”
+        - button role=“menuitem” type=“button”
+          - svg
           - if `{{scratchRunning}}`
             - span aria-label=“Foreground process active”
           - “New Scratch Terminal”
@@ -379,7 +317,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“separator”
         - button role=“menuitem” type=“button”
           - svg
-          - “New Space”
+          - “New space”
         - button role=“menuitem” type=“button”
           - svg
           - “New worktree...”
@@ -431,7 +369,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “New terminal”
 - “Jump to terminal or Space”
 - “Search”
 - “⌘K”
@@ -443,6 +380,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “Filter by computer”
 - “All computers”
+- “New Space on this computer”
+- “Behind remote”
 - “Inbox”
 - “Next needs you”
 - “Next”
@@ -457,17 +396,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “This computer needs attention”
 - “Account and devices”
+- “H”
 - “sigo”
 - “sigo tabs”
 - “Close {{t.name}}”
 - “Create”
 - “Terminal”
 - “⌘T”
+- “New terminal...”
 - “Foreground process active”
 - “New Scratch Terminal”
 - “Start an agent”
 - “Not installed”
-- “New Space”
+- “New space”
 - “New worktree...”
 - “Open worktree...”
 - “Show files”
@@ -532,14 +473,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pinned”
 - “Unpin”
 - “Pin”
-- “Mark as read”
 - “Mark as unread”
+- “Not yet viewed”
 - “Remind in 1 hour”
 - “Mute”
-- “Push only”
-- “commits behind remote”
+- “Turn off push only”
 - “MacBook Pro”
 - “Offline 12 min”
+- “H”
+- “E”
+- “B”
+- “S”
 - “claude · sigo-13 · feat/sigo-13”
 - “Desktop white-screen check”
 - “claude · desktop-fix”

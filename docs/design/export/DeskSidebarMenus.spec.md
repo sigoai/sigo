@@ -3,7 +3,7 @@
 # Component · Sidebar context menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:a5f886b80659e703`
+- Source hash: `sha256:39530a92eab181a1`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1440 × 800
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 3 |
+| — | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 

@@ -308,7 +308,10 @@ async fn start_agy_feed(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_agy_watcher(
     pid: u32,
     agy_home: PathBuf,

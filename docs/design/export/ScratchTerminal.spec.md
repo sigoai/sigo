@@ -22,8 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| scratch=hidden / open / running-dot / zoomed / with-peek / offline / core-lost | desktop | implemented | 0 |
-| scratch=hidden / open / running-dot / zoomed / with-peek / offline / core-lost | web | implemented | 0 |
+| scratch=hidden / open / running-dot / zoomed / with-peek / offline / core-lost | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ScratchTerminal` into `docs/design/export/ScratchTerminal/`, 2×, not committed):
 

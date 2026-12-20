@@ -3,7 +3,7 @@
 # Web · Terminal keyboard entry and exit (TerminalKeyboardAccess)
 
 - Source: [TerminalKeyboardAccess.dc.html](../TerminalKeyboardAccess.dc.html)
-- Source hash: `sha256:f702a9f77ca62fa0`
+- Source hash: `sha256:e7082e831a54b293`
 - Page title: Terminal keyboard entry and exit
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -23,31 +23,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=web, state=uncalibrated / settings / testing / notReceived / received / ready / input / output / menu | web | partial | 0 |
 | platform=desktop, state=settings / testing / notReceived / received / ready / input / output / menu | desktop | partial | 0 |
+| platform=web, state=uncalibrated | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/design/export/TerminalKeyboardAccess/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=web, state=uncalibrated | dark | `TerminalKeyboardAccess/platform-web__state-uncalibrated.dark.png` |
-| platform=web, state=uncalibrated | light | `TerminalKeyboardAccess/platform-web__state-uncalibrated.light.png` |
-| platform=web, state=settings | dark | `TerminalKeyboardAccess/platform-web__state-settings.dark.png` |
-| platform=web, state=settings | light | `TerminalKeyboardAccess/platform-web__state-settings.light.png` |
-| platform=web, state=testing | dark | `TerminalKeyboardAccess/platform-web__state-testing.dark.png` |
-| platform=web, state=testing | light | `TerminalKeyboardAccess/platform-web__state-testing.light.png` |
-| platform=web, state=notReceived | dark | `TerminalKeyboardAccess/platform-web__state-notReceived.dark.png` |
-| platform=web, state=notReceived | light | `TerminalKeyboardAccess/platform-web__state-notReceived.light.png` |
-| platform=web, state=received | dark | `TerminalKeyboardAccess/platform-web__state-received.dark.png` |
-| platform=web, state=received | light | `TerminalKeyboardAccess/platform-web__state-received.light.png` |
-| platform=web, state=ready | dark | `TerminalKeyboardAccess/platform-web__state-ready.dark.png` |
-| platform=web, state=ready | light | `TerminalKeyboardAccess/platform-web__state-ready.light.png` |
-| platform=web, state=input | dark | `TerminalKeyboardAccess/platform-web__state-input.dark.png` |
-| platform=web, state=input | light | `TerminalKeyboardAccess/platform-web__state-input.light.png` |
-| platform=web, state=output | dark | `TerminalKeyboardAccess/platform-web__state-output.dark.png` |
-| platform=web, state=output | light | `TerminalKeyboardAccess/platform-web__state-output.light.png` |
-| platform=web, state=menu | dark | `TerminalKeyboardAccess/platform-web__state-menu.dark.png` |
-| platform=web, state=menu | light | `TerminalKeyboardAccess/platform-web__state-menu.light.png` |
 | platform=desktop, state=settings | dark | `TerminalKeyboardAccess/platform-desktop__state-settings.dark.png` |
 | platform=desktop, state=settings | light | `TerminalKeyboardAccess/platform-desktop__state-settings.light.png` |
 | platform=desktop, state=testing | dark | `TerminalKeyboardAccess/platform-desktop__state-testing.dark.png` |
@@ -64,12 +46,14 @@ State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/de
 | platform=desktop, state=output | light | `TerminalKeyboardAccess/platform-desktop__state-output.light.png` |
 | platform=desktop, state=menu | dark | `TerminalKeyboardAccess/platform-desktop__state-menu.dark.png` |
 | platform=desktop, state=menu | light | `TerminalKeyboardAccess/platform-desktop__state-menu.light.png` |
+| platform=web, state=uncalibrated | dark | `TerminalKeyboardAccess/platform-web__state-uncalibrated.dark.png` |
+| platform=web, state=uncalibrated | light | `TerminalKeyboardAccess/platform-web__state-uncalibrated.light.png` |
 
 ## Shared components
 
 - **DeskShell** (platform={{platform}}, theme={{theme}})
 - **TerminalViewport** (theme={{theme}}, state=latest)
-- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, exit-unbound={{isWeb}})
+- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, embedded=true, exit-unbound={{isWeb}})
 
 ## Token
 

@@ -14,11 +14,8 @@ import {
   useBrowserAccountEnvironments,
   useBrowserAccountSession,
 } from "../account/account-session.ts";
-import { desktopEnvironmentsSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { EnvironmentContext } from "../environment/environment-context.ts";
 import { requireLocalClient, useLocalClient } from "../environment/use-local-environment.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { useRefreshOwnerDevices } from "./owner-devices.ts";
 
 // "Add phone" (DeskAddPhone board): QR code = local environment-signed AddDeviceTicket (requested by the
@@ -53,43 +50,13 @@ export type AddPhoneAccountState =
   | { kind: "unlinked" }
   | { kind: "ready"; account: AddPhoneAccount };
 
-function desktopAccount(
-  desktop: DesktopWorkbench,
-  state: ReturnType<typeof useDesktopAccount>["data"],
-): AddPhoneAccountState {
-  if (!state) return { kind: "pending" };
-  if (state.kind !== "signed_in") return { kind: "signed_out" };
-  if (state.link !== "linked") return { kind: "unlinked" };
-  return {
-    kind: "ready",
-    account: {
-      display: { ...state.account, provider: state.provider, server: state.server },
-      async issueLogin() {
-        const login = addPhoneLoginSchema
-          .optional()
-          .safeParse(await desktop.addDeviceLogin.issue());
-        if (!login.success) throw new Error("Invalid add-device login.");
-        return login.data;
-      },
-      cancelLogin: (token) => desktop.addDeviceLogin.cancel(token),
-      async computers() {
-        const environments = desktopEnvironmentsSchema.safeParse(await desktop.environments());
-        return environments.success ? environments.data?.environments : undefined;
-      },
-    },
-  };
-}
-
-/** Account state: Desktop reads from main process; local browser reads the page session and checks this computer is in "My computers". */
+/** Account state: reads the page session and checks this computer is in "My computers". */
 export function useAddPhoneAccount(): AddPhoneAccountState {
-  const desktop = useDesktopBridge();
-  const workbench = use(WorkbenchContext);
-  const desktopState = useDesktopAccount().data;
-  const service = desktop ? undefined : workbench?.service;
+  const workbench = use(EnvironmentContext);
+  const service = workbench?.service;
   const local = workbench?.localEnvironmentId;
   const session = useBrowserAccountSession(service);
   const environments = useBrowserAccountEnvironments(session.data ? service : undefined);
-  if (desktop) return desktopAccount(desktop, desktopState);
   if (!service || local === undefined) return { kind: "signed_out" };
   if (session.isPending) return { kind: "pending" };
   const user = session.data?.user;

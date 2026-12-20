@@ -4,9 +4,6 @@
     "apps/web/src/features/account/brand-icons.tsx": {
       "surface-canvas": 1
     },
-    "apps/web/src/features/desktop/desktop-core.tsx": {
-      "surface-sidebar": 1
-    },
     "apps/web/src/styles.css": {
       "surface-canvas": 1
     },

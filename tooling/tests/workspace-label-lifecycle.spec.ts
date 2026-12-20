@@ -181,14 +181,6 @@ test("archives, deletes, and restores Workspace labels", async ({ browser }) => 
   await verifyLifecycle(browser, "web");
 });
 
-test("archives, deletes, and restores Workspace labels in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 for desktop E2E.");
-  test.setTimeout(120_000);
-  await verifyLifecycle(browser, "desktop");
-});
-
 test("reports a deleted label add after offline replay", async ({ browser }) => {
   test.setTimeout(90_000);
   const fixture = await startProjectAcceptance(browser, "web");

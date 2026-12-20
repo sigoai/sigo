@@ -1,0 +1,26 @@
+[package]
+name = "sigo-shell-client"
+description = "Unified multi-Computer workbench projection and PartialEq view-model slices for Sigo Desktop (ADR-0087, SIGO-1116)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sigo-account-client = { workspace = true }
+sigo-conversation-client = { workspace = true }
+sigo-environment-client = { workspace = true }
+sigo-layout-client = { workspace = true }
+sigo-layout-machine = { workspace = true }
+sigo-service-client = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

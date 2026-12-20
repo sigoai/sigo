@@ -1,0 +1,208 @@
+import type { MessageInitShape } from "@bufbuild/protobuf";
+
+import type { WebToNativeInit } from "./codec.ts";
+import type {
+  OwnerAccessActionRequestSchema,
+  SensitiveAccountActionRequestSchema,
+  SensitiveAccountActionResponse,
+  SensitiveActionErrorCode,
+} from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";
+
+export type DesktopBridgeAuthStatus = "pending" | "authenticated" | "signed_out";
+
+export interface DesktopBridgeAccountSnapshot {
+  readonly status: DesktopBridgeAuthStatus;
+  readonly serviceOrigin: string | undefined;
+  readonly accountId: string | undefined;
+  readonly expiresAtMs: number | undefined;
+  readonly hasToken: boolean;
+}
+
+export interface DesktopBridgeCreatedPersonalAccessToken {
+  readonly id: string;
+  readonly name: string;
+  readonly displayPrefix: string;
+  readonly expiresAt: number | null;
+  readonly createdAt: number;
+  readonly token: string;
+}
+
+export interface DesktopBridgeCreatePersonalAccessTokenInput {
+  readonly name: string;
+  readonly expiresInDays: number | null;
+}
+
+export class DesktopBridgeActionError extends Error {
+  readonly code: SensitiveActionErrorCode;
+  readonly httpStatus: number;
+
+  constructor(code: SensitiveActionErrorCode, message: string, httpStatus: number = 0) {
+    super(message || "Desktop sensitive action failed.");
+    this.name = "DesktopBridgeActionError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export class DesktopBridgeProtocolError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message || `Desktop bridge error (${code}).`);
+    this.name = "DesktopBridgeProtocolError";
+    this.code = code;
+  }
+}
+
+export interface DesktopBridgeTimers {
+  readonly now: () => number;
+  readonly setTimeout: (callback: () => void, delayMs: number) => unknown;
+  readonly clearTimeout: (handle: unknown) => void;
+}
+
+export interface DesktopBridgeClientOptions {
+  readonly serviceOrigin?: string | undefined;
+  readonly refreshLeadMs?: number | undefined;
+  readonly expirySkewMs?: number | undefined;
+  readonly requestTimeoutMs?: number | undefined;
+  readonly timers?: DesktopBridgeTimers | undefined;
+}
+
+export type SensitiveAccountActionInit = NonNullable<
+  MessageInitShape<typeof SensitiveAccountActionRequestSchema>["action"]
+>;
+
+export type OwnerAccessActionInit = NonNullable<
+  MessageInitShape<typeof OwnerAccessActionRequestSchema>["action"]
+>;
+
+export type DesktopBridgeCarrierEvent =
+  | { readonly kind: "opened"; readonly streamId: number }
+  | { readonly kind: "data"; readonly streamId: number; readonly data: Uint8Array }
+  | { readonly kind: "closed"; readonly streamId: number }
+  | {
+      readonly kind: "reset";
+      readonly streamId: number;
+      readonly statusCode: number;
+      readonly domainCode: string;
+      readonly message: string;
+    };
+
+export type DesktopBridgeTheme = "system" | "dark" | "light";
+export type DesktopBridgeDensity = "comfortable" | "compact";
+
+export interface DesktopBridgePreferences {
+  readonly theme: DesktopBridgeTheme;
+  readonly density: DesktopBridgeDensity;
+  readonly reducedMotion: boolean;
+}
+
+export interface DesktopBridgeNavigateEvent {
+  readonly tabId: string;
+  readonly route: string;
+  readonly activate: boolean;
+  readonly peek: boolean;
+}
+
+export interface DesktopBridgeFocusEvent {
+  readonly tabId: string;
+  readonly restoreCaret: boolean;
+}
+
+export interface DesktopBridgeShortcutsSyncEvent {
+  readonly preferencesJson: string;
+  readonly globalKeystrokes: readonly string[];
+}
+
+export interface DesktopBridgeOpenTerminalPaneInput {
+  readonly environmentId?: string | undefined;
+  readonly terminalId: string;
+  readonly coreId?: string | undefined;
+  readonly peek?: boolean | undefined;
+}
+
+export interface DesktopBridgeReportWebRouteInput {
+  readonly tabId: string;
+  readonly route: string;
+  readonly title: string;
+  readonly peek?: boolean | undefined;
+}
+
+export interface DesktopBridgeExplainerSummaryInput {
+  readonly available: boolean;
+  readonly count: number;
+  readonly hasUnread: boolean;
+}
+
+export type DesktopBridgePaletteSearchItemKind = "task" | "document" | "explainer";
+
+export interface DesktopBridgePaletteSearchRequestEvent {
+  readonly requestId: string;
+  readonly query: string;
+  readonly limit: number;
+}
+
+export interface DesktopBridgePaletteSearchResultItemInput {
+  readonly kind: DesktopBridgePaletteSearchItemKind;
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string | undefined;
+  readonly route: string;
+  readonly workspaceId?: string | undefined;
+  readonly workspaceName?: string | undefined;
+  readonly unread?: boolean | undefined;
+}
+
+export interface DesktopBridgePaletteSearchResponseInput {
+  readonly requestId: string;
+  readonly query: string;
+  readonly items: readonly DesktopBridgePaletteSearchResultItemInput[];
+}
+
+export interface DesktopBridgeClient {
+  readonly serviceOrigin: string | undefined;
+  getSnapshot(): DesktopBridgeAccountSnapshot;
+  subscribe(listener: () => void): () => void;
+  getAccountToken(options?: {
+    readonly forceRefresh?: boolean | undefined;
+    readonly serviceOrigin?: string | undefined;
+  }): Promise<string | undefined>;
+  requestNativeSignIn(reason: string, serviceOrigin?: string): void;
+  requestSignOut(serviceOrigin?: string): void;
+  createPersonalAccessToken(
+    input: DesktopBridgeCreatePersonalAccessTokenInput,
+    serviceOrigin?: string,
+  ): Promise<DesktopBridgeCreatedPersonalAccessToken>;
+  sendSensitiveAction(
+    action: SensitiveAccountActionInit,
+    serviceOrigin?: string,
+  ): Promise<SensitiveAccountActionResponse>;
+  sendOwnerAccessAction(
+    environmentId: string,
+    action: OwnerAccessActionInit,
+  ): Promise<Uint8Array<ArrayBuffer>>;
+  allocateCarrierStreamId(): number;
+  sendCarrierFrame(message: WebToNativeInit): void;
+  onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
+  openExternalUrl(url: string): void;
+  openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
+  reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updatePreferences(input: {
+    readonly theme?: DesktopBridgeTheme | undefined;
+    readonly density?: DesktopBridgeDensity | undefined;
+    readonly reducedMotion?: boolean | undefined;
+  }): void;
+  updateShortcuts(preferencesJson: string): void;
+  notifyWebSurfaceReady(route: string, mountedTabs: number): void;
+  reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
+  respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
+  onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
+  onCloseTab(listener: (tabId: string) => void): () => void;
+  onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
+  onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
+  onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onPaletteSearchRequest(
+    listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
+  ): () => void;
+  dispose(): void;
+}

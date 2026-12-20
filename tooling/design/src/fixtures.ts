@@ -5,12 +5,20 @@ import { join } from "node:path";
  * The manifest's `fixture`: points a record at the implementation screenshot source it is compared against.
  * Each prefix corresponds to one capture method; `design:check` verifies that the source really exists.
  */
-export const FIXTURE_PREFIXES = ["gallery", "mobile-gallery", "e2e", "manual"] as const;
+export const FIXTURE_PREFIXES = [
+  "gallery",
+  "mobile-gallery",
+  "desktop-native",
+  "e2e",
+  "manual",
+] as const;
 export type FixturePrefix = (typeof FIXTURE_PREFIXES)[number];
 
 export type FixtureTarget =
   | { kind: "gallery"; id: string }
   | { kind: "mobile-gallery"; component: string }
+  | { kind: "desktop-native"; mode: "fixture"; path: string }
+  | { kind: "desktop-native"; mode: "automation"; spec: string; title: string }
   | { kind: "e2e"; spec: string; title: string }
   | { kind: "manual"; skill: string };
 
@@ -30,6 +38,7 @@ export type FixtureSources = {
 const PREFIX_BY_KIND = {
   gallery: "gallery",
   "mobile-gallery": "mobile-gallery",
+  "desktop-native": "desktop-native",
   e2e: "e2e",
   manual: "manual",
 } as const satisfies Record<FixtureTarget["kind"], FixturePrefix>;
@@ -39,6 +48,11 @@ export function formatFixture(target: FixtureTarget): string {
   const prefix = PREFIX_BY_KIND[target.kind];
   if (target.kind === "gallery") return `${prefix}:${target.id}`;
   if (target.kind === "mobile-gallery") return `${prefix}:${target.component}`;
+  if (target.kind === "desktop-native") {
+    return target.mode === "fixture"
+      ? `${prefix}:${target.path}`
+      : `${prefix}:${target.spec}#${target.title}`;
+  }
   if (target.kind === "e2e") return `${prefix}:${target.spec}#${target.title}`;
   return `${prefix}:${target.skill}`;
 }
@@ -74,6 +88,29 @@ export function parseFixture(
             ok: false,
             problem: `the mobile-gallery value must be a single component name, got ${value}`,
           };
+    case "desktop-native": {
+      const hash = value.indexOf("#");
+      if (hash !== -1) {
+        const spec = value.slice(0, hash).trim();
+        const title = value.slice(hash + 1).trim();
+        if (spec === "" || title === "") {
+          return {
+            ok: false,
+            problem:
+              "desktop-native must be written as desktop-native:<repo-relative *.fixture.tsx> or desktop-native:<repo-relative spec path>#<case title>",
+          };
+        }
+        return { ok: true, target: { kind: "desktop-native", mode: "automation", spec, title } };
+      }
+      if (NON_EMPTY.test(value) && value.endsWith(".fixture.tsx")) {
+        return { ok: true, target: { kind: "desktop-native", mode: "fixture", path: value } };
+      }
+      return {
+        ok: false,
+        problem:
+          "desktop-native must be written as desktop-native:<repo-relative *.fixture.tsx> or desktop-native:<repo-relative spec path>#<case title>",
+      };
+    }
     case "e2e": {
       const hash = value.indexOf("#");
       const spec = (hash === -1 ? value : value.slice(0, hash)).trim();
@@ -170,6 +207,15 @@ export function validateFixture(
         : [
             `mobile Gallery has no component ${target.component} (${MOBILE_GALLERY_ENTRIES}; available: ${[...sources.mobileComponents].join(", ") || "none"})`,
           ];
+    case "desktop-native": {
+      if (target.mode === "fixture") {
+        return existsSync(join(root, target.path))
+          ? []
+          : [`desktop-native fixture file ${target.path} does not exist`];
+      }
+      const problem = titleInSpec(root, target.spec, target.title);
+      return problem === undefined ? [] : [problem];
+    }
     case "e2e": {
       const problem = titleInSpec(root, target.spec, target.title);
       return problem === undefined ? [] : [problem];

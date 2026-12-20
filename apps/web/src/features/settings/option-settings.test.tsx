@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { observeOptionSide } from "../workbench/terminal-option-keys.ts";
+import { observeOptionSide } from "../keyboard/terminal-option-keys.ts";
 import { OptionSettings } from "./option-settings.tsx";
 import { readTerminalOptionMode, saveTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 

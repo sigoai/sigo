@@ -1,0 +1,301 @@
+import type { Accessor } from "../nsh/index.d.ts";
+
+export interface AccountSnapshot {
+  readonly phase: "signedOut" | "signingIn" | "signedIn" | "failed";
+  readonly serviceOrigin: string;
+  readonly serverHost: string;
+  readonly official: boolean;
+  readonly accountId: string;
+  readonly accountName: string;
+  readonly accountEmail: string;
+  readonly provider: string;
+  readonly failureCode: string;
+  readonly linkedNoticeServer: string;
+  readonly linkedNoticeAccount: string;
+  readonly credentialSource: string;
+  readonly canManagePersonalAccessTokens: boolean;
+  readonly serviceSwitchError: string;
+  readonly relayOrigin: string;
+  readonly hasCachedJwt: boolean;
+  readonly jwtExpiresAtMs: number;
+  readonly hasPendingConfirmation: boolean;
+  readonly confirmId: number;
+  readonly confirmActionKind: string;
+  readonly confirmTitle: string;
+  readonly confirmMessage: string;
+  readonly confirmTarget: string;
+  readonly confirmLabel: string;
+  readonly confirmCancelLabel: string;
+  readonly confirmDestructive: boolean;
+  readonly revision: number;
+}
+
+export interface SigoAccountModule {
+  snapshot(): Promise<Accessor<AccountSnapshot>>;
+  signIn(provider: string): Promise<AccountSnapshot>;
+  openBrowserAgain(): Promise<AccountSnapshot>;
+  cancelSignIn(): Promise<AccountSnapshot>;
+  signOut(): Promise<AccountSnapshot>;
+  resolveConfirmation(id: number, confirmed: boolean): Promise<AccountSnapshot>;
+  switchServiceOrigin(address: string): Promise<AccountSnapshot>;
+  restoreOfficialServer(): Promise<AccountSnapshot>;
+  clearServiceSwitchError(): Promise<AccountSnapshot>;
+  issueAddDeviceLogin(): Promise<string>;
+  cancelAddDeviceLogin(token: string): Promise<string>;
+  approveDeviceCode(userCode: string, approve: boolean): Promise<string>;
+  deleteAccount(): Promise<string>;
+  fetchCloudUsage(): Promise<string>;
+  listPersonalAccessTokens(): Promise<string>;
+  createPersonalAccessToken(name: string, expiresInDays: number): Promise<string>;
+  revokePersonalAccessToken(id: string): Promise<string>;
+}
+
+export interface UpdaterSnapshot {
+  readonly state: string;
+  readonly currentVersion: string;
+  readonly availableVersion: string;
+  readonly minimumVersion: string;
+  readonly releaseNotes: string;
+  readonly releaseNotesUrl: string;
+  readonly downloadUrl: string;
+  readonly progressPercent: number;
+  readonly errorMessage: string;
+  readonly autoCheck: boolean;
+  readonly dismissedVersion: string;
+  readonly toastVisible: boolean;
+  readonly bannerRequired: boolean;
+  readonly restarting: boolean;
+  readonly suppressConnectionNotices: boolean;
+  readonly menuLabel: string;
+  readonly menuEnabled: boolean;
+  readonly disabled: boolean;
+  readonly revision: number;
+}
+
+export interface SigoUpdaterModule {
+  snapshot(): Promise<Accessor<UpdaterSnapshot>>;
+  checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
+  checkAndDownload(): Promise<UpdaterSnapshot>;
+  downloadUpdate(): Promise<UpdaterSnapshot>;
+  installAndRestart(): Promise<UpdaterSnapshot>;
+  dismissUpdatePrompt(): Promise<UpdaterSnapshot>;
+  setAutoCheckPreference(enabled: boolean): Promise<UpdaterSnapshot>;
+  openReleaseNotes(): Promise<UpdaterSnapshot>;
+  openDownloadUrl(): Promise<UpdaterSnapshot>;
+  clearUpdateComplete(): Promise<UpdaterSnapshot>;
+}
+
+export interface ComputerSnapshot {
+  readonly servicePhase: string;
+  readonly startupRecovery: boolean;
+  readonly canUpdateComputer: boolean;
+  readonly incompatibleDaemonVersion: string;
+  readonly actionError: string;
+  readonly actionInFlight: boolean;
+  readonly daemonHolder: string;
+  readonly daemonPid: number;
+  readonly transportBannerVisible: boolean;
+  readonly plannedRestartInFlight: boolean;
+  readonly corePhase: string;
+  readonly coreSocket: string;
+  readonly coreSourceKind: string;
+  readonly coreCount: number;
+  readonly directoryFreshness: string;
+  readonly powerState: string;
+  readonly inputAllowed: boolean;
+  readonly startupFailureVersion: string;
+  readonly startupFailureCode: string;
+  readonly startupFailureMessage: string;
+  readonly startupFailureCount: number;
+  readonly startupFailureAtMs: number;
+  readonly degradedCount: number;
+  readonly degradedSummary: string;
+  readonly degradedModules: readonly {
+    readonly module: string;
+    readonly code: string;
+    readonly message: string;
+    readonly recoveryAction: string;
+  }[];
+  readonly openAtLogin: boolean;
+  readonly loginItemPolicy: string;
+  readonly startedHidden: boolean;
+  readonly windowOpen: boolean;
+  readonly trayStatus: string;
+  readonly directoryEventCount: number;
+  readonly revision: number;
+}
+
+export interface SigoComputerModule {
+  snapshot(): Promise<Accessor<ComputerSnapshot>>;
+  refresh(): Promise<ComputerSnapshot>;
+  retry(): Promise<ComputerSnapshot>;
+  goOffline(): Promise<ComputerSnapshot>;
+  goOnline(): Promise<ComputerSnapshot>;
+  updateComputer(): Promise<ComputerSnapshot>;
+  removeSigo(): Promise<ComputerSnapshot>;
+  setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  selectCore(socket: string): Promise<ComputerSnapshot>;
+  traySnapshotJson(): Promise<string>;
+  clickTrayItem(itemId: string): Promise<string>;
+  requestQuit(force: boolean): Promise<string>;
+  resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
+}
+
+export interface ComputerSpaceSnapshot {
+  readonly id: string;
+  readonly name: string;
+  readonly coreId: string;
+  readonly checkoutDirectory: string;
+  readonly firstTerminalId: string;
+}
+
+export interface ComputerInboxEntrySnapshot {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly state: string;
+  readonly group: string;
+  readonly spaceName: string;
+}
+
+export interface ComputerEntrySnapshot {
+  readonly environmentId: string;
+  readonly name: string;
+  readonly isSelf: boolean;
+  readonly status: string;
+  readonly serviceOnline: boolean;
+  readonly generation: string;
+  readonly verificationCode: string;
+  readonly pendingExpiresAtMs: number;
+  readonly statusMessage: string;
+  readonly canCreate: boolean;
+  readonly canRemove: boolean;
+  readonly spaces: readonly ComputerSpaceSnapshot[];
+  readonly terminalCount: number;
+}
+
+export interface ComputersSnapshot {
+  readonly signedIn: boolean;
+  readonly quota: number;
+  readonly filter: string;
+  readonly activeEnvironmentId: string;
+  readonly activeSpaceId: string;
+  readonly activePaneId: string;
+  readonly activeTerminalId: string;
+  readonly opening: boolean;
+  readonly openingEnvironmentId: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly removeConfirmEnvironmentId: string;
+  readonly removeConfirmName: string;
+  readonly computers: readonly ComputerEntrySnapshot[];
+  readonly inbox: readonly ComputerInboxEntrySnapshot[];
+  readonly revision: number;
+}
+
+export interface SigoComputersModule {
+  snapshot(): Promise<Accessor<ComputersSnapshot>>;
+  refresh(): Promise<ComputersSnapshot>;
+  setFilter(filter: string): Promise<ComputersSnapshot>;
+  retryComputer(environmentId: string): Promise<ComputersSnapshot>;
+  requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  cancelRemoveComputer(): Promise<ComputersSnapshot>;
+  confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  historyBack(): Promise<ComputersSnapshot>;
+  historyForward(): Promise<ComputersSnapshot>;
+}
+
+export interface NativeMenuItemVm {
+  readonly id: string;
+  readonly menu: string;
+  readonly title: string;
+  readonly shortcutLabel: string;
+  readonly displayLabel: string;
+  readonly accelerator: string;
+  readonly enabled: boolean;
+  readonly generation: number;
+  readonly targetSpaceId: string;
+}
+
+export interface RegisteredKeyBindingVm {
+  readonly action: string;
+  readonly keystroke: string;
+  readonly when: string;
+  readonly repeat: boolean;
+  readonly scope: string;
+  readonly label: string;
+}
+
+export interface ShortcutsSnapshot {
+  readonly preferencesJson: string;
+  readonly paletteMemoryJson: string;
+  readonly paletteFavoritesJson: string;
+  readonly paletteOpen: boolean;
+  readonly paletteInitialScope: string;
+  readonly paletteQuery: string;
+  readonly paletteScopeStack: readonly string[];
+  readonly paletteSelectedId: string;
+  readonly paletteActionsOpen: boolean;
+  readonly paletteQuickSwitchPhase: string;
+  readonly paletteRestorePaneId: string;
+  readonly settingsOpen: boolean;
+  readonly settingsSection: string;
+  readonly settingsRequest: number;
+  readonly scratchOpen: boolean;
+  readonly newTerminalDialogOpen: boolean;
+  readonly newTerminalTargetSpaceId: string;
+  readonly pageZoomSteps: number;
+  readonly diagnosticOpen: boolean;
+  readonly diagnosticFocused: boolean;
+  readonly diagnosticContext: string;
+  readonly diagnosticLastChord: string;
+  readonly diagnosticLastOwner: string;
+  readonly diagnosticLastAction: string;
+  readonly diagnosticLastExecutable: boolean;
+  readonly menuGeneration: number;
+  readonly menuTargetSpaceId: string;
+  readonly menuTargetPaneId: string;
+  readonly menuItems: readonly NativeMenuItemVm[];
+  readonly keymapRevision: number;
+  readonly registeredBindings: readonly RegisteredKeyBindingVm[];
+  readonly terminalPassChords: readonly string[];
+  readonly lastCommandAction: string;
+  readonly lastCommandOutcome: string;
+  readonly commandDispatchCount: number;
+  readonly revision: number;
+}
+
+export interface SigoShortcutsModule {
+  snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
+  savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
+  resetAll(): Promise<ShortcutsSnapshot>;
+  savePaletteMemory(memoryJson: string): Promise<ShortcutsSnapshot>;
+  savePaletteFavorites(favoritesJson: string): Promise<ShortcutsSnapshot>;
+  syncRuntimeBindings(payloadJson: string): Promise<ShortcutsSnapshot>;
+  syncPaletteState(updateJson: string): Promise<ShortcutsSnapshot>;
+  setSettingsState(open: boolean, section: string): Promise<ShortcutsSnapshot>;
+  syncDiagnosticState(updateJson: string): Promise<ShortcutsSnapshot>;
+  openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
+  closePalette(): Promise<ShortcutsSnapshot>;
+  setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
+  toggleScratch(): Promise<ShortcutsSnapshot>;
+  recordSpaceVisit(spaceId: string): Promise<void>;
+  focusTerminalPane(paneId: string): Promise<void>;
+}
+
+export interface MenuSelectionRequest {
+  readonly revision: number;
+  readonly menuId?: string | null;
+  readonly itemId?: string | null;
+}
+
+export interface SigoMenuProbeModule {
+  pendingSelection(): Promise<Accessor<MenuSelectionRequest>>;
+  recordPopup(payloadJson: string): number;
+  markClosed(): number;
+  snapshotJson(): string;
+  ackSelection(revision: number): void;
+}

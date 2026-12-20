@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:6075b16bac4f3102`
+- Source hash: `sha256:e86985feb879ba08`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -27,10 +27,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true | desktop | implemented | 2 |
-| platform=desktop, requireApproval=false | desktop | implemented | 2 |
-| platform=web, requireApproval=true | web | implemented | 5 |
-| platform=web, requireApproval=false | web | implemented | 5 |
+| platform=desktop, requireApproval=true | desktop | implemented | 1 |
+| platform=desktop, requireApproval=false | desktop | implemented | 1 |
+| platform=web, requireApproval=true | web | implemented | 1 |
+| platform=web, requireApproval=false | web | implemented | 1 |
 | platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
 | platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |

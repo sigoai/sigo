@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:7500a057f8097828`
+- Source hash: `sha256:bbf3cb8c9e0e7339`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -55,15 +55,10 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | desktop | partial | 0 |
-| view=chat, chatAvailable=true, requestMode=options / terminal | desktop | implemented | 0 |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | web | partial | 0 |
-| view=chat, chatAvailable=true, requestMode=options / terminal | web | implemented | 0 |
+| view=chat, chatAvailable=true, requestMode=options / terminal | desktop | partial | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
-| status=attention / active / idle / exited, focused=true / false, view=summary | web | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
-| view=changes | web | not-started | 0 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | implemented | 0 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | web | implemented | 0 |
+| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 
@@ -182,7 +177,7 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-pane-solo`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-pane-solo`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 

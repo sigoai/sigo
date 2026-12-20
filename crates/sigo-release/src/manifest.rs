@@ -352,7 +352,12 @@ impl ReleaseKeyPair {
         URL_SAFE_NO_PAD.encode(self.inner.public_key().as_ref())
     }
 
-    fn sign_bytes(&self, payload: &[u8]) -> [u8; 64] {
+    /// Returns the raw 32-byte Ed25519 public key in standard base64 (`nsh keygen` / `nsh/updater` format).
+    pub fn public_key_base64(&self) -> String {
+        STANDARD.encode(self.inner.public_key().as_ref())
+    }
+
+    pub(crate) fn sign_bytes(&self, payload: &[u8]) -> [u8; 64] {
         let sig = self.inner.sign(payload);
         let mut out = [0u8; 64];
         out.copy_from_slice(sig.as_ref());

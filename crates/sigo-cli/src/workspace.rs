@@ -13,9 +13,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sigo_host_core::{
-    LocalClientError, LocalDaemonClient, SocketPermissionError, read_local_owner_info,
-};
+use sigo_host_core::{LocalClientError, LocalDaemonClient, SocketPermissionError};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::{
@@ -1243,21 +1241,18 @@ pub(crate) async fn resolve_service_web_origin(service: &ServiceOrigin) -> Optio
 }
 
 pub async fn open_workspace_web(
-    state_dir: &Path,
+    _state_dir: &Path,
     workspace_id: &str,
     resource: Option<(&str, &str)>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let service = read_service_origin()?;
-    let mut origin = resolve_service_web_origin(&service).await;
-    if origin.is_none() {
-        origin = read_local_owner_info(state_dir).map(|info| info.origin);
-    }
+    let origin = resolve_service_web_origin(&service).await;
     let Some(origin) = origin else {
         return Err(CliError::new(
             ErrorCode::Failed,
             "No trusted Web origin is available for the resource.",
-            "Check the Service configuration or start the local Computer service.",
+            "Check the Service configuration.",
         ));
     };
 

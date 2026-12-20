@@ -1,14 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { personalAccessTokenListSchema } from "../../contexts/accounts/src/contract.ts";
-import { signInAs, startLocalService } from "./account-fixture.ts";
-import { startCore } from "./core-fixture.ts";
+import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { startLocalEnvironment } from "./local-environment.ts";
 
 // Settings -> Personal access tokens on Web (SIGO-536, board DeskAccessTokens): create a token, see it exactly once,
 // confirm it is gone after Done and after reopening Settings, revoke it, and watch the list update. The Service is the
@@ -42,8 +40,6 @@ test.setTimeout(90_000);
 test("create a Personal access token, see it once, then revoke it", async ({
   browser,
 }, testInfo) => {
-  const root = mkdtempSync("/tmp/sigo-pat-settings-");
-  const core = await startCore(join(root, "core"), "pat-settings");
   // Board size and theme (DeskAccessTokens preview 1440x900 at 2x, dark) so evidence screenshots compare side by side.
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -52,12 +48,9 @@ test("create a Personal access token, see it once, then revoke it", async ({
   });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await context.newPage();
-  let localEnv: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
-  let disposeService: (() => Promise<void>) | undefined;
+  const site = await startAccountSite();
   try {
-    localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    const { service } = await startLocalService({ webOrigin: localEnv.origin });
-    disposeService = () => service.dispose();
+    const { service } = site;
     const account = await createTestAccount(await service.d1(), { name: "Ada Lovelace" });
     const listTokens = async () =>
       personalAccessTokenListSchema.parse(
@@ -68,10 +61,9 @@ test("create a Personal access token, see it once, then revoke it", async ({
         ).json(),
       ).tokens;
 
-    await localEnv.signIn(page);
     await signInAs(page, service, account.sessionToken);
-    const workbench = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
-    await page.goto(`${workbench}&settings=tokens`, { waitUntil: "domcontentloaded" });
+    const home = `${site.webOrigin}/?service=${encodeURIComponent(service.origin.origin)}`;
+    await page.goto(`${home}&settings=tokens`, { waitUntil: "domcontentloaded" });
 
     // The section has its own nav item, separate from Account and devices.
     const nav = settings(page).getByRole("navigation", { name: "Settings" });
@@ -131,7 +123,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     // Close and reopen Settings, then reload: still only the prefix.
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(settings(page)).toBeHidden();
-    await page.goto(`${workbench}&settings=tokens`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${home}&settings=tokens`, { waitUntil: "domcontentloaded" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
     expect((await page.content()).includes(token)).toBe(false);
 
@@ -155,9 +147,6 @@ test("create a Personal access token, see it once, then revoke it", async ({
     expect(rejected.status).toBe(401);
   } finally {
     await context.close();
-    await localEnv?.dispose();
-    await disposeService?.();
-    await core.stop();
-    rmSync(root, { recursive: true, force: true });
+    await site.dispose();
   }
 });

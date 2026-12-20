@@ -17,11 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
-import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
-import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
 import { disconnectWebEnvironment } from "../security/access-scopes.ts";
-import { forgetClosedOn } from "../workbench/closed-history.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import { LocalOwnerRequired } from "./channel-port.ts";
 import { WebApprovalPending } from "./channel-worker-bridge.ts";
 import {
@@ -29,6 +25,8 @@ import {
   reconnectRemoteEnvironment,
   type EnvironmentClient,
 } from "./environment-api.ts";
+import { useEnvironmentContext } from "./environment-context.ts";
+import { notifyEnvironmentDisconnected } from "./environment-disconnect-hooks.ts";
 import {
   clearEnvironmentSignedOut,
   getCachedEnvironmentProjection,
@@ -113,7 +111,7 @@ function environmentViewKey(key: string, view: "terminals" | "devices") {
  */
 export function useEnvironmentQuery(view: "terminals" | "devices", enabled = true) {
   const queryClient = useQueryClient();
-  const { client: computer, host } = useWorkbench();
+  const { client: computer, host } = useEnvironmentContext();
   const useStream = view === "terminals";
   const identity = environmentKey(computer.target);
   const stream = useEnvironmentTopology(computer, host, enabled && useStream);
@@ -242,7 +240,7 @@ export function environmentQuery(
 export function useEnvironmentActions(view: "terminals" | "devices") {
   const client = useQueryClient();
   const router = useRouter();
-  const { client: computer } = useWorkbench();
+  const { client: computer } = useEnvironmentContext();
   const identity = environmentKey(computer.target);
   const queryKey = environmentViewKey(identity, view);
   const authorize = useMutation({
@@ -263,12 +261,8 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
         else await logOutDevice(computer.rpc);
       } finally {
         markEnvironmentSignedOut(computer);
-        forgetClosedOn(computer.target.environmentId);
+        notifyEnvironmentDisconnected(computer.target.environmentId);
         if (computer.access) await disconnectWebEnvironment(computer.access);
-        else {
-          disposeFilesChannelClient(computer);
-          await clearEnvironmentFilesSnapshots(computer.target.environmentId);
-        }
       }
     },
     onSuccess: async () => {

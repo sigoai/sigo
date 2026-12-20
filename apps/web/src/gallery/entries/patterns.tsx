@@ -223,7 +223,7 @@ function SettingsGallery() {
           <SettingsSample idPrefix="inset" />
         </GalleryBox>
       </GalleryState>
-      <GalleryState title="Open list inside SettingsPage (Settings dialog, decision 0158)">
+      <GalleryState title="Open list inside SettingsPage (Settings dialog, decision 0164)">
         <GalleryBox wide>
           <SettingsPage>
             <SettingsSample idPrefix="open" />

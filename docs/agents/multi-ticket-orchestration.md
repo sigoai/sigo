@@ -39,7 +39,7 @@ Always run `close <prereq> --in-review` before dispatching a dependent ticket: `
 
 ## Quality-Gate Coordination
 
-`pnpm check` and `pnpm check:full` share `<git common dir>/sigo-check/run.lock` across all worktrees so only one check runs at a time (and `pnpm check:full` passes `SIGO_CHECK_LOCK_HELD=1` to its inner `pnpm check`). Implementer subagents can iterate with targeted package tests plus `pnpm design:check`, `pnpm lint`, and `pnpm types:check`, letting `close <ID> --in-review` on the integration checkout run the cached `pnpm check` once per merge instead of duplicating full-package sweeps. Native mobile builds and benchmarks are still serialized by the orchestrator. Final sign-off comes from `pnpm check:full` on the integration branch.
+`pnpm check` and `pnpm check:full` share `<git common dir>/sigo-check/run.lock` across all worktrees so only one check runs at a time (`pnpm check:full` runs the quick-check steps in-process under the same lock). Implementer subagents can iterate with targeted package tests plus `pnpm design:check`, `pnpm lint`, and `pnpm types:check`, letting `close <ID> --in-review` on the integration checkout run the cached `pnpm check` once per merge instead of duplicating full-package sweeps. Native mobile builds and benchmarks are still serialized by the orchestrator. Final sign-off comes from `pnpm check:full` on the integration branch.
 
 Run `close` in the foreground on the integration checkout; background shells whose `cwd` sits inside that checkout will be flagged by `close` as leftover processes.
 

@@ -1,8 +1,6 @@
 //! Unified diff parser shared by the daemon's Explainer source comparison.
 
-use sigo_protocol::files::v1::{
-    FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind, FilesDiffStatus,
-};
+use sigo_protocol::files::v1::{FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind};
 
 /// Files over 512 KiB do not provide a diff.
 pub const FILES_DIFF_MAX_BYTES: u64 = 512 * 1024;
@@ -14,8 +12,6 @@ pub struct ParsedUnifiedDiff {
     pub added: u64,
     pub removed: u64,
     pub binary: bool,
-    #[allow(dead_code)]
-    pub detected_status: Option<FilesDiffStatus>,
 }
 
 fn strip_trailing_cr(line: &str) -> &str {
@@ -58,7 +54,6 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
             added: 0,
             removed: 0,
             binary: false,
-            detected_status: None,
         };
     }
 
@@ -66,7 +61,6 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
     let mut hunks: Vec<FilesDiffHunk> = Vec::new();
     let mut total_added = 0u64;
     let mut total_removed = 0u64;
-    let mut detected_status: Option<FilesDiffStatus> = None;
 
     let mut current_header: Option<String> = None;
     let mut current_old_start = 0u64;
@@ -108,7 +102,6 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                     added: 0,
                     removed: 0,
                     binary: true,
-                    detected_status: None,
                 };
             }
             if line == "GIT binary patch" {
@@ -117,15 +110,9 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                     added: 0,
                     removed: 0,
                     binary: true,
-                    detected_status: None,
                 };
             }
-            if line.starts_with("new file mode ") {
-                detected_status = Some(FilesDiffStatus::Added);
-                continue;
-            }
-            if line.starts_with("deleted file mode ") {
-                detected_status = Some(FilesDiffStatus::Deleted);
+            if line.starts_with("new file mode ") || line.starts_with("deleted file mode ") {
                 continue;
             }
         }
@@ -246,6 +233,5 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
         added: total_added,
         removed: total_removed,
         binary: false,
-        detected_status,
     }
 }

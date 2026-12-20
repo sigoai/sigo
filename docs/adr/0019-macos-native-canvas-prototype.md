@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded by ADR-0087
 ---
 
 # Reject macOS Native Canvas; Keep Desktop Terminals on WebGPU Renderer
+
+> Superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): Sigo Desktop moves off Electron onto a native macOS NSH shell where each terminal pane owns a native `CAMetalLayer` and Web content is hosted as an embedded guest, inverting the topology that blocked ADR-0019 and eliminating Chromium's 60 Hz compositor frame.
 
 Phase 5 of SIGO-175 evaluated whether embedding a native Metal canvas inside the Electron window—reusing the same Rust renderer crate ([ADR-0018](./0018-rust-wgpu-terminal-renderer.md)) natively for painting and keyboard input—could materially beat the Worker WebGPU renderer as an "extreme" desktop mode. The parent criteria required beating WebGPU key-to-pixel latency by at least one full display frame AND having a viable overlay layering solution, with an exit target of matching Ghostty. After building the prototype (SIGO-190) and measuring on the same hardware at 60 Hz and 120 Hz using the SIGO-177 key-to-pixel harness, the native canvas was slower or tied at both refresh rates while WebGPU already matched or beat Ghostty. We rejected the native canvas and kept Desktop on WebGPU.
 

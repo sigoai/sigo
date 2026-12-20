@@ -1,6 +1,12 @@
 import type * as React from "react";
 
-import { ChatComposer, MessageComposer, RequestCard } from "../../ui/index.ts";
+import {
+  AgentMark,
+  ChatComposer,
+  MessageActions,
+  MessageComposer,
+  RequestCard,
+} from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
   GALLERY_CHAT_COMPOSER,
@@ -9,7 +15,11 @@ import {
   GALLERY_REQUEST_QUESTION,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
-import { REQUEST_MODES } from "./chat-stream.tsx";
+
+const REQUEST_MODES = [
+  { mode: "keys", options: undefined },
+  { mode: "options", options: GALLERY_REQUEST_OPTIONS },
+] as const;
 
 // Request card and capsule composer states; both sit in the Chat view or the Bot chat footer.
 
@@ -142,7 +152,7 @@ function ChatComposerPlusGallery() {
 }
 
 export const chatComposeEntries = {
-  "chat-composer-plus": { covers: [ChatComposer], render: ChatComposerPlusGallery },
-  "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
+  "chat-composer-plus": { covers: [ChatComposer, AgentMark], render: ChatComposerPlusGallery },
+  "message-composer": { covers: [MessageComposer, MessageActions], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard, ChatComposer], render: RequestCardGallery },
 } satisfies GalleryGroup;

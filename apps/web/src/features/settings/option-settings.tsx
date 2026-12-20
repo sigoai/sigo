@@ -2,10 +2,10 @@ import { webKeyboardHost, type TerminalOptionMode } from "@sigo/keymap";
 import { useId, useState, type ReactNode } from "react";
 
 import { SegmentedToggleGroup, SegmentedToggleGroupItem, SettingsRow } from "../../ui/index.ts";
-import { effectiveOptionMode, useOptionSideCapability } from "../workbench/terminal-option-keys.ts";
+import { effectiveOptionMode, useOptionSideCapability } from "../keyboard/terminal-option-keys.ts";
 import { saveTerminalOptionMode, useTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 
-// TerminalOptionSettings (decision 0159): one row per Option key in Shortcuts > Terminal input, each a two-way segmented
+// TerminalOptionSettings (decision 0165): one row per Option key in Shortcuts > Terminal input, each a two-way segmented
 // control. The saved mode is one of four (native, left, right, both), which is exactly these two choices. Until left and
 // right Option are told apart the sides cannot differ, so one "Option keys" row sets both and a note says how to unlock each.
 

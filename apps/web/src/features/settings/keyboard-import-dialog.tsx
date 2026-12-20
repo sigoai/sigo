@@ -23,14 +23,14 @@ import {
   Input,
   Kbd,
 } from "../../ui/index.ts";
-import { isKeyboardLayoutPending } from "../workbench/keyboard-layout.ts";
-import { bindingIssueLabel, sameShortcutEnvironment } from "../workbench/shortcut-configuration.ts";
-import { readShortcutConfiguration, useShortcutConfiguration } from "../workbench/shortcuts.ts";
+import { isKeyboardLayoutPending } from "../keyboard/keyboard-layout.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
+import { bindingIssueLabel, sameShortcutEnvironment } from "../keyboard/shortcut-configuration.ts";
+import { readShortcutConfiguration, useShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import {
   canIdentifyOptionSides,
   useOptionSideCapability,
-} from "../workbench/terminal-option-keys.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+} from "../keyboard/terminal-option-keys.ts";
 import { inspectKeyboardBackup, keyboardPreferenceSaveError } from "./keyboard-backup-plan.ts";
 import { SettingsField } from "./settings-field.tsx";
 import {
@@ -346,7 +346,7 @@ function ImportRow({
 }) {
   const { entry, issue, excluded, conflicts } = row;
   const { action } = entry;
-  const name = isShortcutId(action) ? commandTitle(action) : action;
+  const name = isShortcutId(action) ? shortcutCommandTitle(action) : action;
   const triggers =
     entry.kind === "bind"
       ? [entry.trigger, ...(entry.aliases ?? [])]
@@ -372,7 +372,7 @@ function ImportRow({
       {issue && <p className="m-0 text-fg-muted">{issueLabels[issue]}</p>}
       {conflicts && (
         <p className="m-0 text-fg-muted">
-          Conflicting actions: {conflicts.map((id) => commandTitle(id)).join(", ")}
+          Conflicting actions: {conflicts.map((id) => shortcutCommandTitle(id)).join(", ")}
         </p>
       )}
       {(!excluded || !issue) && (

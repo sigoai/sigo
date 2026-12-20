@@ -124,11 +124,3 @@ test("Kanban grouped property drag, denied target and Undo", async ({ browser })
   test.setTimeout(180_000);
   await verifyGroupings(browser, "web");
 });
-
-test("Kanban grouped property drag, denied target and Undo in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifyGroupings(browser, "desktop");
-});

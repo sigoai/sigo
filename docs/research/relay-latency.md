@@ -52,7 +52,7 @@ The official `https://api.sigo.sh/.well-known/sigo` returned HTTP 200 from the e
 
 ## Re-running
 
-From the repository root run `pnpm build`; the full commands for each mode are in the [benchmark script header comment](../../tooling/bench/relay-latency.ts). Local example:
+From the repository root run `pnpm build`; the full commands for each mode were recorded in the historical `tooling/bench/relay-latency.ts` script (deleted at ADR-0087 cutover). Local example:
 
 ```sh
 node tooling/bench/relay-latency.ts local \

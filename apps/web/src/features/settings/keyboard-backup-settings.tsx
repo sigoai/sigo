@@ -62,7 +62,7 @@ function FeedbackLine({ feedback }: { feedback: Feedback }) {
 
 /**
  * Advanced > "Back up shortcuts" (Export, Import…) and "Restore defaults" (Restore…, which confirms) as two rows
- * (DeskKeyboardSettings, decision 0159).
+ * (DeskKeyboardSettings, decision 0165).
  */
 export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["host"] }) {
   const status = useShortcutPreferenceStatus(host);
@@ -160,7 +160,7 @@ export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["ho
   );
 }
 
-/** "Restore…" confirms in an alert dialog with a destructive "Restore defaults" (decisions 0143, 0159). */
+/** "Restore…" confirms in an alert dialog with a destructive "Restore defaults" (decisions 0143, 0165). */
 function KeyboardRestoreDialog({
   host,
   onOpen,

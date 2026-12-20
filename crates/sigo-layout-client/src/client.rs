@@ -1,0 +1,2042 @@
+//! Single-owner `LayoutClient` actor driving `WorkbenchSceneMachine` against Host daemon
+//! `LayoutService` (`ReadLayout`, `EditLayout`, `WatchLayout`) with CAS convergence and
+//! structured concurrency (`TaskTracker` + `CancellationToken`, ADR-0082 & ADR-0087).
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+
+use serde_json::{Map, Value};
+use sigo_environment_client::EnvironmentClient;
+use sigo_layout_machine::{
+    AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
+    CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget,
+    PeekSession, PeekStackFrame, SplitChildSize, SplitDirection, TerminalLaunch, ThemeMode,
+    UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine,
+    apply_topic_patch, capture_closed_entry,
+};
+use tokio::sync::{Mutex, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+use crate::port::LayoutTransportPort;
+use crate::proto_edge::EnvironmentLayoutTransport;
+use crate::types::{
+    ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutTopicCursor,
+    MemoryClosedHistoryStore, SpaceRepositoryInfo, parse_repositories_value,
+};
+
+/// Acyclic observable workbench scene snapshot broadcast by [`LayoutClient`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutSceneView {
+    pub core_id: String,
+    pub version: u64,
+    pub model: LayoutModel,
+    pub places: BTreeMap<String, String>,
+    pub home: Option<String>,
+    pub pending_repositories: Vec<String>,
+    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    pub active_space_id: Option<String>,
+    pub active_tab_id: Option<String>,
+    pub focused_pane_id: Option<String>,
+    pub zoomed_pane_id: Option<String>,
+    pub visible_pane_ids: Vec<String>,
+    pub peek: Option<PeekSession>,
+    pub divider_drag: Option<DividerDragSession>,
+    pub undo_toast: Option<UndoToastState>,
+    pub closed_history_len: usize,
+    pub chrome: WindowChromeMetrics,
+    pub theme: ThemeMode,
+    pub window_title: String,
+    /// Total committed `EditLayout` writes issued by this client (for coalescing / release-once assertions).
+    pub edit_write_count: u64,
+}
+
+struct ClientState {
+    machine: WorkbenchSceneMachine,
+    places: BTreeMap<String, String>,
+    home: Option<String>,
+    pending_repositories: Vec<String>,
+    repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    topic_view: Option<Value>,
+    cursor: Option<LayoutTopicCursor>,
+    coalescer: CloseCoalescer,
+    focus_revision: u64,
+}
+
+struct ClientInner {
+    core_id: String,
+    config: LayoutClientConfig,
+    transport: Arc<dyn LayoutTransportPort>,
+    history_store: Arc<dyn ClosedHistoryStore>,
+    state: RwLock<ClientState>,
+    edit_lock: Mutex<()>,
+    edit_write_count: AtomicU64,
+    view_tx: watch::Sender<LayoutSceneView>,
+    tracker: TaskTracker,
+    shutdown: CancellationToken,
+}
+
+/// Async handle projecting and editing a core's shared `herdr-app` layout through `LayoutService`.
+#[derive(Clone)]
+pub struct LayoutClient {
+    inner: Arc<ClientInner>,
+}
+
+impl LayoutClient {
+    /// Connects a `LayoutClient` backed by `EnvironmentClient` (production path).
+    pub async fn connect_environment(
+        env: EnvironmentClient,
+        core_id: String,
+        history_store: Arc<dyn ClosedHistoryStore>,
+        config: LayoutClientConfig,
+    ) -> Result<Self, LayoutClientError> {
+        let transport: Arc<dyn LayoutTransportPort> =
+            Arc::new(EnvironmentLayoutTransport::new(env));
+        Self::connect_with_ports(core_id, transport, history_store, config).await
+    }
+
+    /// Creates a `LayoutClient` with injected transport & history ports (S2 fake-port seam).
+    pub async fn connect_with_ports(
+        core_id: String,
+        transport: Arc<dyn LayoutTransportPort>,
+        history_store: Arc<dyn ClosedHistoryStore>,
+        config: LayoutClientConfig,
+    ) -> Result<Self, LayoutClientError> {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.load_closed_history(history_store.load());
+
+        let initial_state = ClientState {
+            machine,
+            places: BTreeMap::new(),
+            home: None,
+            pending_repositories: Vec::new(),
+            repositories: BTreeMap::new(),
+            topic_view: None,
+            cursor: None,
+            coalescer: CloseCoalescer::new(),
+            focus_revision: 0,
+        };
+        let initial_view = build_view(&core_id, &initial_state, 0);
+        let (view_tx, _) = watch::channel(initial_view);
+
+        let inner = Arc::new(ClientInner {
+            core_id,
+            config,
+            transport,
+            history_store,
+            state: RwLock::new(initial_state),
+            edit_lock: Mutex::new(()),
+            edit_write_count: AtomicU64::new(0),
+            view_tx,
+            tracker: TaskTracker::new(),
+            shutdown: CancellationToken::new(),
+        });
+
+        let client = Self { inner };
+        client.refresh().await?;
+        client.spawn_watch_loop();
+        Ok(client)
+    }
+
+    /// Creates an in-memory offline/standalone `LayoutClient` helper with default memory history store.
+    pub async fn connect_with_transport(
+        core_id: String,
+        transport: Arc<dyn LayoutTransportPort>,
+        config: LayoutClientConfig,
+    ) -> Result<Self, LayoutClientError> {
+        Self::connect_with_ports(
+            core_id,
+            transport,
+            Arc::new(MemoryClosedHistoryStore::default()),
+            config,
+        )
+        .await
+    }
+
+    #[must_use]
+    pub fn core_id(&self) -> &str {
+        &self.inner.core_id
+    }
+
+    /// Returns the latest observable scene view snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> LayoutSceneView {
+        self.inner.view_tx.borrow().clone()
+    }
+
+    /// Reads the current scene while its publication is held stable.
+    pub fn with_current_view<T>(&self, read: impl FnOnce(&LayoutSceneView) -> T) -> T {
+        read(&self.inner.view_tx.borrow())
+    }
+
+    /// Subscribes to scene view updates.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<LayoutSceneView> {
+        self.inner.view_tx.subscribe()
+    }
+
+    /// Returns the terminal ID currently eligible for `Copy terminal ID` (`DP-049`).
+    #[must_use]
+    pub fn active_copy_terminal_id(&self) -> Option<String> {
+        self.inner
+            .state
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .machine
+            .active_copy_terminal_id()
+            .map(str::to_owned)
+    }
+
+    /// Refreshes the layout snapshot via `LayoutService/ReadLayout`.
+    pub async fn refresh(&self) -> Result<LayoutSceneView, LayoutClientError> {
+        let _edit = self.inner.edit_lock.lock().await;
+        if self.inner.shutdown.is_cancelled() {
+            return Err(LayoutClientError::Closed);
+        }
+        let read = self
+            .inner
+            .transport
+            .read_layout(&self.inner.core_id)
+            .await?;
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        guard.places = read.places;
+        guard.home = read.home;
+        guard.pending_repositories = read.pending_repositories;
+        guard.repositories = read.repositories;
+        if guard.topic_view.is_none() {
+            guard.topic_view = Some(build_topic_view_value(
+                &read.document,
+                &guard.places,
+                guard.home.as_deref(),
+                &guard.repositories,
+                &guard.pending_repositories,
+            ));
+        }
+        if read.document.version >= guard.machine.document().version {
+            guard.machine.apply_document(read.document);
+        }
+        let view = self.publish_locked(&guard);
+        Ok(view)
+    }
+
+    /// Applies an edit intent with automatic CAS version retry against concurrent writers.
+    pub async fn edit_cas(
+        &self,
+        intent: LayoutIntent,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit(intent, None).await
+    }
+
+    /// Applies an edit only to the document from which the user started the gesture.
+    pub async fn edit_at_version(
+        &self,
+        version: u64,
+        intent: LayoutIntent,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit(intent, Some(version)).await
+    }
+
+    async fn edit(
+        &self,
+        intent: LayoutIntent,
+        version: Option<u64>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let _serial = self.inner.edit_lock.lock().await;
+        self.edit_locked(intent, version, None).await
+    }
+
+    async fn edit_locked(
+        &self,
+        intent: LayoutIntent,
+        version: Option<u64>,
+        split_focus_revision: Option<u64>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        if self.inner.shutdown.is_cancelled() {
+            return Err(LayoutClientError::Closed);
+        }
+        let max_attempts = if version.is_some() {
+            1
+        } else {
+            self.inner.config.max_cas_retries.max(1)
+        };
+        let mut last_version = self.current_version();
+
+        for _attempt in 0..max_attempts {
+            let expected_version = self.current_version();
+            if version.is_some_and(|version| version != expected_version) {
+                return Err(LayoutClientError::ConflictExhausted {
+                    attempts: 0,
+                    latest_version: expected_version,
+                });
+            }
+            let outcome = self
+                .inner
+                .transport
+                .edit_layout(&self.inner.core_id, expected_version, intent.clone())
+                .await?;
+            match outcome {
+                LayoutEditResult::Settled {
+                    ref document,
+                    obsolete,
+                    ref created_tab_id,
+                    ref created_pane_id,
+                    ref focused_pane_id,
+                    ref restored,
+                    ..
+                } => {
+                    if !obsolete {
+                        self.inner.edit_write_count.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+                    if document.version >= guard.machine.document().version {
+                        guard.machine.apply_document(document.clone());
+                    }
+                    if split_focus_revision.is_some_and(|revision| revision != guard.focus_revision)
+                    {
+                        let _ = self.publish_locked(&guard);
+                        return Ok(outcome);
+                    }
+                    if let Some(restored_loc) = restored {
+                        let _ = guard
+                            .machine
+                            .select_tab(&restored_loc.space_id, &restored_loc.tab_id);
+                        let _ = guard.machine.focus_pane(&restored_loc.pane_id);
+                    } else if let Some(pane_id) =
+                        focused_pane_id.as_deref().or(created_pane_id.as_deref())
+                    {
+                        if guard.machine.focus_pane(pane_id) && split_focus_revision.is_some() {
+                            guard.machine.clear_pane_zoom();
+                        }
+                    } else if let Some(tab_id) = created_tab_id.as_deref()
+                        && let Some(space_id) = guard.machine.active_space_id().map(str::to_owned)
+                    {
+                        let _ = guard.machine.select_tab(&space_id, tab_id);
+                    }
+                    let _ = self.publish_locked(&guard);
+                    return Ok(outcome);
+                }
+                LayoutEditResult::Conflict { latest } => {
+                    last_version = latest.version;
+                    let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+                    if latest.version >= guard.machine.document().version {
+                        guard.machine.apply_document(latest);
+                        let _ = self.publish_locked(&guard);
+                    }
+                }
+                LayoutEditResult::Rejected { code } => {
+                    return Err(LayoutClientError::Rejected { code });
+                }
+            }
+        }
+
+        Err(LayoutClientError::ConflictExhausted {
+            attempts: max_attempts,
+            latest_version: last_version,
+        })
+    }
+
+    /// Creates a new Space with an initial terminal (`Shell`, `Command`, or `AgentPreset`).
+    pub async fn create_space(
+        &self,
+        name: Option<String>,
+        folder: Option<String>,
+        run: TerminalLaunch,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let intent = LayoutIntent::CreateTerminal {
+            id: Uuid::new_v4().to_string(),
+            placement: CreateTerminalPlacement::Space {
+                name: name.clone(),
+                folder,
+            },
+            run,
+            worktree: None,
+            new_worktree: None,
+            name,
+        };
+        self.edit_cas(intent).await
+    }
+
+    /// Creates a new Tab inside the active Space (or `space_id` if given), optionally launching
+    /// an agent preset (`DP-063`).
+    pub async fn create_tab(
+        &self,
+        space_id: Option<String>,
+        run: TerminalLaunch,
+        name: Option<String>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let target_space = space_id.or_else(|| self.snapshot().active_space_id);
+        let placement = match target_space {
+            Some(sid) => CreateTerminalPlacement::TabCurrentDirectory {
+                space_id: sid,
+                terminal: self.active_copy_terminal_id(),
+            },
+            None => CreateTerminalPlacement::Space {
+                name: name.clone(),
+                folder: None,
+            },
+        };
+        let intent = LayoutIntent::CreateTerminal {
+            id: Uuid::new_v4().to_string(),
+            placement,
+            run,
+            worktree: None,
+            new_worktree: None,
+            name,
+        };
+        self.edit_cas(intent).await
+    }
+
+    /// Splits the named pane or the current terminal pane in the active tab.
+    /// Resolve the target under the edit lock so consecutive shortcuts follow the latest split.
+    pub async fn create_split(
+        &self,
+        target_pane_id: Option<&str>,
+        direction: SplitDirection,
+        run: TerminalLaunch,
+        name: Option<String>,
+    ) -> Result<Option<LayoutEditResult>, LayoutClientError> {
+        let (active_tab, focus_revision) = {
+            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            (
+                guard.machine.active_tab_id().map(str::to_owned),
+                guard.focus_revision,
+            )
+        };
+        let _serial = self.inner.edit_lock.lock().await;
+        let placement = {
+            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            if guard.focus_revision != focus_revision {
+                return Ok(None);
+            }
+            let scene = &guard.machine;
+            let Some(tab_id) = scene
+                .active_tab_id()
+                .filter(|id| Some(*id) == active_tab.as_deref())
+            else {
+                return Ok(None);
+            };
+            let Some(pane_id) = target_pane_id.or_else(|| scene.focused_pane_id()) else {
+                return Ok(None);
+            };
+            let Some((space, tab, pane)) = scene.model().locate_pane(pane_id) else {
+                return Ok(None);
+            };
+            let Some(terminal) = pane.terminal_id().filter(|_| tab.id == tab_id) else {
+                return Ok(None);
+            };
+            CreateTerminalPlacement::SplitCurrentDirectory {
+                space_id: space.id.clone(),
+                tab_id: tab.id.clone(),
+                pane_id: pane.id.clone(),
+                direction,
+                terminal: Some(terminal.to_owned()),
+            }
+        };
+        let intent = LayoutIntent::CreateTerminal {
+            id: Uuid::new_v4().to_string(),
+            placement,
+            run,
+            worktree: None,
+            new_worktree: None,
+            name,
+        };
+        self.edit_locked(intent, None, Some(focus_revision))
+            .await
+            .map(Some)
+    }
+
+    /// Starts an agent preset terminal from the Create menu (`DP-063`).
+    pub async fn create_agent_tab(
+        &self,
+        preset: AgentPreset,
+        name: Option<String>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.create_tab(
+            None,
+            TerminalLaunch::AgentPreset { preset },
+            name.or_else(|| Some(preset.label().to_owned())),
+        )
+        .await
+    }
+
+    /// Places an existing `terminal` into a split next to `pane_id`.
+    pub async fn split_existing_terminal(
+        &self,
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        terminal: String,
+        direction: SplitDirection,
+        title: Option<String>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::SplitPane {
+            id: Uuid::new_v4().to_string(),
+            space_id,
+            tab_id,
+            pane_id,
+            terminal,
+            direction,
+            title,
+        })
+        .await
+    }
+
+    /// Closes a pane, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
+    pub async fn close_pane(
+        &self,
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        disposition: CloseDisposition,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let captured = if disposition == CloseDisposition::Keep {
+            self.capture_entry(&space_id, &tab_id, Some(&pane_id))
+        } else {
+            None
+        };
+        let outcome = self
+            .edit_cas(LayoutIntent::ClosePane {
+                space_id,
+                tab_id,
+                pane_id,
+                disposition,
+            })
+            .await?;
+        if let LayoutEditResult::Settled {
+            obsolete: false, ..
+        } = &outcome
+            && let Some(entry) = captured
+        {
+            self.record_closed_entry(entry);
+        }
+        Ok(outcome)
+    }
+
+    /// Closes a tab, recording a persisted `ClosedEntry` when `disposition == Keep` (`DP-060`).
+    pub async fn close_tab(
+        &self,
+        space_id: String,
+        tab_id: String,
+        disposition: CloseDisposition,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let captured = if disposition == CloseDisposition::Keep {
+            self.capture_entry(&space_id, &tab_id, None)
+        } else {
+            None
+        };
+        let outcome = self
+            .edit_cas(LayoutIntent::CloseTab {
+                space_id,
+                tab_id,
+                disposition,
+            })
+            .await?;
+        if let LayoutEditResult::Settled {
+            obsolete: false, ..
+        } = &outcome
+            && let Some(entry) = captured
+        {
+            self.record_closed_entry(entry);
+        }
+        Ok(outcome)
+    }
+
+    /// Enqueues a rapid pane/tab close into the coalescer (`DP-062`).
+    pub fn queue_rapid_close(&self, intent: LayoutIntent) {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        guard.coalescer.push(intent);
+    }
+
+    /// Drains and commits all queued rapid closes in minimal coalesced writes (`DP-062`).
+    pub async fn flush_coalesced_closes(&self) -> Result<usize, LayoutClientError> {
+        let drained = {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let raw = guard.machine.document().raw.clone();
+            guard.coalescer.drain_coalesced(raw.as_ref())
+        };
+        let mut writes = 0usize;
+        for intent in drained {
+            match intent {
+                LayoutIntent::ClosePane {
+                    space_id,
+                    tab_id,
+                    pane_id,
+                    disposition,
+                } => {
+                    let _ = self
+                        .close_pane(space_id, tab_id, pane_id, disposition)
+                        .await?;
+                    writes += 1;
+                }
+                LayoutIntent::CloseTab {
+                    space_id,
+                    tab_id,
+                    disposition,
+                } => {
+                    let _ = self.close_tab(space_id, tab_id, disposition).await?;
+                    writes += 1;
+                }
+                other => {
+                    let _ = self.edit_cas(other).await?;
+                    writes += 1;
+                }
+            }
+        }
+        Ok(writes)
+    }
+
+    /// Single-step Reopen Closed (`⇧⌘T`, `DP-060`).
+    pub async fn reopen_closed(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
+        let entry = {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let popped = guard.machine.pop_closed();
+            if popped.is_some() {
+                let snapshot_entries = guard.machine.closed_history().to_vec();
+                drop(guard);
+                self.inner.history_store.save(&snapshot_entries);
+            }
+            popped
+        };
+        let Some(entry) = entry else {
+            return Ok(None);
+        };
+
+        let outcome = self
+            .edit_cas(LayoutIntent::RestoreClosed {
+                entry: entry.clone(),
+            })
+            .await?;
+
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        if let LayoutEditResult::Settled {
+            obsolete,
+            ref restored,
+            ..
+        } = outcome
+        {
+            if obsolete || restored.is_none() {
+                guard
+                    .machine
+                    .record_restore_outcome(&entry, false, false, 0);
+            } else if let Some(loc) = restored {
+                guard
+                    .machine
+                    .record_restore_outcome(&entry, true, loc.moved, loc.exited);
+            }
+            let _ = self.publish_locked(&guard);
+        }
+        Ok(Some(outcome))
+    }
+
+    /// Renames a Space or Tab.
+    pub async fn rename_space_or_tab(
+        &self,
+        space_id: String,
+        tab_id: Option<String>,
+        name: String,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::Rename {
+            space_id,
+            tab_id,
+            name,
+        })
+        .await
+    }
+
+    /// Renames a Pane without mutating the native window title (`DP-059`).
+    pub async fn rename_pane(
+        &self,
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        name: String,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::RenamePane {
+            space_id,
+            tab_id,
+            pane_id,
+            name,
+        })
+        .await
+    }
+
+    /// Reorders a Tab inside a Space.
+    pub async fn move_tab(
+        &self,
+        space_id: String,
+        tab_id: String,
+        index: usize,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::MoveTab {
+            space_id,
+            tab_id,
+            index,
+        })
+        .await
+    }
+
+    /// Reorders Spaces in the sidebar.
+    pub async fn reorder_spaces(
+        &self,
+        order: Vec<String>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::ReorderSpaces { order }).await
+    }
+
+    /// Moves or swaps a pane inside a Tab.
+    pub async fn move_pane(
+        &self,
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        target: MovePaneTarget,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::MovePane {
+            id: Some(Uuid::new_v4().to_string()),
+            space_id,
+            tab_id,
+            pane_id,
+            target,
+        })
+        .await
+    }
+
+    /// Moves a pane into another existing Tab inside the same Space without terminating its
+    /// terminal process or recording an undo-close toast (SIGO-1110).
+    pub async fn move_pane_to_tab(
+        &self,
+        space_id: String,
+        source_tab_id: String,
+        pane_id: String,
+        target_tab_id: String,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        if source_tab_id == target_tab_id {
+            return Err(LayoutClientError::Domain {
+                code: String::from("invalid_input"),
+                message: String::from("target tab matches source tab"),
+            });
+        }
+        let (terminal_id, pane_title, target_pane_id) = {
+            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            let model = guard.machine.model();
+            let space = model
+                .space(&space_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown space"),
+                })?;
+            let src_tab = space
+                .tabs
+                .iter()
+                .find(|t| t.id == source_tab_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown source tab"),
+                })?;
+            let mut src_panes = Vec::new();
+            src_tab.root.collect_panes(&mut src_panes);
+            if src_panes.len() < 2 {
+                return Err(LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("cannot drag pane out of single-pane tab"),
+                });
+            }
+            let src_pane = src_panes
+                .into_iter()
+                .find(|p| p.id == pane_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown pane"),
+                })?;
+            let terminal_id = src_pane
+                .terminal_id()
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("pane has no terminal"),
+                })?
+                .to_owned();
+            let pane_title = src_pane.title.clone();
+
+            let dst_tab = space
+                .tabs
+                .iter()
+                .find(|t| t.id == target_tab_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown target tab"),
+                })?;
+            let mut dst_panes = Vec::new();
+            dst_tab.root.collect_panes(&mut dst_panes);
+            let target_pane_id = dst_panes.first().map(|p| p.id.clone()).ok_or_else(|| {
+                LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("target tab has no panes"),
+                }
+            })?;
+            (terminal_id, pane_title, target_pane_id)
+        };
+
+        let _ = self
+            .edit_cas(LayoutIntent::SplitPane {
+                id: Uuid::new_v4().to_string(),
+                space_id: space_id.clone(),
+                tab_id: target_tab_id.clone(),
+                pane_id: target_pane_id,
+                terminal: terminal_id,
+                direction: SplitDirection::Right,
+                title: pane_title,
+            })
+            .await?;
+
+        let outcome = self
+            .edit_cas(LayoutIntent::ClosePane {
+                space_id: space_id.clone(),
+                tab_id: source_tab_id,
+                pane_id,
+                disposition: CloseDisposition::Keep,
+            })
+            .await?;
+
+        self.select_tab(&space_id, &target_tab_id);
+        Ok(outcome)
+    }
+
+    /// Detaches a pane from a multi-pane Tab into a new Tab in the same Space without terminating
+    /// its terminal process or recording an undo-close toast (SIGO-1110).
+    pub async fn detach_pane_to_new_tab(
+        &self,
+        space_id: String,
+        source_tab_id: String,
+        pane_id: String,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        let (space_index, tab_index, terminal_id, pane_title) = {
+            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            let model = guard.machine.model();
+            let (space_index, space) = model
+                .spaces
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.id == space_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown space"),
+                })?;
+            let src_tab = space
+                .tabs
+                .iter()
+                .find(|t| t.id == source_tab_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown source tab"),
+                })?;
+            let mut src_panes = Vec::new();
+            src_tab.root.collect_panes(&mut src_panes);
+            if src_panes.len() < 2 {
+                return Err(LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("cannot detach pane from single-pane tab"),
+                });
+            }
+            let src_pane = src_panes
+                .into_iter()
+                .find(|p| p.id == pane_id)
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("unknown pane"),
+                })?;
+            let terminal_id = src_pane
+                .terminal_id()
+                .ok_or_else(|| LayoutClientError::Domain {
+                    code: String::from("invalid_input"),
+                    message: String::from("pane has no terminal"),
+                })?
+                .to_owned();
+            (
+                space_index,
+                space.tabs.len(),
+                terminal_id,
+                src_pane.title.clone(),
+            )
+        };
+
+        let detach_uuid = Uuid::new_v4().to_string();
+        let new_tab_id = format!("t_{}", &detach_uuid[..8]);
+        let new_pane_id = format!("p_{}", &detach_uuid[..8]);
+        let mut block = serde_json::Map::new();
+        block.insert(String::from("id"), Value::String(new_pane_id.clone()));
+        block.insert(String::from("type"), Value::String(String::from("block")));
+        block.insert(String::from("weight"), Value::from(1.0));
+        block.insert(
+            String::from("content"),
+            serde_json::json!({ "terminal": terminal_id }),
+        );
+        if let Some(ref title) = pane_title {
+            block.insert(String::from("title"), Value::String(title.clone()));
+        }
+        let closed_space = serde_json::json!({
+            "id": space_id,
+            "tabs": [{
+                "id": new_tab_id,
+                "root": Value::Object(block),
+            }],
+        });
+        let entry = ClosedEntry {
+            id: detach_uuid,
+            closed_space_json: closed_space.to_string(),
+            pane_id: None,
+            space_index,
+            tab_index,
+            shared_terminals: vec![terminal_id.clone()],
+            label: pane_title.unwrap_or(terminal_id),
+            is_tab: true,
+        };
+
+        let _ = self.edit_cas(LayoutIntent::RestoreClosed { entry }).await?;
+        let outcome = self
+            .edit_cas(LayoutIntent::ClosePane {
+                space_id: space_id.clone(),
+                tab_id: source_tab_id,
+                pane_id,
+                disposition: CloseDisposition::Keep,
+            })
+            .await?;
+
+        self.select_tab(&space_id, &new_tab_id);
+        Ok(outcome)
+    }
+
+    /// Persists explicit split weights via `LayoutService/EditLayout`.
+    pub async fn resize_split(
+        &self,
+        space_id: String,
+        tab_id: String,
+        split_id: String,
+        sizes: Vec<SplitChildSize>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit_cas(LayoutIntent::ResizeSplit {
+            space_id,
+            tab_id,
+            split_id,
+            sizes,
+        })
+        .await
+    }
+
+    /// Begins a live divider drag without issuing any RPC (`DP-052`, `DP-073`, `DP-074`).
+    pub fn begin_divider_drag(
+        &self,
+        split_id: &str,
+        divider_index: usize,
+        writer_mode: bool,
+    ) -> bool {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let ok = guard
+            .machine
+            .begin_divider_drag(split_id, divider_index, writer_mode);
+        if ok {
+            let _ = self.publish_locked(&guard);
+        }
+        ok
+    }
+
+    /// Updates live divider preview weights during drag (zero RPCs during drag).
+    pub fn update_divider_drag(&self, delta_fraction: f64) -> Option<DividerDragSession> {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let drag = guard.machine.update_divider_drag(delta_fraction)?.clone();
+        let _ = self.publish_locked(&guard);
+        Some(drag)
+    }
+
+    /// Finishes the live divider drag and persists `ResizeSplit` **once** on release (`DP-074`).
+    pub async fn finish_divider_drag(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
+        let intent = {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let intent = guard.machine.finish_divider_drag();
+            let _ = self.publish_locked(&guard);
+            intent
+        };
+        match intent {
+            Some(resize) => self.edit_cas(resize).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Local scene selection / navigation mutations (synchronous, zero RPCs).
+    pub fn select_space(&self, space_id: &str) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.select_space(space_id);
+        })
+    }
+
+    pub fn select_tab(&self, space_id: &str, tab_id: &str) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.select_tab(space_id, tab_id);
+        })
+    }
+
+    pub fn step_tab(&self, delta: isize) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.step_tab(delta);
+        })
+    }
+
+    pub fn focus_pane(&self, pane_id: &str) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.focus_pane(pane_id);
+        })
+    }
+
+    /// Records a pointer focus change from the visible native terminal surface.
+    pub fn focus_visible_pane(&self, pane_id: &str) {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        if !guard
+            .machine
+            .visible_pane_ids()
+            .iter()
+            .any(|id| id == pane_id)
+        {
+            return;
+        }
+        guard.focus_revision += 1;
+        if guard.machine.focused_pane_id() != Some(pane_id) && guard.machine.focus_pane(pane_id) {
+            self.publish_locked(&guard);
+        }
+    }
+
+    pub fn focus_terminal(&self, terminal_id: &str) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.focus_terminal(terminal_id);
+        })
+    }
+
+    pub fn focus_pane_direction(&self, direction: SplitDirection) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.focus_pane_direction(direction);
+        })
+    }
+
+    pub fn step_pane_focus(&self, delta: isize) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.step_pane_focus(delta);
+        })
+    }
+
+    pub fn toggle_zoom_focused_pane(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.toggle_zoom_focused_pane();
+        })
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
+    pub fn open_peek(
+        &self,
+        terminal_id: String,
+        title: String,
+        parent: Option<(String, String)>,
+        status: AgentState,
+        initial_cols: u16,
+        initial_rows: u16,
+        helpers: Vec<PeekStackFrame>,
+    ) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.open_peek(
+                terminal_id,
+                title,
+                parent,
+                status,
+                initial_cols,
+                initial_rows,
+                helpers,
+            );
+        })
+    }
+
+    pub fn mark_peek_frame_arrived(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.mark_peek_frame_arrived();
+        })
+    }
+
+    pub fn peek_take_control(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_take_control();
+        })
+    }
+
+    pub fn peek_mark_exited(&self, exit_code: Option<i32>) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_mark_exited(exit_code);
+        })
+    }
+
+    pub fn peek_toggle_fit(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_toggle_fit();
+        })
+    }
+
+    pub fn peek_toggle_menu(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_toggle_menu();
+        })
+    }
+
+    pub fn peek_browse_helper(
+        &self,
+        helper_terminal_id: String,
+        helper_title: String,
+        helper_status: AgentState,
+    ) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_browse_helper(helper_terminal_id, helper_title, helper_status);
+        })
+    }
+
+    pub fn peek_navigate_parent(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.peek_navigate_parent();
+        })
+    }
+
+    /// Pins the active Peek into the active tab as a split pane (`DP-065`).
+    pub async fn pin_peek(
+        &self,
+        direction: SplitDirection,
+    ) -> Result<Option<LayoutEditResult>, LayoutClientError> {
+        let intent = {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let intent = guard
+                .machine
+                .pin_peek_into_workbench(Uuid::new_v4().to_string(), direction);
+            let _ = self.publish_locked(&guard);
+            intent
+        };
+        match intent {
+            Some(split) => self.edit_cas(split).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub fn close_peek(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.close_peek();
+        })
+    }
+
+    pub fn set_full_screen(&self, full_screen: bool) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.set_full_screen(full_screen);
+        })
+    }
+
+    pub fn toggle_sidebar(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.toggle_sidebar();
+        })
+    }
+
+    pub fn set_theme(&self, theme: ThemeMode) -> LayoutSceneView {
+        self.mutate_scene(|m| m.set_theme(theme))
+    }
+
+    pub fn dismiss_undo_toast(&self) -> LayoutSceneView {
+        self.mutate_scene(WorkbenchSceneMachine::dismiss_undo_toast)
+    }
+
+    /// Gracefully stops the background `WatchLayout` task.
+    pub async fn shutdown(&self) {
+        self.inner.shutdown.cancel();
+        self.inner.tracker.close();
+        self.inner.tracker.wait().await;
+    }
+
+    fn current_version(&self) -> u64 {
+        self.inner
+            .state
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .machine
+            .document()
+            .version
+    }
+
+    fn capture_entry(
+        &self,
+        space_id: &str,
+        tab_id: &str,
+        pane_id: Option<&str>,
+    ) -> Option<ClosedEntry> {
+        let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+        let raw = guard.machine.document().raw.as_ref()?;
+        capture_closed_entry(raw, Uuid::new_v4().to_string(), space_id, tab_id, pane_id)
+    }
+
+    fn record_closed_entry(&self, entry: ClosedEntry) {
+        let entries = {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            guard.machine.record_closed(entry);
+            let _ = self.publish_locked(&guard);
+            guard.machine.closed_history().to_vec()
+        };
+        self.inner.history_store.save(&entries);
+    }
+
+    fn mutate_scene(&self, f: impl FnOnce(&mut WorkbenchSceneMachine)) -> LayoutSceneView {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let before = guard.machine.focused_pane_id().map(str::to_owned);
+        f(&mut guard.machine);
+        if before.as_deref() != guard.machine.focused_pane_id() {
+            guard.focus_revision += 1;
+        }
+        self.publish_locked(&guard)
+    }
+
+    fn publish_locked(&self, state: &ClientState) -> LayoutSceneView {
+        let writes = self.inner.edit_write_count.load(Ordering::Relaxed);
+        let view = build_view(&self.inner.core_id, state, writes);
+        let _ = self.inner.view_tx.send_replace(view.clone());
+        view
+    }
+
+    fn spawn_watch_loop(&self) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        drop(self.inner.tracker.spawn(async move {
+            loop {
+                if shutdown.is_cancelled() {
+                    break;
+                }
+                let cursor = client
+                    .inner
+                    .state
+                    .read()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .cursor
+                    .clone();
+                let stream_res = client
+                    .inner
+                    .transport
+                    .watch_layout(vec![client.inner.core_id.clone()], cursor)
+                    .await;
+                let mut stream = match stream_res {
+                    Ok(s) => s,
+                    Err(err) => {
+                        tracing::debug!(error = %err, "WatchLayout subscribe deferred");
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            () = tokio::time::sleep(client.inner.config.watch_retry_delay) => continue,
+                        }
+                    }
+                };
+                loop {
+                    let frame = tokio::select! {
+                        () = shutdown.cancelled() => {
+                            stream.cancel();
+                            return;
+                        }
+                        next = stream.next_frame() => next,
+                    };
+                    match frame {
+                        Ok(Some(f)) => {
+                            // A locally committed split must publish its layout and focus together,
+                            // even when the Host broadcasts the document before replying.
+                            let _edit = tokio::select! {
+                                () = shutdown.cancelled() => {
+                                    stream.cancel();
+                                    return;
+                                }
+                                lock = client.inner.edit_lock.lock() => lock,
+                            };
+                            client.apply_watch_frame(f);
+                        }
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    () = tokio::time::sleep(client.inner.config.watch_retry_delay) => {}
+                }
+            }
+        }));
+    }
+
+    fn apply_watch_frame(&self, frame: crate::types::LayoutWatchFrame) {
+        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(cursor) = frame.cursor {
+            guard.cursor = Some(cursor);
+        }
+        if frame.caught_up && frame.document.is_none() && frame.patch_json.is_none() {
+            return;
+        }
+        if !frame.core_id.is_empty() && frame.core_id != self.inner.core_id {
+            return;
+        }
+        if let Some(doc) = frame.document {
+            guard.places = frame.places;
+            if frame.home.is_some() {
+                guard.home = frame.home;
+            }
+            guard.pending_repositories = frame.pending_repositories;
+            guard.repositories = frame.repositories;
+            guard.topic_view = Some(build_topic_view_value(
+                &doc,
+                &guard.places,
+                guard.home.as_deref(),
+                &guard.repositories,
+                &guard.pending_repositories,
+            ));
+            if doc.version >= guard.machine.document().version {
+                guard.machine.apply_document(doc);
+                let _ = self.publish_locked(&guard);
+            }
+            return;
+        }
+        if let Some(patch_json) = frame.patch_json
+            && let Some(mut view) = guard.topic_view.clone()
+            && apply_topic_patch(&mut view, &patch_json).is_ok()
+        {
+            let version = view.get("version").and_then(Value::as_u64).unwrap_or(0);
+            let raw_doc = view.get("value").cloned().filter(|v| !v.is_null());
+            if let Ok(doc) = VersionedLayoutDocument::from_value(version, raw_doc) {
+                guard.places = extract_places_from_topic_view(&view);
+                guard.home = view
+                    .get("home")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned);
+                guard.repositories = parse_repositories_value(view.get("repositories"));
+                guard.pending_repositories = extract_pending_repositories_from_topic_view(&view);
+                guard.topic_view = Some(view);
+                if doc.version >= guard.machine.document().version {
+                    guard.machine.apply_document(doc);
+                    let _ = self.publish_locked(&guard);
+                }
+            }
+        }
+    }
+}
+
+fn extract_places_from_topic_view(view: &Value) -> BTreeMap<String, String> {
+    let mut places = BTreeMap::new();
+    if let Some(obj) = view.get("places").and_then(Value::as_object) {
+        for (k, v) in obj {
+            if let Some(path) = v.as_str() {
+                places.insert(k.clone(), path.to_owned());
+            }
+        }
+    }
+    places
+}
+
+fn extract_pending_repositories_from_topic_view(view: &Value) -> Vec<String> {
+    view.get("pendingRepositories")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn build_topic_view_value(
+    doc: &VersionedLayoutDocument,
+    places: &BTreeMap<String, String>,
+    home: Option<&str>,
+    repositories: &BTreeMap<String, SpaceRepositoryInfo>,
+    pending_repositories: &[String],
+) -> Value {
+    let mut obj = Map::new();
+    obj.insert(String::from("version"), Value::from(doc.version));
+    obj.insert(
+        String::from("value"),
+        doc.raw.clone().unwrap_or(Value::Null),
+    );
+    if !places.is_empty() {
+        let mut p = Map::new();
+        for (k, v) in places {
+            p.insert(k.clone(), Value::String(v.clone()));
+        }
+        obj.insert(String::from("places"), Value::Object(p));
+    }
+    if let Some(h) = home {
+        obj.insert(String::from("home"), Value::String(h.to_owned()));
+    }
+    if !repositories.is_empty() {
+        let mut repos_obj = Map::new();
+        for (k, repo) in repositories {
+            if let Ok(val) = serde_json::to_value(repo) {
+                repos_obj.insert(k.clone(), val);
+            }
+        }
+        if !repos_obj.is_empty() {
+            obj.insert(String::from("repositories"), Value::Object(repos_obj));
+        }
+    }
+    if !pending_repositories.is_empty() {
+        obj.insert(
+            String::from("pendingRepositories"),
+            Value::Array(
+                pending_repositories
+                    .iter()
+                    .map(|id| Value::String(id.clone()))
+                    .collect(),
+            ),
+        );
+    }
+    Value::Object(obj)
+}
+
+fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> LayoutSceneView {
+    LayoutSceneView {
+        core_id: core_id.to_owned(),
+        version: state.machine.document().version,
+        model: state.machine.model().clone(),
+        places: state.places.clone(),
+        home: state.home.clone(),
+        pending_repositories: state.pending_repositories.clone(),
+        repositories: state.repositories.clone(),
+        active_space_id: state.machine.active_space_id().map(str::to_owned),
+        active_tab_id: state.machine.active_tab_id().map(str::to_owned),
+        focused_pane_id: state.machine.focused_pane_id().map(str::to_owned),
+        zoomed_pane_id: state.machine.zoomed_pane_id().map(str::to_owned),
+        visible_pane_ids: state.machine.visible_pane_ids(),
+        peek: state.machine.peek().cloned(),
+        divider_drag: state.machine.divider_drag().cloned(),
+        undo_toast: state.machine.undo_toast().cloned(),
+        closed_history_len: state.machine.closed_history().len(),
+        chrome: state.machine.chrome_metrics(),
+        theme: state.machine.theme(),
+        window_title: state.machine.window_title().to_owned(),
+        edit_write_count,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+
+    use serde_json::json;
+    use sigo_layout_machine::{PureEditOutcome, StartedTerminal, apply_layout_intent};
+    use tokio::sync::{broadcast, oneshot};
+
+    use super::*;
+    use crate::port::{BoxFuture, LayoutWatchStreamPort};
+    use crate::types::{LayoutReadResult, LayoutWatchFrame, RestoredLocation};
+
+    struct EditBarrier {
+        entered: oneshot::Sender<()>,
+        resume: oneshot::Receiver<()>,
+    }
+
+    struct FakeLayoutServer {
+        next_edit_barrier: std::sync::Mutex<Option<EditBarrier>>,
+        version: std::sync::Mutex<u64>,
+        doc: std::sync::Mutex<Option<Value>>,
+        next_terminal: AtomicUsize,
+        force_conflict_once: AtomicUsize,
+        watch_tx: broadcast::Sender<LayoutWatchFrame>,
+    }
+
+    impl FakeLayoutServer {
+        fn new(initial: Value) -> Self {
+            let (watch_tx, _) = broadcast::channel(32);
+            Self {
+                next_edit_barrier: std::sync::Mutex::new(None),
+                version: std::sync::Mutex::new(1),
+                doc: std::sync::Mutex::new(Some(initial)),
+                next_terminal: AtomicUsize::new(10),
+                force_conflict_once: AtomicUsize::new(0),
+                watch_tx,
+            }
+        }
+
+        fn pause_next_edit(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+            let (entered, on_entered) = oneshot::channel();
+            let (resume, on_resume) = oneshot::channel();
+            *self.next_edit_barrier.lock().unwrap() = Some(EditBarrier {
+                entered,
+                resume: on_resume,
+            });
+            (on_entered, resume)
+        }
+
+        fn inject_conflict_once(&self) {
+            self.force_conflict_once.store(1, AtomicOrdering::Release);
+        }
+
+        fn snapshot(&self) -> VersionedLayoutDocument {
+            let v = *self.version.lock().unwrap();
+            let d = self.doc.lock().unwrap().clone();
+            VersionedLayoutDocument::from_value(v, d).unwrap()
+        }
+    }
+
+    struct FakeWatchStream {
+        rx: broadcast::Receiver<LayoutWatchFrame>,
+    }
+
+    impl LayoutWatchStreamPort for FakeWatchStream {
+        fn next_frame(
+            &mut self,
+        ) -> BoxFuture<'_, Result<Option<LayoutWatchFrame>, LayoutClientError>> {
+            Box::pin(async move {
+                match self.rx.recv().await {
+                    Ok(frame) => Ok(Some(frame)),
+                    Err(broadcast::error::RecvError::Closed) => Ok(None),
+                    Err(broadcast::error::RecvError::Lagged(_)) => Ok(None),
+                }
+            })
+        }
+
+        fn cancel(&self) {}
+    }
+
+    impl LayoutTransportPort for FakeLayoutServer {
+        fn read_layout<'a>(
+            &'a self,
+            _core_id: &'a str,
+        ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
+            let doc = self.snapshot();
+            Box::pin(async move {
+                Ok(LayoutReadResult {
+                    document: doc,
+                    places: BTreeMap::new(),
+                    home: Some(String::from("/tmp")),
+                    pending_repositories: Vec::new(),
+                    repositories: BTreeMap::new(),
+                })
+            })
+        }
+
+        fn edit_layout<'a>(
+            &'a self,
+            core_id: &'a str,
+            expected_version: u64,
+            intent: LayoutIntent,
+        ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
+            let core_id = core_id.to_owned();
+            Box::pin(async move {
+                let barrier = self.next_edit_barrier.lock().unwrap().take();
+                if let Some(barrier) = barrier {
+                    barrier.entered.send(()).unwrap();
+                    barrier.resume.await.unwrap();
+                }
+                if self.force_conflict_once.swap(0, AtomicOrdering::AcqRel) == 1 {
+                    let mut v = self.version.lock().unwrap();
+                    *v += 1;
+                    let latest =
+                        VersionedLayoutDocument::from_value(*v, self.doc.lock().unwrap().clone())
+                            .unwrap();
+                    return Ok(LayoutEditResult::Conflict { latest });
+                }
+
+                let mut v = self.version.lock().unwrap();
+                let mut d = self.doc.lock().unwrap();
+                let started = matches!(intent, LayoutIntent::CreateTerminal { .. }).then(|| {
+                    let n = self.next_terminal.fetch_add(1, AtomicOrdering::Relaxed);
+                    StartedTerminal {
+                        address: format!("t{n}"),
+                        cwd: Some(String::from("/tmp")),
+                    }
+                });
+                match apply_layout_intent(
+                    *v,
+                    d.as_ref(),
+                    expected_version,
+                    &intent,
+                    started.as_ref(),
+                ) {
+                    PureEditOutcome::Conflict { .. } => {
+                        let latest = VersionedLayoutDocument::from_value(*v, d.clone()).unwrap();
+                        Ok(LayoutEditResult::Conflict { latest })
+                    }
+                    PureEditOutcome::Settled {
+                        obsolete,
+                        created_tab_id,
+                        created_pane_id,
+                        focused_pane_id,
+                        after,
+                        ..
+                    } => {
+                        if let Some(next_doc) = after {
+                            *v += 1;
+                            *d = Some(next_doc);
+                        }
+                        let snap = VersionedLayoutDocument::from_value(*v, d.clone()).unwrap();
+                        let restored = matches!(intent, LayoutIntent::RestoreClosed { .. })
+                            .then(|| {
+                                let pid = focused_pane_id.clone().unwrap_or_default();
+                                snap.model
+                                    .locate_pane(&pid)
+                                    .map(|(sp, tb, p)| RestoredLocation {
+                                        space_id: sp.id.clone(),
+                                        tab_id: tb.id.clone(),
+                                        pane_id: p.id.clone(),
+                                        moved: false,
+                                        already_open: false,
+                                        exited: 0,
+                                    })
+                            })
+                            .flatten();
+                        let _ = self.watch_tx.send(LayoutWatchFrame {
+                            core_id,
+                            document: Some(snap.clone()),
+                            places: BTreeMap::new(),
+                            home: Some(String::from("/tmp")),
+                            pending_repositories: Vec::new(),
+                            repositories: BTreeMap::new(),
+                            cursor: Some(LayoutTopicCursor {
+                                generation: String::from("g1"),
+                                seq: *v,
+                            }),
+                            caught_up: false,
+                            patch_json: None,
+                        });
+                        Ok(LayoutEditResult::Settled {
+                            document: snap,
+                            obsolete,
+                            created_tab_id,
+                            created_pane_id,
+                            focused_pane_id,
+                            release_failures: Vec::new(),
+                            restored,
+                            needs_confirmation: false,
+                        })
+                    }
+                }
+            })
+        }
+
+        fn watch_layout<'a>(
+            &'a self,
+            _core_ids: Vec<String>,
+            _resume_cursor: Option<LayoutTopicCursor>,
+        ) -> BoxFuture<'a, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
+            let rx = self.watch_tx.subscribe();
+            Box::pin(async move {
+                Ok(Box::new(FakeWatchStream { rx }) as Box<dyn LayoutWatchStreamPort>)
+            })
+        }
+    }
+
+    fn seed() -> Value {
+        json!({
+            "spaces": [{
+                "id": "sp-1",
+                "name": "Local",
+                "folder": "/tmp",
+                "tabs": [{
+                    "id": "tb-1",
+                    "name": "Main",
+                    "root": {
+                        "id": "row-1",
+                        "type": "row",
+                        "children": [
+                            { "id": "p-left", "type": "block", "content": { "terminal": "t1" } },
+                            { "id": "p-right", "type": "block", "content": { "terminal": "t2" } }
+                        ]
+                    }
+                }]
+            }]
+        })
+    }
+
+    #[tokio::test]
+    async fn split_completion_respects_focus_changed_during_the_edit() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let (started, resume) = server.pause_next_edit();
+        let split_client = client.clone();
+        let split = tokio::spawn(async move {
+            split_client
+                .create_split(None, SplitDirection::Down, TerminalLaunch::Shell, None)
+                .await
+        });
+        started.await.unwrap();
+        let queued = client.create_split(None, SplitDirection::Right, TerminalLaunch::Shell, None);
+        tokio::pin!(queued);
+        tokio::select! {
+            biased;
+            _ = &mut queued => panic!("queued split ran ahead of the first"),
+            () = std::future::ready(()) => {}
+        }
+        client.focus_visible_pane("p-right");
+        resume.send(()).unwrap();
+        assert!(split.await.unwrap().unwrap().is_some());
+
+        assert!(queued.await.unwrap().is_none());
+
+        let view = client.snapshot();
+        assert_eq!(view.focused_pane_id.as_deref(), Some("p-right"));
+        assert_eq!(view.visible_pane_ids.len(), 3);
+        assert_eq!(view.edit_write_count, 1);
+    }
+
+    #[tokio::test]
+    async fn a_queued_split_uses_the_pane_created_by_the_previous_edit() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let (started, resume) = server.pause_next_edit();
+        let first_client = client.clone();
+        let first = tokio::spawn(async move {
+            first_client
+                .create_split(None, SplitDirection::Down, TerminalLaunch::Shell, None)
+                .await
+        });
+        started.await.unwrap();
+        let second = client.create_split(None, SplitDirection::Right, TerminalLaunch::Shell, None);
+        tokio::pin!(second);
+        tokio::select! {
+            biased;
+            _ = &mut second => panic!("second split ran ahead of the first"),
+            () = std::future::ready(()) => {}
+        }
+        resume.send(()).unwrap();
+        first.await.unwrap().unwrap().unwrap();
+        second.await.unwrap().unwrap();
+
+        let view = client.snapshot();
+        let (_, _, new_pane) = view
+            .model
+            .locate_pane(view.focused_pane_id.as_deref().unwrap())
+            .unwrap();
+        assert_eq!(new_pane.terminal_id(), Some("t11"));
+        let tab = view.model.tab("sp-1", "tb-1").unwrap();
+        let document = server.snapshot();
+        let child = &document.raw.as_ref().unwrap()["spaces"][0]["tabs"][0]["root"]["children"][0];
+        assert_eq!(
+            child["children"][1]["children"][0]["content"]["terminal"],
+            "t10"
+        );
+        assert_eq!(
+            child["children"][1]["children"][1]["content"]["terminal"],
+            "t11"
+        );
+        assert_eq!(tab.panes().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn isolated_divider_preview_does_not_publish_or_overwrite_a_concurrent_edit() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
+            Arc::new(MemoryClosedHistoryStore::default()),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let receiver = client.subscribe();
+        let scene = client.snapshot();
+        let tab = scene.model.tab("sp-1", "tb-1").unwrap();
+        let mut drag =
+            DividerDragSession::for_split("sp-1", "tb-1", &tab.root, "row-1", 0, true).unwrap();
+        for step in [0.05, 0.1, 0.15, 0.2] {
+            drag.apply_delta(step);
+        }
+        assert!(!receiver.has_changed().unwrap());
+        assert_eq!(client.snapshot().edit_write_count, 0);
+
+        server.inject_conflict_once();
+        let intent = drag.into_resize_intent().unwrap();
+        let error = client
+            .edit_at_version(scene.version, intent.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            LayoutClientError::ConflictExhausted {
+                attempts: 1,
+                latest_version: 2
+            }
+        ));
+        assert_eq!(client.snapshot().edit_write_count, 0);
+
+        let settled_version = client.snapshot().version;
+        client
+            .edit_at_version(settled_version, intent)
+            .await
+            .unwrap();
+        assert_eq!(client.snapshot().edit_write_count, 1);
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn fake_port_cas_retry_rename_drag_coalesce_and_reopen_persist() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let history = Arc::new(MemoryClosedHistoryStore::default());
+        let client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
+            Arc::clone(&history) as Arc<dyn ClosedHistoryStore>,
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(client.snapshot().version, 1);
+        assert_eq!(client.snapshot().focused_pane_id.as_deref(), Some("p-left"));
+
+        // Inject a CAS conflict on rename: client automatically retries and converges cleanly.
+        server.inject_conflict_once();
+        let _ = client
+            .rename_pane(
+                String::from("sp-1"),
+                String::from("tb-1"),
+                String::from("p-left"),
+                String::from("Build"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(client.snapshot().version, 3);
+        assert_eq!(client.snapshot().window_title, "Sigo");
+
+        // Continuous divider drag emits 0 writes during drag and exactly 1 write on release (`DP-074`).
+        let writes_before_drag = client.snapshot().edit_write_count;
+        assert!(client.begin_divider_drag("row-1", 0, true));
+        for step in [0.05, 0.1, 0.15, 0.2] {
+            let _ = client.update_divider_drag(step);
+        }
+        assert_eq!(client.snapshot().edit_write_count, writes_before_drag);
+        let _ = client.finish_divider_drag().await.unwrap();
+        assert_eq!(client.snapshot().edit_write_count, writes_before_drag + 1);
+
+        // Rapidly closing both panes coalesces into a single `CloseTab` write (`DP-062`).
+        let writes_before_close = client.snapshot().edit_write_count;
+        client.queue_rapid_close(LayoutIntent::ClosePane {
+            space_id: String::from("sp-1"),
+            tab_id: String::from("tb-1"),
+            pane_id: String::from("p-left"),
+            disposition: CloseDisposition::Keep,
+        });
+        client.queue_rapid_close(LayoutIntent::ClosePane {
+            space_id: String::from("sp-1"),
+            tab_id: String::from("tb-1"),
+            pane_id: String::from("p-right"),
+            disposition: CloseDisposition::Keep,
+        });
+        let flushed = client.flush_coalesced_closes().await.unwrap();
+        assert_eq!(flushed, 1);
+        assert_eq!(client.snapshot().edit_write_count, writes_before_close + 1);
+        assert!(client.snapshot().model.spaces.is_empty());
+
+        // Simulate app restart: new client hydrates closed history from store and restores closed tab (`DP-060`).
+        client.shutdown().await;
+        let reopened_client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            server,
+            history,
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reopened_client.snapshot().closed_history_len, 1);
+        let _ = reopened_client.reopen_closed().await.unwrap();
+        assert_eq!(reopened_client.snapshot().model.spaces.len(), 1);
+        assert_eq!(
+            reopened_client.snapshot().model.spaces[0].tabs[0]
+                .panes()
+                .len(),
+            2
+        );
+
+        reopened_client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn watch_patch_frame_refreshes_places_home_and_repositories() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let mut rx = client.subscribe();
+        assert_eq!(client.snapshot().home.as_deref(), Some("/tmp"));
+        assert!(client.snapshot().places.is_empty());
+        assert!(client.snapshot().repositories.is_empty());
+
+        // Wait until the spawned watch loop has subscribed to the fake broadcast stream.
+        for _ in 0..50 {
+            if server.watch_tx.receiver_count() > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(
+            server.watch_tx.receiver_count() > 0,
+            "watch loop subscribed"
+        );
+
+        // Emit a topic patch frame updating places, home, repositories, and pendingRepositories
+        // (matching WatchLayout reconnect behavior when resume_cursor is supplied).
+        let patch = json!([
+            { "op": "set", "path": ["version"], "value": 2 },
+            { "op": "set", "path": ["places"], "value": { "sp-1": "/Users/dev/sigo" } },
+            { "op": "set", "path": ["home"], "value": "/Users/dev" },
+            {
+                "op": "set",
+                "path": ["repositories"],
+                "value": {
+                    "sp-1": {
+                        "commonDir": "/Users/dev/sigo/.git",
+                        "branch": "main",
+                        "head": "abc1234",
+                        "behind": 0,
+                        "worktrees": [
+                            { "path": "/Users/dev/sigo", "branch": "main", "head": "abc1234" }
+                        ],
+                        "checkout": {
+                            "path": "/Users/dev/sigo",
+                            "branch": "main",
+                            "head": "abc1234",
+                            "behind": 0,
+                            "linked": false
+                        }
+                    }
+                }
+            },
+            { "op": "set", "path": ["pendingRepositories"], "value": ["sp-pending"] }
+        ]);
+        let _ = server.watch_tx.send(LayoutWatchFrame {
+            core_id: String::from("core-1"),
+            document: None,
+            places: BTreeMap::new(),
+            home: None,
+            pending_repositories: Vec::new(),
+            repositories: BTreeMap::new(),
+            cursor: Some(LayoutTopicCursor {
+                generation: String::from("g1"),
+                seq: 2,
+            }),
+            caught_up: false,
+            patch_json: Some(patch.to_string()),
+        });
+
+        tokio::time::timeout(std::time::Duration::from_secs(2), rx.changed())
+            .await
+            .expect("watch patch applied")
+            .expect("watch channel open");
+
+        let view = client.snapshot();
+        assert_eq!(view.version, 2);
+        assert_eq!(
+            view.places.get("sp-1").map(String::as_str),
+            Some("/Users/dev/sigo")
+        );
+        assert_eq!(view.home.as_deref(), Some("/Users/dev"));
+        assert_eq!(view.pending_repositories, vec![String::from("sp-pending")]);
+        let repo = view.repositories.get("sp-1").expect("sp-1 repo refreshed");
+        assert_eq!(repo.common_dir, "/Users/dev/sigo/.git");
+        assert_eq!(repo.checkout.branch.as_deref(), Some("main"));
+
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn move_pane_to_tab_and_detach_to_new_tab_preserve_terminals_without_undo_toast() {
+        let doc = json!({
+            "spaces": [{
+                "id": "sp-1",
+                "tabs": [
+                    {
+                        "id": "tab-1",
+                        "root": {
+                            "id": "g-1",
+                            "type": "row",
+                            "weight": 1.0,
+                            "children": [
+                                { "id": "p-1", "type": "block", "weight": 1.0, "content": { "terminal": "t-1" }, "title": "Claude" },
+                                { "id": "p-2", "type": "block", "weight": 1.0, "content": { "terminal": "t-2" }, "title": "Codex" }
+                            ]
+                        }
+                    },
+                    {
+                        "id": "tab-2",
+                        "root": { "id": "p-3", "type": "block", "weight": 1.0, "content": { "terminal": "t-3" }, "title": "Shell" }
+                    }
+                ]
+            }]
+        });
+        let server = Arc::new(FakeLayoutServer::new(doc));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server,
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        // Move p-2 from tab-1 into tab-2.
+        let _ = client
+            .move_pane_to_tab(
+                String::from("sp-1"),
+                String::from("tab-1"),
+                String::from("p-2"),
+                String::from("tab-2"),
+            )
+            .await
+            .unwrap();
+        let snap = client.snapshot();
+        assert_eq!(snap.active_tab_id.as_deref(), Some("tab-2"));
+        assert_eq!(snap.closed_history_len, 0);
+        let tab1 = snap.model.spaces[0]
+            .tabs
+            .iter()
+            .find(|t| t.id == "tab-1")
+            .unwrap();
+        let tab2 = snap.model.spaces[0]
+            .tabs
+            .iter()
+            .find(|t| t.id == "tab-2")
+            .unwrap();
+        assert_eq!(tab1.panes().len(), 1);
+        assert_eq!(tab2.panes().len(), 2);
+        assert!(tab2.panes().iter().any(|p| p.terminal_id() == Some("t-2")));
+
+        // Detach the moved pane from tab-2 into a brand new tab.
+        let moved_pane_id = tab2
+            .panes()
+            .into_iter()
+            .find(|p| p.terminal_id() == Some("t-2"))
+            .unwrap()
+            .id
+            .clone();
+        let _ = client
+            .detach_pane_to_new_tab(String::from("sp-1"), String::from("tab-2"), moved_pane_id)
+            .await
+            .unwrap();
+        let snap2 = client.snapshot();
+        assert_eq!(snap2.model.spaces[0].tabs.len(), 3);
+        assert_eq!(snap2.closed_history_len, 0);
+        let detached_tab = &snap2.model.spaces[0].tabs[2];
+        assert_eq!(detached_tab.panes().len(), 1);
+        assert_eq!(detached_tab.panes()[0].terminal_id(), Some("t-2"));
+
+        client.shutdown().await;
+    }
+}

@@ -129,7 +129,7 @@ export function DocumentBlockMenu({
     "--doc-menu-y": String(Math.round(subPos.top)),
   } as CSSProperties;
 
-  // Hand-rolled menu on the shared row (decision 0160); the pointer fills a row as Radix's focus-follows-pointer would.
+  // Hand-rolled menu on the shared row (decision 0166); the pointer fills a row as Radix's focus-follows-pointer would.
   const itemClass = cn(
     OVERLAY_ITEM_CLASS,
     "w-full border-0 bg-transparent text-left hover:bg-fill-strong",

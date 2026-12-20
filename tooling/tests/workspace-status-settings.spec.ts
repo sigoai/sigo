@@ -321,11 +321,3 @@ test("adds, edits, reorders, and undoes Task statuses in Workspace settings", as
   test.setTimeout(120_000);
   await verifyStatusSettings(browser, "web");
 });
-
-test("adds, edits, reorders, and undoes Task statuses in Workspace settings in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(150_000);
-  await verifyStatusSettings(browser, "desktop");
-});

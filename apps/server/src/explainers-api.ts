@@ -1,4 +1,4 @@
-import { DESKTOP_WORKBENCH_ORIGIN, isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
+import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
   WebCors,
@@ -21,7 +21,7 @@ import { handleExplainersRequest, handleFollowUpRequest } from "@sigo/explainers
 import { sql } from "drizzle-orm";
 
 import {
-  authenticateAccountSyncToken,
+  bearerAuthRequest,
   isAllowedAccountSyncOrigin,
   readBearerToken,
   readWebSocketCredential,
@@ -63,11 +63,7 @@ export async function handleExplainersApi(
   },
 ): Promise<Response> {
   const { db, accounts, config, stores } = deps;
-  const cors = new WebCors(
-    request.headers.get("Origin") === DESKTOP_WORKBENCH_ORIGIN
-      ? DESKTOP_WORKBENCH_ORIGIN
-      : config.webOrigin,
-  );
+  const cors = new WebCors(config.webOrigin);
   function respond(response: Response) {
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
@@ -112,7 +108,7 @@ export async function handleExplainersApi(
     if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin")))
       return respond(new Response(null, { status: 403 }));
     const token = readWebSocketCredential(request, EXPLAINER_SYNC_PROTOCOL);
-    const accountId = token && (await authenticateAccountSyncToken(accounts, token));
+    const accountId = token && (await accounts.authenticate(bearerAuthRequest(token)))?.accountId;
     if (!accountId || !(await accountIsActive(accountId)))
       return respond(new Response(null, { status: 401 }));
     return stores.getByName(accountId).fetch(request);
@@ -133,7 +129,8 @@ export async function handleExplainersApi(
   if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))
     return respond(new Response(null, { status: 403 }));
 
-  const accountId = await accounts.authenticate(request);
+  const auth = await accounts.authenticate(request);
+  const accountId = auth?.accountId;
   if (!accountId || !(await accountIsActive(accountId))) {
     return respond(
       Response.json(
@@ -145,7 +142,7 @@ export async function handleExplainersApi(
 
   const receiptId = /^\/v1\/explainers\/([0-9a-f-]{36})\/read-receipts$/i.exec(pathname)?.[1];
   if (receiptId && request.method === "GET") {
-    if ((await accounts.authenticateAppSession(request)) !== accountId)
+    if (!auth.appSession)
       return respond(Response.json({ code: "APP_SESSION_REQUIRED" }, { status: 403 }));
     return respond(
       Response.json({ items: await stores.getByName(accountId).listReadReceipts(receiptId) }),
@@ -162,7 +159,10 @@ export async function handleExplainersApi(
         db,
         store: stores.getByName(accountId),
         accountId,
-        authenticateAppSession: () => accounts.authenticateAppSession(request),
+        authenticateAppSession: () =>
+          Promise.resolve(
+            auth.appSession || auth.credentialClass === "account_jwt" ? accountId : undefined,
+          ),
       }),
     );
 

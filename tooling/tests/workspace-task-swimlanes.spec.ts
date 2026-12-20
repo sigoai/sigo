@@ -128,11 +128,3 @@ test("Kanban swimlanes move across two dimensions and undo atomically", async ({
   test.setTimeout(180_000);
   await verifySwimlanes(browser, "web");
 });
-
-test("Kanban swimlanes move across two dimensions and undo atomically in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(180_000);
-  await verifySwimlanes(browser, "desktop");
-});

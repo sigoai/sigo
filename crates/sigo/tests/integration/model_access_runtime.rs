@@ -99,7 +99,7 @@ fn spawn_daemon(extra_env: &[(&str, String)]) -> (DaemonGuard, u32, PathBuf) {
         line.clear();
         let n = reader.read_line(&mut line).expect("read daemon stdout");
         assert!(n > 0, "daemon exited before emitting Listening line");
-        if line.starts_with("Listening at http://127.0.0.1:") {
+        if line.starts_with("Listening on ") {
             break;
         }
         assert!(

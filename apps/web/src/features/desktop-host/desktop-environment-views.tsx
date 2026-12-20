@@ -1,0 +1,39 @@
+import { BotChatView } from "../bots/bot-chat-view.tsx";
+import { environmentClient } from "../environment/environment-api.ts";
+import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
+
+function buildDesktopEnvironmentSession(service: URL, environmentId: string): EnvironmentSession {
+  const client = environmentClient({ via: "local", environmentId });
+  return {
+    host: true,
+    environmentId,
+    local: true,
+    localEnvironmentId: environmentId,
+    service,
+    relayAccount: undefined,
+    client,
+  };
+}
+
+/** Embedded `host: "desktop"` Bot conversation & settings surface backed by the Rust carrier. */
+export function DesktopBotSurface({
+  service,
+  botId,
+  environmentId = "",
+}: {
+  readonly service: URL;
+  readonly botId: string;
+  readonly environmentId?: string | undefined;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div
+        data-slot="desktop-bot-surface"
+        className="absolute inset-0 flex flex-col bg-surface-ground text-fg"
+      >
+        <BotChatView environmentId={environmentId} botId={botId} leading={null} />
+      </div>
+    </EnvironmentContext>
+  );
+}

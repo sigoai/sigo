@@ -630,7 +630,7 @@ class Component extends DCLogic {
         rowStyle: 'height: 28px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 ' + (6 + (n.level - 1) * 16) + 'px; border-radius: var(--radius-inner); font-size: 13px; ' + bg };
     });
 
-    // Menu row (decision 0160): 28px, 13/18 regular, a 14px muted icon. Delete moves to Trash for 30 days, so it is not a danger row
+    // Menu row (decision 0166): 28px, 13/18 regular, a 14px muted icon. Delete moves to Trash for 30 days, so it is not a danger row
     const menuItem = (name, icon, extra) => Object.assign({ isItem: true, isSeparator: false, name, icon, role: 'menuitem', checked: '',
       style: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-weight: 400;' }, extra || {});
     const treeMenuItems = [

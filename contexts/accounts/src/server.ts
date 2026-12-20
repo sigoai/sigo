@@ -3,6 +3,7 @@ export {
   handleAccountEnvironments,
   isAccountEnvironmentPath,
 } from "./infrastructure/account-environments.ts";
+export { ACCOUNT_JWT_ALLOWED_AUTH_PATHS } from "./infrastructure/account-jwt.ts";
 export {
   createAccountService,
   isAccountServicePath,
@@ -22,7 +23,23 @@ export {
 } from "./infrastructure/account-profiles.ts";
 export { handleBootstrapGrant } from "./infrastructure/bootstrap-grant.ts";
 export { readAccountServiceConfig } from "./infrastructure/config.ts";
+export {
+  ANY_ACCOUNT_CREDENTIAL,
+  authenticateForPolicy,
+  evaluateCredential,
+  SESSION_ONLY_CREDENTIAL,
+  SESSION_OR_JWT_CREDENTIAL,
+  SESSION_OR_PAT_CREDENTIAL,
+  type AccountCredentialClass,
+  type AccountCredentialPolicy,
+  type AuthenticatedAccount,
+  type CredentialCheckResult,
+  type NonAccountAuthMechanism,
+} from "./infrastructure/credential.ts";
 export { readJsonBody, WebCors, type CorsPreflight } from "./infrastructure/http.ts";
-export { PersonalAccessTokenRateLimited } from "./infrastructure/personal-access-token.ts";
+export {
+  PERSONAL_ACCESS_TOKEN_ALLOWED_AUTH_PATHS,
+  PersonalAccessTokenRateLimited,
+} from "./infrastructure/personal-access-token.ts";
 export { type RateLimitRule } from "./infrastructure/rate-limit.ts";
 export { readPublicSigningKeys } from "./infrastructure/signing-keys.ts";

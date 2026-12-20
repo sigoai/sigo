@@ -1,0 +1,412 @@
+syntax = "proto3";
+
+package sigo.desktop_bridge.v1;
+
+// Envelope sent from an embedded Web surface (main frame at `sigo-app://web`) to the native
+// Desktop host. Message-only schema (no RPC `service`) so it stays outside DaemonRouter (ADR-0087).
+message WebToNative {
+  // Correlation id echoed back in `NativeToWeb.request_id` for request/response flows; empty for
+  // fire-and-forget notifications.
+  string request_id = 1;
+
+  oneof payload {
+    RequestAccountToken request_account_token = 2;
+    RequestNativeSignIn request_native_sign_in = 3;
+    RequestSignOut request_sign_out = 4;
+    SensitiveAccountActionRequest sensitive_account_action = 5;
+    OpenExternalUrlIntent open_external_url = 6;
+    OpenTerminalPaneIntent open_terminal_pane = 7;
+    ReportWebRoute report_web_route = 8;
+    UpdatePreferencesIntent update_preferences = 9;
+    UpdateShortcutsIntent update_shortcuts = 10;
+    WebSurfaceReady web_surface_ready = 11;
+    CarrierOpenStream carrier_open_stream = 12;
+    CarrierStreamFrame carrier_stream_frame = 13;
+    CarrierCloseStream carrier_close_stream = 14;
+    CarrierResetStream carrier_reset_stream = 15;
+    OwnerAccessActionRequest owner_access_action = 16;
+    ReportExplainerSummary report_explainer_summary = 17;
+    PaletteSearchResponse palette_search_response = 18;
+  }
+}
+
+// Envelope sent from the native Desktop host to an embedded Web surface.
+message NativeToWeb {
+  // Echoed correlation id for a `WebToNative` request; empty for unsolicited native push updates.
+  string request_id = 1;
+
+  oneof payload {
+    AccountTokenResponse account_token = 2;
+    SessionCleared session_cleared = 3;
+    SensitiveAccountActionResponse sensitive_account_action = 4;
+    BridgeError error = 5;
+    NavigateWebSurface navigate_web_surface = 6;
+    CloseWebTab close_web_tab = 7;
+    SyncPreferences sync_preferences = 8;
+    SyncShortcuts sync_shortcuts = 9;
+    FocusWebSurface focus_web_surface = 10;
+    CarrierStreamOpened carrier_stream_opened = 11;
+    CarrierStreamData carrier_stream_data = 12;
+    CarrierStreamClosed carrier_stream_closed = 13;
+    CarrierStreamReset carrier_stream_reset = 14;
+    OwnerAccessActionResponse owner_access_action = 15;
+    PaletteSearchRequest palette_search_request = 16;
+  }
+}
+
+// Request a short-lived Account JWT (15-minute TTL) held in memory only on the Web surface.
+message RequestAccountToken {
+  string service_origin = 1;
+  bool force_refresh = 2;
+}
+
+enum AccountTokenStatus {
+  ACCOUNT_TOKEN_STATUS_UNSPECIFIED = 0;
+  ACCOUNT_TOKEN_STATUS_AUTHENTICATED = 1;
+  ACCOUNT_TOKEN_STATUS_SIGNED_OUT = 2;
+}
+
+// Delivered in response to `RequestAccountToken` or pushed proactively when native sign-in
+// completes or mints a refreshed Account JWT.
+message AccountTokenResponse {
+  AccountTokenStatus status = 1;
+  string service_origin = 2;
+  string token = 3;
+  int64 expires_at_ms = 4;
+  string account_id = 5;
+}
+
+// Sent when the embedded Web surface has no valid Account JWT and needs native sign-in instead of
+// rendering a Web login screen.
+message RequestNativeSignIn {
+  string service_origin = 1;
+  string reason = 2;
+}
+
+// Sent when the user initiates sign-out from an embedded Web surface.
+message RequestSignOut {
+  string service_origin = 1;
+}
+
+// Pushed by native when the Desktop account session ends so the Web surface drops its in-memory
+// JWT and clears cached queries immediately.
+message SessionCleared {
+  string service_origin = 1;
+  string reason = 2;
+}
+
+// Sensitive account action intents that are rejected for Account JWTs on Service (SIGO-1042) and
+// must be confirmed natively and executed with the Keychain interactive session (ADR-0087 §5).
+message SensitiveAccountActionRequest {
+  string service_origin = 1;
+
+  oneof action {
+    CreatePersonalAccessTokenIntent create_personal_access_token = 2;
+    LinkEnvironmentIntent link_environment = 3;
+    ApproveDeviceCodeIntent approve_device_code = 4;
+    IssueAddDeviceLoginIntent issue_add_device_login = 5;
+    DeleteAccountIntent delete_account = 6;
+  }
+}
+
+message CreatePersonalAccessTokenIntent {
+  string name = 1;
+  // Absent means no expiry; otherwise an allowed duration in days (7, 30, 90, 365).
+  optional uint32 expires_in_days = 2;
+}
+
+message LinkEnvironmentIntent {
+  string environment_id = 1;
+  string name = 2;
+}
+
+message ApproveDeviceCodeIntent {
+  string user_code = 1;
+  bool approve = 2;
+}
+
+message IssueAddDeviceLoginIntent {
+  bool cancel = 1;
+  string token = 2;
+}
+
+message DeleteAccountIntent {}
+
+enum SensitiveActionErrorCode {
+  SENSITIVE_ACTION_ERROR_CODE_UNSPECIFIED = 0;
+  SENSITIVE_ACTION_ERROR_CODE_CANCELLED = 1;
+  SENSITIVE_ACTION_ERROR_CODE_UNAUTHENTICATED = 2;
+  SENSITIVE_ACTION_ERROR_CODE_LIMIT_REACHED = 3;
+  SENSITIVE_ACTION_ERROR_CODE_FORBIDDEN = 4;
+  SENSITIVE_ACTION_ERROR_CODE_INVALID_REQUEST = 5;
+  SENSITIVE_ACTION_ERROR_CODE_SERVICE_ERROR = 6;
+  SENSITIVE_ACTION_ERROR_CODE_UNSUPPORTED = 7;
+}
+
+message SensitiveAccountActionError {
+  SensitiveActionErrorCode code = 1;
+  string message = 2;
+  uint32 http_status = 3;
+}
+
+message CreatedPersonalAccessTokenResult {
+  string id = 1;
+  string name = 2;
+  string display_prefix = 3;
+  optional int64 expires_at_ms = 4;
+  int64 created_at_ms = 5;
+  string token = 6;
+}
+
+message SensitiveAccountActionCompleted {
+  string detail = 1;
+}
+
+message SensitiveAccountActionResponse {
+  oneof outcome {
+    CreatedPersonalAccessTokenResult created_personal_access_token = 1;
+    SensitiveAccountActionCompleted completed = 2;
+    SensitiveAccountActionError error = 3;
+  }
+}
+
+message BridgeError {
+  string code = 1;
+  string message = 2;
+}
+
+// Navigation & Sync messages (ADR-0087 §5, SIGO-1059).
+
+enum ThemePreference {
+  THEME_PREFERENCE_UNSPECIFIED = 0;
+  THEME_PREFERENCE_SYSTEM = 1;
+  THEME_PREFERENCE_DARK = 2;
+  THEME_PREFERENCE_LIGHT = 3;
+}
+
+enum DensityPreference {
+  DENSITY_PREFERENCE_UNSPECIFIED = 0;
+  DENSITY_PREFERENCE_COMFORTABLE = 1;
+  DENSITY_PREFERENCE_COMPACT = 2;
+}
+
+// Request opening an external http/https URL in the user's system browser.
+// Native validates the URL scheme and rejects non-http/https schemes.
+message OpenExternalUrlIntent {
+  string url = 1;
+}
+
+// Request focusing or opening a terminal pane (or Terminal Peek) in the native workbench.
+message OpenTerminalPaneIntent {
+  string environment_id = 1;
+  string terminal_id = 2;
+  string core_id = 3;
+  bool peek = 4;
+}
+
+// Reports the current Web route and title for a mounted Web surface tab or Explainer Peek.
+message ReportWebRoute {
+  string tab_id = 1;
+  string route = 2;
+  string title = 3;
+  bool peek = 4;
+}
+
+// Sent when the user changes appearance preferences inside a Web surface (e.g. Appearance settings).
+message UpdatePreferencesIntent {
+  ThemePreference theme = 1;
+  DensityPreference density = 2;
+  optional bool reduced_motion = 3;
+}
+
+// Sent when the user updates keyboard shortcut preferences inside a Web surface.
+message UpdateShortcutsIntent {
+  string preferences_json = 1;
+}
+
+// Emitted once the embedded Web SPA finishes hydrating and attaches its desktop bridge listener.
+message WebSurfaceReady {
+  string route = 1;
+  uint32 mounted_tabs = 2;
+}
+
+// Pushed by native to open, update, or activate a tab (or Explainer Peek) inside the Web surface.
+message NavigateWebSurface {
+  string tab_id = 1;
+  string route = 2;
+  bool activate = 3;
+  bool peek = 4;
+}
+
+// Pushed by native when a Web tab is closed so the SPA evicts its mounted subtree from the tab pool.
+message CloseWebTab {
+  string tab_id = 1;
+}
+
+// Pushed by native to synchronize theme, density, and reduced-motion preferences into the Web surface.
+message SyncPreferences {
+  ThemePreference theme = 1;
+  DensityPreference density = 2;
+  bool reduced_motion = 3;
+}
+
+// Pushed by native to synchronize global shortcut preferences into the Web surface.
+message SyncShortcuts {
+  string preferences_json = 1;
+  repeated string global_keystrokes = 2;
+}
+
+// Pushed by native when making the WKWebView first responder so the active tab restores editor caret.
+message FocusWebSurface {
+  string tab_id = 1;
+  bool restore_caret = 2;
+}
+
+// Environment carrier & native-confirmed OwnerAccess messages (ADR-0087 §5, SIGO-1060).
+
+// Requests opening a multiplexed Environment RPC stream over Rust's existing local/Relay channel.
+// Native inspects `open_header` (`sigo.rpc.v1.OpenHeader`) against the exhaustive default-deny
+// service policy synchronously before opening any mux stream on the Host daemon.
+message CarrierOpenStream {
+  uint32 stream_id = 1;
+  string environment_id = 2;
+  // Mux StreamPriority discriminant (0=control, 1=interactive-terminal, 2=metadata,
+  // 3=background-terminal, 4=bulk).
+  uint32 priority = 3;
+  bool compressible = 4;
+  bytes open_header = 5;
+}
+
+// Sends one raw RPC request frame on an open carrier stream.
+message CarrierStreamFrame {
+  uint32 stream_id = 1;
+  bytes data = 2;
+  bool end_stream = 3;
+}
+
+// Half-closes the Web -> Native sending direction of an open carrier stream.
+message CarrierCloseStream {
+  uint32 stream_id = 1;
+}
+
+// Resets/cancels an open carrier stream in both directions.
+message CarrierResetStream {
+  uint32 stream_id = 1;
+  string reason = 2;
+}
+
+// Confirms that a policy-approved carrier stream has been opened on the Host daemon.
+message CarrierStreamOpened {
+  uint32 stream_id = 1;
+}
+
+// Delivers one raw Host daemon RPC response frame (`0x00 || payload` or `0x01 || Trailer`).
+message CarrierStreamData {
+  uint32 stream_id = 1;
+  bytes data = 2;
+}
+
+// Signals clean EOF on the Native -> Web receiving direction of a carrier stream.
+message CarrierStreamClosed {
+  uint32 stream_id = 1;
+}
+
+// Signals immediate policy rejection or transport reset on a carrier stream.
+message CarrierStreamReset {
+  uint32 stream_id = 1;
+  int32 status_code = 2;
+  string domain_code = 3;
+  string message = 4;
+}
+
+// Typed Local-owner device management intents routed through native confirmation (`ConfirmationBroker`)
+// instead of the raw carrier, where `OwnerAccessService` is strictly rejected (ADR-0087 §5).
+message OwnerAccessActionRequest {
+  string environment_id = 1;
+
+  oneof action {
+    ListOwnerDevicesIntent list_owner_devices = 2;
+    ApproveOwnerDeviceIntent approve_owner_device = 3;
+    DenyOwnerDeviceIntent deny_owner_device = 4;
+    ConfirmOwnerDeviceIntent confirm_owner_device = 5;
+    RevokeOwnerDeviceIntent revoke_owner_device = 6;
+    RestoreOwnerDeviceIntent restore_owner_device = 7;
+    SetOwnerPolicyIntent set_owner_policy = 8;
+  }
+}
+
+message ListOwnerDevicesIntent {}
+
+message ApproveOwnerDeviceIntent {
+  string device_id = 1;
+  string expected_code = 2;
+  bool has_expected_approval = 3;
+  int64 expected_expires_at_ms = 4;
+}
+
+message DenyOwnerDeviceIntent {
+  string device_id = 1;
+}
+
+message ConfirmOwnerDeviceIntent {
+  string device_id = 1;
+}
+
+message RevokeOwnerDeviceIntent {
+  string device_id = 1;
+}
+
+message RestoreOwnerDeviceIntent {
+  string device_id = 1;
+}
+
+message SetOwnerPolicyIntent {
+  string policy = 1;
+}
+
+message OwnerAccessActionResponse {
+  oneof outcome {
+    bytes payload_json = 1;
+    SensitiveAccountActionError error = 2;
+  }
+}
+
+// Sidebar Explainers summary & Web-owned Command palette search messages (ADR-0087 §5, SIGO-1106).
+
+// Pushed by the embedded Web SPA when Explainer availability, count, or unread state changes.
+// Native hides the Explainers sidebar entry until the SPA reports ready and available.
+message ReportExplainerSummary {
+  bool available = 1;
+  uint32 count = 2;
+  bool has_unread = 3;
+}
+
+// Sent by native to query Web-owned entities (Tasks, Documents, Explainers) for Command palette.
+message PaletteSearchRequest {
+  string query = 1;
+  uint32 limit = 2;
+}
+
+enum PaletteSearchItemKind {
+  PALETTE_SEARCH_ITEM_KIND_UNSPECIFIED = 0;
+  PALETTE_SEARCH_ITEM_KIND_TASK = 1;
+  PALETTE_SEARCH_ITEM_KIND_DOCUMENT = 2;
+  PALETTE_SEARCH_ITEM_KIND_EXPLAINER = 3;
+}
+
+message PaletteSearchResultItem {
+  PaletteSearchItemKind kind = 1;
+  string id = 2;
+  string title = 3;
+  string subtitle = 4;
+  string route = 5;
+  string workspace_id = 6;
+  string workspace_name = 7;
+  bool unread = 8;
+}
+
+// Returned by the embedded Web SPA in response to `PaletteSearchRequest` (correlated by `request_id`).
+message PaletteSearchResponse {
+  string query = 1;
+  repeated PaletteSearchResultItem items = 2;
+}

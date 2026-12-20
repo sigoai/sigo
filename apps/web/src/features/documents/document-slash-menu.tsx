@@ -282,7 +282,7 @@ export interface DocumentSlashMenuProps {
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: DocumentSlashItem) => void;
   readonly position?: { readonly top: number; readonly left: number } | undefined;
-  /** Each item's description under its name (Task detail, decision 0160) instead of one footer for the pointed item. */
+  /** Each item's description under its name (Task detail, decision 0166) instead of one footer for the pointed item. */
   readonly describeItems?: boolean | undefined;
 }
 

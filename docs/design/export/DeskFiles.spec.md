@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:432f39b1c12873a2`
+- Source hash: `sha256:b0d7a21638b3f87a`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -29,17 +29,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| files=ready / loading, titlebar=mac | desktop | implemented | 0 |
-| files=changed, titlebar=mac | desktop | implemented | 0 |
-| files=filter, titlebar=mac | desktop | implemented | 0 |
-| files=offline, titlebar=mac | desktop | implemented | 0 |
-| files=drag / menu, titlebar=mac | desktop | implemented | 0 |
+| files=ready / loading, titlebar=mac | desktop | partial | 0 |
+| files=changed, titlebar=mac | desktop | partial | 0 |
+| files=filter, titlebar=mac | desktop | partial | 0 |
+| files=offline, titlebar=mac | desktop | partial | 0 |
+| files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
-| files=ready / loading, titlebar=mac | web | implemented | 0 |
-| files=changed, titlebar=mac | web | implemented | 0 |
-| files=filter, titlebar=mac | web | implemented | 0 |
-| files=offline, titlebar=mac | web | implemented | 0 |
-| files=drag / menu, titlebar=mac | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 
@@ -70,7 +65,7 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 
 ## Token
 
-`--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-ground`, `--surface-popover`
+`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

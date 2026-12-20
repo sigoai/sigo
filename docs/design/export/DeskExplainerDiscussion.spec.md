@@ -3,7 +3,7 @@
 # Desktop · Explainer discussion (DeskExplainerDiscussion)
 
 - Source: [DeskExplainerDiscussion.dc.html](../DeskExplainerDiscussion.dc.html)
-- Source hash: `sha256:c5ac8e58abe9d160`
+- Source hash: `sha256:f067b9429cf6bacb`
 - Page title: Desktop / Web - Explainer follow-ups and comments
 - Group: Desktop / Web
 - Preview size: 1440 × 900

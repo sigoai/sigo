@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:d6103535428bdb4f`
+- Source hash: `sha256:876575f52d3c89b2`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 380
@@ -22,20 +22,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=idle | desktop | implemented | 0 |
-| state=mention | desktop | implemented | 0 |
-| state=typing | desktop | implemented | 0 |
-| state=image | desktop | implemented | 0 |
-| state=idle | web | implemented | 0 |
-| state=mention | web | implemented | 0 |
-| state=typing | web | implemented | 0 |
-| state=image | web | implemented | 0 |
-| state=command / skill | desktop | not-started | 0 |
-| state=command / skill | web | not-started | 0 |
-| state=usage | desktop | implemented | 0 |
-| state=usage | web | implemented | 0 |
-| state=plus | desktop | implemented | 0 |
-| state=plus | web | implemented | 0 |
+| state=idle | desktop | partial | 0 |
+| state=mention | desktop | partial | 0 |
+| state=typing | desktop | partial | 0 |
+| state=image | desktop | partial | 0 |
+| state=command / skill | desktop | partial | 0 |
+| state=usage | desktop | partial | 0 |
+| state=plus | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 

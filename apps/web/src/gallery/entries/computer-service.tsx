@@ -8,7 +8,7 @@ import { SettingsPage } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskComputerService (ADR-0083, decisions 0143, 0152 and 0158): Settings > General > This computer, one block per board state.
+// DeskComputerService (ADR-0083, decisions 0143, 0152 and 0164): Settings > General > This computer, one block per board state.
 
 const failure: DaemonStartupFailure = {
   version: "0.4.0",

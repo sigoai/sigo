@@ -59,26 +59,6 @@ fn tool_call_from_record(record: ToolIdempotencyRecord) -> ToolCallState {
     }
 }
 
-fn card_from_view(view: DecisionCardView) -> DecisionCardState {
-    DecisionCardState {
-        id: view.id,
-        bot_id: view.bot_id,
-        kind: view.kind,
-        intent_hash: String::new(),
-        status: CardStatus::from_str_lossy(&view.status),
-        version: view.version,
-        payload: view.payload,
-        answer: view.answer,
-        answered_by: view.answered_by,
-        superseded_by: None,
-        stale_reason: view.stale_reason,
-        created_at: view.created_at,
-        updated_at: view.updated_at,
-        expires_at: view.expires_at,
-        settled_at: view.settled_at,
-    }
-}
-
 fn load_cards_with_intent(
     conn: &Connection,
     bot_id: &str,
@@ -797,15 +777,4 @@ impl TurnStore {
             Ok(())
         })
     }
-}
-
-/// Converts a `DecisionCardView` (public DTO) into the pure machine's card state.
-#[allow(dead_code)]
-pub(crate) fn card_state_from_view(
-    view: DecisionCardView,
-    intent_hash: String,
-) -> DecisionCardState {
-    let mut state = card_from_view(view);
-    state.intent_hash = intent_hash;
-    state
 }

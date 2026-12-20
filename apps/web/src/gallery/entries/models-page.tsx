@@ -5,7 +5,7 @@ import {
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskModels (ADR-0070, decisions 0132, 0143 and 0159, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`, `loading`, `error`).
+// DeskModels (ADR-0070, decisions 0132, 0143 and 0165, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`, `loading`, `error`).
 
 const noop = () => undefined;
 

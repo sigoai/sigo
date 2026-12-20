@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | implemented | 1 |
+| — | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design/export/DeskUpdateComplete/`, 2×, not committed):
 

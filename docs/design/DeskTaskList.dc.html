@@ -1031,7 +1031,7 @@ class Component extends DCLogic {
       }
     });
     // Card menu: Move to… lists the targets of the current grouping (Status here), and in Manual the top and bottom of the column
-    // Menu row (decision 0160): 28px, 13/18 regular; the open or highlighted row is fill-strong only. Delete is not a danger row: a deleted Task can be restored for 30 days (decision 0124)
+    // Menu row (decision 0166): 28px, 13/18 regular; the open or highlighted row is fill-strong only. Delete is not a danger row: a deleted Task can be restored for 30 days (decision 0124)
     const menuRow = (on) => 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;' + (on ? ' background: var(--fill-strong);' : '');
     const cardMenu = [['Status', 'S'], ['Priority', 'P'], ['Owner', 'A'], ['Labels', 'L'], null, ['Move to…', '', true], null, ['Copy link', ''], ['Delete', '⌘⌫']].map((m) => m
       ? { isItem: true, isSep: false, label: m[0], key: m[1], keys: m[1] === '⌘⌫' ? 'Meta+Backspace' : m[1], hasSub: m[0] !== 'Copy link' && m[0] !== 'Delete', popup: m[0] === 'Copy link' || m[0] === 'Delete' ? 'false' : 'menu',
@@ -1091,7 +1091,7 @@ class Component extends DCLogic {
     const barMenu = state === 'switcher' ? 'workspaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
-    // Menu row (decision 0160): 28px, or two lines when a hint sits under the name; selected is the check only
+    // Menu row (decision 0166): 28px, or two lines when a hint sits under the name; selected is the check only
     const item = (label, isOn, hint) => ({ isItem: true, isTitle: false, label, hint: hint ?? '', hasHint: !!hint, isOn, on: String(isOn), labelStyle: '',
       style: 'width: 100%; box-sizing: border-box; ' + (hint ? 'padding: 5px 8px;' : 'height: 28px; padding: 0 8px;') + ' display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;' });
     const heading = (label) => ({ ...item(label, false), isItem: false, isTitle: true });

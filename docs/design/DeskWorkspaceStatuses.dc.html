@@ -270,7 +270,7 @@ class Component extends DCLogic {
     const blocked = is('menu-blocked');
     const item = (label, o) => { o = o || {};
       return { isItem: true, isSep: false, label, isSub: !!o.sub, popup: o.sub ? 'dialog' : undefined, disabled: o.off ? 'true' : undefined, tip: o.tip, describedBy: o.tip ? 'delete-blocked' : undefined,
-        // Menu row (decision 0160): 28px, 13/18 regular; a row that can't be used stays in fg-disabled; the keyboard cursor is fill-strong
+        // Menu row (decision 0166): 28px, 13/18 regular; a row that can't be used stays in fg-disabled; the keyboard cursor is fill-strong
         style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.lit ? 'var(--fill-strong)' : 'transparent') + ';' }; };
     const sep = { ...item(''), isItem: false, isSep: true };
     const rowMenu = [item('Rename', { lit: true }), item('Edit description'), item('Change color', { sub: true }), sep, item('Move up', { off: blocked }), item('Move down', { off: true }), sep,

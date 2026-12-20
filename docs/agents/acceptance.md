@@ -5,7 +5,7 @@ This document is the shared source of truth for targeted acceptance verification
 ## Isolation Boundaries
 
 - **Never touch the developer's daily core.** Acceptance runs must start their own isolated `herdr-core` with a temporary `HOME`, temporary XDG directories, and an explicit `HC_SOCKET`.
-- Run Host daemon with the same environment variables and a temporary `SIGO_STATE_DIR`. Never read or write `~/.sigo`.
+- Run Host daemon with the same environment variables and a temporary `SIGO_STATE_DIR`. Never read or write the real state directory (`~/.sigo-host`).
 - Use `SIGO_PORT=0` for OS-assigned ports or pick an explicitly verified free port. Never stop processes that do not belong to the current verification run.
 - After verification, clean up only the core, Host daemon, terminals, and temporary directories created by this run. Identify ownership by PID, socket path, and port; never run `pkill hc` or kill processes blindly by port.
 
@@ -73,7 +73,7 @@ When mobile builds require a fixed port, set `MOBILE_SERVICE_PORT` as documented
 
 ## Takeover & Sizing Criteria
 
-- **Web and Electron renderer**: size and input follow attention ([ADR-0016](../adr/0016-size-follows-attention.md)). Initial ready render, window focus, page foregrounding, switching to a visible tab, or reconnecting takes control using that pane's dimensions; hidden background panes do not take control. Failed attention takeover retries on the next attention event or input.
+- **Web and Desktop**: size and input follow attention ([ADR-0016](../adr/0016-size-follows-attention.md)). Initial ready render, window focus, page foregrounding, switching to a visible tab, or reconnecting takes control using that pane's dimensions; hidden background panes do not take control. Failed attention takeover retries on the next attention event or input.
 - **Native mobile**: governed by `apps/mobile/src/terminal-observer.tsx`. Editing a draft does not send input; submitting a reply implicitly takes control and sends, and direct-input views take control on keypress. Do not assume Web attention rules apply on mobile.
 - On all surfaces, verify that the probe PID stays constant and `keys` only appends expected bytes. On Web/Desktop, `grid` may change upon opening/focusing, so do not assert that opening never resizes. Scrolling, panning, and uncommitted IME composition never transmit input, and layout changes after losing control never steal control back.
 
@@ -123,7 +123,7 @@ bash tooling/accept/device-lock.sh release "$DEVICE_LOCK_TOKEN"
 
 For `agent-device` flows, acquire the outer per-device directory lock first, then `agent-device open` takes the inner host-local device claim. If `open` reports `DEVICE_IN_USE` or a foreign claim, stop and follow its exact recovery command. Cleanup closes only your own session first (`pnpm exec agent-device close --session <name>`), then releases the directory lock.
 
-Raw `simctl` / `adb` / `devicectl` / design flows must still hold the same per-device directory lock even without an `agent-device` session, and after taking the lock they must check the target's `agent-device` claim before touching the device (`pnpm exec agent-device device status --json`, parsed by `tooling/accept/device-claim.ts`). If the target is claimed, report the holder and stop or skip without touching the device; `design:conformance` skips the capture and `dev:mobile` refuses the physical-iPhone `devicectl` path. An unreadable claim status is also a skip/fail, not permission to proceed.
+Raw `simctl` / `adb` / `devicectl` / design flows must still hold the same per-device directory lock even without an `agent-device` session, and after taking the lock they must check the target's `agent-device` claim before touching the device (`pnpm exec agent-device device status --json`, parsed by `tooling/dev/src/dev-mobile-device-claim.ts`). If the target is claimed, report the holder and stop or skip without touching the device; `design:conformance` skips the capture and `dev:mobile` refuses the physical-iPhone `devicectl` path. An unreadable claim status is also a skip/fail, not permission to proceed.
 
 `pnpm dev:mobile` acquires the per-device lock and inner claim itself, releases the directory lock in `finally` after launch or failure, handle SIGINT/SIGTERM by closing only its own session and releasing the lock, and for simulator/Android leaves its manual session open so the app keeps running while printing the exact `pnpm exec agent-device close --session <session>` command. That manual owner must run the close command before `verify-mobile` takes the device; `verify-mobile` never silently closes another agent's session. Do not rely on default `agent-device` idle expiry to release a device. Physical iPhones keep the `devicectl` build/install/launch path, check claims before touching the device, and open no `agent-device` session; app-less physical-device claim behavior remains unverified.
 
@@ -143,8 +143,8 @@ Per the root `package.json`:
 - `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or register an explicit exception on that record (records with an exception stay silent; exit code is unaffected). When the change affects a design board or a manifest implementation target of a board with a fixture, it also runs `design:conformance --json` on those boards after the gating steps and prints one `design/conformance` line per state (outcome, difference ratio, side-by-side image) plus the report path; this is report-only and never changes the exit code. A board whose conformance passes in that run also silences its `design/board-lead` hints. Without a browser or a Gallery build, conformance is reported as `skipped` with the reason.
   Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
-- `pnpm rust:check` starts with `tooling/check/rust-invariants.mjs`, which reads source text only and stays under 50 ms. Every native crate root must declare `#![forbid(unsafe_code)]`, and tests, examples, and build scripts may not contain `unsafe`. Put new OS or FFI code in `crates/sigo-platform` ([ADR-0079](../adr/0079-rust-layer0-platform-and-types.md)). Every native `crates/*/Cargo.toml` must declare `[lints] workspace = true` and inherit dependencies from root `[workspace.dependencies]`; production source outside `#[cfg(test)]` must not use `Result<..., String>` or crate-level `#![allow(clippy::unwrap_used | expect_used | panic)]` ([ADR-0080](../adr/0080-rust-workspace-governance-and-harness.md)).
-- `pnpm rust:check` fails when `cargo`, `rustfmt`, `clippy`, or the `wasm32-unknown-unknown` target is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
+- `pnpm rust:check` starts with `tooling/check/rust-invariants.mjs`, which reads source text and `cargo metadata` without compiling (about 1 to 5 seconds). Every native crate root must declare `#![forbid(unsafe_code)]`, and tests, examples, and build scripts may not contain `unsafe`. Put new OS or FFI code in `crates/sigo-platform` ([ADR-0079](../adr/0079-rust-layer0-platform-and-types.md)). Every native `crates/*/Cargo.toml` must declare `[lints] workspace = true` and inherit dependencies from root `[workspace.dependencies]`; production source outside `#[cfg(test)]` must not use `Result<..., String>` or crate-level `#![allow(clippy::unwrap_used | expect_used | panic)]` ([ADR-0080](../adr/0080-rust-workspace-governance-and-harness.md)).
+- `pnpm rust:check` fails when `cargo`, `rustfmt`, or `clippy` is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
 - Rust property tests (`prop_*`) and simulations (`sim_*`) run in `pnpm rust:check` with the `fast` budget ([ADR-0085](../adr/0085-rust-proptest-and-deterministic-simulation-matrix.md)). See [Rust property tests](#rust-property-tests).
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
@@ -156,13 +156,13 @@ Per the root `package.json`:
   Omit `SIGO_TEST_HC` for fixture-only runs.
 
 - CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
-  - The required tier runs `static`, `types`, `rust`, `test`, `test-web`, `test-integration`, and `mobile-bundle` on PRs and pushes to `main`.
-  - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, renderer, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E, real-core E2E, `renderer-gpu`, and Desktop E2E; it also runs nightly and on manual dispatch. Run `pnpm check:full` locally when reproducing the full gate.
+  - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` and `cli-binary` build on `ubuntu-24.04` and `macos-15`.
+  - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, Desktop, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E (`e2e`, five shards), real-core E2E (`e2e-real-core`, seven shards on `macos-15`), and NSH Desktop E2E (`desktop`, `.github/workflows/desktop-e2e.yml`); it also runs nightly and on manual dispatch, and nightly adds `clean-build` and `design-conformance`. Shard counts live in `tooling/check/ci-shard-plan.mjs`. Run `pnpm check:full` locally when reproducing the full gate.
   - Maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title. A code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled.
 
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
 
-If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project terminal-view packages/terminal-view/src/screen-reader.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
+If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project secure-channel-browser packages/secure-channel/test/runtime.browser.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
 
 ### Rust property tests
 
@@ -222,14 +222,14 @@ Copy logs, probe snapshots, and screenshots out of `$ROOT` before running `down`
 
 ## Real Core vs. Protocol Fixtures
 
-Playwright runs against an in-process Unix-socket protocol fixture by default. Setting `SIGO_TEST_HC` launches a real isolated `herdr-core`; desktop tests additionally require `SIGO_TEST_DESKTOP=1` (otherwise they skip with an explicit reason). CI's `e2e-real-core` job (full tier: nightly and `ci:full` PRs) runs the Web project with `SIGO_TEST_HC` and `tooling/check/real-core-skips.mjs` fails it when a skip reason only asks for the isolated core; keep such reasons phrased as `需要 ... hc/core/PTY` and name any extra gate (Electron, macOS, `SIGO_TEST_*`) in the same reason:
+Playwright runs against an in-process Unix-socket protocol fixture by default. Setting `SIGO_TEST_HC` launches a real isolated `herdr-core`. NSH Desktop specs (`tooling/tests/desktop-native-*.spec.ts`, tagged `@desktop-native`) run only in the `desktop-native` project on macOS; they launch the automation app from `SIGO_TEST_NATIVE_DESKTOP_APP` or build it with `pnpm --filter @sigo/desktop package:automation`. CI's `e2e-real-core` job (full tier: nightly and `ci:full` PRs) runs the Web project with `SIGO_TEST_HC` and `tooling/check/real-core-skips.mjs` fails it when a skip reason only asks for the isolated core; keep such reasons phrased as `需要 ... hc/core/PTY` and name any extra gate (NSH Desktop, macOS, `SIGO_TEST_*`) in the same reason:
 
 ```sh
 # Real-core browser and protocol specs
 SIGO_TEST_HC="$(command -v hc)" pnpm test
 
-# Include real-core desktop specs
-SIGO_TEST_HC="$(command -v hc)" SIGO_TEST_DESKTOP=1 pnpm test
+# NSH Desktop specs (macOS graphical session)
+SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 ```
 
 Always distinguish between:
@@ -249,7 +249,7 @@ there. See the [Relay experience report](../research/relay-experience-v2.md) for
 GPU-sensitive wall-clock budgets (echo p95, click-to-frame) and per-frame sampling assertions (CDP screencast frames: same-frame switches, no intermediate or torn frames) depend on the machine's GPU and CPU, and hosted CI runners miss them even when behavior is correct. They live in the perf lane (`tooling/tests/perf-lane.ts`):
 
 - A spec with budgets runs in two variants from the same body via `LANES`: `· functional` always runs, including in CI's `e2e-real-core`, and keeps every functional assertion; `@perf` adds the budget assertions and calls `requirePerfLane`, which skips it with `PERF_LANE_SKIP` unless `SIGO_TEST_PERF=1`.
-- A spec that is only measurements (for example `key-latency.spec.ts`) skips with `PERF_LANE_SKIP` as a whole and carries `@perf` in its title.
+- A spec that is only measurements (for example `host-daemon-memory-benchmark.spec.ts`) skips with `PERF_LANE_SKIP` as a whole and carries `@perf` in its title.
 - `tooling/check/real-core-skips.mjs` fails CI when a skip reason mentions perf without being exactly `PERF_LANE_SKIP`, so new budgets cannot hide behind ad-hoc gates. Never move a functional assertion into the perf lane to get CI green.
 
 Run the perf lane before landing changes to rendering, scene switching, presentation, or input latency, on an idle machine with a real GPU and the isolated core harness above:
@@ -261,54 +261,23 @@ SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
 
 Record the result as evidence; a perf-lane run that was skipped is unverified, not passed.
 
-### Unit Coverage vs. Real-Core Space Specs
+### Space Layout Coverage
 
-Pure space-layout logic is covered by Rust tests in `crates/herdr-client` (`layout.rs`) and `crates/sigo-workbench` (`tests/workbench_contract.rs`) plus Web Vitest suites:
-
-- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `cargo test --locked -p herdr-client` and `cargo test --locked -p sigo-workbench` (the Web `spaceOrder` coverage lives in `apps/web/src/features/workbench/computer-spaces.test.ts`)
-- Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
-
-Behaviors that require a real core live in `tooling/tests/space-lifecycle.spec.ts` and `tooling/tests/space-worktree-groups.spec.ts` (skipped unless `SIGO_TEST_HC` is set):
+Pure space-layout logic (`reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, closing panes while preserving terminals) is covered by Rust tests in `crates/herdr-client` (`src/layout.rs`) and `crates/sigo-workbench` (`tests/workbench_contract.rs`):
 
 ```sh
-SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
-  --config tooling/tests/playwright.config.ts \
-  tooling/tests/space-lifecycle.spec.ts tooling/tests/space-worktree-groups.spec.ts
-```
-
-### Multi-Client Interop (`SIGO_TEST_THREE_CLIENTS`)
-
-Setting `SIGO_TEST_THREE_CLIENTS=1` enables shared-core interoperability specs with external clients (`rodeo` and `/Applications/Herdr.app` when installed; skipped with an explicit reason if missing):
-
-```sh
-SIGO_TEST_HC="$(command -v hc)" SIGO_TEST_THREE_CLIENTS=1 pnpm exec playwright test \
-  --config tooling/tests/playwright.config.ts \
-  tooling/tests/space-lifecycle.spec.ts tooling/tests/space-worktree-groups.spec.ts
-```
-
-### Real `hc machine` Targets (`SIGO_TEST_MACHINE_SOCKET` / `SIGO_TEST_MACHINE`)
-
-`tooling/tests/real-machine.spec.ts` exercises a real `hc machine` target configured on an isolated core (skipped when env vars are unset):
-
-- `SIGO_TEST_MACHINE_SOCKET`: absolute socket path of the isolated core carrying the remote machine target.
-- `SIGO_TEST_MACHINE`: configured `hc machine` name.
-- `SIGO_KEEP_MACHINE=1` (optional): skip remote cleanup to inspect created terminals/spaces afterwards.
-
-```sh
-SIGO_TEST_MACHINE_SOCKET=/abs/isolated/herdr-core/core.sock \
-SIGO_TEST_MACHINE=remote-accept \
-pnpm exec playwright test --config tooling/tests/playwright.config.ts \
-  tooling/tests/real-machine.spec.ts
+cargo test --locked -p herdr-client
+cargo test --locked -p sigo-workbench
 ```
 
 ### Rust CLI & Desktop Black-Box Suites (`SIGO_TEST_CLI`)
 
-`tooling/tests/host-daemon-fixture.ts` launches `SIGO_TEST_CLI` when set (defaulting to `target/release/sigo`). To run black-box Playwright CLI and `@desktop` Unix-socket suites against the Rust `sigo` executable ([ADR-0072](../adr/0072-rust-host-daemon-and-sigo-cli.md)):
+`tooling/tests/host-daemon-fixture.ts` launches `SIGO_TEST_CLI` when set (defaulting to `target/release/sigo`). To run black-box Playwright CLI suites against the Rust `sigo` executable ([ADR-0072](../adr/0072-rust-host-daemon-and-sigo-cli.md)):
 
 ```sh
 pnpm build:e2e
 pnpm test:e2e --project=web tooling/tests/sigo-cli.spec.ts --grep "completion|help|bare sigo"
-pnpm test:e2e --project=desktop tooling/tests/desktop-unix-socket.spec.ts
+pnpm test:e2e --project=desktop-native tooling/tests/desktop-native-host-daemon.spec.ts
 ```
 
 See [CLI build and startup verification](../cli.md#build-and-startup-verification) for the size, cold-start, and dynamic completion benchmark commands.

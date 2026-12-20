@@ -4,7 +4,7 @@ import { SettingsGroup, SettingsRow } from "../../ui/index.ts";
 
 /**
  * Signed-in account row at the top of Account and devices (DeskDevices), shared by Desktop and Web: a 36px initial,
- * the account name, one detail line, and the row's actions on the right. A 64px row of the open list (decision 0158).
+ * the account name, one detail line, and the row's actions on the right. A 64px row of the open list (decision 0164).
  */
 export function AccountCard({
   name,

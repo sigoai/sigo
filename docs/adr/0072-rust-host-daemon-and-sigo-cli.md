@@ -1,14 +1,18 @@
 ---
-status: accepted
+status: accepted (client language boundary superseded by ADR-0087)
 ---
 
 # Rust Host Daemon and Sigo CLI
+
+> The client language boundary in "Language boundary" below is superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): resident, hot-path, and desktop-client-core code is Rust, while Web and Mobile UI stay TypeScript. At Desktop cutover, the daemon's loopback Local workbench gateway and Local workbench assets are also removed per ADR-0087.
 
 Sigo rewrites the `sigo` CLI and the [Host daemon](./0062-os-managed-host-daemon.md), including its Runtime, in Rust. `herdr-core` keeps owning PTYs and terminal lifecycle. The Bun build measured 310 MiB idle physical footprint across six processes, an 82 ms CLI cold start, and a 117 MB executable ([memory baseline](../research/host-daemon-memory-baseline.md), [Bun runtime](../research/sigo-bun-runtime.md)). The daemon stays resident on every Computer, sits on every terminal byte path, and the CLI is invoked by coding agents many times per minute. The goal is extreme performance and user experience with no legacy burden: no backward compatibility with the TypeScript daemon, no migration of its state, and large changes are acceptable. SIGO-817 recorded the decision. Gemini 4 Carbon independently reviewed the plan, and its findings are incorporated below.
 
 ## Language boundary
 
 Code that runs on the user's computer and is resident or on a hot path is Rust: the CLI, the Host daemon, the Runtime, the daemon side of the Secure channel, and the `herdr-core` client. UI (Web, Desktop, Mobile) and cloud services (API Worker, Relay Worker, Durable Objects) stay TypeScript. Clients keep their platform's native cryptography (see Secure channel). Apply this rule to new capabilities instead of reopening the language choice per feature.
+
+_Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) (section 2): Desktop's client core (connections, account session, terminal byte path, VT, rendering, input encoding, layout, and Conversations) moves to Rust crates; Web and Mobile UI stay TypeScript._
 
 ## Budgets
 

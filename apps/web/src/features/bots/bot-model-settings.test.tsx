@@ -11,14 +11,15 @@ import { fireEvent, render as renderView, screen } from "@testing-library/react"
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
+import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotModelSettingsSection } from "./bot-model-settings.tsx";
 
 function render(ui: ReactElement) {
-  const stores = createWorkbenchStores();
+  const modalStackStore = createModalStackStore();
   return renderView(ui, {
     wrapper: ({ children }) => (
-      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+      <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
     ),
   });
 }
@@ -53,8 +54,8 @@ vi.mock("./model-access-api.ts", () => ({
   }),
 }));
 
-vi.mock("../inbox/use-inbox-navigation.ts", () => ({
-  useOpenWorkbenchTerminal: () => openTerminal,
+vi.mock("../environment/use-open-terminal-pane.ts", () => ({
+  useOpenTerminalPane: () => openTerminal,
 }));
 
 vi.mock("./use-discovery-refresh.ts", () => ({

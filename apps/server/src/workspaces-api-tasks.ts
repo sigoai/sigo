@@ -14,7 +14,7 @@ import {
 import { compareTaskLabelHits, searchAcrossWorkspaces } from "@sigo/tasks/server";
 import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
-import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
+import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
@@ -39,7 +39,9 @@ export async function handleResolveTaskApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  const accountId = token
+    ? (await accounts.authenticate(bearerAuthRequest(token)))?.accountId
+    : undefined;
   if (!accountId) {
     return cors.apply(
       request,
@@ -119,7 +121,9 @@ async function withTaskSearchAccess(
   const respond = (value: unknown, status: number) =>
     cors.apply(request, Response.json(value, { status, headers: { "Cache-Control": "no-store" } }));
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  const accountId = token
+    ? (await accounts.authenticate(bearerAuthRequest(token)))?.accountId
+    : undefined;
   return accountId ? search(accountId, respond) : respond({ error: "unauthorized" }, 401);
 }
 

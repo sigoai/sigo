@@ -127,9 +127,9 @@ pub fn wrap_untrusted_content(content: &str, source: Option<&str>) -> WrappedUnt
     }
 }
 
-/// Detects whether `text` contains a matching-nonce `<untrusted_content>` wrapper.
-#[allow(dead_code)]
-pub fn has_untrusted_content_wrapper(text: &str) -> bool {
+/// Detects whether `text` contains a matching-nonce `<untrusted_content>` wrapper (test oracle).
+#[cfg(test)]
+fn has_untrusted_content_wrapper(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     let mut search_from = 0usize;
     while let Some(rel) = lower[search_from..].find("<untrusted_content ") {

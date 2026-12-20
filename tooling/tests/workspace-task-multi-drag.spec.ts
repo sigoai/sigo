@@ -165,11 +165,3 @@ test("Multiple selected Tasks move across Owner columns and undo together", asyn
   test.setTimeout(120_000);
   await verifyMultiDrag(browser, "web", "Owner");
 });
-
-test("Multiple selected Tasks move across Owner columns and undo together @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
-  test.setTimeout(120_000);
-  await verifyMultiDrag(browser, "desktop", "Owner");
-});

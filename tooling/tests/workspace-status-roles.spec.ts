@@ -191,11 +191,3 @@ test("moves, undoes, and refuses stale Task status role moves in Workspace setti
   test.setTimeout(120_000);
   await verifyStatusRoles(browser, "web");
 });
-
-test("moves, undoes, and refuses stale Task status role moves in Electron @desktop", async ({
-  browser,
-}) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(150_000);
-  await verifyStatusRoles(browser, "desktop");
-});

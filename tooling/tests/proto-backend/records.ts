@@ -2,22 +2,19 @@ import { encodeOpenHeader } from "../../../packages/daemon-protocol/src/index.ts
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { openTestChannel, type EnvironmentTarget, type TestDevice } from "../environment-client.ts";
 import {
+  connectProtoLocalDaemon,
   TERMINAL_RECORDS_MUX_METHOD,
   wrapMuxStreamAsRecordsChannel,
   type ProtoRecordsChannel,
 } from "./local-client.ts";
-import { connectProtoLoopbackDaemon } from "./local-owner.ts";
 
 /**
- * Open a standalone rev-7 terminal records channel over the Rust loopback WebSocket mux gateway
- * (`/api/channel/local`) authenticated with a real Local owner session `cookie`.
+ * Open a standalone rev-7 terminal records channel over the Rust Host daemon Unix socket.
  */
 export async function openProtoLoopbackRecordsChannel(
-  origin: string | URL,
-  cookie: string,
-  signal?: AbortSignal,
+  stateDirectory: string,
 ): Promise<ProtoRecordsChannel> {
-  const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+  const client = await connectProtoLocalDaemon(stateDirectory);
   try {
     const metadata = encodeOpenHeader({
       method: TERMINAL_RECORDS_MUX_METHOD,

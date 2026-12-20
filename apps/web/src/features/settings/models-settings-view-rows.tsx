@@ -11,12 +11,12 @@ import type {
   ModelsSettingsPageViewProps,
 } from "./models-settings-view.tsx";
 
-// Rows of Settings › Models (DeskModels, decision 0159): a Needs attention row says the provider, the computer, the
+// Rows of Settings › Models (DeskModels, decision 0165): a Needs attention row says the provider, the computer, the
 // problem and who it affects, with one fix; an inventory row says the provider, its detail and who uses it.
 
 type RowHandlers = Pick<ModelsSettingsPageViewProps, "onSelectRow" | "onRowAction">;
 
-/** A 7px state dot and its word, colored by tone (decision 0159). */
+/** A 7px state dot and its word, colored by tone (decision 0165). */
 function ProblemState({ problem, full }: { problem: ModelsProviderProblem; full: boolean }) {
   return (
     <>
@@ -89,7 +89,7 @@ function FixAction({
   );
 }
 
-/** Needs attention row: provider and computer, the problem and who it affects, one fix (decision 0159). */
+/** Needs attention row: provider and computer, the problem and who it affects, one fix (decision 0165). */
 export function AttentionRow({
   computer,
   row,
@@ -132,7 +132,7 @@ export function AttentionRow({
   );
 }
 
-/** Compact inventory row: name, detail, `Used by …`, chevron when it opens Manage (decision 0159). */
+/** Compact inventory row: name, detail, `Used by …`, chevron when it opens Manage (decision 0165). */
 export function ProviderRow({
   environmentId,
   row,

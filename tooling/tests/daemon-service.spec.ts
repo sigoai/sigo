@@ -448,9 +448,7 @@ test("native user manager runs, stops, unregisters legacy TS services, and clean
     expect(a.label).not.toBe(b.label);
     expect(originalPid).not.toBe(otherPid);
 
-    await expect
-      .poll(() => service(first, "logs").text)
-      .toMatch(/Listening at http:\/\/127\.0\.0\.1:\d+/);
+    await expect.poll(() => service(first, "logs").text).toMatch(/Listening on .*daemon\.sock/);
     expect(service(first, "logs").text).not.toContain("open within");
 
     expect(service(alias, "stop")).toMatchObject({ installed: true, state: "stopped" });

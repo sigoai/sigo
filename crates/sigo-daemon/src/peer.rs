@@ -83,12 +83,4 @@ mod tests {
         assert_eq!(peer.uid, process.uid);
         assert!(!peer.is_local_owner);
     }
-
-    #[test]
-    fn loopback_owner_is_distinct_from_unix_peer() {
-        let loopback = PeerCredentials::loopback_owner(501);
-        assert!(loopback.is_local_owner);
-        assert!(loopback.is_loopback_workbench());
-        assert!(!still_same_process(&loopback));
-    }
 }

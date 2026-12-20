@@ -8,6 +8,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import {
   densitySchema,
   saveAppearance,
@@ -19,7 +20,7 @@ import {
 } from "./appearance.ts";
 import { TerminalAppearance } from "./desktop-terminal-appearance.tsx";
 
-// "Appearance" settings page (DeskAppearance board, open list of decision 0158): theme (Follow system / Dark / Light), terminal
+// "Appearance" settings page (DeskAppearance board, open list of decision 0164): theme (Follow system / Dark / Light), terminal
 // (font, font size, color scheme; see desktop-terminal-appearance.tsx), and layout density.
 
 const THEMES: { value: ThemePreference; label: string }[] = [
@@ -64,6 +65,7 @@ function ThemePreview({ theme }: { theme: ThemePreference }) {
 
 export function DesktopAppearance() {
   const appearance = useAppearance();
+  const desktopHost = useDesktopHost();
   return (
     <>
       <SettingsSection title="Theme">
@@ -73,7 +75,10 @@ export function DesktopAppearance() {
             value={appearance.theme}
             onValueChange={(value) => {
               const theme = themePreferenceSchema.safeParse(value);
-              if (theme.success) saveAppearance({ theme: theme.data });
+              if (theme.success) {
+                saveAppearance({ theme: theme.data });
+                desktopHost?.updatePreferences({ theme: theme.data });
+              }
             }}
           >
             {THEMES.map(({ value, label }) => (
@@ -102,7 +107,10 @@ export function DesktopAppearance() {
               value={appearance.density}
               onValueChange={(value) => {
                 const density = densitySchema.safeParse(value);
-                if (density.success) saveAppearance({ density: density.data });
+                if (density.success) {
+                  saveAppearance({ density: density.data });
+                  desktopHost?.updatePreferences({ density: density.data });
+                }
               }}
             >
               {DENSITIES.map(({ value, label }) => (

@@ -644,7 +644,7 @@ impl TurnSupervisorActor {
                     }),
                 );
             }
-            ProviderStreamEvent::ToolStarted { id: _, name } => {
+            ProviderStreamEvent::ToolStarted { name } => {
                 let clean_name = name.trim_start_matches("mcp__sigo__").to_owned();
                 {
                     let Some(state) = self.sessions.get_mut(bot_id) else {
@@ -676,7 +676,7 @@ impl TurnSupervisorActor {
                     }),
                 );
             }
-            ProviderStreamEvent::ToolFinished { .. } => {
+            ProviderStreamEvent::ToolFinished => {
                 if let Some(state) = self.sessions.get_mut(bot_id)
                     && state.view.turn_id == turn_id
                     && !state.finished

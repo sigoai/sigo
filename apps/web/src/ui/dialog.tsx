@@ -120,7 +120,7 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
   close?: boolean;
   showCloseButton?: boolean;
   overlay?: boolean;
-  /** Extra classes for the scrim, e.g. the lighter Settings scrim (decision 0158). */
+  /** Extra classes for the scrim, e.g. the lighter Settings scrim (decision 0164). */
   overlayClassName?: string;
   zIndex?: number;
   portalContainer?: HTMLElement | null;

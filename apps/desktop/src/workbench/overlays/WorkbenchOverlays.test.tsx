@@ -1,0 +1,350 @@
+import { expect, open, test } from "nsh/test";
+
+import {
+  buildCreateTerminalIntent,
+  buildProgramOptions,
+  buildWhereOptions,
+  defaultCommandForProgram,
+} from "../new-terminal/index.ts";
+import {
+  resolveAdjacentInboxTarget,
+  resolveOutsideClickOutcome,
+  resolvePeekFooterHints,
+  resolvePeekStrip,
+} from "../peek/peek-model.ts";
+import { previewWorktreeBranchPath } from "../worktree/WorktreePickerOverlay.tsx";
+
+test("new-terminal model builds program cards, where options, and placement intents", () => {
+  const programs = buildProgramOptions("claude", {
+    claude: "available",
+    codex: "available",
+    opencode: "missing",
+    antigravity: "available",
+  });
+  expect(programs.length).toBe(4);
+  expect(programs[0]?.subLabel).toBe("Last used");
+  expect(programs[2]?.available).toBe(false);
+  expect(programs[2]?.subLabel).toBe("Not installed");
+  expect(programs[3]?.subLabel).toBe("zsh");
+  expect(defaultCommandForProgram("codex")).toBe("codex");
+
+  const where = buildWhereOptions(
+    {
+      filter: "all",
+      signedIn: true,
+      activeEnvironmentId: "local",
+      activeSpaceId: "sp-1",
+      computers: [
+        {
+          environmentId: "local",
+          name: "MacBook Pro",
+          isSelf: true,
+          status: "online",
+          online: true,
+          serviceOnline: true,
+          lastSeenAtMs: null,
+          latencyMs: null,
+          statusMessage: "",
+          canCreate: true,
+          canRemove: false,
+          freshness: "fresh",
+          spaces: [
+            {
+              environmentId: "local",
+              spaceId: "sp-1",
+              displayName: "sigo",
+              nested: false,
+              parentSpaceId: null,
+              branch: "main",
+              isDefaultBranch: true,
+              behind: 0,
+              linked: false,
+              highestAgentState: "In progress",
+              tabCount: 1,
+              active: true,
+              folder: "/Users/dev/sigo",
+              checkoutPath: "/Users/dev/sigo",
+            },
+            {
+              environmentId: "local",
+              spaceId: "sp-wt-1",
+              displayName: "sigo-13",
+              nested: true,
+              parentSpaceId: "sp-1",
+              branch: "feat/sigo-13",
+              isDefaultBranch: false,
+              behind: 2,
+              linked: true,
+              highestAgentState: "In progress",
+              tabCount: 1,
+              active: false,
+              folder: "/Users/dev/sigo.worktrees/feat+sigo-13",
+              checkoutPath: "/Users/dev/sigo.worktrees/feat+sigo-13",
+            },
+          ],
+          remoteMachines: [],
+        },
+      ],
+    },
+    null,
+  );
+  expect(where.length).toBe(2);
+  expect(where[0]?.spaceId).toBe("sp-1");
+  expect(where[1]?.worktreeName).toBe("sigo-13");
+  expect(where[1]?.branch).toBe("feat/sigo-13");
+
+  expect(
+    buildCreateTerminalIntent({
+      spaceId: "sp-1",
+      program: "claude",
+      command: "claude --model opus",
+      taskName: "SIGO-1111",
+      placement: "newTab",
+    }),
+  ).toEqual({
+    type: "createTab",
+    spaceId: "sp-1",
+    command: "claude --model opus",
+    name: "SIGO-1111",
+  });
+
+  expect(
+    buildCreateTerminalIntent({
+      spaceId: "sp-1",
+      program: "shell",
+      command: "",
+      taskName: "",
+      placement: "splitRight",
+    }),
+  ).toEqual({
+    type: "createSplit",
+    direction: "right",
+  });
+
+  expect(
+    buildCreateTerminalIntent({
+      spaceId: "sp-1",
+      program: "codex",
+      command: "",
+      taskName: "Review",
+      placement: "splitBelow",
+    }),
+  ).toEqual({
+    type: "createSplit",
+    direction: "down",
+    command: "codex",
+    name: "Review",
+  });
+});
+
+test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox browsing, and outside click", () => {
+  const basePeek = {
+    open: true,
+    paneId: "__sigo_peek__",
+    terminalId: "t2k",
+    title: "Run e2e regression",
+    parentTerminalId: "t1",
+    parentTitle: "Review MR 769",
+    agentState: "In progress",
+    controlMode: "Observing",
+    fitMode: "auto",
+    boardState: "observing",
+    loading: false,
+    exited: false,
+    exitCode: 0,
+    hasExitCode: false,
+    cols: 175,
+    rows: 54,
+    menuOpen: false,
+    depth: 0,
+    helpers: [],
+  };
+
+  // Observing: shows Observing strip and Esc / Cmd+Enter / Up/Down hints.
+  expect(resolvePeekStrip(basePeek)).toEqual({
+    visible: true,
+    text: "Observing · type to take control",
+    right: "Size kept at 175x54",
+  });
+  expect(resolvePeekFooterHints(basePeek).map((h) => h.key)).toEqual([
+    "Esc",
+    "Cmd+Enter",
+    "Up/Down",
+  ]);
+
+  // Controlled: hides strip, hides Esc & Up/Down, switches to Click outside to close.
+  const controlledPeek = { ...basePeek, controlMode: "Controlled" };
+  expect(resolvePeekStrip(controlledPeek).visible).toBe(false);
+  expect(resolvePeekFooterHints(controlledPeek)).toEqual([
+    { key: "Cmd+Enter", label: "Open as pane" },
+    { key: "Click outside", label: "Close" },
+  ]);
+
+  // Exited: retains last screen with exit code.
+  const exitedPeek = { ...basePeek, exited: true, hasExitCode: true, exitCode: 0 };
+  expect(resolvePeekStrip(exitedPeek)).toEqual({
+    visible: true,
+    text: "Finished · exit code 0",
+    right: "Last screen",
+  });
+
+  // Loading: no strip.
+  expect(resolvePeekStrip({ ...basePeek, loading: true }).visible).toBe(false);
+
+  // Outside click outcome depends on whether clicked target takes focus.
+  expect(resolveOutsideClickOutcome(false)).toEqual({ closePeek: true, restoreFocus: true });
+  expect(resolveOutsideClickOutcome(true)).toEqual({ closePeek: true, restoreFocus: false });
+
+  // Inbox up/down wrap-around browsing.
+  const inbox = {
+    connected: true,
+    inboxCollapsed: false,
+    needsYouCount: 1,
+    hasFallback: false,
+    fallback: [],
+    groups: [
+      {
+        label: "In progress",
+        count: 2,
+        collapsed: false,
+      },
+    ],
+    entries: [
+      {
+        environmentId: "local",
+        computerName: "MacBook Pro",
+        computerOffline: false,
+        spaceName: "sigo",
+        coreId: "c1",
+        terminalId: "t2k",
+        group: "in-progress",
+        state: "In progress",
+        title: "Run e2e regression",
+        agent: "codex",
+        kind: "agent",
+        message: null,
+        progress: null,
+        cwd: "/Users/dev/sigo",
+        parentCoreId: null,
+        parentTerminalId: null,
+        depth: 0,
+        unread: false,
+        muted: false,
+        snoozed: false,
+        pinned: false,
+        since: 0,
+        turn: 1,
+        request: null,
+        permission: null,
+      },
+      {
+        environmentId: "local",
+        computerName: "MacBook Pro",
+        computerOffline: false,
+        spaceName: "sigo",
+        coreId: "c1",
+        terminalId: "t3m",
+        group: "done",
+        state: "Done",
+        title: "Compare API docs",
+        agent: "codex",
+        kind: "agent",
+        message: null,
+        progress: null,
+        cwd: "/Users/dev/sigo",
+        parentCoreId: null,
+        parentTerminalId: null,
+        depth: 0,
+        unread: false,
+        muted: false,
+        snoozed: false,
+        pinned: false,
+        since: 0,
+        turn: 1,
+        request: null,
+        permission: null,
+      },
+    ],
+    approvals: [],
+    handoff: null,
+  };
+  expect(resolveAdjacentInboxTarget(inbox, "t2k", 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget(inbox, "t2k", -1)?.terminalId).toBe("t3m");
+
+  // Worktree branch path preview helper.
+  expect(previewWorktreeBranchPath("/Users/dev/Code/sigo", "feature/worktree-menu")).toBe(
+    "/Users/dev/Code/sigo.worktrees/feature+worktree-menu",
+  );
+});
+
+test("floating workbench overlays open and close without changing pane stage or PTY dimensions", async () => {
+  const app = await open("./WorkbenchOverlays.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+  });
+  await app.waitFor("id:overlay-harness-stage-size");
+
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 1. DeskNewTerminal: open, switch program & placement, submit, verify stage & PTY unchanged.
+  await app.press("id:harness-open-new-terminal");
+  await app.waitFor("id:desk-new-terminal-dialog");
+  expect(app.shows("New terminal")).toBe(true);
+  await app.press("id:desk-new-terminal-program-codex");
+  await app.press("id:desk-new-terminal-place-splitRight");
+  await app.press("id:desk-new-terminal-submit");
+  await app.waitFor('text:intent:{"type":"createSplit","direction":"right","command":"codex"}');
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 2. TerminalPeek: open observing -> control -> close, verifying Decision 0083 footer switch.
+  await app.press("id:harness-open-peek-observing");
+  await app.waitFor("id:terminal-peek-dialog");
+  expect(app.shows("Observing · type to take control")).toBe(true);
+  expect(app.shows("Browse Inbox")).toBe(true);
+
+  await app.press("id:harness-peek-take-control");
+  await app.waitFor("id:terminal-peek-viewer-label");
+  expect(app.shows("You took control")).toBe(true);
+  expect(app.shows("Click outside")).toBe(true);
+  expect(app.shows("Browse Inbox")).toBe(false);
+  await app.press("id:terminal-peek-close");
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 3. ExplainerPeek: open & close.
+  await app.press("id:harness-open-explainer");
+  await app.waitFor("id:explainer-peek-dialog");
+  expect(app.shows("Order lifecycle")).toBe(true);
+  await app.press("id:explainer-peek-close");
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 4. ScratchSheet: open & close.
+  await app.press("id:harness-open-scratch");
+  await app.waitFor("id:scratch-sheet");
+  expect(app.shows("Scratch")).toBe(true);
+  await app.press("id:harness-close-scratch");
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 5. WorktreePicker: open -> switch to new branch mode -> close.
+  await app.press("id:harness-open-worktree");
+  await app.waitFor("id:worktree-picker-dialog");
+  expect(app.shows("Open worktree")).toBe(true);
+  await app.press("id:worktree-picker-mode-toggle");
+  expect(app.shows("New worktree")).toBe(true);
+  await app.press("id:worktree-picker-close");
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+
+  // 6. UndoCloseToast: show -> verify shortcut pill -> dismiss.
+  await app.press("id:harness-open-undo-toast");
+  await app.waitFor("id:workbench-undo-toast");
+  expect(app.shows("Shift+Cmd+T")).toBe(true);
+  await app.press("id:workbench-undo-dismiss");
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+});

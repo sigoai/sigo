@@ -335,7 +335,7 @@ class Component extends DCLogic {
       return { name: group || 'Other labels', isGroup: !!group, mode, rows, count: String(rows.length), menuOpen, moreStyle: iconButton(26, menuOpen) };
     }).filter((g) => g.rows.length);
 
-    // Menu row (decision 0160): 28px, 13/18 regular; a row with a hint grows to two lines; the keyboard cursor is fill-strong.
+    // Menu row (decision 0166): 28px, 13/18 regular; a row with a hint grows to two lines; the keyboard cursor is fill-strong.
     // Radio items in an action menu (hasLead) put their check in a leading slot that every row of that menu keeps; a select puts it after the label
     const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: undefined, popup: undefined, isOn: false, isSub: false, hint: '', hasHint: false, hasLead: false, ...o,
       onTrail: !!(o?.isOn && !o?.hasLead),

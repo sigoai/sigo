@@ -3,14 +3,14 @@ import { Search } from "lucide-react";
 import { Fragment, useId, useRef, useState, type RefObject } from "react";
 
 import { cn, Input, Kbd, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
-import { filterPaletteRows } from "../workbench/command-palette.ts";
-import { useShortcutConfiguration } from "../workbench/shortcuts.ts";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import {
+  filterActionRows,
   useActionPresentation,
   type PresentedAction,
-} from "../workbench/use-action-presentation.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+} from "../keyboard/command-presentation.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
+import { useShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import { ClipboardSettings } from "./clipboard-settings.tsx";
 import { KeyboardBackupSettings } from "./keyboard-backup-settings.tsx";
 import { OptionSettings } from "./option-settings.tsx";
@@ -20,11 +20,11 @@ import { ShortcutDiagnostic } from "./shortcut-diagnostic.tsx";
 import { TerminalExitCalibration } from "./terminal-exit-calibration.tsx";
 import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.ts";
 
-// Shortcuts page (DeskKeyboardSettings, decisions 0143 and 0159), in order of use: search and the Shortcuts list, whose keys
+// Shortcuts page (DeskKeyboardSettings, decisions 0143 and 0165), in order of use: search and the Shortcuts list, whose keys
 // are the buttons that change them, then Terminal input (Copy on select, Option keys), then Advanced (Test a shortcut,
 // Back up shortcuts, Restore defaults).
 
-/** Where a key works, said plainly (decision 0159), keyed by the binding scope labels of `@sigo/commands`. */
+/** Where a key works, said plainly (decision 0165), keyed by the binding scope labels of `@sigo/commands`. */
 const PLAIN_SCOPE: Readonly<Record<string, string>> = {
   Workbench: "Anywhere in the workbench",
   Space: "In the current Space",
@@ -36,7 +36,7 @@ const PLAIN_SCOPE: Readonly<Record<string, string>> = {
 };
 
 export function KeyboardSettings() {
-  const { host } = useWorkbench();
+  const host = useOptionalEnvironmentContext()?.host ?? false;
   const keyboardHost = host ? "desktop" : "web";
   return (
     <section aria-label="Shortcuts overview" className="flex flex-col gap-9">
@@ -65,7 +65,7 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
   const search = useRef<HTMLInputElement>(null);
   const calibrationButton = useRef<HTMLButtonElement>(null);
   const actions = useActionPresentation();
-  const rows = filterPaletteRows(actions, query);
+  const rows = filterActionRows(actions, query);
   const { environment } = useShortcutConfiguration();
   const browserKeys = webShortcutImpacts(
     environment,
@@ -174,13 +174,13 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
       </button>
       {open && (
         <span id={listId} className="mt-3 flex flex-col gap-2">
-          {/* A tinted block bleeds outward by its padding, so its keys sit on the column edge (decision 0159). */}
+          {/* A tinted block bleeds outward by its padding, so its keys sit on the column edge (decision 0165). */}
           <span className="-mx-3 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 rounded-card bg-fill-faint px-3 py-2.5 text-fg-muted">
             {impacts.map(({ action, chord, browserAction }) => (
               <Fragment key={action}>
                 <Kbd className={SHORTCUT_KEY_CLASS}>{chord}</Kbd>
                 <span>
-                  {commandTitle(action)}{" "}
+                  {shortcutCommandTitle(action)}{" "}
                   <span className="text-fg-subtle">instead of {browserAction}</span>
                 </span>
               </Fragment>
@@ -219,7 +219,7 @@ function RowKeys({ action, problem }: { action: PresentedAction; problem: boolea
   );
 }
 
-/** A key that opens its editor or the exit-key calibration: a quiet button around the keycaps (decision 0159). */
+/** A key that opens its editor or the exit-key calibration: a quiet button around the keycaps (decision 0165). */
 const KEY_BUTTON_CLASS =
   "inline-flex min-h-6.5 max-w-60 flex-none cursor-pointer flex-wrap items-center justify-end gap-1.5 rounded-inner border-0 bg-transparent px-0.75 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-expanded:ring-2 aria-expanded:ring-line-focus";
 

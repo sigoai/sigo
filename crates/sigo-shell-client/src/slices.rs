@@ -1,0 +1,523 @@
+//! Fine-grained `PartialEq` view-model slices produced by `sigo-shell-client` (ADR-0087, SIGO-1116).
+//!
+//! Every slice omits monotonic `revision` counters and unconditionally changing timestamps so
+//! equality-checked signals emit zero QuickJS notifications when a slice is unchanged.
+
+use serde::{Deserialize, Serialize};
+
+/// Window-level shell chrome slice (title, active selection, connection status, filter).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowChromeSlice {
+    pub window_title: String,
+    pub active_environment_id: String,
+    pub active_computer_name: String,
+    pub active_space_id: String,
+    pub active_space_name: String,
+    pub active_tab_id: String,
+    pub active_pane_id: String,
+    pub connection_state: String,
+    pub directory_freshness: String,
+    pub viewer_presence: String,
+    pub reduced_motion: bool,
+    pub signed_in: bool,
+    /// `"this"` | `"all"` | `<environment_id>`.
+    pub computer_filter: String,
+}
+
+impl Default for WindowChromeSlice {
+    fn default() -> Self {
+        Self {
+            window_title: String::from("Sigo"),
+            active_environment_id: String::new(),
+            active_computer_name: String::new(),
+            active_space_id: String::new(),
+            active_space_name: String::new(),
+            active_tab_id: String::new(),
+            active_pane_id: String::new(),
+            connection_state: String::from("disconnected"),
+            directory_freshness: String::from("fresh"),
+            viewer_presence: String::new(),
+            reduced_motion: false,
+            signed_in: false,
+            computer_filter: String::from("this"),
+        }
+    }
+}
+
+/// One Space row inside a Computer group in the sidebar, with canonical naming and linked worktree
+/// nesting metadata.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarSpaceSlice {
+    pub environment_id: String,
+    pub space_id: String,
+    pub display_name: String,
+    /// `true` when rendered indented beneath `parent_space_id` as a linked worktree.
+    pub nested: bool,
+    pub parent_space_id: Option<String>,
+    /// Branch name (or short HEAD SHA when detached); `None` when unknown.
+    pub branch: Option<String>,
+    /// `true` when `branch` is `"main"` or `"master"`.
+    pub is_default_branch: bool,
+    /// Commits behind upstream when `> 0`.
+    pub behind: Option<u64>,
+    pub linked: bool,
+    /// Highest-priority canonical `AgentState` among terminals in this Space, derived strictly
+    /// from `InboxService` (`Needs you` > `Error` > `Done` > `In progress` > `Idle`).
+    pub highest_agent_state: Option<String>,
+    pub tab_count: u32,
+    pub active: bool,
+    pub folder: String,
+    pub checkout_path: Option<String>,
+}
+
+/// One Remote machine (`hc machine` target) grouped under its host Computer in the sidebar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMachineGroupSlice {
+    pub environment_id: String,
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub why: Option<String>,
+    pub host: Option<String>,
+    pub online: bool,
+    pub freshness: String,
+    pub terminal_count: u32,
+}
+
+/// One Computer group in the sidebar Spaces section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerGroupSlice {
+    pub environment_id: String,
+    pub name: String,
+    pub is_self: bool,
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    pub status: String,
+    pub online: bool,
+    pub service_online: bool,
+    /// Last-seen timestamp in Unix milliseconds from `sigo-service-client`, when known.
+    pub last_seen_at_ms: Option<i64>,
+    /// Measured relay latency in milliseconds from `sigo-service-client`, when known.
+    pub latency_ms: Option<u64>,
+    pub status_message: String,
+    pub can_create: bool,
+    pub can_remove: bool,
+    pub freshness: String,
+    pub spaces: Vec<SidebarSpaceSlice>,
+    pub remote_machines: Vec<RemoteMachineGroupSlice>,
+}
+
+/// Sidebar Spaces slice grouped by Computer and Remote machine with linked-worktree nesting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarSpacesSlice {
+    /// `"this"` | `"all"` | `<environment_id>`.
+    pub filter: String,
+    pub signed_in: bool,
+    pub active_environment_id: String,
+    pub active_space_id: String,
+    pub computers: Vec<ComputerGroupSlice>,
+}
+
+impl Default for SidebarSpacesSlice {
+    fn default() -> Self {
+        Self {
+            filter: String::from("this"),
+            signed_in: false,
+            active_environment_id: String::new(),
+            active_space_id: String::new(),
+            computers: Vec::new(),
+        }
+    }
+}
+
+/// Active agent reply request metadata preserved on an Inbox entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxAgentRequestSlice {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub created_at: u64,
+    pub turn: u64,
+    pub blocked_at: u64,
+}
+
+/// One selectable option in an Inbox permission prompt.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxPermissionOptionSlice {
+    pub key: String,
+    pub text: String,
+}
+
+/// Permission prompt preserved on an Inbox entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxPermissionPromptSlice {
+    pub question: String,
+    pub command: Option<String>,
+    pub options: Vec<InboxPermissionOptionSlice>,
+    pub escape: Option<String>,
+}
+
+/// Explainer metadata attached to an Inbox operation approval.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainerOperationApprovalSlice {
+    pub id: String,
+    pub version: u32,
+    pub thumbnail: bool,
+    pub workspace_name: Option<String>,
+    pub member_count: Option<u32>,
+}
+
+/// Operation approval item preserved in the unified Inbox slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationApprovalSlice {
+    pub id: String,
+    pub origin: String,
+    pub agent: String,
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub action: String,
+    pub target: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub state: String,
+    pub decided_by: Option<String>,
+    pub explainer: Option<ExplainerOperationApprovalSlice>,
+}
+
+/// One collapsible group header in the unified Sidebar Inbox.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxGroupSlice {
+    /// Canonical group name: `"Pinned"`, `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`,
+    /// or `"Snoozed"`.
+    pub label: String,
+    /// Number of top-level rows in this group.
+    pub count: u32,
+    /// Whether this group is collapsed (`Snoozed` defaults to `true`).
+    pub collapsed: bool,
+}
+
+/// One projected row in the unified cross-Computer Inbox.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxEntrySlice {
+    pub environment_id: String,
+    pub computer_name: String,
+    /// `true` when this entry comes from a preserved snapshot of an offline Computer.
+    pub computer_offline: bool,
+    pub space_name: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    /// Canonical group label: `"Pinned"`, `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`,
+    /// or `"Snoozed"`.
+    pub group: String,
+    /// Canonical agent state from `InboxService`: `"Needs you"`, `"In progress"`, `"Done"`,
+    /// `"Idle"`, or `"Error"`.
+    pub state: String,
+    pub title: String,
+    pub agent: String,
+    pub kind: String,
+    pub message: Option<String>,
+    pub progress: Option<u32>,
+    pub cwd: String,
+    pub parent_core_id: Option<String>,
+    pub parent_terminal_id: Option<String>,
+    /// Nesting depth (`0` for top-level, `1` for direct helper, `2+` for nested helper).
+    pub depth: u32,
+    pub unread: bool,
+    pub muted: bool,
+    pub snoozed: bool,
+    pub pinned: bool,
+    pub since: u64,
+    pub turn: u64,
+    pub request: Option<InboxAgentRequestSlice>,
+    pub permission: Option<InboxPermissionPromptSlice>,
+}
+
+/// Fallback terminal listed when no terminal on a Computer has reported agent status yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxFallbackSlice {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+}
+
+/// Active Desktop handoff item preserved in the Inbox slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxHandoffSlice {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub left_at: u64,
+    pub expires_at: u64,
+}
+
+/// Unified multi-Computer Sidebar Inbox slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarInboxSlice {
+    pub connected: bool,
+    pub inbox_collapsed: bool,
+    /// Non-muted, non-snoozed count of `Needs you` (including `Error`) entries.
+    pub needs_you_count: u32,
+    pub has_fallback: bool,
+    pub fallback: Vec<InboxFallbackSlice>,
+    pub groups: Vec<InboxGroupSlice>,
+    pub entries: Vec<InboxEntrySlice>,
+    pub approvals: Vec<OperationApprovalSlice>,
+    pub handoff: Option<InboxHandoffSlice>,
+}
+
+/// One Tab item in the active Space's TabBar slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabItemSlice {
+    pub id: String,
+    /// Canonical display title computed by `sigo_layout_client::tab_display_title`.
+    pub title: String,
+    pub explicit_name: Option<String>,
+    pub pane_count: u32,
+    pub active: bool,
+    pub zoomed: bool,
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    /// Canonical agent state strictly from `InboxService`, or `None` when not in Inbox.
+    pub agent_state: Option<String>,
+}
+
+/// Active Space TabBar slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSlice {
+    pub environment_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub active_tab_id: String,
+    pub viewer_presence: String,
+    pub directory_freshness: String,
+    pub tabs: Vec<TabItemSlice>,
+}
+
+/// Per-pane chrome slice keyed by `pane_id`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneChromeSlice {
+    pub pane_id: String,
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub title: String,
+    pub cwd: Option<String>,
+    pub progress: Option<u32>,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    /// Canonical agent state strictly from `InboxService` (`Needs you`, `In progress`, `Done`,
+    /// `Idle`, `Error`), or `None` when no Inbox entry exists. Never derived from daemon `live` /
+    /// `finished` terminal state.
+    pub agent_state: Option<String>,
+    pub chat_available: bool,
+    pub control_state: String,
+    pub other_holder: String,
+    pub viewer_presence: String,
+    pub viewers: Vec<String>,
+    pub attention_message: Option<String>,
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+    /// File path when this pane displays a file (`PaneContent::File`).
+    pub file_path: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub visible: bool,
+    pub focused: bool,
+    pub zoomed: bool,
+    pub solo: bool,
+    pub exited: bool,
+    pub exit_code: Option<i32>,
+    pub fit_locked: bool,
+}
+
+/// Computer item indexed for the Command palette.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteComputerItem {
+    pub environment_id: String,
+    pub name: String,
+    pub is_self: bool,
+    pub status: String,
+    pub online: bool,
+    pub last_seen_at_ms: Option<i64>,
+    pub latency_ms: Option<u64>,
+}
+
+/// Space item indexed for the Command palette.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteSpaceItem {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub space_id: String,
+    pub display_name: String,
+    pub branch: Option<String>,
+    pub nested: bool,
+    pub parent_space_id: Option<String>,
+    pub folder: String,
+}
+
+/// Terminal item indexed for the Command palette.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteTerminalItem {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub pane_id: Option<String>,
+    pub space_id: Option<String>,
+    pub space_name: Option<String>,
+    pub title: String,
+    pub program_key: Option<String>,
+    pub program_name: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+    pub is_remote_machine: bool,
+    pub machine_name: Option<String>,
+}
+
+/// Inbox item indexed for the Command palette.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteInboxItem {
+    pub environment_id: String,
+    pub computer_name: String,
+    pub computer_offline: bool,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub group: String,
+    pub state: String,
+    pub title: String,
+    pub agent: String,
+    pub space_name: String,
+}
+
+/// One Bot row projected for the native Desktop sidebar Bots section (`SIGO-1106`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarBotItemSlice {
+    pub bot_id: String,
+    pub environment_id: String,
+    pub name: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
+    pub unread: bool,
+    pub needs_you_count: u32,
+    pub paused: bool,
+    pub offline_queue_count: u32,
+    pub offline_computer_name: Option<String>,
+    pub quota_exhausted: bool,
+    pub last_message_preview: String,
+    pub last_activity_label: String,
+    pub route: String,
+}
+
+/// One Workspace summary sourced from `sigo-service-client` (`SIGO-1106`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarWorkspaceItemSlice {
+    pub workspace_id: String,
+    pub name: String,
+    pub shared: bool,
+    pub route: String,
+}
+
+/// Sidebar Bots, Explainers entry, Workspaces summary, and Footer attention slice (`SIGO-1106`).
+///
+/// Bots and Workspaces are populated from native Rust clients on startup without depending on
+/// `sigo.webview`. `explainer_entry_visible` stays `false` until the Web SPA reports ready and
+/// available over `sigo.desktop_bridge.v1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarBotsSlice {
+    pub signed_in: bool,
+    pub active_bots: Vec<SidebarBotItemSlice>,
+    pub paused_bots: Vec<SidebarBotItemSlice>,
+    pub hidden_bot_ids: Vec<String>,
+    pub has_workspaces_entry: bool,
+    pub workspaces: Vec<SidebarWorkspaceItemSlice>,
+    pub explainer_entry_visible: bool,
+    pub explainer_count: u32,
+    pub has_explainer_unread: bool,
+    pub footer_attention_dot: bool,
+}
+
+/// Bot item indexed for the Command palette (`SIGO-1106`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteBotItem {
+    pub bot_id: String,
+    pub environment_id: String,
+    pub name: String,
+    pub status: String,
+    pub unread: bool,
+    pub route: String,
+}
+
+/// Workspace item indexed for the Command palette (`SIGO-1106`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteWorkspaceItem {
+    pub workspace_id: String,
+    pub name: String,
+    pub shared: bool,
+    pub route: String,
+}
+
+/// Web-owned entity (Task, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
+/// Command palette (`SIGO-1106`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteWebResultItem {
+    /// `"task"` | `"document"` | `"explainer"`.
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub route: String,
+    pub workspace_id: String,
+    pub workspace_name: String,
+    pub unread: bool,
+}
+
+/// Command palette search index slice across Computers, Spaces, Terminals, Inbox, Bots,
+/// Workspaces, and bridge-sourced Web entities (Tasks, Documents, Explainers).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteIndexSlice {
+    pub computers: Vec<PaletteComputerItem>,
+    pub spaces: Vec<PaletteSpaceItem>,
+    pub terminals: Vec<PaletteTerminalItem>,
+    pub inbox: Vec<PaletteInboxItem>,
+    pub bots: Vec<PaletteBotItem>,
+    pub workspaces: Vec<PaletteWorkspaceItem>,
+    pub web_results: Vec<PaletteWebResultItem>,
+}

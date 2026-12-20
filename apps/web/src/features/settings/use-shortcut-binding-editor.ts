@@ -9,14 +9,14 @@ import {
 } from "@sigo/keymap";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { isKeyboardLayoutPending } from "../workbench/keyboard-layout.ts";
+import { isKeyboardLayoutPending } from "../keyboard/keyboard-layout.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import {
   bindingIssueLabel,
   sameShortcutEnvironment,
   type ShortcutConfiguration,
-} from "../workbench/shortcut-configuration.ts";
-import { isComposingKey, readShortcutConfiguration } from "../workbench/shortcuts.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+} from "../keyboard/shortcut-configuration.ts";
+import { isComposingKey, readShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import {
   inspectShortcutEdit,
   inspectShortcutOverrides,
@@ -72,7 +72,7 @@ export function useShortcutBindingEditor({
     mode:
       existing?.kind === "bind" && existing.trigger.kind === "physical" ? "physical" : "character",
     scope: existing?.scope ?? scopes[0] ?? "terminal",
-    // The editor opens from a click on the row's key, which asks to record a new one (decision 0159).
+    // The editor opens from a click on the row's key, which asks to record a new one (decision 0165).
     recording: true,
     trigger: undefined,
     confirmProgram: false,
@@ -217,7 +217,7 @@ export function useShortcutBindingEditor({
       checked.issue ?? (checked.duplicate || checked.conflicts.length ? "conflict" : undefined);
     if (issue) {
       const feedback = checked.conflicts.length
-        ? `Conflicts with ${checked.conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}. Current settings were kept.`
+        ? `Conflicts with ${checked.conflicts.map((id) => `"${shortcutCommandTitle(id)}"`).join(", ")}. Current settings were kept.`
         : bindingIssueLabel[issue];
       setDraft((current) => ({ ...current, error: feedback }));
       return;

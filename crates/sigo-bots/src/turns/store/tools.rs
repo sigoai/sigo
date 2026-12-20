@@ -39,7 +39,10 @@ impl TurnStore {
     }
 
     /// Phase 1 write-ahead commit BEFORE invoking any tool side effect.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn record_tool_in_flight(
         &self,
         bot_id: &str,
@@ -85,7 +88,10 @@ impl TurnStore {
     }
 
     /// Phase 3 atomic result commit AFTER tool execution finishes.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn record_tool_committed(
         &self,
         bot_id: &str,

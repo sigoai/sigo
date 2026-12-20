@@ -67,3 +67,8 @@ export type OwnedWorkspacesRequireActionErrorBody = z.infer<
 export const accountTokenSchema: z.ZodObject<{ token: z.ZodString }> = z.object({
   token: z.string().max(4096),
 });
+
+/** 401 code on `/api/auth/*` when an Account JWT is malformed, expired, unsigned, wrong-typed, or belongs to a deleted account. */
+export const INVALID_ACCOUNT_TOKEN_CODE = "INVALID_ACCOUNT_TOKEN";
+/** 403 code on `/api/auth/*` when a valid Account JWT calls an endpoint outside its allowlist (ADR-0087 §5). */
+export const ACCOUNT_JWT_FORBIDDEN_CODE = "ACCOUNT_JWT_FORBIDDEN";

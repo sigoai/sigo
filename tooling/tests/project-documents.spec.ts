@@ -5,7 +5,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
@@ -18,9 +17,8 @@ import {
   workspaceProjectSchema,
   workspaceSchema,
 } from "../../contexts/workspaces/src/contract.ts";
-import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
@@ -54,7 +52,7 @@ async function addExisting(page: Page, title: string, source?: string) {
   await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
 }
 
-function capture(page: Page, platform: "web" | "desktop") {
+function capture(page: Page, platform: "web") {
   return captureProjectDesign(page, platform, "DeskProjectDetail", { state: "documents" }, [
     "wide",
     "narrow",
@@ -175,51 +173,6 @@ test("Project Documents can be created, moved with descendants, and opened", asy
     await guestPage?.close();
     await accountService?.dispose();
     await local?.dispose();
-    await core.stop();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("Project Documents actions and list in Electron @desktop", async () => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-desktop-project-docs-");
-  const core = await startCore(join(root, "core"), "desktop-project-documents");
-  const github = fakeGitHub();
-  let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    site = await startAccountSite({ github });
-    app = await launchDesktop(root, site.service.origin, { env: { HC_SOCKET: core.socketPath } });
-    const page = await app.firstWindow();
-    await signInDesktop(app, page, site.service, github);
-    await expect(page.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    const href = new URL(page.url());
-    href.searchParams.delete("settings");
-    href.searchParams.set("workspaces", "open");
-    await page.goto(href.href);
-    await page.getByRole("button", { name: "New Workspace", exact: true }).click();
-    const workspaceDialog = page.getByRole("dialog", { name: "New Workspace" });
-    await workspaceDialog.getByRole("textbox", { name: /name/i }).fill("Payments");
-    await workspaceDialog.getByRole("button", { name: "Create Workspace" }).click();
-    await page.getByRole("tab", { name: "Projects", exact: true }).click();
-    await page.getByRole("button", { name: "New Project", exact: true }).click();
-    const projectDialog = page.getByRole("dialog", { name: "New Project" });
-    await projectDialog.getByRole("textbox", { name: "Project name" }).fill("Payments v2");
-    await projectDialog
-      .getByRole("textbox", { name: "Summary" })
-      .fill("Move card checkout to the new ledger and 3DS2");
-    await projectDialog.getByRole("button", { name: "Create Project" }).click();
-
-    await openDocuments(page);
-    await expect(page.getByRole("button", { name: "Add existing..." })).toBeVisible();
-    for (const title of ["Rollout plan", "Ledger posting rules", "3DS2 challenge flow"]) {
-      await newDocument(page, title);
-    }
-    await capture(page, "desktop");
-  } finally {
-    await app?.close();
-    await site?.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });
   }

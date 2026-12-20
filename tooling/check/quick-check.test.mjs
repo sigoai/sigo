@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import { checkProof, quickCheckProof, readQuickRecord } from "./check.mjs";
 import { workingTree } from "./git.mjs";
-import { runQuickCheck } from "./quick-check.mjs";
+import { quickCheckSteps, runQuickCheck } from "./quick-check.mjs";
 
 test("quick check acquires and releases shared lock even when failing", () => {
   const calls = [];
@@ -125,4 +125,47 @@ test("failing quick check records failure and skips recording when working tree 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("quick check step list names real root and package scripts once", () => {
+  const root = new URL("../..", import.meta.url);
+  const rootScripts = JSON.parse(readFileSync(new URL("package.json", root), "utf8")).scripts;
+  const mobileScripts = JSON.parse(
+    readFileSync(new URL("apps/mobile/package.json", root), "utf8"),
+  ).scripts;
+  const steps = quickCheckSteps(process.cwd());
+  const names = steps.map((step) => step.name);
+  assert.equal(new Set(names).size, names.length, `duplicate step names: ${names.join(", ")}`);
+  for (const step of steps) {
+    if (step.script) assert.ok(rootScripts[step.script], `missing root script ${step.script}`);
+    if (step.packageScript) assert.ok(mobileScripts[step.packageScript[1]], step.name);
+    assert.ok(
+      step.affected === "scoped" || step.affected === null || step.affected instanceof RegExp,
+      `${step.name} must declare how check:affected treats it`,
+    );
+  }
+  // proto:gen runs once, before the steps that read generated code.
+  assert.deepEqual(
+    names.filter((name) => name.startsWith("proto:")),
+    ["proto:gen", "proto:lint", "proto:breaking"],
+  );
+  assert.equal(names[0], "proto:gen");
+  // Covered by the tooling Vitest project, so the quick gate does not run them standalone.
+  assert.deepEqual(
+    steps.filter((step) => step.quick === false).map((step) => step.name),
+    ["terms:check"],
+  );
+  assert.deepEqual(
+    steps.filter((step) => step.unit).map((step) => step.name),
+    [
+      "proto:gen",
+      "tokens:check",
+      "design:check",
+      "email:check",
+      "static:build",
+      "db:check",
+      "mobile:bundle:check",
+      "test:unit",
+    ],
+  );
 });

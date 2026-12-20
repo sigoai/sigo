@@ -25,7 +25,7 @@ export interface ModelsProviderRowAction {
   readonly url?: string | undefined;
 }
 
-/** What is wrong with a provider and who it affects (decision 0159). */
+/** What is wrong with a provider and who it affects (decision 0165). */
 export interface ModelsProviderProblem {
   readonly tone: "danger" | "attention";
   /** Full state for Needs attention: `Key rejected 5 min ago`. */
@@ -200,7 +200,7 @@ function ComputerSection({
 }
 
 /**
- * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132, 0158 and 0159): a Needs
+ * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132, 0164 and 0165): a Needs
  * attention group first when a provider stops a Bot from answering, then every computer's providers as compact rows.
  * Shared between the live Settings dialog and the Component Gallery.
  */

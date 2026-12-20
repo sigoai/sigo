@@ -1,0 +1,1233 @@
+//! Pure sans-IO workbench scene state machine (`WorkbenchSceneMachine`):
+//! spaces, tabs, split-tree focus navigation, zoom, live divider drags, Terminal Peek,
+//! undo-close history/toast, and macOS full-screen sidebar alignment (ADR-0087, SIGO-1053).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::edit::{ClosedEntry, LayoutIntent};
+use crate::model::{
+    AgentState, LayoutModel, NormalizedRect, PaneNode, SplitAxis, SplitChildSize, SplitDirection,
+    SplitNode, TabModel, VersionedLayoutDocument, normalize_weight,
+};
+
+/// Maximum closed entries kept in the single-step Reopen Closed history stack.
+pub const MAX_CLOSED_HISTORY: usize = 20;
+
+/// Minimum fraction of a pair's combined weight that either side of a split divider may shrink to.
+pub const MIN_SPLIT_FRACTION: f64 = 0.12;
+
+/// Visual theme mode matching `DeskShell` / `TerminalPeek` design boards.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+/// Control mode for Terminal Peek (`Observing` vs `Controlled` — never `"read-only"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PeekControlMode {
+    #[default]
+    Observing,
+    Controlled,
+}
+
+impl PeekControlMode {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Observing => "Observing",
+            Self::Controlled => "Controlled",
+        }
+    }
+}
+
+/// Viewport sizing mode for Terminal Peek (`TerminalPeek.dc.html` `peek=fitted`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PeekFitMode {
+    #[default]
+    Fitted,
+    ActualSize,
+}
+
+/// One breadcrumb entry when browsing a parent agent and its nested helper terminals in Peek.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekStackFrame {
+    pub terminal_id: String,
+    pub title: String,
+    pub status: AgentState,
+}
+
+/// Active Terminal Peek session (`DP-064..071`, `TerminalPeek.dc.html`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekSession {
+    pub terminal_id: String,
+    pub title: String,
+    pub parent_terminal_id: Option<String>,
+    pub parent_title: Option<String>,
+    pub status: AgentState,
+    pub control_mode: PeekControlMode,
+    pub fit_mode: PeekFitMode,
+    /// `true` until the first styled terminal frame arrives (`DP-067`, `DP-070`).
+    pub loading: bool,
+    /// `true` when the backing process has exited while retaining the last styled frame (`DP-066`, `DP-069`).
+    pub exited: bool,
+    pub exit_code: Option<i32>,
+    /// Initial requested grid `(cols, rows)` set while staying `Observing` (`DP-064`).
+    pub initial_cols: u16,
+    pub initial_rows: u16,
+    /// Ancestor frames when drilling into nested helper terminals (`DP-068`, `DP-071`).
+    pub back_stack: Vec<PeekStackFrame>,
+    /// Optional nested helper terminal IDs discovered under the current branch.
+    pub helper_terminals: Vec<PeekStackFrame>,
+    /// Whether the Peek action menu ("Copy terminal ID") is open.
+    pub menu_open: bool,
+}
+
+impl PeekSession {
+    /// Returns the `TerminalPeek` board state tag matching `TerminalPeek.dc.html`.
+    #[must_use]
+    pub fn board_state(&self) -> &'static str {
+        if self.menu_open {
+            "menu"
+        } else if self.loading {
+            "loading"
+        } else if self.exited {
+            "exited"
+        } else if !self.back_stack.is_empty() || !self.helper_terminals.is_empty() {
+            "nested"
+        } else if self.control_mode == PeekControlMode::Controlled {
+            "control"
+        } else if self.fit_mode == PeekFitMode::Fitted {
+            "fitted"
+        } else {
+            "observing"
+        }
+    }
+}
+
+/// Active live split-divider drag session (`DP-052`, `DP-073`, `DP-074`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DividerDragSession {
+    pub space_id: String,
+    pub tab_id: String,
+    pub split_id: String,
+    pub axis: SplitAxis,
+    /// Index of the child immediately before the dragged divider (`0..children.len() - 1`).
+    pub divider_index: usize,
+    /// Snapshot of sibling `(id, weight)` at drag start.
+    pub initial_weights: Vec<(String, f64)>,
+    /// Current live preview `(id, weight)` updated smoothly during drag.
+    pub preview_weights: Vec<(String, f64)>,
+    /// `true` when the dragged pane is controlled (writer resizes real PTY); `false` when `Observing`
+    /// viewer (preserves font size, fixed fit ratio, and underlying PTY size per `DP-073`).
+    pub writer_mode: bool,
+    /// Whether the current preview differs from its initial weights.
+    pub dirty: bool,
+}
+
+impl DividerDragSession {
+    /// Captures an isolated preview from the current split without mutating the scene.
+    #[must_use]
+    pub fn for_split(
+        space_id: &str,
+        tab_id: &str,
+        root: &SplitNode,
+        split_id: &str,
+        divider_index: usize,
+        writer_mode: bool,
+    ) -> Option<Self> {
+        let (axis, children) = find_split_children(root, split_id)?;
+        if divider_index >= children.len().saturating_sub(1) {
+            return None;
+        }
+        let weights: Vec<(String, f64)> = children
+            .iter()
+            .map(|c| (c.id().to_owned(), normalize_weight(c.weight())))
+            .collect();
+        Some(Self {
+            space_id: space_id.to_owned(),
+            tab_id: tab_id.to_owned(),
+            split_id: split_id.to_owned(),
+            axis,
+            divider_index,
+            initial_weights: weights.clone(),
+            preview_weights: weights,
+            writer_mode,
+            dirty: false,
+        })
+    }
+
+    /// Updates `preview_weights` by applying a normalized `delta_fraction` across the container.
+    ///
+    /// Preserves the sum of the adjacent pair's weights and clamps both sides to at least
+    /// `MIN_SPLIT_FRACTION` of the pair's sum.
+    pub fn apply_delta(&mut self, delta_fraction: f64) {
+        if !delta_fraction.is_finite() {
+            return;
+        }
+        let left_idx = self.divider_index;
+        let right_idx = left_idx + 1;
+        if right_idx >= self.initial_weights.len() {
+            return;
+        }
+        let total: f64 = self
+            .initial_weights
+            .iter()
+            .map(|(_, w)| normalize_weight(*w))
+            .sum();
+        if total <= f64::EPSILON {
+            return;
+        }
+        let init_left = normalize_weight(self.initial_weights[left_idx].1);
+        let init_right = normalize_weight(self.initial_weights[right_idx].1);
+        let pair_sum = init_left + init_right;
+        let min_side = pair_sum * MIN_SPLIT_FRACTION;
+        let max_side = (pair_sum - min_side).max(min_side);
+
+        let delta_weight = delta_fraction * total;
+        let next_left = (init_left + delta_weight).clamp(min_side, max_side);
+        let next_right = (pair_sum - next_left).max(min_side);
+
+        if let Some(slot) = self.preview_weights.get_mut(left_idx) {
+            slot.1 = next_left;
+        }
+        if let Some(slot) = self.preview_weights.get_mut(right_idx) {
+            slot.1 = next_right;
+        }
+        self.dirty = (next_left - init_left).abs() > 1e-4;
+    }
+
+    /// Converts the finished drag into a single `LayoutIntent::ResizeSplit` if weights changed.
+    #[must_use]
+    pub fn into_resize_intent(&self) -> Option<LayoutIntent> {
+        if !self.dirty {
+            return None;
+        }
+        let sizes = self
+            .preview_weights
+            .iter()
+            .map(|(id, weight)| SplitChildSize {
+                id: id.clone(),
+                weight: normalize_weight(*weight),
+            })
+            .collect();
+        Some(LayoutIntent::ResizeSplit {
+            space_id: self.space_id.clone(),
+            tab_id: self.tab_id.clone(),
+            split_id: self.split_id.clone(),
+            sizes,
+        })
+    }
+
+    /// Whether live drag frames should presize/resize the underlying PTY (`DP-073` vs `DP-074`).
+    #[must_use]
+    pub const fn should_resize_pty(&self) -> bool {
+        self.writer_mode
+    }
+}
+
+/// Undo-close toast state matching `MainUndoClose.dc.html`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoToastState {
+    /// Board variant: `"offer"`, `"several"`, `"fallback"`, `"partial"`, `"failed"`.
+    pub variant: String,
+    pub text: String,
+    pub detail: Option<String>,
+    pub can_undo: bool,
+}
+
+/// Window chrome layout metrics for macOS full-screen alignment (`DP-050`, `DeskShell.dc.html`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowChromeMetrics {
+    pub full_screen: bool,
+    pub sidebar_collapsed: bool,
+    /// Horizontal offset (points) of the sidebar toggle button (`84` windowed next to traffic
+    /// lights; `12` in macOS native full screen, aligned directly with the Search icon).
+    pub sidebar_toggle_x: u16,
+    /// Horizontal offset (points) of the Search icon inside the sidebar.
+    pub search_icon_x: u16,
+    /// `true` when sidebar toggle aligns cleanly with Search in full screen (`DP-050`).
+    pub sidebar_toggle_aligned_with_search: bool,
+}
+
+impl WindowChromeMetrics {
+    #[must_use]
+    pub const fn compute(full_screen: bool, sidebar_collapsed: bool) -> Self {
+        let search_icon_x = 12;
+        let sidebar_toggle_x = if full_screen { search_icon_x } else { 84 };
+        Self {
+            full_screen,
+            sidebar_collapsed,
+            sidebar_toggle_x,
+            search_icon_x,
+            sidebar_toggle_aligned_with_search: full_screen && sidebar_toggle_x == search_icon_x,
+        }
+    }
+}
+
+/// Pure sans-IO state machine owning workbench navigation, focus, zoom, Peek, live divider drag,
+/// undo-close stack, and window-chrome state.
+#[derive(Clone, Debug)]
+pub struct WorkbenchSceneMachine {
+    document: VersionedLayoutDocument,
+    active_space_id: Option<String>,
+    active_tab_by_space: BTreeMap<String, String>,
+    focused_pane_by_tab: BTreeMap<String, String>,
+    zoomed_pane_id: Option<String>,
+    peek: Option<PeekSession>,
+    divider_drag: Option<DividerDragSession>,
+    closed_history: Vec<ClosedEntry>,
+    undo_toast: Option<UndoToastState>,
+    full_screen: bool,
+    sidebar_collapsed: bool,
+    theme: ThemeMode,
+    /// Window title stays `"Sigo"` even when panes are renamed (`DP-059`).
+    window_title: String,
+}
+
+impl Default for WorkbenchSceneMachine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WorkbenchSceneMachine {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            document: VersionedLayoutDocument::default(),
+            active_space_id: None,
+            active_tab_by_space: BTreeMap::new(),
+            focused_pane_by_tab: BTreeMap::new(),
+            zoomed_pane_id: None,
+            peek: None,
+            divider_drag: None,
+            closed_history: Vec::new(),
+            undo_toast: None,
+            full_screen: false,
+            sidebar_collapsed: false,
+            theme: ThemeMode::Dark,
+            window_title: String::from("Sigo"),
+        }
+    }
+
+    /// Reconciles an authoritative versioned layout document from the Host daemon while preserving
+    /// valid active space/tab/pane selection and clearing stale zoom/drag state.
+    pub fn apply_document(&mut self, doc: VersionedLayoutDocument) {
+        self.document = doc;
+        self.reconcile_selection();
+    }
+
+    #[must_use]
+    pub fn document(&self) -> &VersionedLayoutDocument {
+        &self.document
+    }
+
+    #[must_use]
+    pub fn model(&self) -> &LayoutModel {
+        &self.document.model
+    }
+
+    #[must_use]
+    pub fn active_space_id(&self) -> Option<&str> {
+        self.active_space_id.as_deref()
+    }
+
+    #[must_use]
+    pub fn active_tab_id(&self) -> Option<&str> {
+        let space_id = self.active_space_id.as_deref()?;
+        self.active_tab_by_space.get(space_id).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn focused_pane_id(&self) -> Option<&str> {
+        let tab_id = self.active_tab_id()?;
+        self.focused_pane_by_tab.get(tab_id).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn active_tab(&self) -> Option<&TabModel> {
+        let space_id = self.active_space_id()?;
+        let tab_id = self.active_tab_id()?;
+        self.document.model.tab(space_id, tab_id)
+    }
+
+    #[must_use]
+    pub fn focused_pane(&self) -> Option<&PaneNode> {
+        let pane_id = self.focused_pane_id()?;
+        self.active_tab()?.root.find_pane(pane_id)
+    }
+
+    #[must_use]
+    pub fn zoomed_pane_id(&self) -> Option<&str> {
+        self.zoomed_pane_id.as_deref()
+    }
+
+    #[must_use]
+    pub fn peek(&self) -> Option<&PeekSession> {
+        self.peek.as_ref()
+    }
+
+    #[must_use]
+    pub fn divider_drag(&self) -> Option<&DividerDragSession> {
+        self.divider_drag.as_ref()
+    }
+
+    #[must_use]
+    pub fn closed_history(&self) -> &[ClosedEntry] {
+        &self.closed_history
+    }
+
+    #[must_use]
+    pub fn undo_toast(&self) -> Option<&UndoToastState> {
+        self.undo_toast.as_ref()
+    }
+
+    #[must_use]
+    pub const fn theme(&self) -> ThemeMode {
+        self.theme
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeMode) {
+        self.theme = theme;
+    }
+
+    #[must_use]
+    pub fn window_title(&self) -> &str {
+        &self.window_title
+    }
+
+    #[must_use]
+    pub const fn chrome_metrics(&self) -> WindowChromeMetrics {
+        WindowChromeMetrics::compute(self.full_screen, self.sidebar_collapsed)
+    }
+
+    pub fn set_full_screen(&mut self, full_screen: bool) -> WindowChromeMetrics {
+        self.full_screen = full_screen;
+        self.chrome_metrics()
+    }
+
+    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) -> WindowChromeMetrics {
+        self.sidebar_collapsed = collapsed;
+        self.chrome_metrics()
+    }
+
+    pub fn toggle_sidebar(&mut self) -> WindowChromeMetrics {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.chrome_metrics()
+    }
+
+    /// Selects a Space and restores its last active tab and focused pane.
+    pub fn select_space(&mut self, space_id: &str) -> bool {
+        let Some(space) = self.document.model.space(space_id) else {
+            return false;
+        };
+        if self.active_space_id.as_deref() != Some(space_id) {
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+        }
+        self.active_space_id = Some(space.id.clone());
+        self.reconcile_selection();
+        true
+    }
+
+    /// Selects a Tab within the active Space (or locates its owning Space) and restores focus.
+    pub fn select_tab(&mut self, space_id: &str, tab_id: &str) -> bool {
+        let Some(tab) = self.document.model.tab(space_id, tab_id) else {
+            return false;
+        };
+        if self.active_tab_id() != Some(tab_id) {
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+        }
+        self.active_space_id = Some(space_id.to_owned());
+        self.active_tab_by_space
+            .insert(space_id.to_owned(), tab.id.clone());
+        self.reconcile_selection();
+        true
+    }
+
+    /// Navigates to the next or previous **available** tab in the active Space, skipping
+    /// unavailable/empty tabs (`DP-077`) and restoring keyboard focus to its active terminal pane.
+    pub fn step_tab(&mut self, delta: isize) -> Option<String> {
+        let space_id = self.active_space_id.clone()?;
+        let space = self.document.model.space(&space_id)?;
+        let available: Vec<&TabModel> = space.tabs.iter().filter(|t| t.is_available()).collect();
+        if available.is_empty() {
+            return None;
+        }
+        let current_tab_id = self.active_tab_by_space.get(&space_id).map(String::as_str);
+        let current_pos = available
+            .iter()
+            .position(|t| Some(t.id.as_str()) == current_tab_id)
+            .unwrap_or(0);
+        let len = available.len() as isize;
+        let next_pos = ((current_pos as isize + delta).rem_euclid(len)) as usize;
+        let next_tab_id = available[next_pos].id.clone();
+        self.select_tab(&space_id, &next_tab_id);
+        self.focused_pane_id().map(str::to_owned)
+    }
+
+    /// Focuses a pane by ID anywhere in the layout (switching Space/Tab if needed).
+    pub fn focus_pane(&mut self, pane_id: &str) -> bool {
+        let Some((space, tab, _)) = self.document.model.locate_pane(pane_id) else {
+            return false;
+        };
+        let space_id = space.id.clone();
+        let tab_id = tab.id.clone();
+        if self.active_tab_id() != Some(tab_id.as_str()) {
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+        }
+        self.active_space_id = Some(space_id.clone());
+        self.active_tab_by_space.insert(space_id, tab_id.clone());
+        self.focused_pane_by_tab.insert(tab_id, pane_id.to_owned());
+        true
+    }
+
+    /// Focuses the first pane hosting `terminal_id`, switching Space/Tab as needed.
+    pub fn focus_terminal(&mut self, terminal_id: &str) -> Option<String> {
+        let pane_id = self
+            .document
+            .model
+            .locate_terminal(terminal_id)?
+            .2
+            .id
+            .clone();
+        self.focus_pane(&pane_id).then_some(pane_id)
+    }
+
+    /// Moves keyboard focus to the nearest pane in `direction` within the active tab.
+    pub fn focus_pane_direction(&mut self, direction: SplitDirection) -> Option<String> {
+        let tab = self.active_tab()?;
+        let current_id = self.focused_pane_id()?;
+        let mut rects = Vec::new();
+        tab.root.layout_rects(NormalizedRect::UNIT, &mut rects);
+        let (_, origin) = rects.iter().find(|(id, _)| id == current_id)?;
+        let ox = origin.center_x();
+        let oy = origin.center_y();
+
+        let mut best: Option<(f64, String)> = None;
+        for (id, rect) in &rects {
+            if id == current_id {
+                continue;
+            }
+            let cx = rect.center_x();
+            let cy = rect.center_y();
+            let (primary, secondary) = match direction {
+                SplitDirection::Left => (ox - cx, (oy - cy).abs()),
+                SplitDirection::Right => (cx - ox, (oy - cy).abs()),
+                SplitDirection::Up => (oy - cy, (ox - cx).abs()),
+                SplitDirection::Down => (cy - oy, (ox - cx).abs()),
+            };
+            if primary <= 1e-4 {
+                continue;
+            }
+            let score = primary + secondary * 2.0;
+            if best
+                .as_ref()
+                .is_none_or(|(best_score, _)| score < *best_score)
+            {
+                best = Some((score, id.clone()));
+            }
+        }
+        let target_id = best?.1;
+        self.focus_pane(&target_id).then_some(target_id)
+    }
+
+    /// Cycles focus linearly (`delta = +1` next pane, `-1` previous pane) within the active tab.
+    pub fn step_pane_focus(&mut self, delta: isize) -> Option<String> {
+        let tab = self.active_tab()?;
+        let panes: Vec<String> = tab.panes().into_iter().map(|p| p.id.clone()).collect();
+        if panes.is_empty() {
+            return None;
+        }
+        let current = self
+            .focused_pane_id()
+            .and_then(|id| panes.iter().position(|p| p == id))
+            .unwrap_or(0);
+        let next = ((current as isize + delta).rem_euclid(panes.len() as isize)) as usize;
+        let target = panes[next].clone();
+        self.focus_pane(&target).then_some(target)
+    }
+
+    /// Toggles zoom on the focused pane (`DP-076`). Preserves split tree & running processes.
+    pub fn toggle_zoom_focused_pane(&mut self) -> Option<String> {
+        let focused = self.focused_pane_id()?.to_owned();
+        let pane_count = self.active_tab().map_or(0, |t| t.panes().len());
+        if pane_count <= 1 {
+            self.zoomed_pane_id = None;
+            return None;
+        }
+        if self.zoomed_pane_id.as_deref() == Some(focused.as_str()) {
+            self.zoomed_pane_id = None;
+        } else {
+            self.zoomed_pane_id = Some(focused);
+        }
+        self.zoomed_pane_id.clone()
+    }
+
+    /// Shows the split tree again after creating and focusing a split.
+    pub fn clear_pane_zoom(&mut self) {
+        self.zoomed_pane_id = None;
+    }
+
+    /// Returns the terminal ID to copy for `Copy terminal ID` (`DP-049`):
+    /// prefers an open Terminal Peek's terminal ID, otherwise the focused pane's terminal ID.
+    #[must_use]
+    pub fn active_copy_terminal_id(&self) -> Option<&str> {
+        if let Some(peek) = &self.peek {
+            return Some(&peek.terminal_id);
+        }
+        self.focused_pane()?.terminal_id()
+    }
+
+    /// Returns the list of pane IDs visible on screen right now (taking active tab & zoom into account).
+    #[must_use]
+    pub fn visible_pane_ids(&self) -> Vec<String> {
+        let Some(tab) = self.active_tab() else {
+            return Vec::new();
+        };
+        if let Some(zoomed) = &self.zoomed_pane_id
+            && tab.root.find_pane(zoomed).is_some()
+        {
+            return vec![zoomed.clone()];
+        }
+        tab.panes().into_iter().map(|p| p.id.clone()).collect()
+    }
+
+    /// Begins a live native split divider drag (`sigo.divider`).
+    pub fn begin_divider_drag(
+        &mut self,
+        split_id: &str,
+        divider_index: usize,
+        writer_mode: bool,
+    ) -> bool {
+        let (Some(space_id), Some(tab)) = (self.active_space_id(), self.active_tab()) else {
+            return false;
+        };
+        let Some(drag) = DividerDragSession::for_split(
+            space_id,
+            &tab.id,
+            &tab.root,
+            split_id,
+            divider_index,
+            writer_mode,
+        ) else {
+            return false;
+        };
+        self.divider_drag = Some(drag);
+        true
+    }
+
+    /// Updates the active live divider drag with normalized `delta_fraction`.
+    pub fn update_divider_drag(&mut self, delta_fraction: f64) -> Option<&DividerDragSession> {
+        let drag = self.divider_drag.as_mut()?;
+        drag.apply_delta(delta_fraction);
+        Some(drag)
+    }
+
+    /// Finishes the live divider drag and returns a single `ResizeSplit` intent if weights changed.
+    pub fn finish_divider_drag(&mut self) -> Option<LayoutIntent> {
+        let drag = self.divider_drag.take()?;
+        drag.into_resize_intent()
+    }
+
+    /// Opens Terminal Peek starting in `Observing` with header ready immediately (`DP-064..071`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
+    pub fn open_peek(
+        &mut self,
+        terminal_id: String,
+        title: String,
+        parent: Option<(String, String)>,
+        status: AgentState,
+        initial_cols: u16,
+        initial_rows: u16,
+        helpers: Vec<PeekStackFrame>,
+    ) -> &PeekSession {
+        let (parent_terminal_id, parent_title) = match parent {
+            Some((id, name)) => (Some(id), Some(name)),
+            None => (None, None),
+        };
+        self.peek = Some(PeekSession {
+            terminal_id,
+            title,
+            parent_terminal_id,
+            parent_title,
+            status,
+            control_mode: PeekControlMode::Observing,
+            fit_mode: PeekFitMode::Fitted,
+            loading: true,
+            exited: false,
+            exit_code: None,
+            initial_cols: initial_cols.max(2),
+            initial_rows: initial_rows.max(1),
+            back_stack: Vec::new(),
+            helper_terminals: helpers,
+            menu_open: false,
+        });
+        self.peek.as_ref().unwrap_or_else(|| unreachable!())
+    }
+
+    /// Marks the active Peek's first terminal frame as arrived.
+    pub fn mark_peek_frame_arrived(&mut self) -> bool {
+        let Some(peek) = self.peek.as_mut() else {
+            return false;
+        };
+        let was_loading = peek.loading;
+        peek.loading = false;
+        was_loading
+    }
+
+    /// Transitions Terminal Peek from `Observing` to `Controlled` (`DP-065`).
+    pub fn peek_take_control(&mut self) -> bool {
+        let Some(peek) = self.peek.as_mut() else {
+            return false;
+        };
+        peek.control_mode = PeekControlMode::Controlled;
+        true
+    }
+
+    /// Marks the peeked process as exited while keeping Peek open with its last frame (`DP-066`, `DP-069`).
+    pub fn peek_mark_exited(&mut self, exit_code: Option<i32>) -> bool {
+        let Some(peek) = self.peek.as_mut() else {
+            return false;
+        };
+        peek.exited = true;
+        peek.exit_code = exit_code;
+        peek.loading = false;
+        peek.status = match exit_code {
+            Some(0) | None => AgentState::Done,
+            Some(_) => AgentState::Error,
+        };
+        true
+    }
+
+    /// Toggles Peek viewport fit mode (`Fitted` <-> `ActualSize`).
+    pub fn peek_toggle_fit(&mut self) -> Option<PeekFitMode> {
+        let peek = self.peek.as_mut()?;
+        peek.fit_mode = match peek.fit_mode {
+            PeekFitMode::Fitted => PeekFitMode::ActualSize,
+            PeekFitMode::ActualSize => PeekFitMode::Fitted,
+        };
+        Some(peek.fit_mode)
+    }
+
+    /// Toggles the Peek "More actions" menu.
+    pub fn peek_toggle_menu(&mut self) -> Option<bool> {
+        let peek = self.peek.as_mut()?;
+        peek.menu_open = !peek.menu_open;
+        Some(peek.menu_open)
+    }
+
+    /// Drills into a nested helper terminal inside Peek (`DP-068`, `DP-071`).
+    pub fn peek_browse_helper(
+        &mut self,
+        helper_terminal_id: String,
+        helper_title: String,
+        helper_status: AgentState,
+    ) -> bool {
+        let Some(peek) = self.peek.as_mut() else {
+            return false;
+        };
+        let current_frame = PeekStackFrame {
+            terminal_id: peek.terminal_id.clone(),
+            title: peek.title.clone(),
+            status: peek.status,
+        };
+        peek.back_stack.push(current_frame.clone());
+        peek.parent_terminal_id = Some(current_frame.terminal_id);
+        peek.parent_title = Some(current_frame.title);
+        peek.terminal_id = helper_terminal_id;
+        peek.title = helper_title;
+        peek.status = helper_status;
+        peek.control_mode = PeekControlMode::Observing;
+        peek.loading = true;
+        peek.exited = false;
+        peek.exit_code = None;
+        peek.menu_open = false;
+        true
+    }
+
+    /// Returns from a nested helper terminal back to its parent in Peek (`DP-068`, `DP-071`).
+    pub fn peek_navigate_parent(&mut self) -> bool {
+        let Some(peek) = self.peek.as_mut() else {
+            return false;
+        };
+        let Some(prev) = peek.back_stack.pop() else {
+            return false;
+        };
+        peek.terminal_id = prev.terminal_id;
+        peek.title = prev.title;
+        peek.status = prev.status;
+        peek.parent_terminal_id = peek.back_stack.last().map(|f| f.terminal_id.clone());
+        peek.parent_title = peek.back_stack.last().map(|f| f.title.clone());
+        peek.control_mode = PeekControlMode::Observing;
+        peek.loading = false;
+        peek.menu_open = false;
+        true
+    }
+
+    /// Pins the currently peeked terminal into the active tab as a split pane (`DP-065`) and closes Peek.
+    pub fn pin_peek_into_workbench(
+        &mut self,
+        intent_id: String,
+        direction: SplitDirection,
+    ) -> Option<LayoutIntent> {
+        let peek = self.peek.take()?;
+        let space_id = self.active_space_id.clone()?;
+        let tab_id = self.active_tab_id()?.to_owned();
+        let pane_id = self.focused_pane_id()?.to_owned();
+        Some(LayoutIntent::SplitPane {
+            id: intent_id,
+            space_id,
+            tab_id,
+            pane_id,
+            terminal: peek.terminal_id,
+            direction,
+            title: (!peek.title.is_empty()).then_some(peek.title),
+        })
+    }
+
+    /// Closes Terminal Peek and returns the focused pane ID that should reclaim keyboard focus.
+    pub fn close_peek(&mut self) -> Option<String> {
+        self.peek = None;
+        self.focused_pane_id().map(str::to_owned)
+    }
+
+    /// Pushes a closed pane or tab onto the Reopen Closed undo stack (`DP-060`) and updates the
+    /// `MainUndoClose` toast state.
+    pub fn record_closed(&mut self, entry: ClosedEntry) {
+        let label = entry.label.clone();
+        self.closed_history.push(entry);
+        while self.closed_history.len() > MAX_CLOSED_HISTORY {
+            self.closed_history.remove(0);
+        }
+        let count = self.closed_history.len();
+        self.undo_toast = Some(if count == 1 {
+            UndoToastState {
+                variant: String::from("offer"),
+                text: format!("Closed \"{label}\", still running"),
+                detail: None,
+                can_undo: true,
+            }
+        } else {
+            let tabs = self.closed_history.iter().filter(|e| e.is_tab).count();
+            let panes = count - tabs;
+            let text = match (panes, tabs) {
+                (p, 0) => format!("Closed {p} panes, still running"),
+                (0, t) => format!("Closed {t} tabs, still running"),
+                (p, t) => format!(
+                    "Closed {p} {} and {t} {}, still running",
+                    if p == 1 { "pane" } else { "panes" },
+                    if t == 1 { "tab" } else { "tabs" },
+                ),
+            };
+            UndoToastState {
+                variant: String::from("several"),
+                text,
+                detail: None,
+                can_undo: true,
+            }
+        });
+    }
+
+    /// Replaces the closed-history stack (used when hydrating persisted history across restart).
+    pub fn load_closed_history(&mut self, entries: Vec<ClosedEntry>) {
+        self.closed_history = entries;
+        if self.closed_history.len() > MAX_CLOSED_HISTORY {
+            let drain = self.closed_history.len() - MAX_CLOSED_HISTORY;
+            self.closed_history.drain(..drain);
+        }
+    }
+
+    /// Pops the most recently closed entry for single-step Reopen Closed (`⇧⌘T`).
+    pub fn pop_closed(&mut self) -> Option<ClosedEntry> {
+        self.closed_history.pop()
+    }
+
+    /// Records the user-facing toast result after attempting a Reopen Closed restore (`MainUndoClose`).
+    pub fn record_restore_outcome(
+        &mut self,
+        entry: &ClosedEntry,
+        restored: bool,
+        moved: bool,
+        exited: u32,
+    ) {
+        self.undo_toast = Some(if !restored {
+            UndoToastState {
+                variant: String::from("failed"),
+                text: format!("Could not reopen \"{}\"", entry.label),
+                detail: Some(String::from("Its program has ended.")),
+                can_undo: !self.closed_history.is_empty(),
+            }
+        } else if moved {
+            UndoToastState {
+                variant: String::from("fallback"),
+                text: format!("Reopened \"{}\" in a new tab", entry.label),
+                detail: Some(String::from("Its original place in the layout is gone.")),
+                can_undo: false,
+            }
+        } else if exited > 0 {
+            UndoToastState {
+                variant: String::from("partial"),
+                text: format!("Reopened tab \"{}\"", entry.label),
+                detail: Some(format!(
+                    "{exited} {} had already ended.",
+                    if exited == 1 { "terminal" } else { "terminals" }
+                )),
+                can_undo: false,
+            }
+        } else {
+            return;
+        });
+    }
+
+    pub fn dismiss_undo_toast(&mut self) {
+        self.undo_toast = None;
+    }
+
+    fn reconcile_selection(&mut self) {
+        let spaces = &self.document.model.spaces;
+        if spaces.is_empty() {
+            self.active_space_id = None;
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+            return;
+        }
+        let active_space = self
+            .active_space_id
+            .as_deref()
+            .and_then(|id| spaces.iter().find(|s| s.id == id))
+            .unwrap_or(&spaces[0]);
+        let active_space_id = active_space.id.clone();
+        self.active_space_id = Some(active_space_id.clone());
+
+        if active_space.tabs.is_empty() {
+            self.active_tab_by_space.remove(&active_space_id);
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+            return;
+        }
+        let chosen_tab = self
+            .active_tab_by_space
+            .get(&active_space_id)
+            .and_then(|tid| active_space.tabs.iter().find(|t| t.id == *tid))
+            .or_else(|| active_space.tabs.iter().find(|t| t.is_available()))
+            .unwrap_or(&active_space.tabs[0]);
+        let chosen_tab_id = chosen_tab.id.clone();
+        self.active_tab_by_space
+            .insert(active_space_id, chosen_tab_id.clone());
+
+        let panes = chosen_tab.panes();
+        let chosen_pane_id = self
+            .focused_pane_by_tab
+            .get(&chosen_tab_id)
+            .and_then(|pid| panes.iter().find(|p| p.id == *pid))
+            .or_else(|| panes.first())
+            .map(|p| p.id.clone());
+        match chosen_pane_id {
+            Some(pid) => {
+                self.focused_pane_by_tab.insert(chosen_tab_id, pid);
+            }
+            None => {
+                self.focused_pane_by_tab.remove(&chosen_tab_id);
+            }
+        }
+
+        if let Some(zoomed) = &self.zoomed_pane_id
+            && (panes.len() <= 1 || !panes.iter().any(|p| p.id == *zoomed))
+        {
+            self.zoomed_pane_id = None;
+        }
+    }
+}
+
+fn find_split_children<'a>(
+    node: &'a SplitNode,
+    split_id: &str,
+) -> Option<(SplitAxis, &'a [SplitNode])> {
+    match node {
+        SplitNode::Split {
+            id, axis, children, ..
+        } => {
+            if id == split_id {
+                return Some((*axis, children.as_slice()));
+            }
+            for child in children {
+                if let Some(found) = find_split_children(child, split_id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::edit::{CloseDisposition, apply_layout_intent, capture_closed_entry};
+
+    fn sample_doc() -> VersionedLayoutDocument {
+        let raw = json!({
+            "spaces": [
+                {
+                    "id": "sp-1",
+                    "name": "Engineering",
+                    "folder": "/tmp/eng",
+                    "tabs": [
+                        {
+                            "id": "tb-1",
+                            "name": "Split",
+                            "root": {
+                                "id": "row-1",
+                                "type": "row",
+                                "children": [
+                                    { "id": "p-left", "type": "block", "content": { "terminal": "t1" } },
+                                    { "id": "p-right", "type": "block", "content": { "terminal": "t2" } }
+                                ]
+                            }
+                        },
+                        {
+                            "id": "tb-empty",
+                            "name": "Unavailable",
+                            "root": { "id": "p-empty", "type": "block", "content": {} }
+                        },
+                        {
+                            "id": "tb-2",
+                            "name": "Second",
+                            "root": { "id": "p-second", "type": "block", "content": { "terminal": "t3" } }
+                        }
+                    ]
+                }
+            ]
+        });
+        VersionedLayoutDocument::from_value(1, Some(raw)).unwrap()
+    }
+
+    #[test]
+    fn tab_navigation_skips_unavailable_tabs_and_restores_focus() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+        assert_eq!(machine.active_tab_id(), Some("tb-1"));
+        assert_eq!(machine.focused_pane_id(), Some("p-left"));
+
+        // Step right skips `tb-empty` and lands on `tb-2` with `p-second` focused.
+        assert_eq!(machine.step_tab(1).as_deref(), Some("p-second"));
+        assert_eq!(machine.active_tab_id(), Some("tb-2"));
+
+        // Step right wraps back to `tb-1` and remembers `p-left`.
+        assert_eq!(machine.step_tab(1).as_deref(), Some("p-left"));
+        assert_eq!(machine.active_tab_id(), Some("tb-1"));
+    }
+
+    #[test]
+    fn directional_focus_and_zoom_preserve_split_tree() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+
+        assert_eq!(
+            machine
+                .focus_pane_direction(SplitDirection::Right)
+                .as_deref(),
+            Some("p-right")
+        );
+        assert_eq!(machine.focused_pane_id(), Some("p-right"));
+
+        // Zoom focuses solely on `p-right` while keeping both panes in the layout tree.
+        assert_eq!(
+            machine.toggle_zoom_focused_pane().as_deref(),
+            Some("p-right")
+        );
+        assert_eq!(machine.visible_pane_ids(), vec!["p-right"]);
+        assert_eq!(machine.active_tab().unwrap().panes().len(), 2);
+
+        // Second zoom toggle restores both panes cleanly.
+        assert_eq!(machine.toggle_zoom_focused_pane(), None);
+        assert_eq!(machine.visible_pane_ids(), vec!["p-left", "p-right"]);
+    }
+
+    #[test]
+    fn divider_drag_distinguishes_viewer_and_writer_and_emits_one_resize_on_release() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+
+        assert!(machine.begin_divider_drag("row-1", 0, true));
+        let drag = machine.update_divider_drag(0.15).unwrap();
+        assert!(drag.should_resize_pty());
+        assert!((drag.preview_weights[0].1 - 1.3).abs() < 1e-6);
+        assert!((drag.preview_weights[1].1 - 0.7).abs() < 1e-6);
+
+        let intent = machine.finish_divider_drag().unwrap();
+        assert!(matches!(intent, LayoutIntent::ResizeSplit { .. }));
+
+        // Observing viewer drag suppresses PTY resize (`DP-073`).
+        assert!(machine.begin_divider_drag("row-1", 0, false));
+        let viewer_drag = machine.update_divider_drag(-0.1).unwrap();
+        assert!(!viewer_drag.should_resize_pty());
+    }
+
+    #[test]
+    fn peek_lifecycle_covers_observing_loading_nested_exit_copy_and_pin() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+
+        assert_eq!(machine.active_copy_terminal_id(), Some("t1"));
+
+        let peek = machine.open_peek(
+            String::from("t-parent"),
+            String::from("Codex review"),
+            None,
+            AgentState::InProgress,
+            100,
+            32,
+            vec![PeekStackFrame {
+                terminal_id: String::from("t-helper"),
+                title: String::from("e2e shard 2"),
+                status: AgentState::InProgress,
+            }],
+        );
+        assert_eq!(peek.board_state(), "loading");
+        assert_eq!(peek.control_mode, PeekControlMode::Observing);
+        assert_eq!(machine.active_copy_terminal_id(), Some("t-parent"));
+
+        assert!(machine.mark_peek_frame_arrived());
+        assert_eq!(machine.peek().unwrap().board_state(), "nested");
+
+        assert!(machine.peek_browse_helper(
+            String::from("t-helper"),
+            String::from("e2e shard 2"),
+            AgentState::InProgress,
+        ));
+        assert_eq!(machine.active_copy_terminal_id(), Some("t-helper"));
+        assert!(machine.peek_navigate_parent());
+        assert_eq!(machine.active_copy_terminal_id(), Some("t-parent"));
+
+        assert!(machine.peek_mark_exited(Some(0)));
+        assert_eq!(machine.peek().unwrap().board_state(), "exited");
+        assert_eq!(machine.peek().unwrap().status, AgentState::Done);
+
+        assert!(machine.peek_take_control());
+        let pin = machine
+            .pin_peek_into_workbench(
+                String::from("00000000-0000-4000-8000-000000000099"),
+                SplitDirection::Right,
+            )
+            .unwrap();
+        assert!(machine.peek().is_none());
+        assert!(matches!(pin, LayoutIntent::SplitPane { .. }));
+    }
+
+    #[test]
+    fn fullscreen_aligns_sidebar_toggle_with_search_and_rename_preserves_window_title() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+
+        let windowed = machine.chrome_metrics();
+        assert_eq!(windowed.sidebar_toggle_x, 84);
+        assert!(!windowed.sidebar_toggle_aligned_with_search);
+
+        let fs = machine.set_full_screen(true);
+        assert_eq!(fs.sidebar_toggle_x, fs.search_icon_x);
+        assert!(fs.sidebar_toggle_aligned_with_search);
+
+        // Renaming a pane leaves window_title untouched (`DP-059`).
+        let outcome = apply_layout_intent(
+            1,
+            machine.document().raw.as_ref(),
+            1,
+            &LayoutIntent::RenamePane {
+                space_id: String::from("sp-1"),
+                tab_id: String::from("tb-1"),
+                pane_id: String::from("p-left"),
+                name: String::from("Review API"),
+            },
+            None,
+        );
+        let crate::edit::PureEditOutcome::Settled {
+            after: Some(after), ..
+        } = outcome
+        else {
+            panic!("expected settled rename");
+        };
+        machine.apply_document(VersionedLayoutDocument::from_value(2, Some(after)).unwrap());
+        assert_eq!(
+            machine.focused_pane().unwrap().title.as_deref(),
+            Some("Review API")
+        );
+        assert_eq!(machine.window_title(), "Sigo");
+    }
+
+    #[test]
+    fn close_and_reopen_roundtrip_captures_history_and_toast() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+
+        let entry = capture_closed_entry(
+            machine.document().raw.as_ref().unwrap(),
+            String::from("00000000-0000-4000-8000-000000000010"),
+            "sp-1",
+            "tb-1",
+            Some("p-right"),
+        )
+        .unwrap();
+        let closed = apply_layout_intent(
+            1,
+            machine.document().raw.as_ref(),
+            1,
+            &LayoutIntent::ClosePane {
+                space_id: String::from("sp-1"),
+                tab_id: String::from("tb-1"),
+                pane_id: String::from("p-right"),
+                disposition: CloseDisposition::Keep,
+            },
+            None,
+        );
+        let crate::edit::PureEditOutcome::Settled {
+            after: Some(after), ..
+        } = closed
+        else {
+            panic!("expected close settled");
+        };
+        machine.apply_document(VersionedLayoutDocument::from_value(2, Some(after)).unwrap());
+        machine.record_closed(entry);
+        assert_eq!(machine.undo_toast().unwrap().variant, "offer");
+        assert_eq!(machine.active_tab().unwrap().panes().len(), 1);
+
+        let popped = machine.pop_closed().unwrap();
+        let restored = apply_layout_intent(
+            2,
+            machine.document().raw.as_ref(),
+            2,
+            &LayoutIntent::RestoreClosed { entry: popped },
+            None,
+        );
+        let crate::edit::PureEditOutcome::Settled {
+            after: Some(after2),
+            ..
+        } = restored
+        else {
+            panic!("expected restore settled");
+        };
+        machine.apply_document(VersionedLayoutDocument::from_value(3, Some(after2)).unwrap());
+        assert_eq!(machine.active_tab().unwrap().panes().len(), 2);
+    }
+}

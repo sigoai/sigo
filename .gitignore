@@ -35,3 +35,7 @@ docs/design/export/*/
 
 # Generated Protobuf
 packages/daemon-protocol/src/gen/
+packages/desktop-bridge/src/gen/
+
+# NSH generated build artifacts, type declarations, and runner workspaces
+.nsh/

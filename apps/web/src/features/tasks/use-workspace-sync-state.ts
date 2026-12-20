@@ -36,7 +36,7 @@ import {
 } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import {
   ensureDocumentOfflineReasonsHydrated,
   eraseWorkspaceDocumentOfflineReasons,
@@ -81,7 +81,7 @@ interface UseWorkspaceSyncStateOptions {
   readonly sessionOverride: WorkspaceSyncSession | undefined;
   readonly serviceOrigin: string;
   readonly accountId: string | undefined;
-  readonly bridge: DesktopWorkbench | undefined;
+  readonly desktopHost?: DesktopHost | undefined;
   readonly initialFirstLoad: boolean | undefined;
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
   readonly initialToast: TaskToastNotice | null | undefined;
@@ -95,7 +95,7 @@ export function useWorkspaceSyncState({
   sessionOverride,
   serviceOrigin,
   accountId,
-  bridge,
+  desktopHost,
   initialFirstLoad,
   initialProgress,
   initialToast,
@@ -323,7 +323,7 @@ export function useWorkspaceSyncState({
       workspaceId,
       serviceOrigin,
       accountId,
-      getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
+      getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
@@ -411,7 +411,7 @@ export function useWorkspaceSyncState({
     };
   }, [
     accountId,
-    bridge,
+    desktopHost,
     initialFirstLoad,
     initialProgress,
     initialToast,

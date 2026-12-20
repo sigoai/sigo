@@ -21,7 +21,7 @@ Run only the command that matches the invocation. The helper reads `sigoai/sigo`
 - `published` means verify the existing Release and return its links.
 - `existing-tag` means continue with that tag and commit. Use the matching GitHub Actions run and reuse the tag for retries.
 - `waiting-for-ci` means wait for the selected commit's `ci-ok` job from a push to `main`. Inspect that job when the overall workflow is red. Cloudflare promotion is a separate job. If the gate fails persistently or there is no eligible run, report the blocker. Keep the selected version and commit while monitoring. If remote `main` advances, reevaluate before switching to another commit.
-- `ready` means announce the selected version and commit, then fetch and tag the verified commit. The tag supplies the packaged version on every platform. Leave manifest versions out of the release procedure.
+- `ready` means announce the selected version and commit, then fetch and tag the verified commit. The tag supplies the packaged version. Leave manifest versions out of the release procedure.
 
 ## Push and monitor
 
@@ -51,27 +51,28 @@ If the push is rejected because a concurrent push created the remote tag, resolv
 Find the exact tagged run after GitHub registers the push.
 
 ```sh
-gh run list --repo sigoai/sigo --workflow desktop-package.yml --event push --branch "$tag" --commit "$commit"
+gh run list --repo sigoai/sigo --workflow desktop-nsh-package.yml --event push --branch "$tag" --commit "$commit"
 ```
 
-Poll through queued and in-progress states and report meaningful stage changes. Read the failed job and retry recoverable CI failures on the same tag. Read the [Desktop release workflow](../../../.github/workflows/desktop-package.yml) at the tagged commit and use the [release policy](../../../docs/adr/0043-desktop-release-publication.md) for context. Load [package-desktop](../package-desktop/SKILL.md) for macOS installer diagnostics. If the same failure recurs or publication was skipped, report the exact job and outcome. Keep the normal checks in place.
+Poll through queued and in-progress states and report meaningful stage changes. Read the failed job and retry recoverable CI failures on the same tag. Read the [Desktop release workflow](../../../.github/workflows/desktop-nsh-package.yml) at the tagged commit and use the [release policy](../../../docs/adr/0043-desktop-release-publication.md) for context. Load [package-desktop](../package-desktop/SKILL.md) for macOS installer diagnostics. If the same failure recurs or publication was skipped, report the exact job and outcome. Keep the normal checks in place.
 
-## Verify the public Release
+## Verify the release
+
+The NSH workflow does not create a GitHub Release. A release is complete when the tagged `desktop-nsh-package.yml` run is green: `package-macos-arm64` uploaded the verified `desktop-nsh-release-macos-aarch64` artifact (`Sigo-<version>-macos-aarch64.dmg`, `.tar.gz`, and `.tar.gz.sha256`), and `publish-nsh` published the signed feed and verified it live.
 
 ```sh
 gh api "repos/sigoai/sigo/commits/refs/tags/$tag" --jq .sha
-gh release view "$tag" --repo sigoai/sigo --json isDraft,isImmutable,assets,url
+gh run view <run-id> --repo sigoai/sigo --json conclusion,jobs,url
+curl -fsS https://updates.sigo.sh/nsh/stable/latest.json
 ```
 
-Use [the target list](../../../.github/desktop-targets.json) at the resolved commit. Confirm the Release is published and immutable, each declared installer has state `uploaded`, and its `digest` matches the corresponding entry in the published `SHA256SUMS`. Check the download links. For a new release, confirm the tag workflow passed the declared platform checks, including macOS signature and notarization checks and Linux provenance when selected.
+Apple Silicon macOS (`aarch64`) is the only target ([ADR-0087](../../../docs/adr/0087-native-desktop-workbench-on-nsh.md)); `.github/desktop-targets.json` is not read by the workflow. Confirm the live `latest.json` reports the selected `version` and that its `platforms` entry points at `nsh/releases/v<version>/Sigo-<version>-macos-aarch64.tar.gz`. The preflight `published` state only detects GitHub Releases from the retired Electron pipeline; an NSH release resolves as `existing-tag`.
 
-For a published release whose tagged commit predates the target list, cross-check the published installers and `SHA256SUMS` against the release notes and any documented historical installer set. Return its downloads with any unavailable historical evidence noted. A new release still requires its tagged target list and workflow evidence.
-
-Return the version, public Release link, installer links, workflow link, and any verification limitations. A queued run, preview artifact, or draft Release is still in progress.
+Return the version, workflow link, artifact name, live feed version, and any verification limitations. A queued run or a run that skipped `publish-nsh` is still in progress.
 
 ## Auto-update feed (`updates.sigo.sh`)
 
-Desktop in-app updates are served anonymously over HTTPS from Cloudflare R2 bucket `sigo-desktop-updates` bound to custom domain `https://updates.sigo.sh` (`minTLS: 1.2`). This feed is isolated from `sigo.sh`, `api.sigo.sh`, and `relay.sigo.sh` and requires no Account Service or Worker runtime.
+Desktop in-app updates are served anonymously over HTTPS from Cloudflare R2 bucket `sigo-desktop-updates` bound to custom domain `https://updates.sigo.sh` (`minTLS: 1.2`). This feed is isolated from `sigo.sh`, `api.sigo.sh`, and `relay.sigo.sh` and requires no Account Service or Worker runtime. The NSH feed lives under the `nsh/` prefix.
 
 ### Infrastructure provisioning (`cf` CLI)
 
@@ -87,78 +88,44 @@ cf r2 buckets domains custom create sigo-desktop-updates \
 cf r2 buckets domains custom get updates.sigo.sh --bucket-name sigo-desktop-updates
 ```
 
-### Minimum-privilege R2 credentials (`desktop-release` environment)
+### Credentials
 
-Create an R2 API token scoped strictly to **Object Read & Write** on the single bucket **`sigo-desktop-updates`** (never grant account-wide or bucket-admin permissions) and store these secrets in the GitHub `desktop-release` environment:
+Create an R2 API token scoped strictly to **Object Read & Write** on the single bucket **`sigo-desktop-updates`** (never grant account-wide or bucket-admin permissions) and store these in the GitHub `desktop-release` environment:
 
 - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare account ID owning `sigo-desktop-updates`.
-- `R2_UPDATES_ACCESS_KEY_ID`: Bucket-scoped R2 S3 access key ID.
-- `R2_UPDATES_SECRET_ACCESS_KEY`: Bucket-scoped R2 S3 secret access key.
+- `R2_UPDATES_ACCESS_KEY_ID` and `R2_UPDATES_SECRET_ACCESS_KEY`: bucket-scoped R2 S3 credentials.
+- `SIGO_DESKTOP_UPDATE_SIGNING_KEY` (secret): Ed25519 PKCS#8 key that signs `latest.json`.
+- `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` (variable): public key pin, also embedded in the app at package time.
 
-Optional overrides:
+Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
-- `R2_UPDATES_BUCKET`: Override bucket name (defaults to `sigo-desktop-updates`).
-- `R2_UPDATES_SESSION_TOKEN`: Optional session token when maintainers run local commands with short-lived credentials minted via `cf r2 temporary-credentials create`.
+### Signed two-phase publication
 
-### Two-phase publication and verification
+`apps/desktop/scripts/publish-nsh-update.ts` has three commands:
 
-`apps/desktop/scripts/r2-updates.ts` publishes a release in two strict phases:
-
-1. **Phase 1 (immutable objects)**: Uploads every required artifact under `releases/v<version>/` (`latest-mac.yml`, `latest-linux.yml`, `latest-linux-arm64.yml`, macOS `.zip` + `.zip.blockmap` for `arm64` and `x64`, Linux `.AppImage` for `x64` and `arm64`, and the versioned `manifest.json` copy) with `Cache-Control: public, max-age=31536000, immutable`, and verifies each object via `HEAD` (existence and exact byte length). Any failure aborts before touching `stable/manifest.json`.
-2. **Phase 2 (atomic channel flip)**: Only after all Phase 1 objects are verified, overwrites `stable/manifest.json` with `Cache-Control: public, max-age=60, must-revalidate` and verifies it via `HEAD`. Re-running for the same version is idempotent.
+- `stage` signs `latest.json` and writes `latest.json.sig` for a packaged archive (needs `SIGO_DESKTOP_UPDATE_SIGNING_KEY`).
+- `publish` verifies the signature, schema, archive SHA-256, and size before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`) and checks each with `HEAD`. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing.
+- `set-minimum-version` signs and publishes `nsh/stable/minimum-version.json` (`--minimum-version`, `--download-url`, `--ttl-days`, default 90), which makes older clients require an update.
 
 ```sh
-# Validate locally without R2 credentials:
-node apps/desktop/scripts/r2-updates.ts publish --dir <staging-dir> --dry-run
-
-# Live two-phase publication (requires R2 environment variables):
-node apps/desktop/scripts/r2-updates.ts publish --dir <staging-dir>
-
-# Verify public anonymous HTTPS delivery and headers:
-curl -fsSi https://updates.sigo.sh/stable/manifest.json
+SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node apps/desktop/scripts/publish-nsh-update.ts stage \
+  --version <X.Y.Z> --archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --out <stage-dir> --base-url https://updates.sigo.sh
+node apps/desktop/scripts/publish-nsh-update.ts publish --version <X.Y.Z> --archive <archive> \
+  --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> --dry-run
+curl -fsSi https://updates.sigo.sh/nsh/stable/latest.json
 ```
 
-Confirm HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, `content-type: application/json; charset=utf-8`, expected `version`, `paused: false`, and `feedPath: "releases/v<version>/"`.
+Confirm HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, and the expected `version`.
 
-### Emergency stop (`pause`) and rollback (`rollback`)
+### Holding or rolling back a release
 
-Because GitHub Releases are immutable, never delete or rewrite a published GitHub Release during an incident. Control Desktop update rollout through `stable/manifest.json` instead:
+Never rewrite objects under `nsh/releases/v<version>/`; they are immutable. There is no dedicated pause or rollback command. To hold a release, publish it with `--pause` so the stable feed does not advance. To point the stable feed back at an earlier version, rerun `publish` with that version's archive, `latest.json`, and `latest.json.sig` (downloadable from `https://updates.sigo.sh/nsh/releases/v<version>/`). Record which command ran and the live feed afterwards.
 
-- **Pause updates within 60 seconds** (keeps all other manifest metadata intact and flips `paused: true` with 60s revalidation cache):
+### Post-release cross-version acceptance
 
-  ```sh
-  node apps/desktop/scripts/r2-updates.ts pause --dry-run
-  node apps/desktop/scripts/r2-updates.ts pause
-  curl -fsSi https://updates.sigo.sh/stable/manifest.json
-  ```
+After shipping a release `vN+1` while `vN` is installed on a real Apple Silicon Mac:
 
-- **Roll back to a prior stable version** (fails closed unless all 10 required immutable objects under `releases/v<version>/` exist, are non-empty, and `releases/v<version>/manifest.json` passes schema validation; writes `stable/manifest.json` with `paused: false` and 60s cache):
-
-  ```sh
-  node apps/desktop/scripts/r2-updates.ts rollback <version> --dry-run
-  node apps/desktop/scripts/r2-updates.ts rollback <version>
-  curl -fsSi https://updates.sigo.sh/stable/manifest.json
-  ```
-
-### Post-release real-device cross-version acceptance checklist
-
-After shipping the first stable Desktop release carrying in-app auto-update (`vN`) and a subsequent patch release (`vN+1`), execute this real-device cross-version upgrade verification before declaring the auto-update rollout complete:
-
-1. **Feed and release parity**:
-   - Confirm the GitHub Release for `desktop-v<N+1>` is published and immutable, contains only manual installers plus `SHA256SUMS` (no `.zip`, `.blockmap`, `latest-*.yml`, or `manifest.json`), and matches `SHA256SUMS`.
-   - Confirm `curl -fsSi https://updates.sigo.sh/stable/manifest.json` returns HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, `version: "<N+1>"`, `paused: false`, and `feedPath: "releases/v<N+1>/"`.
-   - Confirm `curl -fsSI https://updates.sigo.sh/releases/v<N+1>/latest-mac.yml` returns HTTP `200` with `cache-control: public, max-age=31536000, immutable`.
-2. **macOS Apple Silicon (`darwin-arm64`)**:
-   - Install signed and notarized `Sigo-<N>-mac-arm64.dmg`, launch Sigo, sign in (Host daemon online, mobile phone connected), and start an active shell/agent terminal in `herdr-core`.
-   - Trigger `Sigo -> Check for Updates...` (or wait for the background check), observe differential download progress in Settings -> General and the `Sigo` menu, and wait for the `Sigo v<N+1> is ready` toast and tray `Restart to Update (v<N+1>)` entry.
-   - Click `Restart to update` (no online quit confirmation dialog should appear). Confirm Sigo relaunches at `v<N+1>` (`arm64`), the existing `herdr-core` terminal stayed alive with uninterrupted output, and the mobile client automatically reconnects through Host daemon/Relay.
-3. **macOS Intel (`darwin-x64`)**:
-   - Repeat the `vN -> vN+1` hot-update flow on an Intel Mac starting from signed and notarized `Sigo-<N>-mac-x64.dmg`.
-   - Confirm `lipo -info` / Activity Monitor reports native `x86_64` after relaunch, `v<N+1>` is active, the `herdr-core` terminal survived, and mobile reconnect succeeded.
-4. **Linux AppImage (`linux-x64` and `linux-arm64`)**:
-   - Launch `Sigo-<N>-linux-<arch>.AppImage` directly (ensuring `APPIMAGE` is set in the environment), link Host daemon with an active terminal and mobile session, and verify differential in-place download (`latest-linux.yml` / `latest-linux-arm64.yml`) followed by `Restart to update`.
-   - Confirm the AppImage binary updates in place to `v<N+1>`, the running `herdr-core` terminal stays alive, and mobile reconnects automatically.
-   - Verify that launching an extracted/non-AppImage build (`APPIMAGE` unset) gracefully degrades to manual download (`Download update` opens the GitHub Release URL).
-5. **Windows (`win32-x64`, unsigned manual fallback)**:
-   - Launch `Sigo-<N>-win-x64.unsigned.exe`, trigger update check against `v<N+1>`, and confirm Sigo reports `v<N+1>` available across Settings -> General, the one-time toast, the `Sigo` menu, and the system tray without attempting an in-app download or silent install.
-   - Click `Download update` and confirm it opens `https://github.com/sigoai/sigo/releases/tag/desktop-v<N+1>` in the default browser.
+1. Confirm `https://updates.sigo.sh/nsh/stable/latest.json` reports `v<N+1>` and its signature verifies (the `publish-nsh` job does this with `verifyNshManifestBytes`).
+2. Install `Sigo-<N>-macos-aarch64.dmg`, launch Sigo, sign in (Host daemon online, mobile phone connected), and start an active terminal in `herdr-core`.
+3. Trigger `Sigo -> Check for Updates...` (or wait for the background check), wait until the update is staged, and restart to update.
+4. Confirm Sigo relaunches at `v<N+1>`, the window route and tab are restored from the update handoff, the `herdr-core` terminal stayed alive with uninterrupted output, and the mobile client reconnects through Host daemon or Relay.

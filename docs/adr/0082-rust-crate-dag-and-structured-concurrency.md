@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (amended by ADR-0087)
 ---
 
 # Rust Workspace Cargo Crate DAG, Encapsulation, and Structured Concurrency
+
+> Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): the 5-layer Cargo workspace DAG adds the Desktop client/machine crate branch (which the Host daemon never depends on), moves the outbound Relay v2 + Noise NK initiator and carrier adapter out of `sigo-peer-environment` into a lower shared crate reused by both `sigo-peer-environment` and `sigo-environment-client`, and extends the automated architecture guards to `apps/desktop/ext/sigo-native`.
 
 Date: 2026-12-16. Decided in `SIGO-964` as part of the Rust workspace refactoring map (`SIGO-957`); extends [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md), [ADR-0079](./0079-rust-layer0-platform-and-types.md), [ADR-0080](./0080-rust-workspace-governance-and-harness.md), and [ADR-0081](./0081-rust-protobuf-rpc-and-declarative-auth.md).
 
@@ -24,21 +26,28 @@ Layer 0 -- Foundation (ADR-0079):
   0a. sigo-types              Pure primitives (IDs, Secret*, UnixMs/Clock, ErrorKind/DomainError, MutexExt/RwLockExt, domain_codes)
   0b. sigo-platform           Sole production unsafe quarantine (default = [], 5 mockable traits, lazy macOS dlopen)
 
-Layer 1 -- Transport, Framing, Storage, and External Clients:
+Layer 1 -- Transport, Framing, Storage, VT/Rendering, and External Clients:
   sigo-store                  Pure SQLite WAL engine, SchemaPlan rehearsal, InstanceLock
   sigo-channel                Pure Noise NK + Mux transport (opt-level = 3, zero prost)
   sigo-rpc                    Sole compiler of rpc.proto, From<DomainError> for Trailer, non-generic RpcRouter/RpcClient (opt-level = "z")
   sigo-records                Binary terminal records rev-7 + TerminalRef parser (opt-level = 3)
   herdr-client                herdr-core OpenRPC + framed mux client
-  sigo-service-client         HTTP/WS client for Cloud API and Relay Worker
+  sigo-service-client         HTTP/WS client for Cloud API and Relay Worker (plus shared outbound Relay v2 + Noise NK
+                              initiator/carrier extracted from sigo-peer-environment per ADR-0087)
   sigo-release                Signed release archive verifier, Ed25519 manifest, hardened tar, sigo-release bin
+  sigo-vt-sys                 (Desktop client branch, ADR-0087) Raw FFI to pinned libghostty-vt (unsafe quarantine)
+  sigo-vt                     (Desktop client branch, ADR-0087) Safe VT wrapper, dirty-row RenderState, Key/MouseEncoder, search
+  sigo-terminal-renderer      (Desktop client branch, ADR-0087) Moved from packages/terminal-renderer/crates/renderer; neutral grid -> wgpu
 
-Layer 2 -- Control-Plane Contract and Shared Host Core:
+Layer 2 -- Control-Plane Contract, Shared Host Core, and Sans-IO Client Machines:
   sigo-protocol               Domain proto/sigo/**/*.proto + SigoServiceGenerator + slim DescriptorRegistry (ADR-0081)
   sigo-host-core              Canonical EnvironmentStore (sole owner of environment.sqlite, eliminating 4x duplicated DDL),
                               paths/socket inspection, owner-only Health file, SupervisionRegistry/DegradedCode,
                               LocalOwnerInfo/web-assets resolution, logging init, LocalDaemonClient (Unix socket),
                               OS service facade (wrapping sigo-platform::OsServiceManager), and release updater primitives
+  sigo-environment-machine    (Desktop client branch, ADR-0087) Sans-IO connection and reconnect state machine
+  sigo-terminal-machine       (Desktop client branch, ADR-0087) Sans-IO attention claims, Take control lease, presize, Observing
+  sigo-layout-machine         (Desktop client branch, ADR-0087) Sans-IO scene edits and convergence
 
 Layer 3 -- Bounded-Context Domain Crates (zero cycles; cross-domain interaction via narrow Port traits or event channels):
   Host-daemon domains:
@@ -63,9 +72,19 @@ Layer 3 -- Bounded-Context Domain Crates (zero cycles; cross-domain interaction 
                               uses narrow TerminalCorePort and emits InboxEvent broadcast.
     sigo-notifications        Push registrations, E2E push crypto, gateway/Expo/Live Activity transport, notifications.sqlite.
                               Unidirectionally subscribes to sigo-inbox + DeviceRevoked events + BotPushSnapshotPort.
-    sigo-peer-environment     Outbound Noise NK PeerEnvironmentPool actor, enrollment, remote attach/RPC forwarding
-                              (renamed from remote_computer.rs to match ADR-0081 PeerEnvironment*). Zero sibling deps;
-                              uses narrow PeerIdentityPort, ApprovalGatePort, and LocalStreamBridgePort.
+    sigo-peer-environment     PeerEnvironmentPool actor, enrollment, remote attach/RPC forwarding (renamed from
+                              remote_computer.rs to match ADR-0081 PeerEnvironment*). Per ADR-0087, the outbound Relay v2
+                              + Noise NK initiator and carrier adapter move to a lower shared crate reused by both
+                              sigo-peer-environment and sigo-environment-client. Zero sibling deps; uses narrow
+                              PeerIdentityPort, ApprovalGatePort, and LocalStreamBridgePort.
+
+  Desktop client domains (ADR-0087; ZERO dependency from Host daemon / Runtime / CLI; ZERO dependency on nsh*):
+    sigo-account-client       PKCE desktop sign-in, Keychain-backed bearer, Account JWT minting
+    sigo-environment-client   Local Unix mux + shared Relay v2 + Noise NK connections, one Secure channel per app instance
+                              and environment (ADR-0066), typed RPC clients, default-deny environment carrier
+    sigo-terminal-client      Stream subscription, sigo-vt feed, input encoding (ADR-0016, ADR-0073)
+    sigo-layout-client        Tabs, panes, focus, Peek, projected from and edited through LayoutService
+    sigo-conversation-client  Native Chat view: Conversation messages, requests, and composer (ADR-0086)
 
   On-demand Runtime domains (ZERO dependency from sigo-daemon):
     sigo-model-access         LLM provider catalog, credential vault, SSRF guard, probe, OAuth/CLI sign-in, quota/readiness.
@@ -95,6 +114,8 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
                               ADR-0079), zero-Tokio fast paths (--help, version, __complete), and dispatch to sigo-cli,
                               sigo-daemon, sigo-runtime (--internal-runtime), sigo-conversations (chat), and upgrade
                               migration rehearsal (--internal-rehearse-migrations aggregating SchemaPlans across crates).
+  apps/desktop/ext/sigo-native (Desktop client branch, ADR-0087) Thin nshm composition root; sole workspace member allowed
+                              to depend on nsh*; owns render/submitter/glyph threads and AppKit native components.
 ```
 
 ### 2. One-Database-Per-Owner and Zero Cross-Process SQLite Coupling
@@ -153,7 +174,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 
 Extend ADR-0080's static fast guard (`< 50 ms`) with three workspace-level checks:
 
-1. **Cargo DAG Layer Guard** (via `cargo metadata --no-deps`): enforces strict downward layer dependencies plus the explicitly allowlisted unidirectional Layer 3 edges (`sigo-workbench -> sigo-terminal-streams`, `sigo-notifications -> sigo-inbox`, `sigo-bots -> {sigo-model-access, sigo-connectors, sigo-routines, sigo-skills}`), forbidding `sigo-daemon -> sigo-runtime|sigo-bots` and `sigo-cli -> sigo-daemon|sigo-runtime`.
+1. **Cargo DAG Layer Guard** (via `cargo metadata --no-deps`, extended to `apps/desktop/ext/sigo-native` per ADR-0087): enforces strict downward layer dependencies plus the explicitly allowlisted unidirectional same-layer edges (`sigo-vt -> sigo-vt-sys` in Layer 1; `sigo-workbench -> sigo-terminal-streams`, `sigo-notifications -> sigo-inbox`, `sigo-bots -> {sigo-model-access, sigo-connectors, sigo-routines, sigo-skills}`, and `sigo-{terminal,layout,conversation}-client -> sigo-environment-client` in Layer 3), forbidding `sigo-daemon -> sigo-runtime|sigo-bots`, `sigo-cli -> sigo-daemon|sigo-runtime`, any daemon/runtime/CLI edge into the Desktop client/machine crates, any `nsh*` dependency outside `sigo-native`, and any async runtime or I/O crate in Layer 2 `sigo-*-machine` crates.
 2. **No Bare Detached `tokio::spawn` Guard**: rejects bare `tokio::spawn(` / `tokio::task::spawn(` in production `crates/*/src/` outside `#[cfg(test)]` unless routed through `TaskTracker::spawn` or `JoinSet::spawn` (or annotated with an explicit localized `// sigo-allow-raw-spawn: <reason>` for top-level signal adapters).
 3. **Facade Encapsulation Guard**: rejects `pub mod store` and `pub mod rpc` exports in Layer 3 domain crate `lib.rs` files.
 

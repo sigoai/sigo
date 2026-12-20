@@ -1,0 +1,622 @@
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+
+import { layoutRpc, waitForProcessesExit } from "./core-fixture.ts";
+import {
+  chatSnapshotSchema,
+  FAKE_CLAUDE_SESSION_ID,
+  NATIVE_CHAT_AGENT,
+  NATIVE_CODEX_AGENT,
+  setViewModeResultSchema,
+  viewModeResultSchema,
+} from "./desktop-native-chat-fixture.ts";
+import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { compiledSigo } from "./host-daemon-fixture.ts";
+
+// Native NSH Desktop Chat view E2E suite (SIGO-1069, DP-079, ADR-0086, ADR-0087).
+// Verifies against real isolated `herdr-core`, real Rust `sigo` Host daemon, and the packaged
+// automation `.app`:
+//   1. Per-device default-to-Terminal view preference (persisted locally across restart, unsynced).
+//   2. Same-pane Terminal <-> Chat visibility toggle < 100 ms without unmounting `sigo.pane`.
+//   3. Real-shape Claude transcript streaming over `ConversationsService/Channel` + code block.
+//   4. Text selection & clipboard copy round-trip.
+//   5. Hybrid permission routing (`InboxService/ReplyInbox` -> agent PTY confirmation).
+//   6. ADR-0086 `Needs the terminal` (trust dialog), `Has draft` / `Replace and send`, and
+//      `Unavailable` (non-agent terminal).
+//   7. Host daemon SIGKILL + automatic restart survival (`DP-079`) with live post-restart append.
+
+const hc = process.env.SIGO_TEST_HC;
+
+const FIXTURE = new URL(
+  "../../contexts/conversations/test/fixtures/claude-real-shape.jsonl",
+  import.meta.url,
+);
+
+function resolveSigoBin(): string | undefined {
+  try {
+    const bin = compiledSigo();
+    return existsSync(bin) ? bin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+test.describe("native NSH desktop Chat view @desktop-native", () => {
+  test.skip(
+    process.platform !== "darwin" || process.arch !== "arm64",
+    "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
+  );
+
+  let root: string | undefined;
+  let session: NativeDesktopSession | undefined;
+  let coreStarted = false;
+  let coreEnv: Record<string, string | undefined> | undefined;
+
+  test.afterEach(async () => {
+    if (session) {
+      await session.close();
+      session = undefined;
+    }
+    if (coreStarted && hc && root && coreEnv) {
+      try {
+        execFileSync(hc, ["server", "stop"], { env: coreEnv, cwd: root, timeout: 10_000 });
+      } catch {
+        // The isolated core may already have exited.
+      }
+      coreStarted = false;
+    }
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+      root = undefined;
+    }
+  });
+
+  test("DP-079: native Chat view toggles < 100ms, streams transcript, copies text, routes hybrid permissions, handles ADR-0086 fallback states, and survives Host daemon restart", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(
+      !sigoBin,
+      "Requires compiled Rust sigo binary (target/debug/sigo or target/release/sigo).",
+    );
+    test.setTimeout(180_000);
+
+    root = mkdtempSync("/tmp/sigo-n1069-");
+    chmodSync(root, 0o700);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    mkdirSync(join(root, "bin"), { mode: 0o700 });
+    const coreSocket = join(root, "herdr-core", "default.sock");
+    coreEnv = {
+      PATH: process.env.PATH,
+      HOME: root,
+      HC_SOCKET: coreSocket,
+      XDG_RUNTIME_DIR: root,
+      XDG_CONFIG_HOME: root,
+      XDG_STATE_HOME: root,
+      XDG_DATA_HOME: root,
+      XDG_CACHE_HOME: root,
+    };
+    const core = (...args: string[]) =>
+      execFileSync(hc!, args, { env: coreEnv, cwd: root, encoding: "utf8", timeout: 15_000 });
+
+    core("server", "start");
+    coreStarted = true;
+    writeFileSync(join(root, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
+    writeFileSync(join(root, "bin", "native-codex-agent.py"), NATIVE_CODEX_AGENT);
+    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+
+    const claude = (
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "claude",
+          "python3",
+          "-u",
+          join(root, "bin", "native-chat-agent.py"),
+          root,
+          join(root, "fixture.jsonl"),
+          FAKE_CLAUDE_SESSION_ID,
+        ),
+      ) as { address: string }
+    ).address;
+    const codex = (
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "codex",
+          "python3",
+          "-u",
+          join(root, "bin", "native-codex-agent.py"),
+          root,
+          "--no-daemon",
+        ),
+      ) as { address: string }
+    ).address;
+    const plain = (
+      JSON.parse(
+        core("run", "--bg", "--no-parent", "--no-notify", "--name", "plain", "/bin/sleep", "600"),
+      ) as { address: string }
+    ).address;
+
+    const doc = (await layoutRpc(coreSocket, "doc.get")).result as { version: number };
+    await layoutRpc(coreSocket, "doc.set", {
+      version: doc.version,
+      value: {
+        spaces: [
+          {
+            id: "space-chat",
+            name: "Chat",
+            folder: root,
+            tabs: [
+              {
+                id: "tab-chat",
+                name: "Main",
+                root: {
+                  type: "row",
+                  id: "row-chat",
+                  children: [
+                    { id: "pane-claude", type: "block", content: { terminal: claude } },
+                    { id: "pane-codex", type: "block", content: { terminal: codex } },
+                    { id: "pane-plain", type: "block", content: { terminal: plain } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    session = await launchNativeDesktop(root, {
+      coreSocket,
+      env: {
+        HOME: root,
+        SIGO_HOST_DAEMON_BIN: sigoBin,
+        SIGO_MANAGE_HOST_DAEMON: "1",
+      },
+    });
+
+    const health = await session.client.health();
+    expect(health.capabilities).toContain("chat");
+
+    await expect
+      .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
+      .toBe("connected");
+    await expect
+      .poll(
+        async () => {
+          const snap = await session!.client.snapshot();
+          return (
+            snap.panes.some((p) => p.paneId === "pane-claude") &&
+            snap.panes.some((p) => p.paneId === "pane-codex") &&
+            snap.panes.some((p) => p.paneId === "pane-plain")
+          );
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    // 1. Desktop defaults to Terminal view per ADR-0086.
+    const initialMode = viewModeResultSchema.parse(
+      await session.client.call("chat.getViewMode", { paneId: "pane-claude" }),
+    );
+    expect(initialMode.mode).toBe("terminal");
+    expect(initialMode.persisted).toBe(false);
+
+    // Wait for native Metal pane surface to mount before measuring visibility toggles.
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("pane-claude")).renderThreadAlive, {
+        timeout: 15_000,
+      })
+      .toBe(true);
+
+    // 2. Same-pane Terminal <-> Chat toggle latency < 100 ms without unmounting `sigo.pane`.
+    const toggleTimesMs: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const targetMode = i % 2 === 0 ? "chat" : "terminal";
+      const t0 = performance.now();
+      const res = setViewModeResultSchema.parse(
+        await session.client.call("chat.setViewMode", {
+          paneId: "pane-claude",
+          mode: targetMode,
+        }),
+      );
+      const wallMs = performance.now() - t0;
+      expect(res.mode).toBe(targetMode);
+      expect(res.toggleElapsedMs).toBeLessThan(100);
+      expect(wallMs).toBeLessThan(100);
+      toggleTimesMs.push(res.toggleElapsedMs);
+
+      const metrics = await session.client.paneMetrics("pane-claude");
+      expect(metrics.renderThreadAlive).toBe(true);
+      expect(metrics.visible).toBe(targetMode === "terminal");
+    }
+    console.log(
+      "SIGO-1069 Terminal<->Chat toggle latency (ms):",
+      JSON.stringify({
+        n: toggleTimesMs.length,
+        maxMs: Number(Math.max(...toggleTimesMs).toFixed(3)),
+      }),
+    );
+
+    // Switch pane-claude to Chat view and open its native ConversationsService/Channel session.
+    await session.client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    await session.client.call("chat.open", { paneId: "pane-claude" });
+
+    // 3. Real-shape Claude transcript loads over ConversationsService/Channel.
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return (
+            snap.status === "connected" &&
+            snap.rows.some((r) => r.text.includes("[redacted user text]"))
+          );
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    // 4. Streaming reply with Rust code block arrives live.
+    core("keys", claude, "a", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return (
+            snap.stats.hasCodeBlock && snap.rows.some((r) => r.text.includes("appended reply #1"))
+          );
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // 5. Text selection & clipboard copy round-trip.
+    const streamedSnap = chatSnapshotSchema.parse(
+      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
+    );
+    const copiedRow = streamedSnap.rows.find((r) => r.text.includes("appended reply #1"));
+    expect(copiedRow).toBeDefined();
+    const copyRes = z
+      .object({
+        ok: z.boolean(),
+        copiedLen: z.number(),
+        readBack: z.string(),
+        matched: z.boolean(),
+      })
+      .parse(await session.client.call("chat.copyText", { text: copiedRow!.text }));
+    expect(copyRes.ok).toBe(true);
+    expect(copyRes.matched).toBe(true);
+    expect(copyRes.readBack).toContain("fn chat_ok()");
+
+    // 6. Hybrid permission routing (`InboxService/ReplyInbox` -> agent receives "1").
+    core("keys", claude, "b", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return snap.activePermission !== null && !snap.activePermission.settled;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    const permSnap = chatSnapshotSchema.parse(
+      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
+    );
+    const answerRes = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+      await session.client.call("chat.answerPermission", {
+        paneId: "pane-claude",
+        entryId: permSnap.activePermission!.entryId,
+        keys: ["1"],
+        label: "1. Yes",
+      }),
+    );
+    expect(answerRes.ok).toBe(true);
+    expect(["inbox", "conversation"]).toContain(answerRes.via);
+
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return snap.rows.some((r) => r.text.includes("permission confirmed choice 1"));
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // 7. ADR-0086 `Needs the terminal` (trust dialog detected on screen, cleared on prompt restore).
+    core("keys", claude, "t", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return (
+            snap.composerState === "needs_terminal" && snap.needsTerminalReason === "trust_dialog"
+          );
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    core("keys", claude, "r", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return {
+            composerState: snap.composerState,
+            needsTerminalReason: snap.needsTerminalReason,
+            activePermission: snap.activePermission?.entryId ?? null,
+            activePermissionSettled: snap.activePermission?.settled ?? null,
+            streaming: snap.streaming,
+          };
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual({
+        composerState: "ready",
+        needsTerminalReason: null,
+        activePermission: null,
+        activePermissionSettled: null,
+        streaming: false,
+      });
+
+    // 8. ADR-0086 `Has draft` -> `Replace and send` protects unsent terminal input.
+    core("keys", claude, "d", "enter");
+    await expect
+      .poll(async () => (await session!.client.paneGridText("pane-claude")).text, {
+        timeout: 15_000,
+      })
+      .toContain("unsent terminal draft");
+
+    const draftRes = z.object({ outcome: z.unknown() }).parse(
+      await session.client.call("chat.sendMessage", {
+        paneId: "pane-claude",
+        text: "from native chat",
+        replaceDraft: false,
+      }),
+    );
+    expect(JSON.stringify(draftRes.outcome)).toContain("hasDraft");
+
+    const conflictSnap = chatSnapshotSchema.parse(
+      await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
+    );
+    expect(conflictSnap.draftConflict).toContain("unsent terminal draft");
+
+    const replaceRes = z.object({ outcome: z.unknown() }).parse(
+      await session.client.call("chat.sendMessage", {
+        paneId: "pane-claude",
+        text: "from native chat",
+        replaceDraft: true,
+      }),
+    );
+    expect(replaceRes.outcome).toBe("sent");
+
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return (
+            snap.draftConflict === null &&
+            snap.rows.some((r) => r.text.includes("from native chat"))
+          );
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // 9. ADR-0086 `Unavailable` state on non-agent terminal (`pane-plain`).
+    await session.client.call("chat.open", { paneId: "pane-plain" });
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-plain" }),
+          );
+          return snap.status === "unavailable" && snap.unavailableReason === "not_agent_terminal";
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // 9b. Codex terminal: toggle Terminal <-> Chat, send message, answer permission,
+    //     and confirm terminal grid output matches Chat view.
+    const codexToggle = setViewModeResultSchema.parse(
+      await session.client.call("chat.setViewMode", { paneId: "pane-codex", mode: "chat" }),
+    );
+    expect(codexToggle.mode).toBe("chat");
+    expect(codexToggle.toggleElapsedMs).toBeLessThan(100);
+    await session.client.call("chat.open", { paneId: "pane-codex" });
+
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
+          );
+          return (
+            snap.status === "connected" &&
+            snap.rows.some((r) => r.text.includes("Codex ready for native Chat."))
+          );
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    const codexSend = z.object({ outcome: z.unknown() }).parse(
+      await session.client.call("chat.sendMessage", {
+        paneId: "pane-codex",
+        text: "hello codex native",
+        replaceDraft: false,
+      }),
+    );
+    expect(codexSend.outcome).toBe("sent");
+
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
+          );
+          return snap.rows.some((r) => r.text.includes("codex echoed: hello codex native"));
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    // Trigger Codex permission prompt, answer from Chat, and confirm both Chat & Terminal match.
+    core("keys", codex, "b", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
+          );
+          return snap.activePermission !== null && !snap.activePermission.settled;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    const codexPermSnap = chatSnapshotSchema.parse(
+      await session.client.call("chat.snapshot", { paneId: "pane-codex" }),
+    );
+    const codexAnswer = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+      await session.client.call("chat.answerPermission", {
+        paneId: "pane-codex",
+        entryId: codexPermSnap.activePermission!.entryId,
+        keys: ["1"],
+        label: "1. Yes",
+      }),
+    );
+    expect(codexAnswer.ok).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-codex" }),
+          );
+          return snap.rows.some((r) => r.text.includes("codex permission confirmed choice 1"));
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(async () => (await session!.client.paneGridText("pane-codex")).text, {
+        timeout: 15_000,
+      })
+      .toContain("codex permission confirmed choice 1");
+
+    // 10. DP-079: Kill the managed Host daemon; Desktop restarts it and Chat automatically reopens
+    //     over a fresh channel and receives post-restart appended replies.
+    const statusBefore = await session.client.daemonStatus();
+    const beforePid = statusBefore.daemon?.pid ?? 0;
+    expect(beforePid).toBeGreaterThan(0);
+
+    process.kill(beforePid, "SIGKILL");
+    await waitForProcessesExit([beforePid], "managed host daemon SIGKILL");
+
+    await expect
+      .poll(
+        async () => {
+          try {
+            const st = await session!.client.daemonStatus();
+            const pid = st.daemon?.pid ?? 0;
+            return pid > 0 && pid !== beforePid ? pid : 0;
+          } catch {
+            return 0;
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return (
+            snap.status === "connected" &&
+            snap.reopenCount >= 1 &&
+            snap.rows.some((r) => r.text.includes("[redacted user text]"))
+          );
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+
+    core("keys", claude, "a", "enter");
+    await expect
+      .poll(
+        async () => {
+          const snap = chatSnapshotSchema.parse(
+            await session!.client.call("chat.snapshot", { paneId: "pane-claude" }),
+          );
+          return snap.rows.some((r) => r.text.includes("appended reply #2"));
+        },
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+
+    // 11. Per-device view preference persists across Desktop restart while unseen terminals default to Terminal.
+    await session.close();
+    session = undefined;
+
+    session = await launchNativeDesktop(root, {
+      coreSocket,
+      env: {
+        HOME: root,
+        SIGO_HOST_DAEMON_BIN: sigoBin,
+        SIGO_MANAGE_HOST_DAEMON: "1",
+      },
+    });
+    await expect
+      .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
+      .toBe("connected");
+
+    const restoredClaude = viewModeResultSchema.parse(
+      await session.client.call("chat.getViewMode", { terminalId: claude }),
+    );
+    expect(restoredClaude.mode).toBe("chat");
+    expect(restoredClaude.persisted).toBe(true);
+
+    const unseenPlain = viewModeResultSchema.parse(
+      await session.client.call("chat.getViewMode", { terminalId: plain }),
+    );
+    expect(unseenPlain.mode).toBe("terminal");
+    expect(unseenPlain.persisted).toBe(false);
+  });
+});

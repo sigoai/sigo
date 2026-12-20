@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:a11dbb562c41af83`
+- Source hash: `sha256:6b93fe93bdc9d472`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, plan=proYearly / canceling / pastDue / appStore | desktop | not-started | 0 |
-| platform=desktop, plan=free / pro / max | desktop | implemented | 6 |
+| platform=desktop, plan=free / pro / max | desktop | partial | 3 |
 | platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
-| platform=web, plan=free / pro / max | web | implemented | 6 |
+| platform=web, plan=free / pro / max | web | implemented | 3 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 

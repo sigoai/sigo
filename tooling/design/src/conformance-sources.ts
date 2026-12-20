@@ -2,6 +2,7 @@ import { relative } from "node:path";
 
 import type { ImplementationSource } from "./conformance.ts";
 import { e2eSource, workbenchSource } from "./design-shots.ts";
+import { desktopNativeSource } from "./desktop-native-source.ts";
 import { gallerySource } from "./gallery-source.ts";
 import { simulatorSource } from "./simulator-source.ts";
 
@@ -31,6 +32,7 @@ export function implementationSources(
       root,
       options.galleryOrigin === undefined ? {} : { origin: options.galleryOrigin },
     ),
+    desktopNativeSource(options.shots, label),
     e2eSource(options.shots, label),
     workbenchSource(options.shots, label),
     simulatorSource({

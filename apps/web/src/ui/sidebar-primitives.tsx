@@ -261,7 +261,7 @@ export function SidebarMenuLines({
           {title}
         </span>
         {meta && (
-          // Metadata steps up to fg-muted on a selected row so it keeps 4.5:1 on fill-selected (decision 0157).
+          // Metadata steps up to fg-muted on a selected row so it keeps 4.5:1 on fill-selected (decision 0163).
           <span className="flex-none text-caption text-fg-subtle group-has-data-[active=true]/menu-item:text-fg-muted">
             {meta}
           </span>

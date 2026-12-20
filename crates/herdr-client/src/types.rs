@@ -1,11 +1,9 @@
 //! Generated OpenRPC 1.3.2 types for `herdr-core` and pinned `herdr-app` contracts.
 
-#[allow(dead_code, clippy::all)]
 pub mod openrpc {
     include!(concat!(env!("OUT_DIR"), "/openrpc_generated.rs"));
 }
 
-#[allow(dead_code, clippy::all)]
 pub mod herdr_app {
     include!(concat!(env!("OUT_DIR"), "/herdr_app_generated.rs"));
 }

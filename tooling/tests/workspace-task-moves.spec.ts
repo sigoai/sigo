@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import {
   CREATE_TASK_MUTATION,
@@ -9,7 +9,6 @@ import {
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
-import { nativeKey } from "./desktop-keyboard.ts";
 import {
   projectMod,
   startProjectAcceptance,
@@ -111,15 +110,11 @@ async function capture(page: Page, platform: ProjectPlatform, state: string) {
   });
 }
 
-async function openCommands(page: Page, desktop?: ElectronApplication) {
+async function openCommands(page: Page) {
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  if (desktop) {
-    await nativeKey(desktop, "P", [process.platform === "darwin" ? "meta" : "control", "shift"]);
-  } else {
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
-    await palette.getByRole("combobox").fill("Search Commands");
-    await palette.getByRole("option", { name: /^Search Commands/ }).click();
-  }
+  await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+  await palette.getByRole("combobox").fill("Search Commands");
+  await palette.getByRole("option", { name: /^Search Commands/ }).click();
   await expect(palette.getByPlaceholder("Search Commands")).toBeVisible();
   return palette;
 }
@@ -177,7 +172,7 @@ async function verifyTaskParentPicker(browser: Browser, platform: ProjectPlatfor
     await toast(page).getByRole("button", { name: /Undo/ }).click();
     await expect(section(page).getByRole("button", { name: third, exact: true })).toHaveCount(0);
 
-    const palette = await openCommands(page, fixture.desktopApp);
+    const palette = await openCommands(page);
     await palette.getByRole("combobox").fill("Sub-task of");
     await palette.getByRole("option", { name: /Sub-task of/ }).click();
     await expect(picker).toBeVisible();
@@ -193,7 +188,7 @@ async function verifyTaskParentPicker(browser: Browser, platform: ProjectPlatfor
     await page.getByRole("button", { name: "More actions" }).click();
     await expect(page.getByRole("menuitem", { name: "Mark as" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await openCommands(page, fixture.desktopApp);
+    await openCommands(page);
     await palette.getByRole("combobox").fill("Sub-task of");
     await expect(palette.getByRole("option", { name: /Sub-task of/ })).toHaveCount(0);
   } finally {
@@ -359,33 +354,13 @@ async function verifyMoveConflicts(browser: Browser, platform: ProjectPlatform) 
   }
 }
 
-function requireDesktop() {
-  test.skip(!process.env.SIGO_TEST_DESKTOP, "Set SIGO_TEST_DESKTOP=1 for Electron");
-}
-
 test("Task parent picker, cross-Project feedback, and Undo", async ({ browser }) => {
   await verifyTaskParentPicker(browser, "web");
-});
-
-test("Task parent picker, cross-Project feedback, and Undo @desktop", async ({ browser }) => {
-  requireDesktop();
-  await verifyTaskParentPicker(browser, "desktop");
 });
 
 test("Task sibling drag reorder with keyboard focus", async ({ browser }) => {
   await verifyReordering(browser, "web");
 });
-
-test("Task sibling drag reorder with keyboard focus @desktop", async ({ browser }) => {
-  requireDesktop();
-  await verifyReordering(browser, "desktop");
-});
-
 test("Task move and guarded Undo reconcile after reconnect", async ({ browser }) => {
   await verifyMoveConflicts(browser, "web");
-});
-
-test("Task move and guarded Undo reconcile after reconnect @desktop", async ({ browser }) => {
-  requireDesktop();
-  await verifyMoveConflicts(browser, "desktop");
 });

@@ -135,7 +135,7 @@ enum Command {
     /// Show the local computer using cached state.
     #[command(hide = true)]
     Overview,
-    /// Open the local workbench in a browser.
+    /// Open the Sigo Desktop app.
     Open {
         #[arg(long)]
         print: bool,
@@ -179,11 +179,11 @@ enum DaemonCommand {
 enum ComputerCommand {
     /// List Computers linked to your account and their online status.
     List,
-    /// Show the account link and online status of a Computer.
+    /// Show the account link and online status of a Computer, or open it in Sigo Desktop.
     View {
         computer: Option<String>,
         #[arg(long)]
-        web: bool,
+        open: bool,
     },
     /// Connect to another Computer through the Relay.
     Connect { computer: String },
@@ -275,11 +275,11 @@ enum TerminalCommand {
     },
     /// Attach to a Terminal. Type to take control.
     Attach { reference: Option<String> },
-    /// Print the current Terminal screen.
+    /// Print the current Terminal screen, or open it in Sigo Desktop.
     View {
         reference: Option<String>,
         #[arg(long)]
-        web: bool,
+        open: bool,
     },
     /// Send exact text to a Terminal.
     Send { reference: String, text: String },
@@ -297,13 +297,11 @@ enum SpaceCommand {
         #[arg(long)]
         computer: Option<String>,
     },
-    /// Open a Space in the workbench.
+    /// Open a Space in Sigo Desktop.
     Open {
         reference: Option<String>,
         #[arg(long)]
         print: bool,
-        #[arg(long)]
-        web: bool,
     },
 }
 
@@ -314,13 +312,13 @@ enum AgentCommand {
         #[arg(long)]
         computer: Option<String>,
     },
-    /// Show an agent's state and current Request.
+    /// Show an agent's state and current Request, or open it in Sigo Desktop.
     View {
         agent: Option<String>,
         #[arg(long)]
         computer: Option<String>,
         #[arg(long)]
-        web: bool,
+        open: bool,
     },
     /// Answer an agent's current Request.
     Reply {
@@ -720,8 +718,8 @@ pub fn dispatch(
             ComputerCommand::List => computer::run_list(output),
             ComputerCommand::View {
                 computer: target,
-                web,
-            } => computer::run_view(target, web, output),
+                open,
+            } => computer::run_view(target, open, output),
             ComputerCommand::Rename {
                 computer_or_name,
                 name,
@@ -787,8 +785,8 @@ pub fn dispatch(
         Command::Terminal { command } => match command {
             TerminalCommand::List { computer } => workbench::run_terminal_list(computer, output),
             TerminalCommand::Attach { reference } => terminal_attach::run_attach(reference, output),
-            TerminalCommand::View { reference, web } => {
-                workbench::run_terminal_view(reference, web, output)
+            TerminalCommand::View { reference, open } => {
+                workbench::run_terminal_view(reference, open, output)
             }
             TerminalCommand::Send { reference, text } => {
                 terminal::run_send(reference, text, output)
@@ -797,11 +795,9 @@ pub fn dispatch(
         },
         Command::Space { command } => match command {
             SpaceCommand::List { computer } => workbench::run_space_list(computer, output),
-            SpaceCommand::Open {
-                reference,
-                print,
-                web,
-            } => workbench::run_space_open(reference, print, web, output),
+            SpaceCommand::Open { reference, print } => {
+                workbench::run_space_open(reference, print, output)
+            }
         },
         Command::Api { procedure, yes } => api::run_api(procedure, yes, output),
         Command::Workspace { command } => match command {
@@ -1069,8 +1065,8 @@ pub fn dispatch(
             AgentCommand::View {
                 agent: selector,
                 computer,
-                web,
-            } => agent::run_view(selector, computer, web, output),
+                open,
+            } => agent::run_view(selector, computer, open, output),
             AgentCommand::Reply {
                 agent: selector,
                 text_arg,

@@ -1,0 +1,714 @@
+//! Composition-root Environment carrier bridge and native-confirmed OwnerAccess dispatcher
+//! (`ADR-0087 §5`, `SIGO-1060`).
+//!
+//! Kept 100% safe Rust and free of `sigo_protocol` imports: protobuf frame encoding/decoding is
+//! delegated to `sigo-account-client`, while default-deny RPC policy enforcement and raw mux
+//! forwarding live in `sigo-environment-client::CarrierProxy`.
+
+use std::sync::{Arc, Mutex};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sigo_account_client::{
+    BridgeOutgoing, BridgeOwnerAccessAction, BridgeSensitiveErrorCode, ConfirmationDecision,
+    ConfirmationPort, ConfirmationPrompt, encode_bridge_outgoing,
+};
+use sigo_environment_client::{
+    CarrierEvent, CarrierEventSink, CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy,
+    CarrierStreamPriority, EnvironmentClientError, EnvironmentDevicesInfo, classify_open_header,
+};
+
+use crate::account::AccountController;
+use crate::computers::ComputersManager;
+
+/// Acyclic snapshot of Environment carrier & OwnerAccess activity exposed to test automation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarrierBridgeSnapshot {
+    pub opened_streams: u64,
+    pub denied_streams: u64,
+    pub active_streams: u32,
+    pub last_denied_service: String,
+    pub last_denied_code: String,
+    pub owner_actions_confirmed: u64,
+    pub owner_actions_cancelled: u64,
+}
+
+#[derive(Debug, Default)]
+struct CarrierStats {
+    opened_streams: u64,
+    denied_streams: u64,
+    last_denied_service: String,
+    last_denied_code: String,
+    owner_actions_confirmed: u64,
+    owner_actions_cancelled: u64,
+}
+
+type FrameDeliverFn = Arc<dyn Fn(String) + Send + Sync>;
+
+struct WebViewCarrierSink {
+    deliver: FrameDeliverFn,
+}
+
+impl CarrierEventSink for WebViewCarrierSink {
+    fn emit(&self, event: CarrierEvent) {
+        let outgoing = match event {
+            CarrierEvent::StreamOpened { stream_id } => {
+                BridgeOutgoing::CarrierStreamOpened { stream_id }
+            }
+            CarrierEvent::StreamData { stream_id, data } => {
+                BridgeOutgoing::CarrierStreamData { stream_id, data }
+            }
+            CarrierEvent::StreamClosed { stream_id } => {
+                BridgeOutgoing::CarrierStreamClosed { stream_id }
+            }
+            CarrierEvent::StreamReset {
+                stream_id,
+                status_code,
+                domain_code,
+                message,
+            } => BridgeOutgoing::CarrierStreamReset {
+                stream_id,
+                status_code,
+                domain_code,
+                message,
+            },
+        };
+        let bytes = encode_bridge_outgoing(&outgoing);
+        (self.deliver)(BASE64_STD.encode(bytes));
+    }
+}
+
+/// Bridges Web surface `Carrier*` and `OwnerAccessAction` protobuf envelopes to
+/// `sigo-environment-client::CarrierProxy` and `ConfirmationBroker`.
+#[derive(Clone)]
+pub struct CarrierBridge {
+    proxy: CarrierProxy,
+    computers: ComputersManager,
+    account: AccountController,
+    deliver: FrameDeliverFn,
+    stats: Arc<Mutex<CarrierStats>>,
+}
+
+impl CarrierBridge {
+    /// Creates a new `CarrierBridge` delivering outgoing base64 `NativeToWeb` frames via `deliver`.
+    #[must_use]
+    pub fn new(
+        computers: ComputersManager,
+        account: AccountController,
+        deliver: FrameDeliverFn,
+    ) -> Self {
+        let sink = Arc::new(WebViewCarrierSink {
+            deliver: Arc::clone(&deliver),
+        });
+        Self {
+            proxy: CarrierProxy::new(sink),
+            computers,
+            account,
+            deliver,
+            stats: Arc::new(Mutex::new(CarrierStats::default())),
+        }
+    }
+
+    /// Returns a point-in-time snapshot of carrier & OwnerAccess counters.
+    #[must_use]
+    pub fn snapshot(&self) -> CarrierBridgeSnapshot {
+        let stats = self
+            .stats
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        CarrierBridgeSnapshot {
+            opened_streams: stats.opened_streams,
+            denied_streams: stats.denied_streams,
+            active_streams: self.proxy.active_stream_count() as u32,
+            last_denied_service: stats.last_denied_service.clone(),
+            last_denied_code: stats.last_denied_code.clone(),
+            owner_actions_confirmed: stats.owner_actions_confirmed,
+            owner_actions_cancelled: stats.owner_actions_cancelled,
+        }
+    }
+
+    /// Opens a Web surface carrier stream after synchronous default-deny policy inspection.
+    ///
+    /// Returns `Some(frame_b64)` when a synchronous rejection/reset was generated (useful for
+    /// unit/automation callers) while always delivering frames through `self.deliver`.
+    pub async fn handle_open_stream(
+        &self,
+        stream_id: u32,
+        environment_id: String,
+        priority: u32,
+        compressible: bool,
+        open_header: Vec<u8>,
+    ) -> Option<String> {
+        // Check default-deny policy synchronously BEFORE resolving any EnvironmentClient so
+        // denied/native-confirm services never trigger a connection or send a single daemon byte.
+        if let Err(denial) = classify_open_header(&open_header) {
+            {
+                let mut stats = self
+                    .stats
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                stats.denied_streams = stats.denied_streams.saturating_add(1);
+                stats.last_denied_service = denial.service;
+                stats.last_denied_code = denial.domain_code.clone();
+            }
+            let b64 = encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
+                stream_id,
+                status_code: denial.status_code,
+                domain_code: denial.domain_code,
+                message: denial.message,
+            });
+            (self.deliver)(b64.clone());
+            return Some(b64);
+        }
+
+        let client = match self
+            .computers
+            .resolve_environment_client(&environment_id)
+            .await
+        {
+            Ok((client, _is_local)) => client,
+            Err(err) => {
+                let b64 = encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
+                    stream_id,
+                    status_code: 13, // STATUS_CODE_UNAVAILABLE
+                    domain_code: "unavailable".to_owned(),
+                    message: err.to_string(),
+                });
+                (self.deliver)(b64.clone());
+                return Some(b64);
+            }
+        };
+
+        let outcome = self
+            .proxy
+            .open_stream(
+                &client,
+                CarrierOpenRequest {
+                    stream_id,
+                    priority: CarrierStreamPriority::from_wire(priority),
+                    compressible,
+                    open_header,
+                },
+            )
+            .await;
+
+        match outcome {
+            CarrierOpenOutcome::Opened(_) => {
+                let mut stats = self
+                    .stats
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                stats.opened_streams = stats.opened_streams.saturating_add(1);
+                None
+            }
+            CarrierOpenOutcome::Denied(denial) => {
+                let mut stats = self
+                    .stats
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                stats.denied_streams = stats.denied_streams.saturating_add(1);
+                stats.last_denied_service = denial.service;
+                stats.last_denied_code = denial.domain_code;
+                None
+            }
+            CarrierOpenOutcome::Failed { .. } => None,
+        }
+    }
+
+    /// Forwards one request frame onto an open carrier stream synchronously (FIFO ordered).
+    pub fn handle_stream_frame(&self, stream_id: u32, data: Vec<u8>, end_stream: bool) {
+        self.proxy.send_frame(stream_id, data, end_stream);
+    }
+
+    /// Half-closes the sending direction of an open carrier stream synchronously (FIFO ordered).
+    pub fn handle_close_stream(&self, stream_id: u32) {
+        self.proxy.close_stream(stream_id);
+    }
+
+    /// Resets and tears down an active carrier stream synchronously.
+    pub fn handle_reset_stream(&self, stream_id: u32, reason: &str) {
+        self.proxy.reset_stream(stream_id, reason);
+    }
+
+    /// Resets all active carrier streams (called on account sign-out or WebView reload).
+    pub fn reset_all(&self, reason: &str) {
+        self.proxy.reset_all(reason);
+    }
+
+    /// Handles a typed `OwnerAccessActionRequest`: read-only list executes directly against the
+    /// local Host daemon; every mutating action requires native confirmation via `ConfirmationBroker`.
+    pub async fn handle_owner_access_action(
+        &self,
+        request_id: String,
+        environment_id: String,
+        action: Option<BridgeOwnerAccessAction>,
+    ) -> String {
+        let outgoing = self
+            .execute_owner_access_action(request_id.clone(), environment_id, action)
+            .await;
+        let b64 = encode_outgoing_b64(&outgoing);
+        (self.deliver)(b64.clone());
+        b64
+    }
+
+    async fn execute_owner_access_action(
+        &self,
+        request_id: String,
+        environment_id: String,
+        action: Option<BridgeOwnerAccessAction>,
+    ) -> BridgeOutgoing {
+        let Some(action) = action else {
+            return owner_error(
+                request_id,
+                BridgeSensitiveErrorCode::InvalidRequest,
+                "Missing OwnerAccess action.",
+                400,
+            );
+        };
+
+        // Validate inputs before resolving/prompting so malformed intents fail fast.
+        if let Err(msg) = validate_owner_action(&action) {
+            return owner_error(
+                request_id,
+                BridgeSensitiveErrorCode::InvalidRequest,
+                msg,
+                400,
+            );
+        }
+
+        let (client, is_local) = match self
+            .computers
+            .resolve_environment_client(&environment_id)
+            .await
+        {
+            Ok(resolved) => resolved,
+            Err(err) => {
+                return owner_error(
+                    request_id,
+                    BridgeSensitiveErrorCode::ServiceError,
+                    err.to_string(),
+                    503,
+                );
+            }
+        };
+
+        if !is_local {
+            return owner_error(
+                request_id,
+                BridgeSensitiveErrorCode::Forbidden,
+                "OwnerAccessService is only available for the local computer.",
+                403,
+            );
+        }
+
+        if matches!(action, BridgeOwnerAccessAction::ListOwnerDevices) {
+            return match client.list_devices().await {
+                Ok(info) => match serde_json::to_vec(&owner_devices_json(&info)) {
+                    Ok(payload_json) => BridgeOutgoing::OwnerAccessActionPayload {
+                        request_id,
+                        payload_json,
+                    },
+                    Err(err) => owner_error(
+                        request_id,
+                        BridgeSensitiveErrorCode::ServiceError,
+                        format!("Failed to serialize OwnerDevices: {err}"),
+                        500,
+                    ),
+                },
+                Err(err) => map_env_owner_error(request_id, err),
+            };
+        }
+
+        // Look up human-readable device details/code for the native confirmation prompt when available.
+        let current_devices = client.list_devices().await.ok();
+        let prompt = build_owner_confirmation_prompt(&action, current_devices.as_ref());
+
+        let decision = match self.account.confirmation().confirm(prompt).await {
+            Ok(decision) => decision,
+            Err(err) => {
+                return owner_error(
+                    request_id,
+                    BridgeSensitiveErrorCode::ServiceError,
+                    err.to_string(),
+                    500,
+                );
+            }
+        };
+
+        if decision != ConfirmationDecision::Confirmed {
+            let mut stats = self
+                .stats
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            stats.owner_actions_cancelled = stats.owner_actions_cancelled.saturating_add(1);
+            return owner_error(
+                request_id,
+                BridgeSensitiveErrorCode::Cancelled,
+                "Action cancelled by user.",
+                0,
+            );
+        }
+
+        {
+            let mut stats = self
+                .stats
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            stats.owner_actions_confirmed = stats.owner_actions_confirmed.saturating_add(1);
+        }
+
+        match action {
+            BridgeOwnerAccessAction::ListOwnerDevices => unreachable!(),
+            BridgeOwnerAccessAction::ApproveOwnerDevice {
+                device_id,
+                expected_code,
+                expected_expires_at_ms,
+            } => {
+                let code_ref = expected_code.as_deref().filter(|s| !s.is_empty());
+                match client
+                    .approve_device(&device_id, code_ref, expected_expires_at_ms)
+                    .await
+                {
+                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+            BridgeOwnerAccessAction::DenyOwnerDevice { device_id } => {
+                match client.deny_device(&device_id).await {
+                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+            BridgeOwnerAccessAction::ConfirmOwnerDevice { device_id } => {
+                match client.confirm_owner_device(&device_id).await {
+                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+            BridgeOwnerAccessAction::RevokeOwnerDevice { device_id } => {
+                match client.revoke_owner_device(&device_id).await {
+                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+            BridgeOwnerAccessAction::RestoreOwnerDevice { device_id } => {
+                match client.restore_owner_device(&device_id).await {
+                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+            BridgeOwnerAccessAction::SetOwnerPolicy { policy } => {
+                match client.set_owner_policy(&policy).await {
+                    Ok(updated) => {
+                        owner_json_ok(request_id, json!({ "done": true, "policy": updated }))
+                    }
+                    Err(err) => map_env_owner_error(request_id, err),
+                }
+            }
+        }
+    }
+}
+
+fn encode_outgoing_b64(outgoing: &BridgeOutgoing) -> String {
+    BASE64_STD.encode(encode_bridge_outgoing(outgoing))
+}
+
+fn owner_error(
+    request_id: String,
+    code: BridgeSensitiveErrorCode,
+    message: impl Into<String>,
+    http_status: u32,
+) -> BridgeOutgoing {
+    BridgeOutgoing::OwnerAccessActionError {
+        request_id,
+        code,
+        message: message.into(),
+        http_status,
+    }
+}
+
+fn owner_json_ok(request_id: String, value: serde_json::Value) -> BridgeOutgoing {
+    match serde_json::to_vec(&value) {
+        Ok(payload_json) => BridgeOutgoing::OwnerAccessActionPayload {
+            request_id,
+            payload_json,
+        },
+        Err(err) => owner_error(
+            request_id,
+            BridgeSensitiveErrorCode::ServiceError,
+            err.to_string(),
+            500,
+        ),
+    }
+}
+
+fn map_env_owner_error(request_id: String, err: EnvironmentClientError) -> BridgeOutgoing {
+    match err {
+        EnvironmentClientError::PermissionDenied(msg) => {
+            owner_error(request_id, BridgeSensitiveErrorCode::Forbidden, msg, 403)
+        }
+        EnvironmentClientError::Domain { code, message } => {
+            let mapped = match code.as_str() {
+                "owner_only" | "permission_denied" => BridgeSensitiveErrorCode::Forbidden,
+                "invalid_request" | "invalid_argument" => BridgeSensitiveErrorCode::InvalidRequest,
+                _ => BridgeSensitiveErrorCode::ServiceError,
+            };
+            let status = match mapped {
+                BridgeSensitiveErrorCode::Forbidden => 403,
+                BridgeSensitiveErrorCode::InvalidRequest => 400,
+                _ => 500,
+            };
+            owner_error(request_id, mapped, message, status)
+        }
+        other => owner_error(
+            request_id,
+            BridgeSensitiveErrorCode::ServiceError,
+            other.to_string(),
+            503,
+        ),
+    }
+}
+
+fn validate_owner_action(action: &BridgeOwnerAccessAction) -> Result<(), &'static str> {
+    match action {
+        BridgeOwnerAccessAction::ListOwnerDevices => Ok(()),
+        BridgeOwnerAccessAction::ApproveOwnerDevice { device_id, .. }
+        | BridgeOwnerAccessAction::DenyOwnerDevice { device_id }
+        | BridgeOwnerAccessAction::ConfirmOwnerDevice { device_id }
+        | BridgeOwnerAccessAction::RevokeOwnerDevice { device_id }
+        | BridgeOwnerAccessAction::RestoreOwnerDevice { device_id } => {
+            if device_id.trim().is_empty() {
+                Err("Device ID must not be empty.")
+            } else {
+                Ok(())
+            }
+        }
+        BridgeOwnerAccessAction::SetOwnerPolicy { policy } => {
+            if policy == "trust" || policy == "approve" {
+                Ok(())
+            } else {
+                Err("Access policy must be \"trust\" or \"approve\".")
+            }
+        }
+    }
+}
+
+fn sanitize_device_kind(raw: &str, present: bool) -> Option<&str> {
+    if !present {
+        return None;
+    }
+    match raw {
+        "phone" | "tablet" | "computer" | "browser" => Some(raw),
+        _ => None,
+    }
+}
+
+fn owner_devices_json(info: &EnvironmentDevicesInfo) -> serde_json::Value {
+    let policy = if info.policy == "approve" {
+        "approve"
+    } else {
+        "trust"
+    };
+    let approvals: Vec<serde_json::Value> = info
+        .approvals
+        .iter()
+        .map(|a| {
+            json!({
+                "deviceId": a.device_id,
+                "name": a.has_name.then_some(a.name.as_str()),
+                "kind": sanitize_device_kind(&a.kind, a.has_kind),
+                "code": a.code,
+                "expiresAt": a.expires_at_ms,
+            })
+        })
+        .collect();
+    let devices: Vec<serde_json::Value> = info
+        .devices
+        .iter()
+        .map(|d| {
+            let added_via = if d.added_via == "ticket" {
+                "ticket"
+            } else {
+                "account"
+            };
+            json!({
+                "id": d.id,
+                "name": d.has_name.then_some(d.name.as_str()),
+                "kind": sanitize_device_kind(&d.kind, d.has_kind),
+                "addedVia": added_via,
+                "addedAt": d.added_at_ms,
+                "lastActiveAt": d.last_active_at_ms,
+                "online": d.online,
+                "confirmed": d.confirmed,
+            })
+        })
+        .collect();
+    let revoked: Vec<serde_json::Value> = info
+        .revoked
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "revokedAt": r.revoked_at_ms,
+            })
+        })
+        .collect();
+
+    json!({
+        "policy": policy,
+        "approvals": approvals,
+        "devices": devices,
+        "revoked": revoked,
+    })
+}
+
+fn device_label<'a>(
+    device_id: &'a str,
+    info: Option<&'a EnvironmentDevicesInfo>,
+) -> (&'a str, Option<&'a str>) {
+    if let Some(devices) = info {
+        if let Some(approval) = devices.approvals.iter().find(|a| a.device_id == device_id) {
+            let label = if approval.has_name && !approval.name.is_empty() {
+                approval.name.as_str()
+            } else {
+                device_id
+            };
+            return (label, Some(approval.code.as_str()));
+        }
+        if let Some(device) = devices.devices.iter().find(|d| d.id == device_id) {
+            let label = if device.has_name && !device.name.is_empty() {
+                device.name.as_str()
+            } else {
+                device_id
+            };
+            return (label, None);
+        }
+    }
+    (device_id, None)
+}
+
+fn build_owner_confirmation_prompt(
+    action: &BridgeOwnerAccessAction,
+    devices: Option<&EnvironmentDevicesInfo>,
+) -> ConfirmationPrompt {
+    match action {
+        BridgeOwnerAccessAction::ApproveOwnerDevice {
+            device_id,
+            expected_code,
+            ..
+        } => {
+            let (label, looked_up_code) = device_label(device_id, devices);
+            let code = expected_code
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .or(looked_up_code);
+            let target = match code {
+                Some(c) => format!("{label} ({c})"),
+                None => label.to_owned(),
+            };
+            let message = match code {
+                Some(c) => format!(
+                    "Allow {label} to access this computer? Confirm the verification code matches {c}."
+                ),
+                None => format!("Allow {label} to access this computer?"),
+            };
+            ConfirmationPrompt {
+                action_kind: "owner_approve_device".to_owned(),
+                title: format!("Approve {label}?"),
+                message,
+                target,
+                confirm_label: "Approve device".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: false,
+            }
+        }
+        BridgeOwnerAccessAction::DenyOwnerDevice { device_id } => {
+            let (label, _) = device_label(device_id, devices);
+            ConfirmationPrompt {
+                action_kind: "owner_deny_device".to_owned(),
+                title: format!("Deny {label}?"),
+                message: format!(
+                    "Block {label} from accessing this computer. You can restore it later from Revoked devices."
+                ),
+                target: label.to_owned(),
+                confirm_label: "Deny access".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: true,
+            }
+        }
+        BridgeOwnerAccessAction::ConfirmOwnerDevice { device_id } => {
+            let (label, _) = device_label(device_id, devices);
+            ConfirmationPrompt {
+                action_kind: "owner_confirm_device".to_owned(),
+                title: format!("Confirm {label}?"),
+                message: format!(
+                    "Confirm that {label} is your device and dismiss the new-device notice."
+                ),
+                target: label.to_owned(),
+                confirm_label: "That's me".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: false,
+            }
+        }
+        BridgeOwnerAccessAction::RevokeOwnerDevice { device_id } => {
+            let (label, _) = device_label(device_id, devices);
+            ConfirmationPrompt {
+                action_kind: "owner_revoke_device".to_owned(),
+                title: format!("Revoke {label}?"),
+                message: format!(
+                    "{label} will be disconnected immediately and can no longer access this computer."
+                ),
+                target: label.to_owned(),
+                confirm_label: "Revoke device".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: true,
+            }
+        }
+        BridgeOwnerAccessAction::RestoreOwnerDevice { device_id } => {
+            let (label, _) = device_label(device_id, devices);
+            ConfirmationPrompt {
+                action_kind: "owner_restore_device".to_owned(),
+                title: format!("Restore {label}?"),
+                message: format!(
+                    "Allow {label} to request access to this computer again through your account."
+                ),
+                target: label.to_owned(),
+                confirm_label: "Restore device".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: false,
+            }
+        }
+        BridgeOwnerAccessAction::SetOwnerPolicy { policy } => {
+            let require_approval = policy == "approve";
+            ConfirmationPrompt {
+                action_kind: "owner_set_policy".to_owned(),
+                title: if require_approval {
+                    "Require new-device approval?".to_owned()
+                } else {
+                    "Allow automatic new-device trust?".to_owned()
+                },
+                message: if require_approval {
+                    "New devices signed in to your account will require verification-code approval on this computer.".to_owned()
+                } else {
+                    "New devices signed in to your account will connect automatically and show a notice.".to_owned()
+                },
+                target: policy.clone(),
+                confirm_label: "Update policy".to_owned(),
+                cancel_label: "Cancel".to_owned(),
+                destructive: false,
+            }
+        }
+        BridgeOwnerAccessAction::ListOwnerDevices => ConfirmationPrompt {
+            action_kind: "owner_list_devices".to_owned(),
+            title: "List devices".to_owned(),
+            message: String::new(),
+            target: String::new(),
+            confirm_label: "Continue".to_owned(),
+            cancel_label: "Cancel".to_owned(),
+            destructive: false,
+        },
+    }
+}

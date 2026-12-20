@@ -22,8 +22,8 @@ test("包边界拦截私有路径、反向依赖和领域层 React", () => {
 });
 
 test("Vite 资源后缀（?url）按去掉后缀的导出路径检查", () => {
-  assert.equal(checkBoundary(root, web, "@sigo/terminal-vt/ghostty-vt.wasm?url"), null);
-  assert.ok(checkBoundary(root, web, "@sigo/terminal-vt/dist/ghostty-vt.wasm?url"));
+  assert.equal(checkBoundary(root, web, "@sigo/design-tokens/theme.css?url"), null);
+  assert.ok(checkBoundary(root, web, "@sigo/design-tokens/dist/theme.css?url"));
 });
 
 test("包边界按包名区分同名部署目录和 context 目录", () => {
@@ -32,31 +32,33 @@ test("包边界按包名区分同名部署目录和 context 目录", () => {
   assert.ok(checkBoundary(root, connector, "@sigo/relay/src/contract.js"));
 });
 
-test("Desktop cannot import Environment server entrypoints", () => {
-  const main = resolve(root, "apps/desktop/src/main.ts");
-  for (const specifier of [
-    "@sigo/terminals/server",
-    "@sigo/notifications/server",
-    // Environment identity and account linking belong to environment: main process asks Host daemon via local owner API (SIGO-158 review S1).
-    "@sigo/environment/server",
-  ])
-    assert.ok(checkBoundary(root, main, specifier), specifier);
-  for (const file of ["account.ts", "main-host-daemon.ts"])
-    assert.ok(
-      checkBoundary(root, resolve(root, "apps/desktop/src", file), "@sigo/environment/server"),
-      file,
-    );
-  assert.equal(checkBoundary(root, main, "@sigo/terminals/contract"), null);
-  assert.equal(checkBoundary(root, main, "@sigo/environment/contract"), null);
-});
-
-test("桌面主进程不持设备钥、不开中继连接：设备侧接入与中继客户端入口只在渲染进程（SIGO-167）", () => {
-  for (const file of ["main.ts", "relay-account.ts"]) {
-    const source = resolve(root, "apps/desktop/src", file);
-    for (const specifier of ["@sigo/relay/client", "@sigo/access/client"])
-      assert.ok(checkBoundary(root, source, specifier), `${file} ${specifier}`);
-    assert.equal(checkBoundary(root, source, "@sigo/accounts/client"), null);
-    assert.equal(checkBoundary(root, source, "@sigo/relay/contract"), null);
+test("ADR-0087 restricts NSH Desktop TSX shell to @sigo/{keymap,commands,design-tokens} only", () => {
+  const nshApp = resolve(root, "apps/desktop/src/App.tsx");
+  for (const allowed of [
+    "@sigo/keymap",
+    "@sigo/commands",
+    "@sigo/design-tokens",
+    "nsh",
+    "nsh/desktop",
+    "sigo-native",
+  ]) {
+    assert.equal(checkBoundary(root, nshApp, allowed), null, `should allow ${allowed}`);
+  }
+  for (const forbidden of [
+    "@sigo/terminals/contract",
+    "@sigo/layout/contract",
+    "@sigo/environment/contract",
+    "@sigo/daemon-protocol",
+    "@sigo/desktop-bridge",
+    "@sigo/state",
+    "@sigo/state/react",
+    "react",
+    "react-dom",
+    "@tanstack/react-query",
+    "zustand",
+    "./gen/protocol.ts",
+  ]) {
+    assert.ok(checkBoundary(root, nshApp, forbidden), `should block ${forbidden}`);
   }
 });
 
@@ -89,7 +91,7 @@ test("视觉值回退门：一份范围表覆盖 web 与 mobile 壳", async () =
     visualShellOf(root, resolve(root, "apps/mobile/src/platform/theme/palette.generated.ts")),
     null,
   );
-  assert.equal(visualShellOf(root, resolve(root, "apps/desktop/src/tray.ts")), null);
+  assert.equal(visualShellOf(root, resolve(root, "apps/desktop/src/App.tsx")), "desktop");
 });
 
 test("壳代码不写字面色值，含类名里的 -[#hex] 任意值", async () => {
@@ -190,7 +192,6 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
   const webTs = resolve(root, "apps/web/src/features/workbench/pane-status.ts");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
   const mobileUi = resolve(root, "apps/mobile/src/ui/primitives/status-badge/StatusBadge.tsx");
-  const fontWarmup = resolve(root, "apps/web/src/features/workbench/font-warmup.ts");
   const webTest = resolve(root, "apps/web/src/features/workbench/terminal-clipboard.test.ts");
   const mobileTest = resolve(root, "apps/mobile/src/inbox/inbox-view.test.ts");
   const mobileGenerated = resolve(root, "apps/mobile/src/platform/theme/palette.generated.ts");
@@ -200,8 +201,8 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
   for (const file of [web, webUi, webTs, mobile, mobileUi]) {
     assert.equal(uiCopyScope(root, file), true, file);
   }
-  // Scope excludes exempted font-warmup, tests, generated theme files, and non-UI packages.
-  for (const file of [fontWarmup, webTest, mobileTest, mobileGenerated, outside]) {
+  // Scope excludes tests, generated theme files, and non-UI packages.
+  for (const file of [webTest, mobileTest, mobileGenerated, outside]) {
     assert.equal(uiCopyScope(root, file), false, file);
   }
 
@@ -233,8 +234,7 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
     assert.ok(uiCopyViolation(root, mobileUi, text), `mobile ui should reject: ${text}`);
   }
 
-  // Exempted font-warmup and test files are allowed to contain CJK strings.
-  assert.equal(uiCopyViolation(root, fontWarmup, "等你回复 · 刚刚 终端"), null);
+  // Test files and non-UI packages are allowed to contain CJK strings.
   assert.equal(uiCopyViolation(root, webTest, "中文剪贴板测试"), null);
   assert.equal(uiCopyViolation(root, mobileTest, "刚刚"), null);
   assert.equal(uiCopyViolation(root, outside, "有新提醒，打开应用查看。"), null);
@@ -269,11 +269,11 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
     "Should report once each for JSXText, JSXAttribute, Literal, TemplateElement",
   );
 
-  // Exempted file produces no visitors and no reports.
+  // Out-of-scope file produces no visitors and no reports.
   const exemptReported = [];
   const exemptListeners = plugin.rules["ui-copy"].create({
     cwd: root,
-    filename: fontWarmup,
+    filename: webTest,
     report: (issue) => exemptReported.push(issue),
   });
   assert.deepEqual(Object.keys(exemptListeners), []);
@@ -329,7 +329,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
   const adapter = resolve(root, "packages/pi-brain-adapter/src/index.ts");
   const tooling = resolve(root, "packages/bot-tooling/src/index.ts");
   const botsServer = resolve(root, "contexts/bots/src/server.ts");
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  const desktopApp = resolve(root, "apps/desktop/src/App.tsx");
   const relay = resolve(root, "apps/relay/src/index.ts");
 
   const quarantined = [
@@ -349,7 +349,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
 
   for (const specifier of quarantined) {
     assert.equal(checkBoundary(root, adapter, specifier), null, `adapter may import ${specifier}`);
-    for (const caller of [tooling, botsServer, desktopMain, relay]) {
+    for (const caller of [tooling, botsServer, desktopApp, relay]) {
       assert.ok(
         checkBoundary(root, caller, specifier),
         `${caller} must not import quarantined package ${specifier}`,
@@ -445,8 +445,8 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
     checkBoundary(root, resolve(root, "packages/bot-tooling/src/index.ts"), "@sigo/bots/contract"),
   );
 
-  // Desktop main process cannot import bot environment server entries or pi-brain-adapter.
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  // Desktop shell cannot import bot environment server entries or pi-brain-adapter.
+  const desktopApp = resolve(root, "apps/desktop/src/App.tsx");
   for (const specifier of [
     "@sigo/bots/server",
     "@sigo/skills/server",
@@ -455,7 +455,7 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
     "@sigo/model-access/server",
     "@sigo/pi-brain-adapter",
   ]) {
-    assert.ok(checkBoundary(root, desktopMain, specifier), `desktop main must block ${specifier}`);
+    assert.ok(checkBoundary(root, desktopApp, specifier), `desktop shell must block ${specifier}`);
   }
 
   // Web and Mobile clients cannot import pi-brain-adapter or bot server entries.
@@ -472,7 +472,7 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   const filesServer = resolve(root, "contexts/files/src/server.ts");
   const filesClient = resolve(root, "contexts/files/src/client.ts");
   const filesHeadless = resolve(root, "contexts/files/src/headless/index.ts");
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  const desktopApp = resolve(root, "apps/desktop/src/App.tsx");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
 
   // React-free contract/server/client; headless allows react but forbids react-dom and react-native.
@@ -483,17 +483,17 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesHeadless, "react-dom"));
   assert.ok(checkBoundary(root, filesHeadless, "react-native"));
 
-  // Server entry is blocked in web, mobile, and desktop main.
-  assert.ok(checkBoundary(root, desktopMain, "@sigo/files/server"));
+  // Server entry is blocked in web, mobile, and desktop shell.
+  assert.ok(checkBoundary(root, desktopApp, "@sigo/files/server"));
   assert.ok(checkBoundary(root, web, "@sigo/files/server"));
   assert.ok(checkBoundary(root, mobile, "@sigo/files/server"));
 
-  // Clients may import contract, client, and headless; desktop main may import contract.
+  // Clients may import contract, client, and headless; NSH desktop shell stays restricted by ADR-0087.
   assert.equal(checkBoundary(root, web, "@sigo/files/contract"), null);
   assert.equal(checkBoundary(root, web, "@sigo/files/client"), null);
   assert.equal(checkBoundary(root, web, "@sigo/files/headless"), null);
   assert.equal(checkBoundary(root, mobile, "@sigo/files/client"), null);
-  assert.equal(checkBoundary(root, desktopMain, "@sigo/files/contract"), null);
+  assert.ok(checkBoundary(root, desktopApp, "@sigo/files/contract"));
 
   // No other context may depend back on @sigo/files.
   assert.ok(

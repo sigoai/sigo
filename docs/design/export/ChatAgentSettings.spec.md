@@ -3,7 +3,7 @@
 # Component · ChatAgentSettings chat agent settings (ChatAgentSettings)
 
 - Source: [ChatAgentSettings.dc.html](../ChatAgentSettings.dc.html)
-- Source hash: `sha256:04e2f93e0d2c6a45`
+- Source hash: `sha256:b6064418c4d342e6`
 - Page title: Component · Chat agent settings
 - Group: Shared components
 - Preview size: 640 × 600
@@ -22,8 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | desktop | implemented | 0 |
-| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | web | implemented | 0 |
+| state=claude / modelMenu / effortMenu / working / codex / codexModelMenu / codexEffortMenu / permissionsMenu | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatAgentSettings` into `docs/design/export/ChatAgentSettings/`, 2×, not committed):
 

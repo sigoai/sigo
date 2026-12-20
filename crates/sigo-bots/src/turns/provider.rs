@@ -35,12 +35,11 @@ pub struct BrainToolSpec {
 
 /// Incremental event emitted while a model invocation is streaming.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub enum ProviderStreamEvent {
     Thinking,
     TextDelta(String),
-    ToolStarted { id: String, name: String },
-    ToolFinished { id: String, name: String },
+    ToolStarted { name: String },
+    ToolFinished,
 }
 
 /// Tool invocation requested by the model.
@@ -162,7 +161,10 @@ pub async fn invoke_brain_provider(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn invoke_http_provider(
     req: &ProviderInvokeRequest,
     provider: &str,

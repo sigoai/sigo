@@ -3,7 +3,7 @@
 # Component · StatusPicker status picker (StatusPicker)
 
 - Source: [StatusPicker.dc.html](../StatusPicker.dc.html)
-- Source hash: `sha256:0c63113a19035c78`
+- Source hash: `sha256:1b60f9fd3ec1c5b9`
 - Page title: Component · StatusPicker status picker
 - Group: Shared components
 - Preview size: 400 × 720

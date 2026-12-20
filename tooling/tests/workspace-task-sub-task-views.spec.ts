@@ -220,9 +220,3 @@ test("Sub-task display on the Web", async ({ browser }) => {
   test.setTimeout(160_000);
   await verifyTaskViews(browser, "web");
 });
-
-test("Sub-task display in Electron @desktop", async ({ browser }) => {
-  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
-  test.setTimeout(160_000);
-  await verifyTaskViews(browser, "desktop");
-});

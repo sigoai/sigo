@@ -4,12 +4,20 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod desktop_update;
 pub mod manifest;
 pub mod time;
 
 pub use archive::{
     ArchiveLimits, ExtractedRelease, PackOptions, PackedArchive, pack_release_archive,
     verify_and_extract_archive, verify_archive_digest,
+};
+pub use desktop_update::{
+    DesktopMinimumVersion, DesktopVerifyOptions, MINIMUM_VERSION_SCHEMA_VERSION,
+    NSH_DESKTOP_APP_ID, NSH_MACOS_ARM64_PLATFORM, NSH_UPDATER_SIGNATURE_CONTEXT, NshManifest,
+    NshPlatformAsset, decode_ed25519_public_key, sha256_hex, sign_minimum_version,
+    sign_minimum_version_with_options, sign_nsh_manifest, verify_minimum_version,
+    verify_nsh_manifest,
 };
 pub use manifest::{
     MANIFEST_SCHEMA_VERSION, MAX_MANIFEST_LIFETIME_SECS, ReleaseArtifact, ReleaseKeyPair,

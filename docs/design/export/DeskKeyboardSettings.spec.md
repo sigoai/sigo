@@ -3,7 +3,7 @@
 # Desktop · Shortcut editor (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:f34400ab23f8c522`
+- Source hash: `sha256:d48fd3ee62065447`
 - Page title: Shortcut editor
 - Group: Desktop / Web
 - Preview size: 720 × 780
@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 1 |
+| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 2 |
 | platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 1 |
-| platform=desktop, state=restore | desktop | implemented | 0 |
+| platform=desktop, state=restore | desktop | partial | 1 |
 | platform=web, state=browserConflicts / restore | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/design/export/DeskKeyboardSettings/`, 2×, not committed):

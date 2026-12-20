@@ -1,16 +1,13 @@
 import { createContext, use } from "react";
 
-import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
+import { EnvironmentContext } from "../environment/environment-context.ts";
 import { readAccountBearerToken } from "./account-api.ts";
 import { useBrowserAccountSession } from "./account-session.ts";
 
-// Account API transport shared by the Space API and Personal access token management: the browser sends its own Account
-// Bearer, while Desktop tunnels requests through the main-process proxy so the session never reaches the renderer
-// (ADR-0014).
+// Account API transport shared by Workspaces, Explainers, and Personal access token management:
+// the browser sends its own Account Bearer, while Desktop Web surfaces use the short-lived bridged Account JWT.
 
 /** Authenticated fetch for the signed-in Account on one Service. */
 export interface AccountTransport {
@@ -20,8 +17,7 @@ export interface AccountTransport {
 }
 
 /**
- * Account sign-in on the workbench Service: `pending` while it is still being read. A Desktop agent-mode session reports
- * `credential: "personal_access_token"` (it cannot manage tokens).
+ * Account sign-in on the active Service: `pending` while it is still being read.
  */
 export type AccountSignIn =
   | { kind: "signed_out" }
@@ -31,23 +27,25 @@ export type AccountSignIn =
 export const BrowserAccountServiceContext = createContext<URL | undefined>(undefined);
 
 export function useAccountScope(): { host: boolean; service: URL | undefined } {
-  const workbench = use(WorkbenchContext);
+  const workbench = use(EnvironmentContext);
   const service = use(BrowserAccountServiceContext);
   return workbench ?? { host: false, service };
 }
 
 export function useAccountSignIn(): AccountSignIn {
-  const { host, service } = useAccountScope();
-  const desktopAccount = useDesktopAccount();
-  const browserSession = useBrowserAccountSession(host ? undefined : service);
+  const { service } = useAccountScope();
+  const desktopHost = useDesktopHost();
+  const desktopHostSnapshot = useDesktopHostSnapshot(desktopHost);
+  const browserSession = useBrowserAccountSession(desktopHost ? undefined : service);
   if (!service) return { kind: "signed_out" };
-  if (host) {
-    if (desktopAccount.isPending) return { kind: "pending" };
-    const state = desktopAccount.data;
-    if (state?.kind !== "signed_in") return { kind: "signed_out" };
-    return state.credential
-      ? { kind: "signed_in", credential: state.credential }
-      : { kind: "signed_in" };
+  if (desktopHost) {
+    if (desktopHostSnapshot?.status === "authenticated" || browserSession.data) {
+      return { kind: "signed_in" };
+    }
+    if (desktopHostSnapshot?.status === "pending" || browserSession.isPending) {
+      return { kind: "pending" };
+    }
+    return { kind: "signed_out" };
   }
   if (browserSession.isPending) return { kind: "pending" };
   return browserSession.data ? { kind: "signed_in" } : { kind: "signed_out" };
@@ -63,20 +61,20 @@ function browserBearerFetch(token: string): (request: Request) => Promise<Respon
 }
 
 function resolveTransport(
-  { host, service }: ReturnType<typeof useAccountScope>,
-  cloud: DesktopWorkbench["cloud"],
+  { service }: ReturnType<typeof useAccountScope>,
+  desktopHost: DesktopHost | undefined,
 ): AccountTransport | undefined {
   if (!service) return undefined;
   const origin = service.origin;
-  if (host) return cloud ? { origin, fetch: desktopProxyFetch(cloud) } : undefined;
+  if (desktopHost) return { origin, fetch: desktopHost.authenticatedFetch(service) };
   const token = readAccountBearerToken(service);
   return token ? { origin, fetch: browserBearerFetch(token) } : undefined;
 }
 
-/** Transport for the signed-in Account on the workbench Service, or undefined while signed out or still loading. */
+/** Transport for the signed-in Account on the active Service, or undefined while signed out or still loading. */
 export function useAccountTransport(): AccountTransport | undefined {
   const scope = useAccountScope();
-  const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const signIn = useAccountSignIn();
-  return signIn.kind === "signed_in" ? resolveTransport(scope, bridge?.cloud) : undefined;
+  return signIn.kind === "signed_in" ? resolveTransport(scope, desktopHost) : undefined;
 }

@@ -288,11 +288,21 @@ message LayoutEditRejected {
   string code = 1;
 }
 
+message LayoutTerminalCreated {
+  VersionedLayoutDocument snapshot = 1;
+  string space_id = 2;
+  string tab_id = 3;
+  string pane_id = 4;
+  // The containing tab was created by this edit and remains at this position.
+  bool tab_created = 5;
+}
+
 message EditLayoutResponse {
   oneof result {
     LayoutEditSettled settled = 1;
     LayoutEditConflict conflict = 2;
     LayoutEditRejected rejected = 3;
+    LayoutTerminalCreated terminal_created = 4;
   }
 }
 

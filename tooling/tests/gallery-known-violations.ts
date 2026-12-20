@@ -3,7 +3,8 @@ import type { GalleryId, GalleryTheme } from "../../apps/web/src/gallery/catalog
 /**
  * Known axe violations in Component Gallery (SIGO-136 deviations): pre-existing component or token
  * issues tracked here without blocking unrelated work. Each entry bounds the page, rule, theme,
- * and max node count; remove entries once fixed.
+ * and max node count. `gallery.spec.ts` fails when an entry no longer fires for a listed theme, so
+ * remove entries (or themes) once fixed.
  */
 export interface KnownViolation {
   readonly entry: GalleryId;
@@ -48,42 +49,11 @@ export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
       "destructive / destructive-banner description uses danger text on card or danger/10 surface (4.1–4.3; token)",
   },
   {
-    entry: "access-tokens",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 1,
-    reason:
-      "Expires in N days uses status-attention text on fill-regular (4.27, board DeskAccessTokens; same token pair as number-field)",
-  },
-  {
-    entry: "models-page",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 4,
-    reason:
-      "Sign in required, Key rejected, and Out of credit rows use status-attention/danger text on fill-regular (4.27, board DeskModels; same token pair as access-tokens and number-field)",
-  },
-  {
-    entry: "chat-tool-row",
-    rule: "color-contrast",
-    themes: light,
-    nodes: 1,
-    reason:
-      "Edit row's removed count uses danger text on the expanded row's fill-hover (4.46; token, as alert)",
-  },
-  {
     entry: "number-field",
     rule: "color-contrast",
     themes: light,
     nodes: 1,
     reason: "Error state value uses danger text on fill-regular surface (4.27; token)",
-  },
-  {
-    entry: "number-field",
-    rule: "target-size",
-    themes: both,
-    nodes: 6,
-    reason: "NumberField clear button is ~9×15px, smaller than 24px (component)",
   },
   {
     entry: "sidebar",

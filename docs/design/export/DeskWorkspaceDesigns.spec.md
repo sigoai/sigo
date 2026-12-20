@@ -3,7 +3,7 @@
 # Desktop · Workspace · Designs (DeskWorkspaceDesigns)
 
 - Source: [DeskWorkspaceDesigns.dc.html](../DeskWorkspaceDesigns.dc.html)
-- Source hash: `sha256:d001b6f882815d10`
+- Source hash: `sha256:2959691c4f4e3168`
 - Page title: Desktop · Workspace · Designs
 - Group: Desktop / Web
 - Preview size: 1440 × 900

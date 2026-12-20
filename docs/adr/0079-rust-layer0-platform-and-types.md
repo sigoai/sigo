@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (unsafe quarantine amended by ADR-0087)
 ---
 
 # Rust Layer 0 Foundation: sigo-platform unsafe Quarantine and sigo-types Primitives
+
+> Amended by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): the production `unsafe` quarantine expands to include `crates/sigo-vt-sys` (raw FFI to `libghostty-vt`) and `apps/desktop/ext/sigo-native`'s AppKit modules (pane surface, text input view, web surface). Every other Desktop client and machine crate enforces `#![forbid(unsafe_code)]`.
 
 Date: 2026-12-16. Decided in `SIGO-960` as part of the Rust workspace refactoring map (`SIGO-957`); extends [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md).
 
@@ -15,15 +17,18 @@ Establish a strict two-crate Layer 0 foundation at the bottom of the Cargo works
 ```text
 Layer 0a: crates/sigo-types    (pure domain primitives; #![forbid(unsafe_code)])
                ^
-Layer 0b: crates/sigo-platform (sole OS/FFI unsafe quarantine; zero business/SQLite deps)
+Layer 0b: crates/sigo-platform (OS/FFI unsafe quarantine; zero business/SQLite deps)
                ^
-Layer 1+: all domain, protocol, runtime, daemon, and CLI crates (#![forbid(unsafe_code)])
+Layer 1+: all domain, protocol, runtime, daemon, CLI, machine, and Desktop client crates
+          (#![forbid(unsafe_code)], except ADR-0087 quarantines: crates/sigo-vt-sys and
+          apps/desktop/ext/sigo-native AppKit modules)
 ```
 
-### 1. Sole unsafe Quarantine (`crates/sigo-platform`)
+### 1. Unsafe Quarantine (`crates/sigo-platform`; extended by ADR-0087)
 
-- Every OS/FFI `unsafe` block in production code moves into `crates/sigo-platform`, including filesystem watching, OS keychain access, Unix socket peer credentials and process inspection, FD inheritance and `SCM_RIGHTS` handoff, raw TTY guards, network interface snapshots, local timezone bounds, host identity (`getpwuid_r` replacing non-thread-safe `getpwuid`, `geteuid`, `getuid`, `gethostname`), and process/process-group signaling.
-- Every other workspace crate declares `#![forbid(unsafe_code)]` at crate root (`lib.rs` / `main.rs`). The sole production exception is `crates/sigo/src/main.rs` for Linux musl `#[global_allocator]` (`mimalloc`) and `mi_option_set`, because Rust requires `#[global_allocator]` in the root binary crate; `crates/sigo/src/lib.rs` still enforces `#![forbid(unsafe_code)]`.
+- Every OS/FFI `unsafe` block in daemon, runtime, and CLI production code moves into `crates/sigo-platform`, including filesystem watching, OS keychain access, Unix socket peer credentials and process inspection, FD inheritance and `SCM_RIGHTS` handoff, raw TTY guards, network interface snapshots, local timezone bounds, host identity (`getpwuid_r` replacing non-thread-safe `getpwuid`, `geteuid`, `getuid`, `gethostname`), and process/process-group signaling.
+- Per [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) (section 3), Desktop adds two scoped quarantines for native VT FFI and macOS AppKit bridging: `crates/sigo-vt-sys` (raw `libghostty-vt` FFI) and `apps/desktop/ext/sigo-native`'s AppKit modules (pane surface, text input view, web surface), subject to `deny(clippy::undocumented_unsafe_blocks)` and `deny(unsafe_op_in_unsafe_fn)`.
+- Every other workspace crate declares `#![forbid(unsafe_code)]` at crate root (`lib.rs` / `main.rs`). The sole remaining binary-root exception is `crates/sigo/src/main.rs` for Linux musl `#[global_allocator]` (`mimalloc`) and `mi_option_set`, because Rust requires `#[global_allocator]` in the root binary crate; `crates/sigo/src/lib.rs` still enforces `#![forbid(unsafe_code)]`.
 - `sigo-platform` enables `#![deny(clippy::undocumented_unsafe_blocks)]` and `#![deny(unsafe_op_in_unsafe_fn)]`. Integration tests reuse `sigo-platform` safe wrappers instead of calling `libc::kill` or `from_raw_fd` directly, and replace `std::env::set_var` with explicit configuration injection.
 - `sigo-platform` uses `default = []` Cargo features so leaf crates (`sigo-store`, `herdr-client`) only compile zero-weight POSIX primitives (`host`, `process`, `fd`) without pulling in `secret-service` (`zbus` + Tokio). Heavy subsystems live behind opt-in features: `keychain`, `fs-watch`, `peer-auth`, `service`, `net`, `handoff`, `tty`, and `local-time`.
 - Only stateful, externally mockable OS boundaries expose traits (`KeychainBackend`, `FsWatcherBackend`, `PeerAuth`, `OsServiceManager`, `NetworkMonitor`, with fakes under `test-support`); stateless or resource-guard primitives (`InheritableFd`, `RawTerminalGuard`, `host`, `process`, `handoff`, `local-time`) expose plain safe functions and RAII guards.

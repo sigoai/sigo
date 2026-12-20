@@ -60,10 +60,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     generate(&protos, &[&proto_root], &out_dir)?;
 
     // Export the embedded runtime descriptor without source info and without external imports
-    // (ADR-0081 section 2), excluding internal daemon <-> runtime definitions.
+    // (ADR-0081 section 2), excluding internal daemon <-> runtime and desktop Web bridge schemas.
     let public_protos: Vec<PathBuf> = protos
         .iter()
-        .filter(|path| !path.ends_with(Path::new("sigo/runtime/v1/internal.proto")))
+        .filter(|path| {
+            !path.ends_with(Path::new("sigo/runtime/v1/internal.proto"))
+                && !path
+                    .components()
+                    .any(|component| component.as_os_str() == "desktop_bridge")
+        })
         .cloned()
         .collect();
     let mut runtime_compiler = protox::Compiler::new([&proto_root])?;

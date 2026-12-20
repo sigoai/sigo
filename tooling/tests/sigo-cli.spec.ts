@@ -60,7 +60,14 @@ test("help and usage errors use the JSON contract on stdout", () => {
     error: { code: "usage", next: "sigo --help" },
   });
   expect(runSigo(env, "stats").output).toContain("Did you mean status");
-  expect(runSigo(env, "open", "--json")).toMatchObject({ code: 5 });
+  const open = runSigoCapture(env, ["open", "--print", "--json"]);
+  expect(open.code, open.output).toBe(0);
+  expect(JSON.parse(open.stdout)).toMatchObject({
+    schemaVersion: 1,
+    type: "open",
+    url: "sigo://open",
+  });
+  expect(runSigo(env, "inbox", "--json")).toMatchObject({ code: 5 });
 });
 
 test("terminal attach requires an interactive terminal and reports structured usage errors", () => {

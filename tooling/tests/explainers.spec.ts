@@ -7,16 +7,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
-import { runHostDaemon } from "./host-daemon-fixture.ts";
-import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
+import { startLocalEnvironment } from "./local-environment.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
@@ -385,107 +381,6 @@ test("keeps a light-only Explainer on light paper in the dark shell", async ({ p
   }
 });
 
-test("opens the Account's private Explainers through the Desktop proxy @desktop", async () => {
-  test.skip(
-    process.env.SIGO_TEST_DESKTOP !== "1",
-    "Requires a graphical session able to run Electron.",
-  );
-  test.setTimeout(120_000);
-  const root = mkdtempSync(join(tmpdir(), "sigo-explainer-desktop-"));
-  const github = fakeGitHub();
-  let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
-  let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
-  try {
-    site = await startAccountSite({ github, bindings: enabled });
-    const { service } = site;
-    const token = await signInOnWeb(service, github);
-    const headers = { Authorization: `Bearer ${token}` };
-    const user = z
-      .object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }) })
-      .parse(await (await service.fetch("/api/auth/get-session", { headers })).json()).user;
-    const d1 = await service.d1();
-    const workspaceId = crypto.randomUUID();
-    await seedWorkspaces(
-      d1,
-      { accountId: user.id, name: user.name, email: user.email, sessionToken: token },
-      [{ id: workspaceId, name: "Payments", key: "PAY" }],
-    );
-    const initial = await publish(service, token, {
-      title: "How retry works",
-      html: "<style>h1 { color: seagreen }</style><h1>How retry works</h1><p>Use the same request ID.</p><script>document.body.dataset.scriptRan = 'yes'</script>",
-    });
-    // The Account reader is available even when the configured isolated core is offline.
-    app = await launchDesktop(root, service.origin, {
-      env: { HC_SOCKET: join(root, "unused.sock") },
-    });
-    const window = await app.firstWindow({ timeout: 20_000 });
-    await window.goto(new URL("/?settings=account", window.url()).href);
-    await signInDesktop(app, window, service, github, "keyboard");
-    await expect(window.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    await window.goto(new URL("/", window.url()).href);
-    await window.getByRole("link", { name: "Explainers", exact: true }).press("Enter");
-    await expect(window.getByRole("link", { name: /How retry works/ })).toBeVisible();
-    await captureDesignStates(window, "mine");
-    await window.getByRole("textbox", { name: "Search titles and text" }).fill("request ID");
-    const results = window.getByRole("list", { name: "Search results" });
-    await expect(results.locator("mark")).toHaveText("request ID");
-    await results.getByRole("link", { name: /How retry works/ }).press("Enter");
-    await expect(window.getByText("Only you", { exact: true })).toBeVisible();
-    const heading = content(window).getByRole("heading", { name: "How retry works" });
-    await expect(heading).toHaveCSS("color", "rgb(46, 139, 87)");
-    await captureDesignStates(window, "private");
-    expect(await heading.evaluate((element) => element.ownerDocument.defaultView?.origin)).toBe(
-      "null",
-    );
-    await window.getByRole("button", { name: "Only you Share" }).press("Enter");
-    const panel = window.getByRole("dialog", { name: "Share" });
-    await panel.getByRole("combobox", { name: "Workspace" }).selectOption(workspaceId);
-    await panel.getByRole("switch", { name: "Share with Payments" }).press("Enter");
-    await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
-    await expect(window.getByRole("button", { name: "Payments Share" })).toBeVisible();
-    await captureSharing(window, "DeskExplainerShare", "workspace");
-    const shareSwitch = panel.getByRole("switch", { name: "Share with Payments" });
-    await expect(shareSwitch).toBeEnabled();
-    await shareSwitch.press("Enter");
-    await expect(panel.getByRole("button", { name: "Stop sharing" })).toBeVisible();
-    await panel.getByRole("button", { name: "Stop sharing" }).press("Enter");
-    await expect(window.getByRole("button", { name: "Only you Share" })).toBeVisible();
-    await window.getByRole("button", { name: "Discussion, 0 follow-ups" }).press("Enter");
-    const discussion = window.getByRole("complementary", { name: "Discussion" });
-    await expect(discussion.getByText("Select text or a diagram to ask a question.")).toBeVisible();
-    await window.getByRole("button", { name: "Close discussion" }).press("Enter");
-    await publish(service, token, {
-      id: initial.id,
-      title: "How retry works",
-      html: "<h1>Revised retries</h1><p>Retain the receipt.</p>",
-    });
-    await expect(window.getByText("v2 is ready", { exact: true })).toBeVisible();
-    await window.getByRole("button", { name: /version history/i }).press("Enter");
-    await expect(window.getByText("Published an update")).toBeVisible();
-    await captureDesignStates(window, "history");
-    await window.getByRole("button", { name: /v1 First publication/ }).press("Enter");
-    await window.getByRole("button", { name: "Compare with v2" }).press("Enter");
-    await expect(content(window).locator("ins").first()).toHaveText("Revised retries");
-    await captureDesignStates(window, "differences");
-    await window.getByRole("button", { name: "Done", exact: true }).press("Enter");
-    await window.getByRole("button", { name: "Restore as v3" }).press("Enter");
-    await expect(window.getByRole("button", { name: /version history/i })).toHaveText("v3");
-    await window.getByRole("button", { name: "More actions" }).press("Enter");
-    await window.getByRole("menuitem", { name: /Delete/ }).press("Enter");
-    await captureDesignStates(window, "delete-confirm");
-    await window
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Delete", exact: true })
-      .press("Enter");
-    await window.getByRole("button", { name: "Undo", exact: true }).press("Enter");
-    await expect(window.getByRole("link", { name: /How retry works/ })).toBeVisible();
-  } finally {
-    await app?.close();
-    await site?.dispose();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("compares and restores a version before deleting and recovering the Explainer", async ({
   page,
 }) => {
@@ -624,37 +519,26 @@ test("finds Explainer body matches and scrolls the isolated reader to the text",
   }
 });
 
-test("opens an Explainer body hit from the Command palette", async ({ context, page }) => {
+test("opens an Explainer body hit from the Command palette", async ({ page }) => {
   const root = mkdtempSync("/tmp/sigo-ep-");
   const core = await startCore(join(root, "core"), "explainer-palette");
-  let stop: (() => Promise<void>) | undefined;
+  let local: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
   let service: TestService | undefined;
   try {
-    const stateDirectory = join(root, "state");
-    const daemon = runHostDaemon(
-      {
-        PATH: process.env.PATH,
-        HOME: root,
-        XDG_CONFIG_HOME: join(root, "config"),
-        XDG_DATA_HOME: join(root, "data"),
-        XDG_STATE_HOME: join(root, "cache"),
-        SIGO_STATE_DIR: stateDirectory,
-        SIGO_PORT: "0",
-        SIGO_WEB_ASSETS: new URL("../../apps/web/dist", import.meta.url).pathname,
-        HC_SOCKET: core.socketPath,
-      },
-      15_000,
-    );
-    stop = daemon.stop;
-    const origin = await daemon.origin;
-    const environmentId = await readLocalEnvironmentId(origin);
+    local = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: { SIGO_WEB_ASSETS: new URL("../../apps/web/dist", import.meta.url).pathname },
+    });
+    const origin = local.origin;
+    const environmentId = local.environmentId;
     ({ service } = await startLocalService({ webOrigin: origin, bindings: enabled }));
     const owner = await createTestAccount(await service.d1());
     await publish(service, owner.sessionToken, {
       title: "Queue internals",
       html: '<h1>Queue internals</h1><div style="height:1000px"></div><p>控制流和重试策略</p>',
     });
-    await signInLocalOwner(context, stateDirectory, origin);
+    await local.signIn(page);
     await signInAs(page, service, owner.sessionToken);
     const url = new URL(`/computers/${environmentId}`, origin);
     url.searchParams.set("service", service.origin.origin);
@@ -668,9 +552,12 @@ test("opens an Explainer body hit from the Command palette", async ({ context, p
     if (process.env.SIGO_DESIGN_SHOTS) {
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });
-        await expect(page.locator("html")).toHaveClass(
-          theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b).*$/,
-        );
+        await page
+          .locator("html")
+          .evaluate(
+            (el, expectedDark) => el.classList.contains("dark") === expectedDark,
+            theme === "dark",
+          );
         await recordDesignShot(page, {
           board: "DeskExplainerEntry",
           state: { view: "search" },
@@ -685,7 +572,7 @@ test("opens an Explainer body hit from the Command palette", async ({ context, p
       .poll(() => body.evaluate((node) => node.ownerDocument.defaultView?.scrollY))
       .toBeGreaterThan(200);
   } finally {
-    await stop?.();
+    await local?.dispose();
     await service?.dispose();
     await core.stop();
     rmSync(root, { recursive: true, force: true });

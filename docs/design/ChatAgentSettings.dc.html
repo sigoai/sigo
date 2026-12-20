@@ -118,7 +118,7 @@ class Component extends DCLogic {
         ];
     const choice = (name, description, checked, extra) => ({
       name, description, checked: checked ? 'true' : 'false', isChecked: checked, ruleBefore: !!(extra && extra.ruleBefore),
-      // Menu row (decision 0160): 13/18 regular in the popover text colour; the choice's description sits under its name, so the row grows past 28px; selected is the check only
+      // Menu row (decision 0166): 13/18 regular in the popover text colour; the choice's description sits under its name, so the row grows past 28px; selected is the check only
       nameStyle: 'font-size: 13px; line-height: 18px; font-weight: 400',
       row: 'display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner)'
     });

@@ -1,0 +1,2510 @@
+//! `sigo-native`: thin nshm composition root for the Sigo native Desktop app (ADR-0087).
+//!
+//! This crate is the ONLY workspace crate permitted to depend on `nsh*` crates. It owns the
+//! process-wide Tokio runtime and exposes read-only view-model signals plus typed intent dispatch
+//! to the NSH TSX shell.
+
+#![deny(clippy::undocumented_unsafe_blocks)]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+pub mod account;
+pub mod agent_mode;
+#[cfg(target_os = "macos")]
+mod appkit;
+#[cfg(feature = "automation")]
+pub mod automation;
+#[cfg(feature = "automation")]
+mod automation_terminal;
+pub mod carrier_bridge;
+pub mod chat;
+pub mod computers;
+pub mod confirm_dialog;
+pub mod daemon_supervisor;
+pub mod deep_link;
+pub mod files;
+pub mod handoff;
+pub mod inbox;
+pub mod keychain;
+pub mod layout;
+pub mod login_item;
+pub mod menu_bar;
+pub mod menu_probe;
+pub mod models;
+pub mod power;
+pub mod projection;
+pub mod runtime;
+pub mod scratch;
+pub mod self_host;
+pub mod shortcuts;
+pub mod state;
+pub mod terminal_interactions;
+pub mod updater;
+pub mod web_surface;
+pub mod workbench;
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nsh_core::prelude::*;
+
+pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
+pub use crate::chat::{ChatController, ChatViewModesSnapshot};
+pub use crate::computers::{
+    ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersManager,
+    ComputersSnapshot, OpenComputerTerminalRequest, OpenComputerTerminalResult,
+};
+pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
+pub use crate::deep_link::{
+    IncomingDeepLinkOutcome, WorkbenchDeepLink, WorkbenchDeepLinkOutcome,
+    dispatch_incoming_deep_link, handle_workbench_deep_link, parse_workbench_deep_link,
+};
+pub use crate::files::{
+    FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
+    FilesRailSliceVm,
+};
+pub use crate::handoff::{HandoffController, HandoffStateVm};
+pub use crate::inbox::{
+    InboxController, InboxEntryVm, InboxFallbackVm, InboxGroupVm, InboxJumpResultVm,
+    InboxSnapshotVm,
+};
+pub use crate::keychain::DesktopKeychain;
+pub use crate::layout::{
+    AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
+    PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
+    WorktreeEntryVm, WorktreePickerVm,
+};
+pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+pub use crate::menu_bar::{MenuBarController, QuitOutcome};
+pub use crate::menu_probe::{
+    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
+pub use crate::power::PowerMonitor;
+pub use crate::projection::{
+    ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
+    InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
+    InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, OperationApprovalSliceVm,
+    PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm,
+    PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm,
+    PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
+    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
+    SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm, WindowChromeSliceVm,
+};
+pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
+pub use crate::scratch::{
+    GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
+};
+pub use crate::shortcuts::{
+    DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
+    PaletteStateUpdate, RegisteredKeyBindingVm, RuntimeSyncPayload, ShortcutError,
+    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot,
+};
+pub use crate::state::{
+    PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
+    ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
+};
+pub use crate::updater::{
+    UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
+    UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
+};
+pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
+pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
+
+struct CompositionRoot {
+    runtime: ShellRuntime,
+    store: ShellStore,
+    workbench: WorkbenchManager,
+    layout: LayoutController,
+    chat: ChatController,
+    account: AccountController,
+    computers: ComputersManager,
+    updater: UpdaterStore,
+    computer: ComputerController,
+    shortcuts: ShortcutsController,
+    scratch: ScratchController,
+    inbox: InboxController,
+    handoff: HandoffController,
+    web_surface: WebSurfaceController,
+    projection: ShellProjectionController,
+    files: FilesController,
+}
+
+static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
+static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn root() -> Result<&'static CompositionRoot, ShellError> {
+    let entry = ROOT.get_or_init(|| {
+        runtime::install_panic_hook();
+        let runtime = ShellRuntime::new()?;
+
+        // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
+        let verified_agent = match agent_mode::read_agent_launch_from_process() {
+            None => None,
+            Some(Err(reason)) => {
+                use std::io::Write as _;
+                eprintln!("{}", agent_mode::agent_failure_message(&reason, None));
+                let _ = std::io::stderr().flush();
+                std::process::exit(1);
+            }
+            Some(Ok(config)) => {
+                let origin_for_err = config.service_origin.clone();
+                match runtime
+                    .handle()
+                    .block_on(agent_mode::verify_agent_token(config))
+                {
+                    Ok(verified) => {
+                        if let Some(warning) = agent_mode::agent_expiry_warning(
+                            verified.expires_at_ms,
+                            agent_mode::now_unix_ms(),
+                        ) {
+                            use std::io::Write as _;
+                            eprintln!("{warning}");
+                            let _ = std::io::stderr().flush();
+                        }
+                        Some(verified)
+                    }
+                    Err(reason) => {
+                        use std::io::Write as _;
+                        eprintln!(
+                            "{}",
+                            agent_mode::agent_failure_message(&reason, Some(&origin_for_err))
+                        );
+                        let _ = std::io::stderr().flush();
+                        std::process::exit(1);
+                    }
+                }
+            }
+        };
+
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        let layout = LayoutController::new(workbench.clone());
+        let chat = ChatController::new(workbench.clone());
+        layout.start_auto_attach(&runtime);
+        workbench.start_auto_connect(&runtime);
+        let agent_origin = verified_agent.as_ref().map(|v| v.service_origin.clone());
+        let account =
+            AccountController::from_env_with_override(&runtime, store.clone(), agent_origin)?;
+        if let Some(ref verified) = verified_agent {
+            let acct_clone = account.clone();
+            let token_clone = verified.token.clone();
+            let profile_clone = verified.account.clone();
+            runtime.handle().block_on(async move {
+                let _ = acct_clone
+                    .sign_in_agent_token(token_clone, profile_clone)
+                    .await;
+            });
+        }
+        let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
+        computers.start_background(&runtime);
+        let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
+        let computer =
+            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        computer.start(&runtime);
+        let shortcuts = ShortcutsController::from_env();
+        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        inbox.start_auto_attach(&runtime);
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_auto_watch(&runtime);
+        let web_surface = WebSurfaceController::from_env(
+            store.clone(),
+            layout.clone(),
+            account.clone(),
+            computers.clone(),
+            shortcuts.clone(),
+        );
+        web_surface.start_watchers(&runtime);
+        let projection = ShellProjectionController::new(
+            store.clone(),
+            account.clone(),
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+        );
+        web_surface.attach_projection(projection.clone());
+        projection.start(&runtime);
+        let files = FilesController::new(
+            runtime.spawner(),
+            runtime.handle(),
+            computers.clone(),
+            workbench.clone(),
+        );
+        {
+            let files_for_peek = files.clone();
+            workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
+                files_for_peek.sync_from_terminal_peek(state);
+            }));
+        }
+
+        #[cfg(feature = "automation")]
+        {
+            let automation_socket = if verified_agent.is_some() {
+                let path = agent_mode::resolve_agent_automation_socket();
+                let token = std::env::var(automation::AUTOMATION_TOKEN_ENV)
+                    .ok()
+                    .filter(|v| !v.is_empty());
+                match automation::start_on_socket(
+                    &runtime,
+                    store.clone(),
+                    workbench.clone(),
+                    layout.clone(),
+                    chat.clone(),
+                    account.clone(),
+                    computers.clone(),
+                    updater.clone(),
+                    computer.clone(),
+                    shortcuts.clone(),
+                    scratch.clone(),
+                    inbox.clone(),
+                    handoff.clone(),
+                    web_surface.clone(),
+                    path.clone(),
+                    token,
+                ) {
+                    Ok(()) => Some(path),
+                    Err(err) => {
+                        tracing::error!(error = %err, "failed to start agent automation endpoint");
+                        None
+                    }
+                }
+            } else {
+                match automation::start_from_env(
+                    &runtime,
+                    store.clone(),
+                    workbench.clone(),
+                    layout.clone(),
+                    chat.clone(),
+                    account.clone(),
+                    computers.clone(),
+                    updater.clone(),
+                    computer.clone(),
+                    shortcuts.clone(),
+                    scratch.clone(),
+                    inbox.clone(),
+                    handoff.clone(),
+                    web_surface.clone(),
+                ) {
+                    Ok(path) => path,
+                    Err(err) => {
+                        tracing::error!(error = %err, "failed to start automation endpoint");
+                        None
+                    }
+                }
+            };
+
+            if let Some(verified) = verified_agent {
+                let sock =
+                    automation_socket.unwrap_or_else(agent_mode::resolve_agent_automation_socket);
+                agent_mode::spawn_agent_link_and_announce(
+                    &runtime,
+                    workbench.clone(),
+                    account.clone(),
+                    verified,
+                    sock,
+                );
+            }
+        }
+        #[cfg(not(feature = "automation"))]
+        if let Some(verified) = verified_agent {
+            let sock = agent_mode::resolve_agent_automation_socket();
+            agent_mode::spawn_agent_link_and_announce(
+                &runtime,
+                workbench.clone(),
+                account.clone(),
+                verified,
+                sock,
+            );
+        }
+
+        Ok(CompositionRoot {
+            runtime,
+            store,
+            workbench,
+            layout,
+            chat,
+            account,
+            computers,
+            updater,
+            computer,
+            shortcuts,
+            scratch,
+            inbox,
+            handoff,
+            web_surface,
+            projection,
+            files,
+        })
+    });
+    match entry {
+        Ok(root) => Ok(root),
+        Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchManager), ShellError>
+{
+    let active = root()?;
+    Ok((active.runtime.handle(), active.workbench.clone()))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
+    let active = root()?;
+    Ok((active.runtime.spawner(), active.layout.clone()))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceController), ShellError> {
+    let active = root()?;
+    Ok((active.runtime.spawner(), active.web_surface.clone()))
+}
+
+/// Creates an equality-checked NSH `signal<T: PartialEq>` backed by a Tokio `watch::Receiver`.
+///
+/// Uses `sig.set(next)` instead of `global::<T>()` or `update()` so identical snapshots emit zero
+/// QuickJS notifications (ADR-0087, SIGO-1104).
+fn watch_signal<T>(initial: T, mut rx: tokio::sync::watch::Receiver<T>) -> Signal<T>
+where
+    T: Clone + PartialEq + Send + Sync + 'static,
+{
+    let sig = signal(initial);
+    drop(spawn(async move {
+        while rx.changed().await.is_ok() {
+            let next = rx.borrow_and_update().clone();
+            sig.set(next);
+        }
+    }));
+    sig
+}
+
+/// Starts the process-wide OS deep-link and quit lifecycle listeners on the NSH engine thread.
+fn ensure_lifecycle_bridge(store: &ShellStore) {
+    if LIFECYCLE_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let mut quit_rx = store.subscribe_quit();
+    drop(spawn(async move {
+        loop {
+            let url = nsh_core::prelude::next_url_scheme_open().await;
+            let Ok(active_root) = root() else {
+                continue;
+            };
+            let store = active_root.store.clone();
+            let account = active_root.account.clone();
+            let layout = active_root.layout.clone();
+            let computers = active_root.computers.clone();
+            let web_surface = active_root.web_surface.clone();
+            active_root.runtime.spawn_tracked(async move {
+                match crate::deep_link::dispatch_incoming_deep_link(
+                    &url,
+                    &store,
+                    &account,
+                    &layout,
+                    &computers,
+                    &web_surface,
+                )
+                .await
+                {
+                    Ok(outcome) => {
+                        tracing::info!(
+                            account_handled = outcome.account_handled,
+                            workbench_handled = outcome.workbench.handled,
+                            "dispatched OS deep link"
+                        );
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "failed to dispatch OS deep link");
+                    }
+                }
+            });
+        }
+    }));
+    drop(spawn(async move {
+        if *quit_rx.borrow_and_update() {
+            if let Ok(active_root) = root() {
+                active_root.runtime.request_shutdown();
+            }
+            nsh_core::element::desktop::quit();
+            return;
+        }
+        while quit_rx.changed().await.is_ok() {
+            if *quit_rx.borrow_and_update() {
+                if let Ok(active_root) = root() {
+                    active_root.chat.shutdown();
+                    let layout = active_root.layout.clone();
+                    let computers = active_root.computers.clone();
+                    let workbench = active_root.workbench.clone();
+                    let _ = active_root
+                        .runtime
+                        .run_tracked(async move {
+                            layout.shutdown_async().await;
+                            computers.shutdown_async().await;
+                            workbench.shutdown_async().await;
+                        })
+                        .await;
+                    #[cfg(target_os = "macos")]
+                    appkit::shutdown();
+                    active_root.runtime.request_shutdown();
+                }
+                nsh_core::element::desktop::quit();
+                break;
+            }
+        }
+    }));
+}
+
+/// What `apps/desktop/src` imports from `sigo-native`.
+#[native_module("sigo-native")]
+fn native(registry: &mut Registry) {
+    runtime::install_panic_hook();
+    // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
+    // the native module loads so Playwright can connect immediately on app launch.
+    let _ = root();
+    registry.module::<SigoShell>();
+    registry.module::<SigoLayout>();
+    registry.module::<SigoChat>();
+    registry.module::<SigoAccount>();
+    registry.module::<SigoComputers>();
+    registry.module::<SigoUpdater>();
+    registry.module::<SigoComputer>();
+    registry.module::<SigoShortcuts>();
+    registry.module::<SigoMenuProbe>();
+    registry.module::<SigoScratch>();
+    registry.module::<SigoInbox>();
+    registry.module::<SigoProjection>();
+    registry.module::<SigoFiles>();
+    registry.module::<SigoModels>();
+    registry.module::<SigoWebSurface>();
+}
+
+/// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
+#[cfg(target_os = "macos")]
+#[native_components(macos)]
+fn components(components: &nsh_platform_macos::Components) {
+    appkit::register(components);
+}
+
+/// Native desktop shell bridge exposed to TSX via `import { SigoShell } from "sigo-native"`.
+#[module]
+pub struct SigoShell;
+
+#[module]
+impl SigoShell {
+    /// Returns a read-only reactive signal of the desktop shell view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShellSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let initial = active.store.snapshot().unwrap_or_default();
+                watch_signal(initial, active.store.subscribe_snapshots())
+            }
+            Err(_) => signal(ShellSnapshot::default()),
+        }
+    }
+
+    /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
+    pub async fn dispatch(intent_json: String) -> Result<ShellSnapshot, ShellError> {
+        let active = root()?;
+        let intent: ShellIntent = serde_json::from_str(&intent_json)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let workbench = active.workbench.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { workbench.dispatch_intent_async(intent).await })
+            .await??;
+        Ok(updated)
+    }
+
+    /// Increments the reactive demo counter and returns the updated view-model snapshot.
+    pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
+        Ok(updated)
+    }
+
+    /// Reports whether the owned Tokio runtime is initialized and ready.
+    pub fn runtime_ready() -> bool {
+        root().is_ok()
+    }
+
+    /// Reports whether the test-only automation seam feature is compiled into this binary.
+    pub fn automation_enabled() -> bool {
+        cfg!(feature = "automation")
+    }
+}
+
+/// Native popup menu automation probe bridge exposed to TSX via `import { SigoMenuProbe } from "sigo-native"`.
+#[module]
+pub struct SigoMenuProbe;
+
+#[module]
+impl SigoMenuProbe {
+    /// Returns the reactive pending selection request signal driven by `test.menu.select`.
+    pub fn pending_selection(_cx: &mut ModuleCx) -> Signal<MenuSelectionRequest> {
+        let probe = menu_probe::shared();
+        let sig = signal(probe.pending_selection());
+        let mut rx = probe.subscribe_selection();
+        drop(spawn(async move {
+            while rx.changed().await.is_ok() {
+                let next = rx.borrow_and_update().clone();
+                sig.set(next);
+            }
+        }));
+        sig
+    }
+
+    /// Records the most recently opened popup menu model when `automation` is enabled.
+    pub fn record_popup(payload_json: String) -> Result<u64, ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            Ok(menu_probe::shared()
+                .record_popup_json(&payload_json)?
+                .revision)
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            let _ = payload_json;
+            Ok(0)
+        }
+    }
+
+    /// Marks the active popup menu closed while preserving its recorded model.
+    pub fn mark_closed() -> Result<u64, ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            Ok(menu_probe::shared().mark_closed()?.revision)
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            Ok(0)
+        }
+    }
+
+    /// Returns the last recorded popup menu snapshot as JSON.
+    pub fn snapshot_json() -> Result<String, ShellError> {
+        let snapshot = menu_probe::shared().snapshot()?;
+        serde_json::to_string(&snapshot).map_err(|err| ShellError::InvalidIntent(err.to_string()))
+    }
+
+    /// Acknowledges that TSX processed the selection request for `revision`.
+    pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
+        menu_probe::shared().ack_selection(revision)
+    }
+}
+
+/// Native desktop layout bridge exposed to TSX via `import { SigoLayout } from "sigo-native"`.
+///
+/// Exposes acyclic plain view-model snapshots (`LayoutShellSnapshot`) and typed layout intents
+/// (`SIGO-1053`, ADR-0087).
+#[module]
+pub struct SigoLayout;
+
+#[module]
+impl SigoLayout {
+    /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LayoutShellSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.layout.snapshot(), active.layout.subscribe())
+            }
+            Err(_) => signal(LayoutShellSnapshot::default()),
+        }
+    }
+
+    /// Dispatches a JSON-encoded typed `LayoutShellIntent` and returns the updated snapshot.
+    pub async fn dispatch(intent_json: String) -> Result<LayoutShellSnapshot, ShellError> {
+        let active = root()?;
+        let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let layout = active.layout.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { layout.dispatch_intent_async(intent).await })
+            .await??;
+        Ok(updated)
+    }
+
+    /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
+    /// (`SIGO-1110`, Decision 0082).
+    pub fn resolve_drop_zone(query_json: String) -> String {
+        let Ok(query) = serde_json::from_str::<sigo_layout_client::PaneDropQuery>(&query_json)
+        else {
+            return String::from("null");
+        };
+        let resolved = sigo_layout_client::resolve_pane_drop_zone(
+            &query.geometry,
+            &query.source_pane_id,
+            query.root_child_count,
+            query.x,
+            query.y,
+            query.previous.as_ref(),
+        );
+        serde_json::to_string(&resolved).unwrap_or_else(|_| String::from("null"))
+    }
+
+    /// Queries coding-agent CLI installation availability on the connected local core (`DP-063`).
+    pub async fn agent_availability() -> Result<AgentAvailabilityVm, ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        let availability = active
+            .runtime
+            .run_tracked(async move { layout.agent_availability().await })
+            .await??;
+        Ok(availability)
+    }
+}
+
+/// Native desktop account bridge exposed to TSX via `import { SigoAccount } from "sigo-native"`.
+///
+/// Exposes only acyclic, secret-free snapshots and typed intent dispatchers (never bearer tokens
+/// or Account JWTs).
+#[module]
+pub struct SigoAccount;
+
+#[module]
+impl SigoAccount {
+    /// Returns a read-only reactive signal of the desktop account view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.account.snapshot(), active.account.subscribe())
+            }
+            Err(_) => signal(AccountSnapshot::default()),
+        }
+    }
+
+    /// Starts system-browser PKCE sign-in (empty string chooses provider on the browser login page).
+    pub fn sign_in(provider: String, _cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let chosen = (!provider.trim().is_empty()).then_some(provider.as_str());
+            if let Err(err) = account.begin_sign_in(chosen).await {
+                tracing::warn!(error = %err, "desktop PKCE sign-in initiation failed");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Reopens the exact pending system-browser sign-in URL.
+    pub fn open_browser_again(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = account.open_browser_again().await {
+                tracing::warn!(error = %err, "failed to reopen sign-in browser URL");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Cancels an in-progress PKCE sign-in and returns to signed-out state.
+    pub fn cancel_sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = account.cancel_sign_in().await;
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Signs out, wipes Keychain credentials, and notifies listeners.
+    pub fn sign_out(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = account.sign_out("user_action").await {
+                tracing::warn!(error = %err, "desktop sign-out failed");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Resolves the active native sensitive-action confirmation dialog.
+    pub fn resolve_confirmation(
+        id: u64,
+        confirmed: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
+        let updated = active.account.snapshot();
+        Ok(updated)
+    }
+
+    /// Probes and switches to a self-hosted Service origin live without restart (`DP-047`).
+    pub async fn switch_service_origin(address: String) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { account.switch_service_origin(&address).await })
+            .await??;
+        Ok(updated)
+    }
+
+    /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
+    pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { account.use_official_service().await })
+            .await??;
+        Ok(updated)
+    }
+
+    /// Clears any inline self-host server validation alert (`DP-047`).
+    pub fn clear_service_switch_error(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.account.clear_service_switch_error();
+        Ok(updated)
+    }
+
+    /// Issues a single-use Add phone QR login token through the native confirmation broker (`DP-039`, SIGO-1119).
+    pub async fn issue_add_device_login() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(
+                        crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
+                            cancel: false,
+                            token: None,
+                        },
+                    )
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize add-device response: {err}"))
+        })
+    }
+
+    /// Cancels an active Add phone QR login token (`DP-039`, SIGO-1119).
+    pub async fn cancel_add_device_login(token: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(
+                        crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
+                            cancel: true,
+                            token: Some(token),
+                        },
+                    )
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize cancel-add-device response: {err}"))
+        })
+    }
+
+    /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).
+    pub async fn approve_device_code(
+        user_code: String,
+        approve: bool,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(
+                        crate::account::SensitiveActionRequest::ApproveDeviceCode {
+                            user_code,
+                            approve,
+                        },
+                    )
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize device-code response: {err}"))
+        })
+    }
+
+    /// Initiates native-confirmed account deletion using Keychain credentials (SIGO-1119).
+    pub async fn delete_account() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(crate::account::SensitiveActionRequest::DeleteAccount)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize delete-account response: {err}"))
+        })
+    }
+
+    /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`, SIGO-1120).
+    pub async fn fetch_cloud_usage() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let summary = active
+            .runtime
+            .run_tracked(async move { account.fetch_cloud_usage().await })
+            .await??;
+        serde_json::to_string(&summary)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize cloud usage: {err}")))
+    }
+
+    /// Lists personal access token metadata for the signed-in account (SIGO-1120).
+    /// Never returns plaintext tokens.
+    pub async fn list_personal_access_tokens() -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let tokens = active
+            .runtime
+            .run_tracked(async move { account.list_personal_access_tokens().await })
+            .await??;
+        serde_json::to_string(&tokens)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize PAT list: {err}")))
+    }
+
+    /// Creates a personal access token through the native confirmation broker (SIGO-1120).
+    /// `expires_in_days <= 0` means no expiry. The plaintext token is returned once directly
+    /// and never written to any view-model slice, snapshot, or log.
+    pub async fn create_personal_access_token(
+        name: String,
+        expires_in_days: i32,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        let days = if expires_in_days > 0 {
+            Some(expires_in_days as u32)
+        } else {
+            None
+        };
+        let value = active
+            .runtime
+            .run_tracked(async move {
+                account
+                    .execute_sensitive_action(
+                        crate::account::SensitiveActionRequest::CreatePersonalAccessToken {
+                            name,
+                            expires_in_days: days,
+                        },
+                    )
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&value)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize created PAT: {err}")))
+    }
+
+    /// Revokes an active personal access token or deletes an expired one (SIGO-1120).
+    pub async fn revoke_personal_access_token(id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let account = active.account.clone();
+        active
+            .runtime
+            .run_tracked(async move { account.revoke_personal_access_token(&id).await })
+            .await??;
+        Ok(r#"{"revoked":true}"#.to_owned())
+    }
+}
+
+/// Native `ModelAccessService` bridge exposed to TSX via `import { SigoModels } from "sigo-native"`
+/// (SIGO-1120). API keys are wrapped in `SecretString` immediately and never stored in any
+/// view-model slice, log, or automation snapshot.
+#[module]
+pub struct SigoModels;
+
+#[module]
+impl SigoModels {
+    pub async fn get_overview(
+        environment_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::get_overview(&computers, &environment_id, &bot_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize model overview: {err}")))
+    }
+
+    pub async fn detect_cli_agents(environment_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::detect_cli_agents(&computers, &environment_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize CLI agents: {err}")))
+    }
+
+    pub async fn update_slots(
+        environment_id: String,
+        bot_id: String,
+        brain_json: String,
+        routine_cheap_json: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::update_slots(
+                    &computers,
+                    &environment_id,
+                    &bot_id,
+                    &brain_json,
+                    &routine_cheap_json,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize updated slots: {err}")))
+    }
+
+    pub async fn connect_credential(
+        environment_id: String,
+        provider: String,
+        api_key: String,
+        model_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::connect_credential(
+                    &computers,
+                    &environment_id,
+                    &provider,
+                    api_key,
+                    &model_id,
+                    &bot_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize connect cred: {err}")))
+    }
+
+    pub async fn connect_custom_endpoint(
+        environment_id: String,
+        base_url: String,
+        protocol: String,
+        api_key: String,
+        model_id: String,
+        bot_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::connect_custom_endpoint(
+                    &computers,
+                    &environment_id,
+                    &base_url,
+                    &protocol,
+                    api_key,
+                    &model_id,
+                    &bot_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom endpoint: {err}")))
+    }
+
+    pub async fn replace_credential(
+        environment_id: String,
+        credential_id: String,
+        api_key: String,
+        model_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::replace_credential(
+                    &computers,
+                    &environment_id,
+                    &credential_id,
+                    api_key,
+                    &model_id,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize replace cred: {err}")))
+    }
+
+    pub async fn recheck_credential(
+        environment_id: String,
+        credential_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::recheck_credential(&computers, &environment_id, &credential_id).await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize recheck cred: {err}")))
+    }
+
+    pub async fn disconnect_credential(
+        environment_id: String,
+        credential_id: String,
+        replacement_json: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::disconnect_credential(
+                    &computers,
+                    &environment_id,
+                    &credential_id,
+                    &replacement_json,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize disconnect cred: {err}")))
+    }
+
+    pub async fn get_credential_balance(
+        environment_id: String,
+        credential_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::get_credential_balance(&computers, &environment_id, &credential_id)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize balance: {err}")))
+    }
+
+    pub async fn discover_custom_models(
+        environment_id: String,
+        base_url: String,
+        protocol: String,
+        api_key: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::discover_custom_models(
+                    &computers,
+                    &environment_id,
+                    &base_url,
+                    &protocol,
+                    api_key,
+                )
+                .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize custom models: {err}")))
+    }
+
+    pub async fn get_quota(environment_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move { crate::models::get_quota(&computers, &environment_id).await })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize quota: {err}")))
+    }
+
+    pub async fn start_coding_plan_sign_in(
+        environment_id: String,
+        coding_plan: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        let res = active
+            .runtime
+            .run_tracked(async move {
+                crate::models::start_coding_plan_sign_in(&computers, &environment_id, &coding_plan)
+                    .await
+            })
+            .await??;
+        serde_json::to_string(&res)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize coding plan login: {err}")))
+    }
+}
+
+/// Native multi-computer bridge exposed to TSX via `import { SigoComputers } from "sigo-native"`.
+#[module]
+pub struct SigoComputers;
+
+#[module]
+impl SigoComputers {
+    /// Returns a read-only reactive signal of the multi-computer view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputersSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.computers.snapshot(), active.computers.subscribe())
+            }
+            Err(_) => signal(ComputersSnapshot::default()),
+        }
+    }
+
+    /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = computers.refresh_computers().await {
+                tracing::debug!(error = %err, "computers refresh deferred");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Updates and persists the sidebar computer filter (`"this"`, `"all"`, or an environment ID).
+    pub fn set_filter(filter: String, _cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computers.set_filter(filter);
+        Ok(updated)
+    }
+
+    /// Retries a refused or offline remote computer (`DP-032`).
+    pub fn retry_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = computers.retry_computer(&environment_id).await {
+                tracing::debug!(error = %err, "retry computer failed");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Opens the confirmation prompt to remove an offline non-self computer (`DP-045`).
+    pub fn request_remove_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computers.request_remove_computer(&environment_id)?;
+        Ok(updated)
+    }
+
+    /// Cancels a pending offline computer removal prompt.
+    pub fn cancel_remove_computer(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computers.cancel_remove_computer();
+        Ok(updated)
+    }
+
+    /// Confirms removal of an offline computer from `My computers` (`DP-045`).
+    pub fn confirm_remove_computer(
+        environment_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active.runtime.spawn_tracked(async move {
+            let expected = (!environment_id.trim().is_empty()).then_some(environment_id.as_str());
+            if let Err(err) = computers.confirm_remove_computer(expected).await {
+                tracing::warn!(error = %err, "confirm remove computer failed");
+            }
+        });
+        Ok(active.computers.snapshot())
+    }
+
+    /// Navigates back in cross-computer history (`DP-036`).
+    pub fn history_back(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computers.history_back()?;
+        Ok(updated)
+    }
+
+    /// Navigates forward in cross-computer history (`DP-036`).
+    pub fn history_forward(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computers.history_forward()?;
+        Ok(updated)
+    }
+}
+
+/// Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`.
+#[module]
+pub struct SigoUpdater;
+
+#[module]
+impl SigoUpdater {
+    /// Returns a read-only reactive signal of the desktop updater view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<UpdaterSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let initial = active.updater.snapshot().unwrap_or_default();
+                watch_signal(initial, active.updater.subscribe_snapshots())
+            }
+            Err(_) => signal(UpdaterSnapshot::default()),
+        }
+    }
+
+    /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
+    pub fn check_for_updates(
+        manual: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.spawn_check(&active.runtime, manual)?;
+        Ok(updated)
+    }
+
+    /// Downloads and verifies the available complete-app archive.
+    pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.spawn_download(&active.runtime)?;
+        Ok(updated)
+    }
+
+    /// Checks for an update and downloads it for startup recovery.
+    pub fn check_and_download(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.spawn_check_and_download(&active.runtime)
+    }
+
+    /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
+    pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.install_and_restart(false)?;
+        Ok(updated)
+    }
+
+    /// Persists dismissal of the current optional update prompt (`0600` preferences).
+    pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.dismiss_update_prompt()?;
+        Ok(updated)
+    }
+
+    /// Updates and persists the automatic update check/download preference (`0600` preferences).
+    pub fn set_auto_check_preference(
+        enabled: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.set_auto_check_preference(enabled)?;
+        Ok(updated)
+    }
+
+    /// Opens the validated release notes URL in the system browser.
+    pub fn open_release_notes(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.open_release_notes()
+    }
+
+    /// Opens the validated manual download URL in the system browser.
+    pub fn open_download_url(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.open_download_url()
+    }
+
+    /// Dismisses the one-time "Updated to <version>" completion banner.
+    pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        let updated = active.updater.clear_update_complete()?;
+        Ok(updated)
+    }
+}
+
+/// Native desktop `This computer` bridge exposed to TSX via `import { SigoComputer } from "sigo-native"`.
+#[module]
+pub struct SigoComputer;
+
+#[module]
+impl SigoComputer {
+    /// Returns a read-only reactive signal of the managed Host daemon & core-health snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ComputerSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.computer.snapshot(), active.computer.subscribe())
+            }
+            Err(_) => signal(ComputerSnapshot::default()),
+        }
+    }
+
+    /// Refreshes the current local service diagnostics when opening This computer.
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.sync_from_environment().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Retries connecting to the local Host daemon and `herdr-core` immediately.
+    pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.retry_connection().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Stops the local Host daemon and transitions `This computer` offline (`DP-007`).
+    pub fn go_offline(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.go_offline().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Starts/reconnects the local Host daemon (`DP-007`).
+    pub fn go_online(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.go_online().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Updates a Desktop-managed service using the matching bundled runtime.
+    pub fn update_computer(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.update_computer().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
+    pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.remove_sigo().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Toggles "Start in the background at login" explicitly (`DP-020`).
+    pub fn set_open_at_login(
+        enabled: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.computer.set_login_item_manual(enabled);
+        Ok(updated)
+    }
+
+    /// Switches the selected local `herdr-core` socket (`DP-010`).
+    pub async fn select_core(socket: String) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.select_core(&socket).await })
+            .await??;
+        match outcome {
+            sigo_environment_client::CoreSelectOutcomeInfo::Selected => {}
+            sigo_environment_client::CoreSelectOutcomeInfo::Explicit => {
+                return Err(ShellError::Workbench(String::from(
+                    "The core socket is configured explicitly. Change that configuration to select another core.",
+                )));
+            }
+            sigo_environment_client::CoreSelectOutcomeInfo::NotFound => {
+                return Err(ShellError::Workbench(String::from(
+                    "Core socket not found. Check the path and try again.",
+                )));
+            }
+        }
+        Ok(active.computer.snapshot())
+    }
+
+    /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
+    pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
+        let active = root()?;
+        let tray = active.computer.tray_snapshot()?;
+        serde_json::to_string(&tray)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))
+    }
+
+    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`) and returns updated JSON.
+    pub async fn click_tray_item(item_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let tray = active
+            .runtime
+            .run_tracked(async move { computer.click_tray_item(&item_id).await })
+            .await??;
+        serde_json::to_string(&tray).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize tray click response: {err}"))
+        })
+    }
+
+    /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).
+    pub async fn request_quit(force: bool) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let auto_answered = computer.has_default_quit_answer();
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.request_quit(force).await })
+            .await??;
+        let payload = match outcome {
+            QuitOutcome::Proceed {
+                stop_managed_daemon,
+            } => serde_json::json!({
+                "proceed": true,
+                "stopManagedDaemon": stop_managed_daemon,
+                "needsConfirmation": false,
+                "dialogId": 0,
+                "message": "",
+            }),
+            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
+                "proceed": false,
+                "stopManagedDaemon": false,
+                "needsConfirmation": !auto_answered,
+                "dialogId": dialog_id,
+                "message": message,
+            }),
+        };
+        serde_json::to_string(&payload)
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize quit response: {err}")))
+    }
+
+    /// Resolves an interactive native `AlertDialog` quit prompt (`DF-05`, SIGO-1119).
+    pub async fn resolve_quit_dialog(
+        dialog_id: u64,
+        confirmed: bool,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.resolve_quit_dialog(dialog_id, confirmed).await })
+            .await??;
+        let payload = match outcome {
+            QuitOutcome::Proceed {
+                stop_managed_daemon,
+            } => serde_json::json!({
+                "proceed": true,
+                "stopManagedDaemon": stop_managed_daemon,
+            }),
+            QuitOutcome::Cancelled { dialog_id, message } => serde_json::json!({
+                "proceed": false,
+                "stopManagedDaemon": false,
+                "dialogId": dialog_id,
+                "message": message,
+            }),
+        };
+        serde_json::to_string(&payload).map_err(|err| {
+            ShellError::InvalidIntent(format!("serialize resolve-quit response: {err}"))
+        })
+    }
+}
+
+/// Native keyboard shortcuts, Command palette, and `0600` keyboard preferences bridge exposed to
+/// TSX via `import { SigoShortcuts } from "sigo-native"` (`SIGO-1057`).
+#[module]
+pub struct SigoShortcuts;
+
+#[module]
+impl SigoShortcuts {
+    /// Returns a read-only reactive signal of `ShortcutsSnapshot` (decoupled from `ShellSnapshot`).
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShortcutsSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(active.shortcuts.snapshot(), active.shortcuts.subscribe())
+            }
+            Err(_) => signal(ShortcutsSnapshot::default()),
+        }
+    }
+
+    /// Validates and persists keyboard preferences JSON (`0600`).
+    pub fn save_preferences(
+        preferences_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.save_preferences(preferences_json)?;
+        Ok(updated)
+    }
+
+    /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
+    pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.reset_all_preferences()?;
+        Ok(updated)
+    }
+
+    /// Persists `@sigo/commands` palette memory JSON (`0600`).
+    pub fn save_palette_memory(
+        memory_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.save_palette_memory(memory_json)?;
+        Ok(updated)
+    }
+
+    /// Persists `@sigo/commands` palette favorites JSON (`0600`).
+    pub fn save_palette_favorites(
+        favorites_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.save_palette_favorites(favorites_json)?;
+        Ok(updated)
+    }
+
+    /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
+    pub fn sync_runtime_bindings(
+        payload_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let payload: RuntimeSyncPayload = serde_json::from_str(&payload_json)
+            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
+        let updated = active.shortcuts.sync_runtime_bindings(payload)?;
+        Ok(updated)
+    }
+
+    /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
+    pub fn sync_palette_state(
+        update_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let update: PaletteStateUpdate = serde_json::from_str(&update_json)
+            .map_err(|err| ShortcutError::InvalidPaletteData(err.to_string()))?;
+        let updated = active.shortcuts.sync_palette_state(update);
+        Ok(updated)
+    }
+
+    /// Opens or closes Keyboard Settings (`section`: `"keyboard"` or `"general"`).
+    pub fn set_settings_state(
+        open: bool,
+        section: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.set_settings_state(open, section);
+        Ok(updated)
+    }
+
+    /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
+    pub fn sync_diagnostic_state(
+        update_json: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let update: DiagnosticStateUpdate = serde_json::from_str(&update_json)
+            .map_err(|err| ShortcutError::InvalidPreferences(err.to_string()))?;
+        let updated = active.shortcuts.sync_diagnostic_state(update);
+        Ok(updated)
+    }
+
+    /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
+    pub fn open_palette(
+        scope: String,
+        restore_pane_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.open_palette(scope, restore_pane_id);
+        Ok(updated)
+    }
+
+    /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
+    /// menu, and Command palette `New terminal...`).
+    pub fn set_new_terminal_dialog_state(
+        open: bool,
+        target_space_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        Ok(active
+            .shortcuts
+            .set_new_terminal_dialog_state(open, &target_space_id))
+    }
+
+    /// Closes the native Command palette.
+    pub fn close_palette(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let updated = active.shortcuts.close_palette();
+        Ok(updated)
+    }
+
+    /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
+    pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        let scratch = active.scratch.clone();
+        let toggled = active
+            .runtime
+            .run_tracked(async move { scratch.toggle().await })
+            .await;
+        let updated = match toggled {
+            Ok(Ok(_)) => active.shortcuts.snapshot(),
+            Ok(Err(_)) | Err(_) => active.shortcuts.toggle_scratch(),
+        };
+        Ok(updated)
+    }
+
+    /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
+    pub fn record_space_visit(space_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        active.shortcuts.record_space_visit(&space_id);
+        Ok(())
+    }
+
+    /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).
+    pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        if !pane_id.is_empty() {
+            active.workbench.focus_pane_if_present(&pane_id);
+        }
+        Ok(())
+    }
+}
+
+/// Native desktop Chat bridge exposed to TSX via `import { SigoChat } from "sigo-native"`.
+///
+/// Uses per-session `tokio::sync::watch` awaited via `next_snapshot` so Chat streaming never
+/// mutates global shell/layout signals or re-renders terminal panes (ADR-0086, ADR-0087).
+#[module]
+pub struct SigoChat;
+
+#[module]
+impl SigoChat {
+    /// Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle).
+    pub fn view_modes(_cx: &mut ModuleCx) -> Signal<ChatViewModesSnapshot> {
+        match root() {
+            Ok(active) => watch_signal(
+                active.chat.view_modes_snapshot(),
+                active.chat.subscribe_view_modes(),
+            ),
+            Err(_) => signal(ChatViewModesSnapshot::default()),
+        }
+    }
+
+    /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
+    pub fn get_view_mode(pane_id: String, terminal_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        Ok(active.chat.view_mode_for_pane(&pane_id, tid))
+    }
+
+    /// Toggles same-pane Terminal <-> Chat visibility without unmounting the terminal surface.
+    pub fn set_view_mode(
+        pane_id: String,
+        terminal_id: String,
+        mode: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<ChatViewModesSnapshot, ShellError> {
+        let active = root()?;
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        let (updated, _elapsed_ms) = active.chat.set_pane_view_mode(&pane_id, tid, &mode)?;
+        Ok(updated)
+    }
+
+    /// Opens (or reuses) a live conversation session for `pane_id` and returns its opaque session id.
+    pub fn open(
+        pane_id: String,
+        terminal_id: String,
+        core_id: String,
+        env_id: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
+        let cid = (!core_id.trim().is_empty()).then_some(core_id.as_str());
+        let eid = (!env_id.trim().is_empty()).then_some(env_id.as_str());
+        active
+            .chat
+            .open_session(&active.runtime, &pane_id, tid, cid, eid)
+    }
+
+    /// Returns the latest JSON-encoded `ConversationSnapshot` for `session_id`.
+    pub fn snapshot(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let snap = active.chat.snapshot(&session_id)?;
+        serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Awaits the next `ConversationSnapshot` whose version exceeds `after_version` (zero polling,
+    /// zero `!Send` callbacks). Returns an empty string once the session closes.
+    pub async fn next_snapshot(
+        session_id: String,
+        after_version: u64,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        match active
+            .chat
+            .next_snapshot(&session_id, after_version)
+            .await?
+        {
+            Some(snap) => {
+                serde_json::to_string(&snap).map_err(|err| ShellError::Workbench(err.to_string()))
+            }
+            None => Ok(String::new()),
+        }
+    }
+
+    /// Sends a user message to the agent terminal (`replace_draft = true` after `HasDraft`).
+    pub async fn send_message(
+        session_id: String,
+        text: String,
+        replace_draft: bool,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .send_message(&session_id, text, replace_draft)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Answers an active permission or question prompt using hybrid Inbox/Conversation routing.
+    pub async fn answer_permission(
+        session_id: String,
+        entry_id: String,
+        keys_json: String,
+        label: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let keys: Vec<String> = serde_json::from_str(&keys_json)
+            .map_err(|err| ShellError::InvalidIntent(format!("invalid keys JSON: {err}")))?;
+        let chosen = (!label.trim().is_empty()).then_some(label);
+        let outcome = active
+            .chat
+            .answer_permission(&session_id, entry_id, keys, chosen)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
+    pub async fn decide_operation_approval(
+        request_id: String,
+        decision: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let approval = active
+            .chat
+            .decide_operation_approval(request_id, &decision)
+            .await?;
+        serde_json::to_string(&approval).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Requests stopping the agent's active turn.
+    pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active.chat.stop_turn(&session_id).await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Loads an older page of transcript entries.
+    pub async fn load_older(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active.chat.load_older(&session_id).await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Changes an agent setting (Model, Effort, Permissions).
+    pub async fn set_config(
+        session_id: String,
+        config_id: String,
+        value: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let outcome = active
+            .chat
+            .set_config(&session_id, config_id, value)
+            .await?;
+        serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Clears a `HasDraft` conflict banner without sending.
+    pub fn clear_draft_conflict(session_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.clear_draft_conflict(&session_id)?;
+        Ok(true)
+    }
+
+    /// Forces an immediate channel reopen ("Try again").
+    pub fn retry(session_id: String) -> Result<bool, ShellError> {
+        let active = root()?;
+        active.chat.retry(&session_id)?;
+        Ok(true)
+    }
+
+    /// Closes an active Chat session.
+    pub fn close(session_id: String) -> bool {
+        if let Ok(active) = root() {
+            active.chat.close_session(&session_id);
+            return true;
+        }
+        false
+    }
+
+    /// Monotonic high-resolution milliseconds for toggle latency telemetry.
+    pub fn now_ms() -> f64 {
+        ChatController::now_ms()
+    }
+}
+
+/// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.
+///
+/// Uses an isolated reactive signal (`InboxSnapshotVm`) so Inbox & attention updates never
+/// re-render terminal panes (ADR-0087, SIGO-1056).
+#[module]
+pub struct SigoInbox;
+
+#[module]
+impl SigoInbox {
+    /// Triggers an asynchronous Inbox snapshot refresh from the local Host daemon.
+    ///
+    /// UI components read unified multi-computer Inbox state from `SigoProjection.sidebarInbox()`
+    /// (SIGO-1116, SIGO-1104).
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = inbox.refresh_async().await;
+        });
+        Ok(active.inbox.snapshot())
+    }
+
+    /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
+    pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.next_needs_you_async().await })
+            .await?
+    }
+
+    /// Jumps to and focuses an Inbox entry's pane (or opens Terminal Peek if unplaced) and marks read.
+    pub async fn open_entry(
+        core_id: String,
+        terminal_id: String,
+    ) -> Result<InboxJumpResultVm, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.open_entry_async(&core_id, &terminal_id).await })
+            .await?
+    }
+
+    /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    pub fn mark_entry(
+        core_id: String,
+        terminal_id: String,
+        action: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = inbox
+                .mark_entry_async(&core_id, &terminal_id, &action)
+                .await;
+        });
+        Ok(active.inbox.snapshot())
+    }
+
+    /// Toggles the top-level Inbox section collapse state (revealing the `Needs you` badge).
+    pub fn toggle_collapsed(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        let updated = active.inbox.toggle_collapsed();
+        Ok(updated)
+    }
+
+    /// Toggles collapse state for one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
+    pub fn toggle_group(group: String, _cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
+        let active = root()?;
+        let updated = active.inbox.toggle_group(&group);
+        Ok(updated)
+    }
+
+    /// Returns the current Desktop handoff controller snapshot (`DP-051`).
+    pub fn handoff_state(_cx: &mut ModuleCx) -> Result<HandoffStateVm, ShellError> {
+        let active = root()?;
+        Ok(active.handoff.snapshot())
+    }
+}
+
+/// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
+///
+/// Manages the single long-lived `sigo.webview` tab visibility, bounded mounted tab pool,
+/// Explainer Peek overlay, appearance sync, and bidirectional focus handoff (ADR-0087 §5).
+#[module]
+pub struct SigoWebSurface;
+
+#[module]
+impl SigoWebSurface {
+    /// Returns a read-only reactive signal of the Web surface view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<WebSurfaceSnapshot> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                watch_signal(
+                    active.web_surface.snapshot(),
+                    active.web_surface.subscribe(),
+                )
+            }
+            Err(_) => signal(WebSurfaceSnapshot::default()),
+        }
+    }
+
+    /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when
+    /// the SPA is not yet ready.
+    pub fn request_palette_search(query: String, limit: u32) -> Result<bool, ShellError> {
+        let active = root()?;
+        Ok(active.web_surface.request_palette_search(&query, limit))
+    }
+
+    /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
+    pub fn open_tab(
+        tab_id: String,
+        route: String,
+        title: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let tid = (!tab_id.trim().is_empty()).then_some(tab_id);
+        let ttl = (!title.trim().is_empty()).then_some(title);
+        let updated = active.web_surface.open_tab(tid, route, ttl);
+        Ok(updated)
+    }
+
+    /// Activates an existing Web tab without unmounting other tabs.
+    pub fn select_tab(
+        tab_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.web_surface.select_tab(&tab_id);
+        Ok(updated)
+    }
+
+    /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
+    pub fn close_tab(tab_id: String, _cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.web_surface.close_tab(&tab_id);
+        Ok(updated)
+    }
+
+    /// Hides `sigo.webview` (never unmounting it) when switching back to native terminal tabs.
+    pub fn hide(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.web_surface.hide();
+        Ok(updated)
+    }
+
+    /// Opens an Explainer Peek floating above the native terminal pane grid (`DP-132`).
+    pub fn open_explainer_peek(
+        route: String,
+        title: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let ttl = (!title.trim().is_empty()).then_some(title);
+        let updated = active.web_surface.open_explainer_peek(route, ttl);
+        Ok(updated)
+    }
+
+    /// Pins the currently open Explainer Peek into a full Web tab (`DP-132`).
+    pub fn pin_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.web_surface.pin_explainer_peek();
+        Ok(updated)
+    }
+
+    /// Closes the floating Explainer Peek without disturbing underlying terminal panes.
+    pub fn close_explainer_peek(_cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.web_surface.close_explainer_peek();
+        Ok(updated)
+    }
+
+    /// Moves AppKit first responder to `sigo.webview` and requests caret restoration.
+    pub fn focus_web(
+        restore_caret: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let ws = active.web_surface.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = ws.focus_web(restore_caret).await;
+        });
+        Ok(active.web_surface.snapshot())
+    }
+
+    /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
+    pub fn focus_pane(
+        pane_id: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let ws = active.web_surface.clone();
+        let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
+        active.runtime.spawn_tracked(async move {
+            let _ = ws.focus_pane(pid).await;
+        });
+        Ok(active.web_surface.snapshot())
+    }
+
+    /// Updates theme and/or density across native shell and Web surface (`DP-118`).
+    pub async fn set_appearance(
+        theme: String,
+        density: String,
+    ) -> Result<WebSurfaceSnapshot, ShellError> {
+        let active = root()?;
+        let ws = active.web_surface.clone();
+        let parsed_theme = (!theme.trim().is_empty())
+            .then(|| sigo_account_client::BridgeThemePreference::parse(&theme));
+        let parsed_density = (!density.trim().is_empty())
+            .then(|| sigo_account_client::BridgeDensityPreference::parse(&density));
+        let updated = active
+            .runtime
+            .run_tracked(async move { ws.set_appearance(parsed_theme, parsed_density, None).await })
+            .await?;
+        Ok(updated)
+    }
+}
+
+/// Native desktop Scratch terminal sheet bridge exposed to TSX via `import { SigoScratch } from "sigo-native"`.
+#[module]
+pub struct SigoScratch;
+
+#[module]
+impl SigoScratch {
+    /// Returns a read-only reactive signal of the Scratch terminal sheet snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ScratchSnapshot> {
+        match root() {
+            Ok(active) => watch_signal(active.scratch.snapshot(), active.scratch.subscribe()),
+            Err(_) => signal(ScratchSnapshot::default()),
+        }
+    }
+
+    /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
+    pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        let scratch = active.scratch.clone();
+        let updated = active
+            .runtime
+            .run_tracked(async move { scratch.toggle().await })
+            .await??;
+        Ok(updated)
+    }
+
+    /// Toggles Scratch sheet zoom.
+    pub fn toggle_zoom(_cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.scratch.toggle_zoom();
+        Ok(updated)
+    }
+
+    /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
+    pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.scratch.set_focus(&target)?;
+        Ok(updated)
+    }
+
+    /// Opens or closes Scratch's in-pane search bar (`DP-091`).
+    pub fn set_search_open(open: bool, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        let updated = active.scratch.set_search_open(open)?;
+        Ok(updated)
+    }
+}
+
+/// Fine-grained, equality-checked workbench projection slices exposed to TSX via
+/// `import { SigoProjection } from "sigo-native"` (ADR-0087, SIGO-1116).
+///
+/// Every accessor uses `signal<T: PartialEq>` with `set` (never `global::<T>()` or `update`) so
+/// unchanged slices emit zero QuickJS notifications.
+#[module]
+pub struct SigoProjection;
+
+#[module]
+impl SigoProjection {
+    /// Returns a read-only equality-checked accessor for the window chrome slice.
+    pub fn window_chrome(_cx: &mut ModuleCx) -> Signal<WindowChromeSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.window_chrome())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_window_chrome();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: WindowChromeSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the sidebar Spaces slice.
+    pub fn sidebar_spaces(_cx: &mut ModuleCx) -> Signal<SidebarSpacesSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_spaces())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_spaces();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarSpacesSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the sidebar Bots, Explainers, and Footer slice.
+    pub fn sidebar_bots(_cx: &mut ModuleCx) -> Signal<SidebarBotsSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_bots())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_bots();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarBotsSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Hides a Bot from the native sidebar (local UI preference; never mutates daemon state).
+    pub fn hide_bot_from_sidebar(bot_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.projection.hide_bot_from_sidebar(&bot_id);
+        Ok(())
+    }
+
+    /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
+    pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.sidebar_inbox())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_sidebar_inbox();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: SidebarInboxSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the active Space TabBar slice.
+    pub fn tab_bar(_cx: &mut ModuleCx) -> Signal<TabBarSliceVm> {
+        let initial = root().map(|r| r.projection.tab_bar()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_tab_bar();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: TabBarSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
+    pub fn pane_chrome(pane_id: String, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.pane_chrome(&pane_id))
+            .unwrap_or_else(|_| PaneChromeSliceVm {
+                pane_id: pane_id.clone(),
+                ..PaneChromeSliceVm::default()
+            });
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_pane_chrome(&pane_id);
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: PaneChromeSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the Command palette index slice.
+    pub fn palette_index(_cx: &mut ModuleCx) -> Signal<PaletteIndexSliceVm> {
+        let initial = root()
+            .map(|r| r.projection.palette_index())
+            .unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.projection.subscribe_palette_index();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: PaletteIndexSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
+    pub fn query_palette(request_json: String) -> Result<String, ShellError> {
+        let active = root()?;
+        active.projection.query_palette_json(&request_json)
+    }
+
+    /// Returns a read-only equality-checked accessor for the on-demand `Files` right rail slice.
+    pub fn files_rail(_cx: &mut ModuleCx) -> Signal<FilesRailSliceVm> {
+        let initial = root().map(|r| r.files.files_rail()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.subscribe_files_rail();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilesRailSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+
+    /// Returns a read-only equality-checked accessor for the `FilePeek` floating viewer slice.
+    pub fn file_peek(_cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let initial = root().map(|r| r.files.file_peek()).unwrap_or_default();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.subscribe_file_peek();
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilePeekSliceVm = rx.borrow_and_update_clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+}
+
+/// Native `FilesService` actions exposed to TSX via `import { SigoFiles } from "sigo-native"`
+/// (ADR-0087, SIGO-1112).
+#[module]
+pub struct SigoFiles;
+
+#[module]
+impl SigoFiles {
+    /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
+    pub fn set_rail_open(
+        open: bool,
+        environment_id: String,
+        space_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_rail_open(open, environment_id, space_id)
+    }
+
+    /// Switches the active right rail tab (`"files"` | `"changes"`).
+    pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_rail_tab(&tab);
+        Ok(())
+    }
+
+    /// Toggles whether the Files rail stays pinned to its current root.
+    pub fn toggle_pin() -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.toggle_pin();
+        Ok(())
+    }
+
+    /// Selects a path in the Files rail.
+    pub fn select_path(path: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.select_path(path.as_deref());
+        Ok(())
+    }
+
+    /// Opens/closes the inline filter bar and triggers `FilesService/Search`.
+    pub fn set_filter(open: bool, query: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_filter(open, query);
+        Ok(())
+    }
+
+    /// Lazily expands or collapses a directory via `FilesService/ListDir`.
+    pub fn toggle_dir(path: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.toggle_dir(path);
+        Ok(())
+    }
+
+    /// Opens `FilePeek` for a path in the active root.
+    pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.open_file_peek(path, mode);
+        Ok(())
+    }
+
+    /// Opens `FilePeek` from a `ChatThread` turn-change card.
+    pub fn open_file_from_chat(path: String, diff_patch: Option<String>) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.open_file_from_chat(path, diff_patch);
+        Ok(())
+    }
+
+    /// Switches `FilePeek` view mode (`"file"` | `"diff"` | `"preview"`).
+    pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.set_peek_view_mode(&mode);
+        Ok(())
+    }
+
+    /// Closes `FilePeek` and clears open-file watch hints.
+    pub fn close_file_peek() -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.close_file_peek();
+        Ok(())
+    }
+
+    /// Opens the currently peeked local file in the default macOS application (`DP-083`).
+    pub fn open_file_peek_externally() -> Result<String, ShellError> {
+        let active = root()?;
+        active.files.open_file_peek_externally()
+    }
+
+    /// Reveals a local file path in Finder.
+    pub fn reveal_in_finder(path: String) -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.reveal_in_finder(&path)
+    }
+
+    /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
+    /// the main thread.
+    pub fn read_file_for_pane(path: String, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let initial: FilePeekSliceVm =
+            sigo_shell_client::build_loading_pane_file_slice(&path).into();
+        let sig = signal(initial);
+        if let Ok(active) = root() {
+            let mut rx = active.files.read_file_for_pane(path);
+            drop(spawn(async move {
+                while rx.changed().await.is_ok() {
+                    let next: FilePeekSliceVm = rx.borrow_and_update().clone().into();
+                    sig.set(next);
+                }
+            }));
+        }
+        sig
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_store_applies_typed_intents_and_increments_revision() {
+        let store = ShellStore::new();
+        let initial = store.snapshot().unwrap();
+        assert_eq!(initial.window_title, "Sigo");
+        assert_eq!(initial.counter, 0);
+        assert_eq!(initial.revision, 0);
+        assert!(initial.panes.is_empty());
+
+        let after_inc = store.dispatch(ShellIntent::IncrementCounter).unwrap();
+        assert_eq!(after_inc.counter, 1);
+        assert_eq!(after_inc.revision, 1);
+
+        let after_label = store
+            .dispatch_json(r#"{"type":"setStatusLabel","label":"Observing"}"#)
+            .unwrap();
+        assert_eq!(after_label.status_label, "Observing");
+        assert_eq!(after_label.revision, 2);
+    }
+
+    #[test]
+    fn release_default_features_exclude_automation_seam() {
+        assert_eq!(
+            SigoShell::automation_enabled(),
+            cfg!(feature = "automation")
+        );
+    }
+
+    #[test]
+    fn shell_runtime_initializes_and_tracks_tasks() {
+        let runtime = ShellRuntime::new().unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        runtime.spawn_tracked(async move {
+            let _ = tx.send(42_u32);
+        });
+        let value = runtime.handle().block_on(rx).unwrap();
+        assert_eq!(value, 42);
+        runtime.request_shutdown();
+    }
+}

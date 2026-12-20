@@ -5,16 +5,19 @@ no-default-features = false
 [advisories]
 version = 2
 ignore = [
-  # Pre-existing font shaping dependency of packages/terminal-renderer (rustybuzz -> ttf-parser).
+  # Pre-existing font shaping dependency of sigo-terminal-renderer (rustybuzz -> ttf-parser).
   # Migrating the terminal renderer to harfrust/skrifa is tracked separately from SIGO-822.
   { id = "RUSTSEC-2026-0206", reason = "Pre-existing rustybuzz dependency in sigo-terminal-renderer" },
   { id = "RUSTSEC-2026-0192", reason = "Transitive ttf-parser dependency of rustybuzz in sigo-terminal-renderer" },
+  # Transitive dependency of nsh-base 0.10.1 (pulled in by nsh-platform-macos 0.10.1 in sigo-native).
+  { id = "RUSTSEC-2026-0543", reason = "Transitive chrono dependency of nsh-base 0.10.1 in sigo-native" },
 ]
 
 [licenses]
 version = 2
 allow = [
   "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
   "CDLA-Permissive-2.0",
@@ -35,13 +38,30 @@ deny = []
 # outlying version and its blocker; delete the entry once the blocker moves (ADR-0080).
 skip = [
   { crate = "base64@0.23", reason = "hyper-util 0.1.21+ requires base64 0.23 while reqwest 0.12 still requires 0.22" },
+  { crate = "bitflags@1", reason = "Build-only: globwalk 0.8 (via rust-i18n in nsh-core 0.10.1) requires bitflags 1" },
   { crate = "foldhash@0.1", reason = "Build-only: hashbrown 0.15 (petgraph, via prost-build) requires foldhash 0.1" },
   { crate = "hashbrown@0.15", reason = "Build-only: petgraph 0.8 (via prost-build) requires hashbrown 0.15" },
+  { crate = "html5ever@0.27", reason = "nsh-base 0.10.1 requires html5ever 0.27 while sigo-explainer-capture uses 0.40" },
+  { crate = "io-lifetimes@2", reason = "io-extras 0.19 (via cap-std in nsh-core 0.10.1) requires io-lifetimes 2 while cap-primitives 4 uses 3" },
+  { crate = "itertools@0.11", reason = "nsh-base 0.10.1 transitive dependency requires itertools 0.11 while workspace uses 0.15" },
+  { crate = "markup5ever@0.12", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires markup5ever 0.12 while html5ever 0.40 uses 0.40" },
+  { crate = "phf@0.11", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires phf 0.11 while html5ever 0.40 uses 0.14" },
+  { crate = "phf_codegen@0.11", reason = "Build-only: html5ever 0.27 (via nsh-base 0.10.1) requires phf_codegen 0.11" },
+  { crate = "phf_generator@0.11", reason = "Build-only: html5ever 0.27 (via nsh-base 0.10.1) requires phf_generator 0.11" },
+  { crate = "phf_shared@0.11", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires phf_shared 0.11" },
+  { crate = "rand@0.8", reason = "phf_generator 0.11 (build-only via nsh-base 0.10.1) requires rand 0.8 while workspace uses 0.10" },
+  { crate = "rand_core@0.6", reason = "rand 0.8 (build-only via nsh-base 0.10.1) requires rand_core 0.6 while workspace uses 0.10" },
+  { crate = "read-fonts@0.41", reason = "skrifa 0.44 (via nsh-core 0.10.1) requires read-fonts 0.41 while sigo-terminal-renderer uses 0.47" },
   { crate = "rustc-hash@1", reason = "naga and wgpu-core 30 require rustc-hash 1; sigo-terminal-renderer keeps the faster 2.x for per-cell tables" },
+  { crate = "skrifa@0.44", reason = "nsh-core 0.10.1 requires skrifa 0.44 while sigo-terminal-renderer uses 0.50" },
+  { crate = "string_cache@0.8", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires string_cache 0.8 while html5ever 0.40 uses 0.11" },
+  { crate = "string_cache_codegen@0.5", reason = "Build-only: html5ever 0.27 (via nsh-base 0.10.1) requires string_cache_codegen 0.5" },
   { crate = "syn@2", reason = "Proc-macro only: prost-derive, miette-derive, and zerocopy-derive have not moved to syn 3" },
+  { crate = "tendril@0.4", reason = "html5ever 0.27 (via nsh-base 0.10.1) requires tendril 0.4 while html5ever 0.40 uses 0.5" },
   { crate = "unicode-width@0.1", reason = "Build-only: miette 7 (via protox) requires unicode-width 0.1" },
   { crate = "windows-link@0.101", reason = "Windows-only, not shipped: windows-sys 0.101 requires windows-link 0.101" },
   { crate = "windows-sys@0.101", reason = "Windows-only, not shipped: anstyle (via clap) requires windows-sys 0.101 while tokio, mio, and rustix require 0.61" },
+  { crate = "winnow@0.7", reason = "Build-only: toml_edit 0.22 (via rust-i18n in nsh-core 0.10.1) requires winnow 0.7" },
 ]
 
 [sources]

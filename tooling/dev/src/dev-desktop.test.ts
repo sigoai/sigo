@@ -5,7 +5,7 @@ import { devDesktopArguments, devDesktopEnvironment } from "./dev-desktop.ts";
 const options = {
   webOrigin: "http://127.0.0.1:5173",
   stateDirectory: "/tmp/sigo-state",
-  userData: "/tmp/sigo-electron",
+  userData: "/tmp/sigo-desktop",
   coreSocket: "/tmp/sigo-core.sock",
 };
 
@@ -26,7 +26,7 @@ test("development desktop respects configured account service overrides", () => 
   ).toBe("https://accounts.example.com");
 });
 
-test("agent mode defaults to staging, keeps SIGO_SERVICE_ORIGIN overrides, and hands the token to Electron only", () => {
+test("agent mode defaults to staging, keeps SIGO_SERVICE_ORIGIN overrides, and hands the token to Desktop only", () => {
   const agent = { token: "token-from-env-local" };
   const staged = devDesktopEnvironment({ ...options, agent }, {});
   expect(staged["SIGO_SERVICE_ORIGIN"]).toBe("https://api.staging.sigo.sh");
@@ -45,14 +45,27 @@ test("agent mode defaults to staging, keeps SIGO_SERVICE_ORIGIN overrides, and h
   ).toBe("http://127.0.0.1:8787");
 });
 
-test("without agent mode an inherited SIGO_TOKEN never reaches Electron", () => {
+test("without agent mode an inherited SIGO_TOKEN never reaches Desktop", () => {
   expect(devDesktopEnvironment(options, { SIGO_TOKEN: "inherited" })["SIGO_TOKEN"]).toBeUndefined();
 });
 
-test("agent mode launches Electron with --agent", () => {
-  expect(devDesktopArguments("/repo/apps/desktop", { token: "t" })).toEqual([
-    "/repo/apps/desktop",
+test("signed-out startup uses the isolated Keychain and drops inherited credentials", () => {
+  const env = { SIGO_DEV_NO_LOGIN: "1", SIGO_TOKEN: "inherited" };
+  const signedOut = devDesktopEnvironment({ ...options, signedOut: true }, env);
+  expect(signedOut["SIGO_DEV_NO_LOGIN"]).toBe("1");
+  expect(signedOut["SIGO_TOKEN"]).toBeUndefined();
+  expect(devDesktopEnvironment(options, env)["SIGO_DEV_NO_LOGIN"]).toBeUndefined();
+});
+
+test("agent mode launches NSH Desktop with --agent", () => {
+  expect(devDesktopArguments("/repo/apps/desktop/scripts/nsh-cli.mjs", { token: "t" })).toEqual([
+    "/repo/apps/desktop/scripts/nsh-cli.mjs",
+    "run",
+    "--",
     "--agent",
   ]);
-  expect(devDesktopArguments("/repo/apps/desktop", undefined)).toEqual(["/repo/apps/desktop"]);
+  expect(devDesktopArguments("/repo/apps/desktop/scripts/nsh-cli.mjs", undefined)).toEqual([
+    "/repo/apps/desktop/scripts/nsh-cli.mjs",
+    "run",
+  ]);
 });

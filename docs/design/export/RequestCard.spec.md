@@ -29,11 +29,11 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, requestMode=options / question / terminal, settled=false | desktop | implemented | 0 |
+| platform=desk, requestMode=options / question / terminal, settled=false | desktop | partial | 0 |
 | platform=ios, requestMode=options / terminal, settled=false | ios | implemented | 0 |
-| platform=desk, requestMode=options, settled=true | desktop | implemented | 0 |
+| platform=desk, requestMode=options, settled=true | desktop | partial | 0 |
 | platform=ios, settled=true, requestMode=options | ios | not-started | 0 |
-| platform=desk, requestMode=question, settled=false | desktop | not-started | 0 |
+| platform=desk, requestMode=question, settled=false | desktop | partial | 0 |
 | platform=desk, requestMode=approval / approval-expired / approval-unavailable, settled=false | desktop | partial | 1 |
 | platform=desk, requestMode=approval, settled=true | desktop | partial | 1 |
 | platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 1 |

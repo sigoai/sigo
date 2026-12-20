@@ -5,7 +5,10 @@ impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
     /// If the card belongs to a `parked_decision` turn, atomically transitions the turn back to
     /// `running` (recording rejection immediately when declined).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn answer_decision_card(
         &self,
         environment_id: &str,
@@ -253,7 +256,6 @@ impl TurnStore {
 
     /// Settles a turn as `done`, atomically appending optional `activity_summary` and
     /// `assistant_message` items and expiring stale prior turn `Error` cards.
-    #[allow(clippy::too_many_arguments)]
     pub fn settle_turn_done(
         &self,
         bot_id: &str,
@@ -335,7 +337,6 @@ impl TurnStore {
 
     /// Settles a stopped turn as `aborted`, preserving any streamed partial reply and appending
     /// a `"Stopped"` system notice.
-    #[allow(clippy::too_many_arguments)]
     pub fn settle_turn_aborted(
         &self,
         bot_id: &str,
@@ -449,7 +450,6 @@ impl TurnStore {
 
     /// Settles a turn as `failed`, appending its activity summary and optionally opening an
     /// `Error` DecisionCard (ADR-0057: errors never become assistant messages).
-    #[allow(clippy::too_many_arguments)]
     pub fn settle_turn_failed(
         &self,
         bot_id: &str,

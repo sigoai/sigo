@@ -8,8 +8,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { use } from "react";
 
 import { reloadPage } from "../account/page-location.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { computerClient, type EnvironmentClient } from "./environment-api.ts";
+import { EnvironmentContext } from "./environment-context.ts";
 
 // Local Environment runtime status (SIGO-165, ADR-0014): core selection, connection log, and Host daemon status.
 // All use the local Host daemon's Local owner API: desktop and local browser reach it over their Local owner channel
@@ -18,10 +18,10 @@ import { computerClient, type EnvironmentClient } from "./environment-api.ts";
 /**
  * Local owner API for the local Host daemon: returns the local Host daemon when a local environment connection exists
  * (desktop or local browser), or undefined on hosted Web or outside the workbench/settings (computer comes from
- * WorkbenchContext). Shared by local runtime status, device management, and "Add phone".
+ * EnvironmentContext). Shared by local runtime status, device management, and "Add phone".
  */
 export function useLocalClient(): EnvironmentClient | undefined {
-  const workbench = use(WorkbenchContext);
+  const workbench = use(EnvironmentContext);
   const localEnvironmentId = workbench?.localEnvironmentId;
   return workbench && localEnvironmentId !== undefined
     ? computerClient(workbench, localEnvironmentId)

@@ -13,8 +13,8 @@ import {
   UnreadTitle,
   type SplitSidebarSection,
 } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
-import { useNow } from "../workbench/use-now.ts";
 import { botLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta } from "./bots-api.ts";
 
@@ -74,7 +74,7 @@ function BotRow({
         muted={isMuted}
         className="size-4.5"
       />
-      {/* Decision 0157: one weight per row state, 500 when the Bot needs you or is unread; selection is the fill. */}
+      {/* Decision 0163: one weight per row state, 500 when the Bot needs you or is unread; selection is the fill. */}
       <UnreadTitle
         unread={unread}
         className={cn("min-w-0 flex-1 truncate", bot.needsYouCount > 0 && "font-medium")}
@@ -251,7 +251,7 @@ export function buildBotsSidebarSection({
       : {
           wrapHeader: (header: React.ReactNode) => (
             <ContextMenu>
-              {/* The header keeps the hover fill while its menu is open (decision 0160). */}
+              {/* The header keeps the hover fill while its menu is open (decision 0166). */}
               <ContextMenuTrigger asChild className="rounded-row data-[state=open]:bg-fill-hover">
                 {header}
               </ContextMenuTrigger>

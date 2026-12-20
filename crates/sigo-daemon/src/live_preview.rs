@@ -224,6 +224,7 @@ impl LivePreviewBroker {
     }
 
     /// Returns the isolated preview origin (`http://127.0.0.1:<port>`) if already started.
+    #[cfg(test)]
     pub fn isolated_origin(&self) -> Option<String> {
         self.state.lock_unpoisoned().isolated_origin.clone()
     }
@@ -319,53 +320,6 @@ impl LivePreviewBroker {
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
         st.sessions
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
-    }
-
-    /// Handles `/preview/*` requests arriving on Host daemon's main workbench loopback origin:
-    /// redirects `GET /preview/redeem?...` to the isolated preview origin and blocks `/preview/app/*`.
-    pub async fn handle_main_origin_http(
-        &self,
-        stream: &mut TcpStream,
-        method: &str,
-        raw_target: &str,
-    ) -> std::io::Result<()> {
-        let (path_only, query_with_q) = split_path_and_query(raw_target);
-        if path_only == "/preview/redeem" {
-            if method != "GET" {
-                let outcome = json_error_outcome(405, "method_not_allowed", &[("Allow", "GET")]);
-                return write_outcome(stream, &outcome).await;
-            }
-            let isolated = match self.isolated_origin() {
-                Some(origin) => origin,
-                None => match self.start_isolated_server().await {
-                    Ok(origin) => origin,
-                    Err(_) => {
-                        let outcome = json_error_outcome(503, "preview_unavailable", &[]);
-                        return write_outcome(stream, &outcome).await;
-                    }
-                },
-            };
-            let mut headers = BTreeMap::new();
-            headers.insert(
-                "Location".to_owned(),
-                format!("{isolated}{path_only}{query_with_q}"),
-            );
-            headers.insert("Cache-Control".to_owned(), "no-store".to_owned());
-            headers.insert("Referrer-Policy".to_owned(), "no-referrer".to_owned());
-            headers.insert("X-Content-Type-Options".to_owned(), "nosniff".to_owned());
-            headers.insert("Content-Security-Policy".to_owned(), ERROR_CSP.to_owned());
-            return write_outcome(
-                stream,
-                &PreviewOutcome {
-                    status: 302,
-                    headers,
-                    body: Vec::new(),
-                },
-            )
-            .await;
-        }
-        let outcome = json_error_outcome(403, "preview_origin_isolated", &[]);
-        write_outcome(stream, &outcome).await
     }
 
     /// Handles a remote Live Preview request tunneled over the authenticated Relay control socket.
@@ -508,36 +462,30 @@ impl LivePreviewBroker {
         let cookie_secret = random_base64url(32)?;
         let secret_digest = sha256_bytes(cookie_secret.expose_secret().as_bytes());
 
-        let max_age_sec = {
-            let mut st = self.state.lock_unpoisoned();
-            let session_ttl_ms = st.session_ttl_ms;
-            let normalized_initial = if record.target.initial_path.starts_with('/') {
-                record.target.initial_path.clone()
-            } else {
-                format!("/{}", record.target.initial_path)
-            };
-            st.sessions.insert(
-                session_id.clone(),
-                PreviewSessionRecord {
-                    secret_digest,
-                    target: record.target,
-                    device_id: record.device_id,
-                    expires_at: now.saturating_add(session_ttl_ms),
-                },
-            );
-            let redirect_target = format!("/preview/app/{session_id}{normalized_initial}");
-            return Some(RedeemedPreviewSession {
-                session_id,
-                cookie_secret,
-                redirect_target,
-                max_age_sec: (session_ttl_ms / 1_000).max(1) as u64,
-            });
+        let mut st = self.state.lock_unpoisoned();
+        let session_ttl_ms = st.session_ttl_ms;
+        let normalized_initial = if record.target.initial_path.starts_with('/') {
+            record.target.initial_path.clone()
+        } else {
+            format!("/{}", record.target.initial_path)
         };
-        #[allow(unreachable_code)]
-        {
-            let _ = max_age_sec;
-            None
-        }
+        st.sessions.insert(
+            session_id.clone(),
+            PreviewSessionRecord {
+                secret_digest,
+                target: record.target,
+                device_id: record.device_id,
+                expires_at: now.saturating_add(session_ttl_ms),
+            },
+        );
+        let redirect_target = format!("/preview/app/{session_id}{normalized_initial}");
+        drop(st);
+        Some(RedeemedPreviewSession {
+            session_id,
+            cookie_secret,
+            redirect_target,
+            max_age_sec: (session_ttl_ms / 1_000).max(1) as u64,
+        })
     }
 
     fn authorize(

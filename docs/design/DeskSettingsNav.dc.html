@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<nav aria-label="Settings" class="{{themeClass}}" style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 0 8px; background: transparent; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+<nav aria-label="Settings" class="{{themeClass}}" style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 0 8px; background: var(--surface-card-dim); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
   <!-- Account card (decision 0069): the account lives at the top of Settings instead of the sidebar footer; it opens Account and devices, and carries the plan tag -->
   <a href="DeskDevices.dc.html" aria-current="{{accountCurrent}}" aria-label="{{accountName}}, Account" style="{{accountCard}}">
     <span aria-hidden="true" style="width: 28px; height: 28px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; background: var(--fill-strong); color: var(--fg); font-size: 12px; font-weight: 600">
@@ -35,40 +35,55 @@ body{margin:0}
   </sc-for>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"planTag":{"editor":"enum","options":["Free","Pro","Max"],"default":"Pro"},"computerNotice":{"editor":null},"$preview":{"width":208,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","terminal","computer","updates","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"planTag":{"editor":"enum","options":["Free","Pro","Max"],"default":"Pro"},"computerNotice":{"editor":null},"$preview":{"width":208,"height":344}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const page = this.props.page ?? 'appearance';
-    const desktop = (this.props.platform ?? 'desktop') === 'desktop';
-    // Decision 0080: signed out, the account card is a placeholder avatar with 'Not signed in' (sentence case, decision 0158) and no plan tag; it still opens Account and devices, which holds the only sign-in entry
+    const platform = this.props.platform ?? 'desktop';
+    const macosWindow = platform === 'macos';
+    const desktop = platform !== 'web';
+    // Decision 0080: signed out, the account card is a placeholder avatar with 'Not Signed In' and no plan tag; it still opens Account and devices, which holds the only sign-in entry
     const signedIn = this.props.signedIn ?? true;
-    // Section nav for the left column of the settings dialog: the ‘Settings’ title and close button belong to the dialog, not the component.
-    // Desktop has ‘General’ (core selection is desktop-only); Web reuses the same settings dialog and does not show ‘General’ (README · DeskAppearance / SIGO-94)
-    const item = (id, name, href) => {
+    // Section nav for the left column of the settings dialog: the 'Settings' title and close button belong to the dialog, not the component.
+    // Decision 0158: Desktop Settings are fully native and include General, Terminal, This computer, and Updates; browser Web omits those desktop-only sections
+    const item = (id, name, href, desktopOnly = false) => {
       const on = id === page;
       return {
-        // Decision 0152: a degraded module of this computer puts the notice dot on General, where This computer explains it
-        name, notice: id === 'general' && (this.props.computerNotice ?? false), href: href || '#', current: on ? 'page' : 'false',
+        // Decision 0152 & 0158: a degraded module of this computer puts the notice dot on This computer
+        id, desktopOnly, name, notice: id === 'computer' && (this.props.computerNotice ?? false), href: href || '#', current: on ? 'page' : 'false',
         style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; color: ' + (on ? 'var(--fg); background: var(--fill-selected); font-weight: 500;' : 'var(--fg-muted);')
       };
     };
-    const nav = [
-      item('general', 'General'),
+    const nav = (macosWindow ? [
+      item('general', 'General', 'DeskSettingsGeneral.dc.html', true),
+      item('shortcuts', 'Shortcuts', 'DeskKeyboardSettings.dc.html'),
+      item('terminal', 'Terminal', '#', true),
+      item('computer', 'This computer', 'DeskComputerService.dc.html', true),
+      item('updates', 'Updates', '#', true),
+      item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
+      item('plan', 'Plan and usage', 'DeskPlanUsage.dc.html'),
+      item('models', 'Models', 'DeskModels.dc.html'),
+      item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html')
+    ] : [
+      item('general', 'General', 'DeskSettingsGeneral.dc.html', true),
       item('appearance', 'Appearance', 'DeskAppearance.dc.html'),
       item('shortcuts', 'Shortcuts'),
+      item('terminal', 'Terminal', '#', true),
+      item('computer', 'This computer', '#', true),
+      item('updates', 'Updates', '#', true),
       item('plan', 'Plan and usage', 'DeskPlanUsage.dc.html'),
       // Models (pricing decision 2026-12-09): model access is separate from the plan: Sigo free model or your own key
       item('models', 'Models', 'DeskModels.dc.html'),
       // Personal access tokens (decision 0100, ADR-0050): its own section, separate from Account and devices; needs an account, so hidden when signed out
       item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html')
       // No Notifications or Labs items: neither has a page in the app (decision 0143)
-    ].filter((n) => (desktop || n.name !== 'General') && (signedIn || n.name !== 'Personal access tokens'));
+    ]).filter((n) => (desktop || !n.desktopOnly) && (signedIn || n.id !== 'tokens'));
     const accountOn = page === 'account';
     // Plan tag on the account card: paid plans in accent, Free neutral
     const planTag = this.props.planTag ?? 'Pro';
     const planTagStyle = planTag === 'Free' ? 'background: var(--fill-strong); color: var(--fg-muted);' : 'background: var(--accent-dim); color: var(--accent);';
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, planTag, planTagStyle, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Not signed in',
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, planTag, planTagStyle, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Not Signed In',
       accountCurrent: accountOn ? 'page' : 'false',
       accountCard: 'height: 46px; flex: none; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 10px 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg); background: ' + (accountOn ? 'var(--fill-selected)' : 'var(--fill-faint)') + ';' };
   }

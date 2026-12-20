@@ -908,7 +908,6 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
     rust: {
       scope: "all",
       crates: ["sigo", "sigo-daemon"],
-      includesWasmRenderer: true,
       reasons: ["Global Rust input: Cargo.toml"],
     },
   });
@@ -923,7 +922,6 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
       rust: {
         scope: "partial",
         crates: ["sigo", "sigo-protocol"],
-        includesWasmRenderer: false,
         reasons: ["External Rust input (sigo-protocol): proto/sigo/v1/daemon.proto"],
       },
     },
@@ -959,20 +957,19 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
     },
   ]);
 
-  const partialFallbackWasmSteps = buildAffectedSteps(
+  const partialFallbackSteps = buildAffectedSteps(
     repo,
     {
       ...basePlan,
       rust: {
         scope: "partial",
         crates: ["sigo-terminal-renderer"],
-        includesWasmRenderer: true,
-        reasons: ["sigo-terminal-renderer: packages/terminal-renderer/crates/renderer/src/lib.rs"],
+        reasons: ["sigo-terminal-renderer: crates/sigo-terminal-renderer/src/lib.rs"],
       },
     },
     { hasNextest: false },
   );
-  assert.deepEqual(partialFallbackWasmSteps, [
+  assert.deepEqual(partialFallbackSteps, [
     { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
     {
       name: "rust:clippy",
@@ -993,20 +990,44 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
       command: "cargo",
       args: ["test", "--locked", "-p", "sigo-terminal-renderer"],
     },
-    {
-      name: "rust:clippy:wasm",
-      command: "cargo",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo-terminal-renderer",
-        "--target",
-        "wasm32-unknown-unknown",
-        "--",
-        "-D",
-        "warnings",
-      ],
-    },
   ]);
+});
+
+test("check:affected reuses unscoped quick-gate steps whose inputs changed", async () => {
+  const { buildAffectedSteps } = await import("./check-affected.mjs");
+  const repo = createWorkspaceRepo();
+  const rootScripts = Object.fromEntries(
+    ["proto:gen", "proto:lint", "proto:breaking", "db:check", "terms:check"].map((name) => [
+      name,
+      "echo ok",
+    ]),
+  );
+  const plan = (changedFiles) => ({
+    changedFiles,
+    existingChangedFiles: [],
+    allPackages: false,
+    packages: [],
+    packageDirs: [],
+    rootTooling: false,
+    docsCheck: false,
+    rootLintFiles: [],
+    design: { mode: "none", boards: [] },
+    rust: { all: false, crates: [] },
+    graph: { dirByName: new Map(), scriptsByName: new Map(), rootScripts },
+  });
+  const names = (changedFiles) =>
+    buildAffectedSteps(repo, plan(changedFiles), { hasNextest: false }).map((step) => step.name);
+
+  // Proto generation runs before the scoped checks that read generated code.
+  assert.deepEqual(names(["proto/sigo/v1/daemon.proto"]), [
+    "proto:gen",
+    "proto:lint",
+    "proto:breaking",
+  ]);
+  // Migration changes run the D1 drift and terminology checks after the scoped checks.
+  assert.deepEqual(names(["apps/server/migrations/0042_tags.sql"]), ["db:check", "terms:check"]);
+  // Steps whose scripts this checkout does not define are skipped (tokens:check here).
+  assert.deepEqual(names(["packages/design-tokens/src/tokens.ts"]), []);
+  // Unrelated files schedule no gate steps.
+  assert.deepEqual(names(["README.md"]), []);
 });

@@ -12,7 +12,7 @@ import {
 } from "./settings.tsx";
 
 describe("Settings patterns", () => {
-  it("draws an open list inside SettingsPage and the inset card everywhere else (decision 0158)", () => {
+  it("draws an open list inside SettingsPage and the inset card everywhere else (decision 0164)", () => {
     const rows = (
       <SettingsSection title="General">
         <SettingsGroup data-testid="group">

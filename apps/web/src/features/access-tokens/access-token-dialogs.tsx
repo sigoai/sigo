@@ -196,7 +196,7 @@ export function CreateTokenDialog({
           </div>
           <p
             role="note"
-            // Bleeds by its own padding so the lock and text sit on the fields' edge (decision 0159).
+            // Bleeds by its own padding so the lock and text sit on the fields' edge (decision 0165).
             className="m-0 -mx-3 flex gap-2 rounded-card bg-fill-faint px-3 py-2.5 text-label text-fg-muted"
           >
             {LOCK_ICON}

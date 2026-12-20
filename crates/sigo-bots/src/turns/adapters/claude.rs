@@ -1,7 +1,7 @@
 //! Claude Code (`claude-agent-sdk`) coding-plan CLI adapter: argument builder and stateful
 //! `stream-json` decoder matching `packages/pi-brain-adapter/src/claude-stream.ts`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde_json::Value;
@@ -56,7 +56,7 @@ pub struct ClaudeStreamDecoder {
     active_message_id: Option<String>,
     streamed_text: HashMap<(String, usize), String>,
     complete_block_count: HashMap<String, usize>,
-    open_tools: HashMap<String, String>,
+    open_tools: HashSet<String>,
 }
 
 impl ClaudeStreamDecoder {
@@ -86,11 +86,10 @@ impl ClaudeStreamDecoder {
             if block_type == "tool_use" {
                 let id = block.get("id").and_then(Value::as_str)?.to_owned();
                 let name = block.get("name").and_then(Value::as_str)?.to_owned();
-                if self.open_tools.contains_key(&id) {
+                if !self.open_tools.insert(id) {
                     return None;
                 }
-                self.open_tools.insert(id.clone(), name.clone());
-                return Some(ProviderStreamEvent::ToolStarted { id, name });
+                return Some(ProviderStreamEvent::ToolStarted { name });
             }
             if block_type == "thinking" {
                 return Some(ProviderStreamEvent::Thinking);
@@ -198,11 +197,8 @@ impl ClaudeStreamDecoder {
             let Some(id) = block.get("tool_use_id").and_then(Value::as_str) else {
                 continue;
             };
-            if let Some(name) = self.open_tools.remove(id) {
-                out.push(ProviderStreamEvent::ToolFinished {
-                    id: id.to_owned(),
-                    name,
-                });
+            if self.open_tools.remove(id) {
+                out.push(ProviderStreamEvent::ToolFinished);
             }
         }
         out
@@ -211,7 +207,7 @@ impl ClaudeStreamDecoder {
     pub fn finish_tools(&mut self) -> Vec<ProviderStreamEvent> {
         self.open_tools
             .drain()
-            .map(|(id, name)| ProviderStreamEvent::ToolFinished { id, name })
+            .map(|_| ProviderStreamEvent::ToolFinished)
             .collect()
     }
 }

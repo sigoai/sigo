@@ -62,7 +62,6 @@ async fn main() {
         state_dir: state,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         host: "cli".into(),
-        port: 0,
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![socket])),
         handoff_path: None,
@@ -73,7 +72,7 @@ async fn main() {
     let DaemonRestartOutcome::Started(daemon) = running else {
         panic!("Could not start the isolated delivery Host");
     };
-    println!("Listening at {}", daemon.origin);
+    println!("Listening on {}", daemon.socket_path.display());
     term.recv().await;
     daemon.stop().await;
 }

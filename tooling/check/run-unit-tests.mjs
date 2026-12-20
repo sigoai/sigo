@@ -29,8 +29,11 @@ function readGitPaths(...args) {
 
 function isUnitTest(file) {
   // Playwright's testDir is tooling/tests and its testMatch is *.spec.ts.
+  // NSH Desktop TSX component tests under apps/desktop/src/ run via `nsh test`, not Vitest (ADR-0087 section 7).
   return (
-    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) && !/^tooling\/tests\/.+\.spec\.ts$/.test(file)
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) &&
+    !/^tooling\/tests\/.+\.spec\.ts$/.test(file) &&
+    !/^apps\/desktop\/src\/.+\.test\.tsx?$/.test(file)
   );
 }
 
@@ -172,7 +175,6 @@ function runtimeProfile() {
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
   ["@sigo/web#test:browser", "browser"],
-  ["@sigo/desktop#test", "integration"],
   ["@sigo/dev#test", "integration"],
   ["@sigo/server#test", "integration"],
   ["@sigo/relay-worker#test", "integration"],
@@ -180,18 +182,18 @@ const laneByTask = new Map([
   ["@sigo/turbo-cache#test", "integration"],
   ["//#test:artifacts", "integration"],
   ["@sigo/secure-channel#test", "browser"],
-  ["@sigo/terminal-renderer#test", "browser"],
-  ["@sigo/terminal-view#test", "browser"],
-  ["@sigo/terminal-vt#test", "browser"],
 ]);
 
-const ordinaryForbiddenDependencies = new Set(["@sigo/terminal-renderer#build"]);
+const ordinaryForbiddenDependencies = new Set();
 
 function unitLane(task) {
   return laneByTask.get(task.taskId) ?? "ordinary";
 }
 
-export function auditOrdinaryLaneDependencies(tasks) {
+export function auditOrdinaryLaneDependencies(
+  tasks,
+  forbiddenDependencies = ordinaryForbiddenDependencies,
+) {
   const tasksById = new Map(tasks.map((task) => [task.taskId, task]));
   const problems = [];
   for (const task of tasks) {
@@ -199,7 +201,7 @@ export function auditOrdinaryLaneDependencies(tasks) {
     if (!task.command || task.command === "<NONEXISTENT>") continue;
     const seen = new Set(task.dependencies);
     for (const dependency of seen) {
-      if (ordinaryForbiddenDependencies.has(dependency)) {
+      if (forbiddenDependencies.has(dependency)) {
         problems.push(
           `${task.taskId}: ordinary lane runs without Rust; assign a non-ordinary lane because it depends on ${dependency}`,
         );
@@ -215,15 +217,13 @@ async function auditUnitProjects(testTasks, allTasks) {
   const files = [...new Set(readGitPaths("--cached", "--others", "--exclude-standard").split("\0"))]
     .filter((file) => isUnitTest(file) && existsSync(file))
     .sort();
-  const { SIGO_PERF, SIGO_RENDERER_NO_GPU } = process.env;
-  // Check the active invocation and the superset that includes the opt-in renderer suites.
-  const activeProjects = await discoverProjects();
-  const problems = await auditDiscovery(activeProjects, testTasks);
+  const projects = await discoverProjects();
+  const problems = await auditDiscovery(projects, testTasks);
   for (const [lane, key] of [
     ["web", "test-web"],
     ["browser", "test-browser"],
   ]) {
-    const laneProjects = activeProjects
+    const laneProjects = projects
       .filter((project) => unitLane(project) === lane)
       .flatMap(({ names }) => Array.from(names));
     const expected = unitSuiteProjects[key];
@@ -236,23 +236,9 @@ async function auditUnitProjects(testTasks, allTasks) {
       );
     }
   }
-  for (const project of activeProjects) {
+  for (const project of projects) {
     if (project.instances.some(({ browser }) => browser) && unitLane(project) !== "browser") {
       problems.push(`${project.name}: real browser tests require the browser lane`);
-    }
-  }
-  let projects = activeProjects;
-  if (SIGO_PERF !== "1" || SIGO_RENDERER_NO_GPU === "1") {
-    process.env.SIGO_PERF = "1";
-    delete process.env.SIGO_RENDERER_NO_GPU;
-    try {
-      projects = await discoverProjects();
-      problems.push(...(await auditDiscovery(projects, testTasks)));
-    } finally {
-      if (SIGO_PERF === undefined) delete process.env.SIGO_PERF;
-      else process.env.SIGO_PERF = SIGO_PERF;
-      if (SIGO_RENDERER_NO_GPU !== undefined)
-        process.env.SIGO_RENDERER_NO_GPU = SIGO_RENDERER_NO_GPU;
     }
   }
   problems.push(...auditOrdinaryLaneDependencies(allTasks));
@@ -327,7 +313,7 @@ async function main(args) {
 
 export function unitTestCacheArgs({ env, passthrough, hasWebEnvOverride = false, args = [] }) {
   // External tools, wall-clock baselines and evidence writes require actual execution.
-  const externalTools = ["SIGO_PERF", "GHOSTTY_SRC", "ZIG", "WASM_BINDGEN"];
+  const externalTools = ["GHOSTTY_SRC"];
   // The dry run reports resolved pass-through entries as NAME=hash.
   const variables = [...externalTools, ...passthrough.map((entry) => entry.split("=")[0])];
   const customRuntime = variables.some((name) => Boolean(env[name]));

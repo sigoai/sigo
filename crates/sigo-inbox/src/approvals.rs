@@ -266,7 +266,10 @@ impl OperationApprovals {
     }
 
     /// Creates an `OperationApprovals` with injectable ports and timings for deterministic testing.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn with_timings(
         config: Config,
         classifier: Arc<dyn CallerClassifierPort>,
@@ -405,8 +408,12 @@ impl OperationApprovals {
         }
     }
 
+    /// Classifies a local Unix caller against live `herdr-core` panes (fail-closed).
+    pub async fn classify(&self, peer: CallerPeer) -> AgentContext {
+        self.classifier.classify(peer).await
+    }
+
     /// Gates a protected operation for `peer`:
-    /// - Cookie-authenticated Local workbench sessions execute immediately.
     /// - Native Unix socket peers are classified fail-closed via `classify_native_caller`:
     ///   - `Ordinary` -> runs `immediate()` now and returns `Ok(T)`.
     ///   - `Unknown` -> returns `Err(CallerIdentityUnavailable)` without running anything.
@@ -425,9 +432,6 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if peer.is_loopback_workbench() {
-            return Ok(immediate().await);
-        }
         if *self.shutdown_rx.borrow() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }

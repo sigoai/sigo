@@ -5,7 +5,7 @@ component: apps/web/src/ui/context-menu.tsx#ContextMenuContent
 
 # ContextMenu
 
-The menu that opens at the pointer on right-click (or Shift+F10 and the context-menu key). Board [DeskSidebarMenus](../../../../docs/design/DeskSidebarMenus.dc.html) draws the sidebar's menus; design decision [0160](../../../../docs/design/decisions/0160-sidebar-context-menus-and-one-menu-row.md). `DropdownMenu`, `Menubar` and `Select` share the same panel and row through `lib/overlay-shell.ts`, so a menu opened from a button looks the same as one opened by right-click; the hand-rolled Documents and Files menus reuse the same classes or values.
+The menu that opens at the pointer on right-click (or Shift+F10 and the context-menu key). Board [DeskSidebarMenus](../../../../docs/design/DeskSidebarMenus.dc.html) draws the sidebar's menus; design decision [0166](../../../../docs/design/decisions/0166-sidebar-context-menus-and-one-menu-row.md). `DropdownMenu`, `Menubar` and `Select` share the same panel and row through `lib/overlay-shell.ts`, so a menu opened from a button looks the same as one opened by right-click; the hand-rolled Documents and Files menus reuse the same classes or values.
 
 ## Structure
 
@@ -19,7 +19,7 @@ The menu that opens at the pointer on right-click (or Shift+F10 and the context-
 ## Variants
 
 - `variant="destructive"` rows use `danger` for text and icon; only for actions that can't be undone, last, after a separator.
-- Sidebar menus per level (computer, Space, worktree, Inbox row, section header) are listed in decision 0160.
+- Sidebar menus per level (computer, Space, worktree, Inbox row, section header) are listed in decision 0166.
 
 ## States
 

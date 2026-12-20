@@ -20,7 +20,6 @@ import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
@@ -104,7 +103,6 @@ function SignedInWorkspacesView({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { service } = useAccountScope();
-  const bridge = useDesktopBridge();
   const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
@@ -174,7 +172,7 @@ function SignedInWorkspacesView({
     foreignTaskCheckedKey,
     foreignProjectCheckedKey,
     retryForeignProject,
-  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service, bridge });
+  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service });
 
   if (isForeignLink) {
     if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {

@@ -21,7 +21,7 @@ import {
   startLocalService,
   type AccountSite,
 } from "./account-fixture.ts";
-import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import { readProbe, startCore } from "./core-fixture.ts";
 import { runHostDaemon, runDevices, runLogin, runStatus } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
@@ -169,7 +169,6 @@ async function packedInstall(page: Page) {
     SIGO_SERVICE_ORIGIN: origin.origin,
     SIGO_PORT: "0",
   };
-  const screen = await captureScreen(page);
   const lifetime = new AbortController();
   let startup: ReturnType<typeof startPackedService> | undefined;
   let worker: Awaited<ReturnType<typeof startPackedService>> | undefined;
@@ -187,7 +186,6 @@ async function packedInstall(page: Page) {
     env,
     github,
     origin,
-    screen,
     start(artifact: ReturnType<typeof readPackedWorker>) {
       startup = (async () => {
         const prior = worker;
@@ -247,9 +245,10 @@ async function openComputer(page: Page, entry: string) {
   await computer.click();
 }
 
-async function showProbe(page: Page, screen: () => Promise<string>) {
-  await page.getByRole("link", { name: probeName }).click({ timeout: 15_000 });
-  await expect.poll(screen).toContain("KEYS[]");
+async function waitForConnectedComputer(page: Page) {
+  await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 async function accountHeaders(page: Page, origin: URL) {
@@ -337,7 +336,7 @@ test("an existing self-host install retains its Service, session, link and trust
   const prior = await install.start(priorArtifact);
   await install.signInAndLink();
   await openComputer(page, install.entry);
-  await showProbe(page, install.screen);
+  await waitForConnectedComputer(page);
   const headers = await accountHeaders(page, install.origin);
   const before = await deploymentState(install.origin, headers);
   const probeBefore = install.core.monitor ? await readProbe(install.core.monitor) : undefined;
@@ -352,7 +351,7 @@ test("an existing self-host install retains its Service, session, link and trust
     if (new URL(request.url()).pathname.endsWith("/grant")) grantRequests.push(request.method());
   });
   await openComputer(page, install.entry);
-  await showProbe(page, install.screen);
+  await waitForConnectedComputer(page);
   const after = await deploymentState(install.origin, headers);
   expect(after).toEqual(before);
   expect(grantRequests).toEqual([]);
@@ -380,7 +379,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
   const worker = await install.start(install.candidate);
   await install.signInAndLink();
   await openComputer(page, install.entry);
-  await expect(page.getByRole("link", { name: probeName })).toBeVisible();
+  await waitForConnectedComputer(page);
   const headers = await accountHeaders(page, install.origin);
   const state = await deploymentState(install.origin, headers);
   await page
@@ -400,7 +399,6 @@ test("a fresh self-host package links a Computer, approves a separate browser an
   const relay = await shapeSecureInboxRelay(install.origin, 0);
   try {
     const viewer = await secondBrowser.newPage();
-    const screen = await captureScreen(viewer);
     await useRelayProxy(viewer, install.origin, relay);
     await routeGitHub(viewer, install.github);
     await viewer.goto(install.entry);
@@ -419,9 +417,11 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     const banner = page.getByRole("status").filter({ hasText: code });
     await expect(banner).toContainText("requests access");
     expect(runDevices(install.env).output).toContain(`Verification code ${code}`);
-    await expect(viewer.getByRole("link", { name: probeName })).toHaveCount(0);
+    await expect(
+      viewer.locator('[data-slot="computer-surface"][data-connected="true"]'),
+    ).toHaveCount(0);
     await banner.getByRole("button", { name: "Approve", exact: true }).click();
-    await showProbe(viewer, screen);
+    await waitForConnectedComputer(viewer);
     const active = relay.flights.filter(({ browser }) => !browser.destroyed);
     expect(active.length).toBeGreaterThan(0);
     const monitor = install.core.monitor;

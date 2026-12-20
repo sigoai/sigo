@@ -1,0 +1,82 @@
+export { AgentMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
+export type { AgentMarkProps, AgentMarkSize, BrandMarkId } from "./AgentMark.tsx";
+export { Button, ExternalLink, IconButton } from "./Button.tsx";
+export type {
+  ButtonProps,
+  ButtonSize,
+  ButtonVariant,
+  ExternalLinkProps,
+  IconButtonProps,
+} from "./Button.tsx";
+export { Tab, Tabs, TitleBar } from "./Chrome.tsx";
+export type {
+  TabProps,
+  TabSize,
+  TabsProps,
+  TabsVariant,
+  TitleBarProps,
+  TitleBarVariant,
+} from "./Chrome.tsx";
+export { Icon } from "./Icon.tsx";
+export type { IconProps, IconSize, IconTone } from "./Icon.tsx";
+export { getIconAsset, ICON_ASSETS } from "./icon-catalog.ts";
+export type { IconName } from "./icon-catalog.ts";
+export {
+  confirmAlert,
+  ensureMenuProbeBridge,
+  getLastPopupMenuSnapshot,
+  popupMenu,
+  resetApplicationMenuThrottle,
+  selectLastPopupMenuItem,
+  setApplicationMenuThrottled,
+  showAlertDialog,
+} from "./Menu.ts";
+export type {
+  ConfirmAlertOptions,
+  DesktopMenuEntry,
+  DesktopMenuItem,
+  PopupMenuOptions,
+  PopupMenuSnapshot,
+  SerializedMenuProbeItem,
+} from "./Menu.ts";
+export { Command, Dialog, Overlay, Popover, Sheet, Tooltip } from "./Overlays.tsx";
+export type {
+  CommandProps,
+  DialogProps,
+  DialogSize,
+  OverlayProps,
+  PopoverProps,
+  PopoverSize,
+  SheetProps,
+  TooltipProps,
+} from "./Overlays.tsx";
+export { List, Scroll } from "./Scroll.tsx";
+export type { ListProps, ScrollProps } from "./Scroll.tsx";
+export { StatusBadgeDot } from "./StatusBadge.tsx";
+export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
+export {
+  acquireBrailleClock,
+  BRAILLE_FRAMES,
+  BRAILLE_TICK_MS,
+  currentBrailleGlyph,
+  getBrailleClockSubscribersForTest,
+  StatusIndicator,
+  stepBrailleClockForTest,
+} from "./StatusIndicator.tsx";
+export type { CanonicalAgentStatus, StatusIndicatorProps } from "./StatusIndicator.tsx";
+export {
+  createToastController,
+  dismissAllToasts,
+  dismissToast,
+  getDefaultToastController,
+  toast,
+  ToastViewport,
+} from "./Toast.tsx";
+export type {
+  DesktopToastItem,
+  ToastAction,
+  ToastController,
+  ToastRequest,
+  ToastTone,
+  ToastViewportProps,
+} from "./Toast.tsx";

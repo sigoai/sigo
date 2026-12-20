@@ -4,10 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { startShortcuts } from "../workbench/shortcuts.ts";
-import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
-import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { startShortcuts } from "../keyboard/shortcuts.ts";
 import { KeyboardSettings } from "./keyboard-settings.tsx";
 
 let stop: () => void;
@@ -25,22 +22,9 @@ afterEach(() => {
 });
 
 function renderShortcuts() {
-  const workbench: Workbench = {
-    client: { target: { via: "local", environmentId: "env-1" } } as unknown as EnvironmentClient,
-    host: false,
-    environmentId: "env-1",
-    local: true,
-    localEnvironmentId: "env-1",
-    service: undefined,
-    relayAccount: undefined,
-  };
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <WorkbenchStoresProvider stores={createWorkbenchStores()}>
-        <WorkbenchContext value={workbench}>
-          <KeyboardSettings />
-        </WorkbenchContext>
-      </WorkbenchStoresProvider>
+      <KeyboardSettings />
     </QueryClientProvider>,
   );
 }

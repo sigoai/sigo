@@ -1,5 +1,7 @@
 import {
+  authenticateForPolicy,
   readJsonBody,
+  SESSION_OR_PAT_CREDENTIAL,
   WebCors,
   type AccountService,
   type AccountServiceConfig,
@@ -48,7 +50,7 @@ export async function handleCloudUsage(
     return cors.preflight(request, { methods: "GET", headers: "Authorization" });
   }
   if (request.method !== "GET") return new Response(null, { status: 405, headers });
-  const accountId = await accounts.authenticate(request);
+  const accountId = (await accounts.authenticate(request))?.accountId;
   if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
   const summary = await getCloudUsage(db, accountId);
   return jsonResponse(summary, 200, headers);
@@ -71,8 +73,13 @@ export async function handleCloudPlan(
     });
   }
   if (request.method !== "PUT") return new Response(null, { status: 405, headers });
-  const accountId = await accounts.authenticate(request);
-  if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
+  const auth = await authenticateForPolicy(accounts, request, SESSION_OR_PAT_CREDENTIAL);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? jsonResponse({ error: "credential_forbidden" }, 403, headers)
+      : jsonResponse({ error: "session_required" }, 401, headers);
+  }
+  const accountId = auth.account.accountId;
 
   const expectedSecret = cloudAdminSecret?.trim();
   const providedSecret = request.headers.get(CLOUD_ADMIN_SECRET_HEADER)?.trim();
@@ -112,7 +119,7 @@ export async function handleCreateCloudEnvironment(
     return cors.preflight(request, { methods: "POST", headers: "Authorization, Content-Type" });
   }
   if (request.method !== "POST") return new Response(null, { status: 405, headers });
-  const accountId = await accounts.authenticate(request);
+  const accountId = (await accounts.authenticate(request))?.accountId;
   if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
   const parsed = createCloudEnvironmentRequestSchema.safeParse(
     await readJsonBody(request, MAX_CONTROL_BODY),
@@ -160,7 +167,7 @@ export async function handleCloudEnvironmentAction(
   // Migration export is zero-wake and remains accessible even when daily cloud quota is 100% exhausted.
   if (route.action === "migration-export") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers });
-    const accountId = accounts ? await accounts.authenticate(request) : undefined;
+    const accountId = accounts ? (await accounts.authenticate(request))?.accountId : undefined;
     if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
     if (cloudEnv.accountId !== accountId) {
       return jsonResponse({ error: "unknown_environment" }, 404, headers);
@@ -186,7 +193,7 @@ export async function handleCloudEnvironmentAction(
 
   let authorizedAccountId: string | undefined;
   if (accounts) {
-    const sessionAccount = await accounts.authenticate(request);
+    const sessionAccount = (await accounts.authenticate(request))?.accountId;
     if (sessionAccount && sessionAccount === cloudEnv.accountId) {
       authorizedAccountId = sessionAccount;
     }

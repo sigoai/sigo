@@ -12,12 +12,14 @@ import { desktopLayoutCharacter, periodShortcutCharacter } from "./key-character
 export { desktopLayoutCharacter, macosMetaAltLetter, macosShiftBracket } from "./key-character.ts";
 export { isTerminalEditShortcut, TERMINAL_EDIT_SHORTCUTS } from "./desktop-defaults.ts";
 
+export { reservedByHost } from "./binding-safety.ts";
 export {
   explicitlyPassesShortcut,
   isFixedShortcut,
   matchEffectiveShortcut,
   resolveShortcutBindings,
   shortcutBindingScopes,
+  type Binding,
   type BindingIssue,
   type EffectiveShortcutBindings,
   type ShortcutBindingEnvironment,

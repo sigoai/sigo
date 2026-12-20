@@ -1,0 +1,92 @@
+/**
+ * Command palette index projection slice types (`SigoProjection.paletteIndex()`).
+ *
+ * Ownership: `SIGO-1109` (12-view Command palette and Actions overlay).
+ */
+export interface PaletteComputerItemVm {
+  readonly environmentId: string;
+  readonly name: string;
+  readonly isSelf: boolean;
+  readonly status: string;
+  readonly online: boolean;
+  readonly lastSeenAtMs: number | null;
+  readonly latencyMs: number | null;
+}
+
+export interface PaletteSpaceItemVm {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly spaceId: string;
+  readonly displayName: string;
+  readonly branch: string | null;
+  readonly nested: boolean;
+  readonly parentSpaceId: string | null;
+  readonly folder: string;
+}
+
+export interface PaletteTerminalItemVm {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly paneId: string | null;
+  readonly spaceId: string | null;
+  readonly spaceName: string | null;
+  readonly title: string;
+  readonly programKey: string | null;
+  readonly programName: string | null;
+  readonly isAgent: boolean;
+  readonly agentState: string | null;
+  readonly isRemoteMachine: boolean;
+  readonly machineName: string | null;
+}
+
+export interface PaletteInboxItemVm {
+  readonly environmentId: string;
+  readonly computerName: string;
+  readonly computerOffline: boolean;
+  readonly coreId: string;
+  readonly terminalId: string;
+  readonly group: string;
+  readonly state: string;
+  readonly title: string;
+  readonly agent: string;
+  readonly spaceName: string;
+}
+
+export interface PaletteBotItemVm {
+  readonly botId: string;
+  readonly environmentId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly unread: boolean;
+  readonly route: string;
+}
+
+export interface PaletteWorkspaceItemVm {
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly shared: boolean;
+  readonly route: string;
+}
+
+export interface PaletteWebResultItemVm {
+  readonly kind: string;
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly route: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly unread: boolean;
+}
+
+export interface PaletteIndexSliceVm {
+  readonly computers: readonly PaletteComputerItemVm[];
+  readonly spaces: readonly PaletteSpaceItemVm[];
+  readonly terminals: readonly PaletteTerminalItemVm[];
+  readonly inbox: readonly PaletteInboxItemVm[];
+  readonly bots: readonly PaletteBotItemVm[];
+  readonly workspaces: readonly PaletteWorkspaceItemVm[];
+  readonly webResults: readonly PaletteWebResultItemVm[];
+}

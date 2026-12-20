@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // SIGO-806: Custom endpoint connect flow (DeskAddProvider step=custom, ADR-0070, Decision 0132).
 // Exercises live /models discovery, tool-call probe rejection (tool_unsupported), SSRF/HTTPS guard,
@@ -61,6 +61,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
   test.setTimeout(90_000);
 
   test("discovers models, rejects tool_unsupported and plain HTTP, saves OpenAI & Anthropic custom endpoints, and Bot answers", async ({
+    browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-custom-endpoint-e2e-");
@@ -70,7 +71,7 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
 
     let fakeOpenAi: FakeModelProvider | undefined;
     let fakeAnthropic: FakeModelProvider | undefined;
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       fakeOpenAi = await startFakeModelProvider({
@@ -86,7 +87,8 @@ test.describe("Custom endpoint flow (SIGO-806)", () => {
         tls: { key: tls.key, cert: tls.cert },
       });
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: core.socketPath,
         env: {

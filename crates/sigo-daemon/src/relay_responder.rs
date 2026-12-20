@@ -50,10 +50,6 @@ use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
 #[cfg(test)]
-pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
-#[cfg(test)]
-pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
-#[cfg(test)]
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 
 /// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
@@ -92,7 +88,6 @@ pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
 
 /// Why this Computer's channel keys could not be loaded or rotated.
 #[derive(Debug, thiserror::Error)]
-#[allow(dead_code)]
 pub enum ChannelKeyError {
     #[error(transparent)]
     Store(#[from] EnvironmentStoreError),
@@ -100,9 +95,6 @@ pub enum ChannelKeyError {
     /// The stored private key is not a P-256 PKCS#8 document.
     #[error("{0}")]
     Pkcs8(&'static str),
-
-    #[error("invalid channel cert JSON: {0}")]
-    Certificate(#[source] serde_json::Error),
 
     #[error("invalid channel key base64url: {0}")]
     PublicKeyEncoding(#[source] base64::DecodeError),
@@ -115,9 +107,6 @@ pub enum ChannelKeyError {
 
     #[error("channel private scalar does not match certificate public key")]
     KeyMismatch,
-
-    #[error("missing environment channel key")]
-    Missing,
 }
 
 /// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
@@ -601,7 +590,6 @@ pub async fn accept_relay_channel_with_token(
 
 /// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation,
 /// `session_token -> rpc_call_token` cancellation, and live `AccessRevocationWatch` linkage.
-#[allow(clippy::too_many_arguments)]
 async fn serve_relay_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
@@ -1245,7 +1233,13 @@ mod tests {
             SessionRole::Initiator,
             SessionOptions::default(),
         );
-        let owner_peer = PeerCredentials::loopback_owner(0);
+        let owner_peer = PeerCredentials {
+            uid: 0,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+            origin: crate::peer::PeerOrigin::UnixSocket,
+        };
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
             DaemonRouter::new(Arc::clone(&rpc_state)),

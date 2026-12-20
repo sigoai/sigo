@@ -17,7 +17,7 @@ import { RevokedDevices } from "./revoked-devices.tsx";
 // Local owner's "Devices that can access this computer": devices section from DeskDevices, shared between
 // Desktop and local browser. Data and actions write locally to the environment through `OwnerAccessService`.
 // Notices sit above the rows and bleed by their padding; device rows and revoked devices share one group; "Ask before
-// a new device connects" is a setting, so it gets its own group under the list (decisions 0143, 0159).
+// a new device connects" is a setting, so it gets its own group under the list (decisions 0143, 0165).
 
 /** Devices section in settings. */
 export function DesktopDevices() {

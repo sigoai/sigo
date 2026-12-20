@@ -16,9 +16,8 @@ use sigo_host_core::{
     CutoverOptions, LocalClientError, LocalDaemonClient, RuntimeInstallResult, UpdateError,
     daemon_registration, default_platform_verifier, install_bundled_runtime,
     install_verified_archive_release, installed_runtime_version, noop_platform_verifier,
-    resolve_web_assets_dir, run_internal_runtime_cutover as execute_internal_cutover,
-    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive,
-    unregister_legacy_ts_services,
+    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
+    stage_and_rehearse_verified_archive, unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
@@ -662,6 +661,15 @@ pub fn run_update(
             UPDATE_NEXT,
         ));
     }
+    if let Some(ref dir) = bin_dir
+        && !Path::new(dir).is_absolute()
+    {
+        return output.failure(&CliError::new(
+            ErrorCode::Failed,
+            "Choose an absolute path for the Sigo command.",
+            "Choose an unused directory with sigo update --install-command --bin-dir.",
+        ));
+    }
 
     let home = match home_dir() {
         Ok(home) => home,
@@ -684,7 +692,6 @@ pub fn run_update(
                 ));
             }
         };
-        let web_dir = resolve_web_assets_dir(&state_dir);
         let version = current_app_version();
         let verifier = if is_signed_release()
             && !resolve_release_feed_config().is_some_and(|c| c.is_loopback_feed)
@@ -694,6 +701,10 @@ pub fn run_update(
             noop_platform_verifier()
         };
         let mut progress_msgs = Vec::<String>::new();
+        let cutover_options = CutoverOptions {
+            activate_desktop: std::env::var("SIGO_DAEMON_HOST").as_deref() == Ok("desktop"),
+            ..CutoverOptions::default()
+        };
         let res = rt.block_on(async {
             let mut collect = |msg: &str| progress_msgs.push(msg.to_owned());
             install_bundled_runtime(
@@ -701,9 +712,9 @@ pub fn run_update(
                 &state_dir,
                 &version,
                 &exe,
-                web_dir.as_deref(),
+                None,
                 &verifier,
-                &CutoverOptions::default(),
+                &cutover_options,
                 Some(&mut collect),
             )
             .await

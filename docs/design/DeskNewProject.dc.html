@@ -165,7 +165,7 @@ class Component extends DCLogic {
     const field = 'border: 0; box-sizing: border-box; background: transparent; font: inherit; outline: none;';
     const repos = blank ? [] : [{ name: 'github.com/acme/pay', isDefault: true }].concat(suggestOpen ? [] : [{ name: 'github.com/acme/ledger', isDefault: false }])
       .map((r) => ({ ...r, removeLabel: 'Remove ' + r.name }));
-    // Menu row (decision 0160); the first suggestion is the keyboard cursor
+    // Menu row (decision 0166); the first suggestion is the keyboard cursor
     const option = (on) => 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400; background: ' + (on ? 'var(--fill-strong)' : 'transparent') + ';';
     const suggestions = [
       ['github.com/acme/ledger', 'Used by Instant payouts'],

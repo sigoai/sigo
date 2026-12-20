@@ -4,7 +4,7 @@
  * Wraps base components with an extra className layer without modifying the base components themselves.
  * Geometry (height / padding / radius) still comes from the base `size` / `variant`; this layer only sets font-size / line-height / font-weight.
  *
- * Menus and selects are not wrapped: every menu draws the one row from decision 0160.
+ * Menus and selects are not wrapped: every menu draws the one row from decision 0166.
  *
  * For compound components (Tabs / Dialog / InputGroup / NumberField) where typography lives on subcomponents,
  * outer wrappers target children via `data-slot` descendant selectors with higher specificity than child utilities,

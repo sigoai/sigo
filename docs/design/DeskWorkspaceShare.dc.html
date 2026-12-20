@@ -291,7 +291,7 @@ class Component extends DCLogic {
 
     const suggestions = [['Joy Chen', 'joy.chen@example.com', 'J'], ['Jordan Lee', 'jordan@example.com', 'J'], ['José Ortiz', 'jose.ortiz@example.com', 'J']]
       .map(([name, email, letter], i) => ({ name, email, letter, selected: String(i === 0),
-        // Menu row (decision 0160): name over email, so the row grows past 28px; the keyboard cursor is fill-strong
+        // Menu row (decision 0166): name over email, so the row grows past 28px; the keyboard cursor is fill-strong
         style: 'display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner); background: ' + (i === 0 ? 'var(--fill-strong)' : 'transparent') + ';' }));
 
     // People with access: Owner first, then you, then by name; pending invitations use a dashed avatar
@@ -377,7 +377,7 @@ class Component extends DCLogic {
       roleSelect: 'height: 26px; flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px;',
       smallGhost: capsule + ' padding: 0 10px; background: var(--fill-regular); color: var(--fg-on-popover); font-weight: 500;',
       smallPrimary: capsule + ' padding: 0 12px; background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
-      // Menu row (decision 0160); the radio check sits in a leading slot every row keeps
+      // Menu row (decision 0166); the radio check sits in a leading slot every row keeps
       menuItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;',
       menuLead: 'width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
       showToast: sent

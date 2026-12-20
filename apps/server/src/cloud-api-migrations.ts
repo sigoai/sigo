@@ -42,7 +42,7 @@ export async function handleCloudMigrationStage(
       headers: "Authorization, Content-Type",
     });
   }
-  const accountId = await accounts.authenticate(request);
+  const accountId = (await accounts.authenticate(request))?.accountId;
   if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
 
   const r2Key = migrationStageR2Key(accountId, migrationId);
@@ -158,7 +158,7 @@ export async function handleBotMigrationSnapshot(
   }
 
   if (request.method !== "GET") return new Response(null, { status: 405, headers });
-  const accountId = accounts ? await accounts.authenticate(request) : undefined;
+  const accountId = accounts ? (await accounts.authenticate(request))?.accountId : undefined;
   if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
   const link = await findEnvironmentLink(deps.db, environmentId);
   if (!link || link.accountId !== accountId) {

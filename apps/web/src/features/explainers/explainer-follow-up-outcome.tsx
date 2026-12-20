@@ -4,7 +4,7 @@ import { ArrowUp } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { AgentMark, Button } from "../../ui/index.ts";
-import { terminalLink } from "../terminals/terminal-links.ts";
+import { terminalRouteLink } from "../environment/computer-links.ts";
 
 export function responderLabel(responder: FollowUpResponder | undefined): string {
   return responder === "original-conversation" ? "Original conversation" : "New agent";
@@ -159,7 +159,7 @@ export function FollowUpOutcome({
         <span data-slot="follow-up-responder">{responderLabel(item.responder)}</span>
         {item.terminal && (
           <Link
-            {...terminalLink({
+            {...terminalRouteLink({
               environmentId: item.environmentId,
               coreId: item.terminal.coreId,
               terminalId: item.terminal.address,

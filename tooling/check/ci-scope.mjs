@@ -6,10 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
-import { planRunVerification } from "./verification-plan.mjs";
 
-const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e", "desktop"];
-const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core"];
+const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e"];
+const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core", "desktop"];
 
 export function plannedSigoBinPlatforms(jobs) {
   const platforms = [];
@@ -42,8 +41,7 @@ export function planCi({ event, labels, files }) {
       "cli-binary",
       "mobile-bundle",
     );
-  if (fullTier)
-    jobs.push("test-browser", "gallery-linux", "e2e", "renderer-gpu", "e2e-real-core", "desktop");
+  if (fullTier) jobs.push("test-browser", "gallery-linux", "e2e", "e2e-real-core", "desktop");
   if (event === "schedule") jobs.push("clean-build");
   return { jobs, force: fullTier, docsOnly };
 }
@@ -79,36 +77,16 @@ function changedFiles(event, before) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const {
-    EVENT = "",
-    BEFORE = "",
-    PR_LABELS = "null",
-    CI_PLAN_MODE = "",
-    GITHUB_OUTPUT,
-    GITHUB_STEP_SUMMARY,
-  } = process.env;
+  const { EVENT = "", BEFORE = "", PR_LABELS = "null", GITHUB_OUTPUT } = process.env;
   const labels = JSON.parse(PR_LABELS) ?? [];
   if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string")) {
     throw new Error("PR_LABELS must be a JSON array of strings or null");
   }
-  const incremental =
-    CI_PLAN_MODE === "incremental" &&
-    ["pull_request", "push"].includes(EVENT) &&
-    !requiresFullCi(EVENT, labels);
-  const plan = incremental
-    ? planRunVerification({ event: EVENT, before: BEFORE })
-    : planCi({ event: EVENT, labels, files: changedFiles(EVENT, BEFORE) });
-  if (incremental) {
-    console.log(JSON.stringify(plan, null, 2));
-    if (GITHUB_STEP_SUMMARY) {
-      const reasons = plan.fallbackReasons.map((reason) => `\n- ${reason}`).join("");
-      appendFileSync(
-        GITHUB_STEP_SUMMARY,
-        `## Incremental verification\n\nSelected jobs: ${plan.jobs.join(", ")}${reasons}\n`,
-      );
-    }
-  }
-  const { jobs, force = false, docsOnly } = plan;
+  const { jobs, force, docsOnly } = planCi({
+    event: EVENT,
+    labels,
+    files: changedFiles(EVENT, BEFORE),
+  });
   const shards = plannedMatrices(process.env.CI_WEB_SHARDS ?? "1");
   const sigoBinPlatforms = plannedSigoBinPlatforms(jobs);
   const matrix = Object.entries(shards).map(

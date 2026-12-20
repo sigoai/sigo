@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:d0bb76600e207fdd`
+- Source hash: `sha256:745dc7a72fdb0120`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / connected / attention | desktop | implemented | 3 |
-| platform=web, view=empty / connected / attention | web | implemented | 3 |
-| platform=desktop, view=loading / error | desktop | implemented | 1 |
+| platform=desktop, view=empty / connected / attention | desktop | partial | 1 |
+| platform=web, view=empty / connected / attention | web | implemented | 1 |
+| platform=desktop, view=loading / error | desktop | partial | 1 |
 | platform=web, view=loading / error | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/DeskModels/`, 2×, not committed):

@@ -16,7 +16,7 @@ export const overlayContentVariants = cva(
   {
     variants: {
       /**
-       * - `menu` (default): menu container, `rounded-card`, 4px inside (decision 0160);
+       * - `menu` (default): menu container, `rounded-card`, 4px inside (decision 0166);
        * - `panel`: overlay with a header, `rounded-card`, `p-4`;
        * - `bare`: overlay wrapping a self-managed layout subsystem (command palette, search results) that owns its own padding.
        */
@@ -43,7 +43,7 @@ export const OVERLAY_ANIMATION_CLASS = [
 ].join(" ");
 
 /**
- * The one menu row (decision 0160): 28px, 8px either side and between, 13/18 regular text in the popover colour,
+ * The one menu row (decision 0166): 28px, 8px either side and between, 13/18 regular text in the popover colour,
  * a 14px `fg-muted` icon in a 16px slot. Rows with a second line grow past 28px.
  */
 export const OVERLAY_ITEM_BASE_CLASS = [
@@ -89,7 +89,7 @@ export const OVERLAY_SHORTCUT_CLASS = "ml-auto pl-4 text-label text-fg-subtle";
 /** Divider inside overlays: negative margin offsets `menu` padding; keep in sync if padding changes. */
 export const OVERLAY_SEPARATOR_CLASS = "bg-line -mx-1 my-1 h-px";
 
-/** Footer inside menus (decision 0160): a fact about the object under a separator, not an action; wraps and is never focused. */
+/** Footer inside menus (decision 0166): a fact about the object under a separator, not an action; wraps and is never focused. */
 export const OVERLAY_FOOTER_CLASS =
   "px-2 pt-1 pb-1.5 text-label text-fg-subtle [overflow-wrap:anywhere]";
 

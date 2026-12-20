@@ -132,7 +132,7 @@ class Component extends DCLogic {
     const query = SETUP.query ?? '', multi = !!SETUP.multi, picked = SETUP.picked ?? [];
 
     const split = (text, hit) => { const i = hit ? text.toLowerCase().indexOf(hit.toLowerCase()) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + hit.length), text.slice(i + hit.length)]; };
-    // Menu row (decision 0160): 28px, 13/18 regular; the keyboard cursor is fill-strong only
+    // Menu row (decision 0166): 28px, 13/18 regular; the keyboard cursor is fill-strong only
     const rowBase = 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;';
     const markOf = (isOn, faint) => 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); '
       + (isOn ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') + (faint ? ' opacity: .45;' : '');

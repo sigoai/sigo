@@ -22,8 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| mode=new / open | web | implemented | 0 |
-| mode=new / open | desktop | implemented | 0 |
+| mode=new / open | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskWorktrees` into `docs/design/export/DeskWorktrees/`, 2×, not committed):
 

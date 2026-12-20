@@ -6,12 +6,12 @@ import { cn } from "../lib/utils.ts";
 import { RadioGroup } from "../radio-group.tsx";
 
 /**
- * Whether the primitives draw the open list (decision 0158). `SettingsPage` turns it on; elsewhere, such as Workspace
+ * Whether the primitives draw the open list (decision 0164). `SettingsPage` turns it on; elsewhere, such as Workspace
  * settings, which 0158 does not cover yet, they keep the 0143 inset groups.
  */
 const OpenListContext = React.createContext(false);
 
-/** A secondary button on a Settings page is light (decision 0158): `fill-faint` with an inset 0.5px `line` edge. */
+/** A secondary button on a Settings page is light (decision 0164): `fill-faint` with an inset 0.5px `line` edge. */
 const LIGHT_BUTTON_CLASS = [
   "[&_[data-slot=button][data-variant=secondary]]:bg-fill-faint",
   "[&_[data-slot=button][data-variant=secondary]]:shadow-[inset_0_0_0_0.5px_var(--line)]",
@@ -19,7 +19,7 @@ const LIGHT_BUTTON_CLASS = [
 ];
 
 /**
- * Content column of a Settings page (decision 0158): at most 640px wide, aligned left, 20px above and 32px at the sides,
+ * Content column of a Settings page (decision 0164): at most 640px wide, aligned left, 20px above and 32px at the sides,
  * sections 36px apart. Inside it the primitives draw the open list and secondary buttons are light.
  */
 function SettingsPage({ className, ...props }: React.ComponentProps<"div">) {
@@ -88,7 +88,7 @@ function SettingsSection({
 
 /**
  * Rows of one section. On a Settings page an open list on the page surface, with no background, radius or elevation
- * (decision 0158); elsewhere the inset `surface-group` card at rest elevation (decisions 0056, 0134).
+ * (decision 0164); elsewhere the inset `surface-group` card at rest elevation (decisions 0056, 0134).
  */
 function SettingsGroup({ className, ...props }: React.ComponentProps<"div">) {
   const open = React.useContext(OpenListContext);
@@ -117,7 +117,7 @@ interface SettingsRowProps extends React.ComponentProps<"div"> {
   htmlFor?: string;
 }
 
-/** Line above every row of the open list, the first included, flush with the heading (decision 0158). */
+/** Line above every row of the open list, the first included, flush with the heading (decision 0164). */
 const OPEN_ROW_LINE_CLASS = "border-t-[0.5px] border-line-hair";
 /** Inset groups: rows sit 12px in, and every row after the first draws a divider (decisions 0134, 0143). */
 const INSET_ROW_LINE_CLASS =
@@ -125,7 +125,7 @@ const INSET_ROW_LINE_CLASS =
 
 /**
  * Settings row. On a Settings page: at least 52px, 10px top and bottom, 16px between content and control, and a 0.5px
- * `line-hair` line above (decision 0158). Elsewhere: at least `--row-comfy` (44px) inside an inset group.
+ * `line-hair` line above (decision 0164). Elsewhere: at least `--row-comfy` (44px) inside an inset group.
  */
 function SettingsRow({
   label,

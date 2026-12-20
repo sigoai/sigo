@@ -7,9 +7,11 @@ import { EnvironmentUpdateRequired, readEnvironmentDirectory } from "@sigo/envir
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
-import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
-import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
-import { requestDesktopSecureChannel } from "../desktop/secure-channel-link.ts";
+import {
+  createDesktopCarrierEnvironmentClient,
+  getActiveDesktopHost,
+} from "../desktop-host/carrier-opener.ts";
+import { readDesktopHost, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import {
   authorizeWebEnvironment,
   canUseWebLease,
@@ -25,7 +27,6 @@ import {
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
-import { ensureLocalProtocolReady } from "./local-protocol.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
@@ -89,25 +90,8 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
 
   async function attach(warm?: PrewarmIntent): Promise<WebChannelAttachment> {
     assertAccess();
-    const desktop = readDesktopBridge();
     if (target.via === "local") {
-      if (desktop && !desktop.secureChannel) throw new EnvironmentUpdateRequired("update_client");
-      if (!desktop) await ensureLocalProtocolReady();
-      const url = new URL(pageHrefOr(pageOrigin()));
-      return attachWebChannel(
-        {
-          type: "local",
-          environmentId: target.environmentId,
-          origin: `${url.protocol}//${url.host}`,
-          desktop: !!desktop,
-        },
-        {
-          ...(desktop && {
-            readLocalCarrier: (signal) => requestDesktopSecureChannel(desktop, signal),
-          }),
-        },
-        !!desktop,
-      );
+      throw new EnvironmentUpdateRequired("update_client");
     }
     if (!connection) throw new Error("Missing Account connection.");
     const [environment, token] = await Promise.all([
@@ -160,7 +144,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
             void clearWebEnvironment(access, new RemoteAccessRefused("device_revoked")),
         }),
       },
-      !!desktop,
+      false,
       warm,
     );
   }
@@ -292,9 +276,25 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
 }
 
 const clients = new Map<string, EnvironmentClient>();
+const desktopCarrierClients = new WeakMap<DesktopHost, Map<string, EnvironmentClient>>();
 
 /** Reuse the page's attachment while its Account scope is open. */
 export function environmentClient(target: EnvironmentTarget): EnvironmentClient {
+  const desktopHost = getActiveDesktopHost() ?? readDesktopHost();
+  if (desktopHost) {
+    let byKey = desktopCarrierClients.get(desktopHost);
+    if (!byKey) {
+      byKey = new Map();
+      desktopCarrierClients.set(desktopHost, byKey);
+    }
+    const key = environmentKey(target);
+    let client = byKey.get(key);
+    if (!client) {
+      client = createDesktopCarrierEnvironmentClient(desktopHost, target);
+      byKey.set(key, client);
+    }
+    return client;
+  }
   const key = environmentKey(target);
   let client = clients.get(key);
   if (!client || (client.access?.signal.aborted && !webAccess.isClosed(client.access.scope))) {
@@ -357,15 +357,16 @@ export interface ComputerScope {
 }
 
 /**
- * Resolves a computer's client when grouping by computer in the sidebar: local uses the Local owner channel
- * (shared between desktop and local browser), while other computers under the account use the Secure channel via Relay (ADR-0014, shared between desktop and local browser). Hosted web opens one computer per page (the main one).
+ * Resolves a computer's client when accessing another computer under the signed-in account:
+ * the local computer uses the Local owner channel when available, while other computers under
+ * the account use the Secure channel via Relay (ADR-0014).
  */
 export function computerClient(scope: ComputerScope, environmentId: string): EnvironmentClient {
   const current = scope.client;
   if (environmentId === current.target.environmentId) return current;
   if (environmentId === scope.localEnvironmentId)
     return environmentClient({ via: "local", environmentId });
-  if (scope.localEnvironmentId !== undefined && scope.service && scope.relayAccount)
+  if (scope.service && scope.relayAccount)
     return environmentClient({
       via: "relay",
       service: scope.service,
@@ -374,10 +375,3 @@ export function computerClient(scope: ComputerScope, environmentId: string): Env
     });
   return current;
 }
-
-export {
-  finishedTerminalScreen,
-  removeScratch,
-  rerunTerminal,
-  summonScratch,
-} from "./environment-terminal-actions.ts";

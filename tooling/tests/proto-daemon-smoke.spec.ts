@@ -57,7 +57,9 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
 
       const status = await client.status();
       expect(status.linkState).toBe("not_linked");
-      expect(status.workbenchOrigin).toBe(origin);
+      // Loopback workbench gateway was retired in ADR-0087 §8; local daemon communicates over `daemon.sock`.
+      expect(origin).toMatch(/daemon\.sock$/);
+      expect(status.workbenchOrigin).toBe("");
       expect(status.daemon?.pid).toBe(daemon.pid);
 
       const diagnostics = await client.diagnostics();

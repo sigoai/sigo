@@ -11,7 +11,7 @@ import {
   tokenSecondLine,
 } from "./access-token-display.ts";
 
-// Personal access tokens page body (board DeskAccessTokens, decisions 0100, 0158 and 0159): intro, loading and error
+// Personal access tokens page body (board DeskAccessTokens, decisions 0100, 0164 and 0165): intro, loading and error
 // states, empty state with usage snippets, or the token list with the active count and expired tokens in their own
 // group. Presentational only; the section wires data and dialogs.
 
@@ -153,7 +153,7 @@ export function AccessTokensEmpty({ onCreate }: { onCreate: () => void }) {
 }
 
 /**
- * Token row (decision 0159): name then the gray prefix; the second line is last use and expiry, led by a dot and the
+ * Token row (decision 0165): name then the gray prefix; the second line is last use and expiry, led by a dot and the
  * expiry when the token is close to it; the creation date is in the tooltip; one quiet action on the right.
  */
 function TokenRow({

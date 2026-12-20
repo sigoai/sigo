@@ -298,7 +298,7 @@ async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() 
         .unwrap()
         .expect("daemon exited early");
     assert!(
-        ready_line.starts_with("Listening at http://127.0.0.1:"),
+        ready_line.starts_with("Listening on "),
         "unexpected daemon line: {ready_line}"
     );
 

@@ -1,0 +1,326 @@
+import { mount, signal, Storage, Text, View } from "nsh";
+import { Window } from "nsh/desktop";
+import type {
+  LayoutShellSnapshot,
+  PaneChromeSliceVm,
+  PaneSummarySnapshot,
+  ShellSnapshot,
+} from "sigo-native";
+
+import {
+  makeFixtureLayoutSnapshot,
+  makeFixtureShellSnapshot,
+} from "../../shell/fixture-snapshots.ts";
+import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
+import {
+  DEFAULT_PANE_FIXTURE_BOOT,
+  makeFixtureLivePane,
+  makeFixturePaneSlice,
+  mapBootToFixtureSlice,
+  type PaneFixtureBoot,
+} from "./pane-chrome-fixture-data.ts";
+import { type PaneTransferNotice } from "./pane-chrome-model.ts";
+import { PaneChrome } from "./PaneChrome.tsx";
+
+/**
+ * Screenshot & interactive test fixture for `PaneCard` (`docs/design/PaneCard.dc.html`, SIGO-1118).
+ */
+export const FIXTURE_BOARD = "PaneCard";
+export const FIXTURE_WINDOW_ID = "fixture";
+export const FIXTURE_SIZE = { width: 720, height: 240 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  {
+    status: "attention",
+    focused: "true",
+    view: "terminal",
+    chatAvailable: "false",
+    agent: "claude",
+  },
+  {
+    status: "attention",
+    focused: "false",
+    view: "terminal",
+    chatAvailable: "false",
+    agent: "claude",
+  },
+  { status: "active", focused: "true", view: "terminal", chatAvailable: "false", agent: "codex" },
+  { status: "active", focused: "false", view: "terminal", chatAvailable: "false", agent: "codex" },
+  { status: "idle", focused: "true", view: "terminal", chatAvailable: "false", agent: "agy" },
+  { status: "idle", focused: "false", view: "terminal", chatAvailable: "false", agent: "agy" },
+  { status: "exited", focused: "true", view: "terminal", chatAvailable: "false", agent: "shell" },
+  { status: "exited", focused: "false", view: "terminal", chatAvailable: "false", agent: "shell" },
+] as const;
+
+async function readBoot(): Promise<PaneFixtureBoot> {
+  try {
+    const rawState = await Storage.getItem("sigo_fixture_state");
+    const rawTheme = await Storage.getItem("sigo_fixture_theme");
+    const theme = rawTheme === "light" ? "light" : "dark";
+    if (!rawState) return { ...DEFAULT_PANE_FIXTURE_BOOT, theme };
+    const parsed = JSON.parse(rawState) as Record<string, unknown>;
+    const s = typeof parsed["status"] === "string" ? parsed["status"] : "attention";
+    const status = s === "active" || s === "idle" || s === "exited" ? s : "attention";
+    const a = typeof parsed["agent"] === "string" ? parsed["agent"] : "claude";
+    const agent = a === "codex" || a === "agy" || a === "shell" ? a : "claude";
+    return {
+      interactive: false,
+      theme,
+      status,
+      focused: parsed["focused"] !== "false" && parsed["focused"] !== false,
+      chatAvailable: parsed["chatAvailable"] === "true" || parsed["chatAvailable"] === true,
+      agent,
+    };
+  } catch {
+    return DEFAULT_PANE_FIXTURE_BOOT;
+  }
+}
+
+const boot = await readBoot();
+const layoutSnap = signal<LayoutShellSnapshot>(
+  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
+);
+const sliceP1 = signal<PaneChromeSliceVm>(
+  boot.interactive
+    ? makeFixturePaneSlice({ paneId: "p1", title: "Claude refactor", agentState: "Idle" })
+    : mapBootToFixtureSlice(boot),
+);
+const sliceP2 = signal<PaneChromeSliceVm>(
+  makeFixturePaneSlice({
+    paneId: "p2",
+    terminalId: "t3",
+    title: "Database migration",
+    programKey: null,
+    programName: "zsh",
+    isAgent: false,
+    agentState: "Needs you",
+    chatAvailable: false,
+    focused: false,
+    isRemoteMachine: true,
+    machineName: "vps-tokyo",
+  }),
+);
+const livePanes = signal<PaneSummarySnapshot[]>([
+  makeFixtureLivePane({ paneId: "p1", terminalId: "t1" }),
+  makeFixtureLivePane({ paneId: "p2", terminalId: "t3", focused: false, isRemoteMachine: true }),
+]);
+const shellSnap = signal<ShellSnapshot>({
+  ...makeFixtureShellSnapshot(true),
+  panes: livePanes(),
+});
+const needsYouCount = signal(3);
+const offlineP1 = signal(false);
+const transferP1 = signal<PaneTransferNotice | null>(null);
+const reducedMotion = signal(false);
+const hoverLeaves = signal(0);
+const p1Hovered = signal(false);
+const menuIdLabel = signal("menu:none");
+const menuCopyLabel = signal("copy:none");
+const menuViewFlag = signal("view:no");
+const menuEndFlag = signal("end:no");
+
+function patchLivePane(paneId: string, patch: Partial<PaneSummarySnapshot>) {
+  const next: PaneSummarySnapshot[] = [];
+  for (const entry of livePanes()) {
+    next.push(entry.paneId === paneId ? { ...entry, ...patch } : entry);
+  }
+  livePanes.set(next);
+  shellSnap.set({ ...shellSnap(), panes: next });
+}
+
+mount(() => (
+  <Window
+    id={FIXTURE_WINDOW_ID}
+    title="PaneCard Fixture"
+    defaultSize={boot.interactive ? { width: 1120, height: 560 } : FIXTURE_SIZE}
+  >
+    {() =>
+      boot.interactive ? (
+        <View class="flex-1 flex-col gap-2 p-2 bg-surface-ground">
+          <View testID="pane-fixture-controls" class="flex-row flex-wrap items-center gap-1">
+            <Button
+              testID="btn-focus-p2"
+              size="sm"
+              label="Focus P2"
+              onPress={() => {
+                sliceP1.set({ ...sliceP1(), focused: false });
+                sliceP2.set({ ...sliceP2(), focused: true });
+              }}
+            />
+            <Button
+              testID="btn-p1-needs-you"
+              size="sm"
+              label="P1 Needs you"
+              onPress={() => sliceP1.set({ ...sliceP1(), agentState: "Needs you", exited: false })}
+            />
+            <Button
+              testID="btn-p1-in-progress"
+              size="sm"
+              label="P1 In progress"
+              onPress={() =>
+                sliceP1.set({ ...sliceP1(), agentState: "In progress", exited: false })
+              }
+            />
+            <Button
+              testID="btn-p1-exited"
+              size="sm"
+              label="P1 Exited"
+              onPress={() => sliceP1.set({ ...sliceP1(), exited: true, exitCode: 137 })}
+            />
+            <Button
+              testID="btn-p1-offline"
+              size="sm"
+              label="Toggle Offline"
+              onPress={() => offlineP1.set(!offlineP1())}
+            />
+            <Button
+              testID="btn-p1-observing"
+              size="sm"
+              label="Toggle Observing"
+              onPress={() => {
+                const cur = sliceP1();
+                const obs = cur.controlState === "Observing";
+                sliceP1.set({
+                  ...cur,
+                  controlState: obs ? "Controlling" : "Observing",
+                  otherHolder: obs ? "" : "iPhone",
+                });
+              }}
+            />
+            <Button
+              testID="btn-p1-other-typed"
+              size="sm"
+              label="Other Typed"
+              onPress={() =>
+                sliceP1.set({ ...sliceP1(), controlState: "Controlling", otherHolder: "iPad Pro" })
+              }
+            />
+            <Button
+              testID="btn-p1-upload"
+              size="sm"
+              label="Show Upload"
+              onPress={() =>
+                transferP1.set({
+                  kind: "uploading",
+                  title: "screenshot.png",
+                  meta: "2.4 MB",
+                  progressPercent: 60,
+                  onCancel: () => transferP1.set(null),
+                })
+              }
+            />
+            <Button
+              testID="btn-p1-search"
+              size="sm"
+              label="Toggle Search"
+              onPress={() => {
+                const cur = livePanes().find((p) => p.paneId === "p1");
+                patchLivePane("p1", {
+                  searchOpen: !cur?.searchOpen,
+                  searchQuery: "error",
+                  searchMatchTotal: 4,
+                  searchActiveIndex: 1,
+                });
+              }}
+            />
+            <Button
+              testID="btn-p1-scrollback"
+              size="sm"
+              label="Scroll Up"
+              onPress={() => patchLivePane("p1", { atBottom: false, scrollbackRowsFromBottom: 42 })}
+            />
+            <Button
+              testID="btn-p1-solo"
+              size="sm"
+              label="Toggle Solo"
+              onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
+            />
+            <Button
+              testID="btn-reduced-motion"
+              size="sm"
+              label="Reduce Motion"
+              onPress={() => reducedMotion.set(!reducedMotion())}
+            />
+            <Button
+              testID="btn-inspect-menu"
+              size="sm"
+              label="Inspect Menu"
+              onPress={() => {
+                const snap = getLastPopupMenuSnapshot();
+                const ids = new Set(snap.items.filter((i) => i.kind === "item").map((i) => i.id));
+                const copyItem = snap.items.find((i) => i.id === "copy-terminal-id");
+                menuIdLabel.set(`menu:${snap.menuId ?? "none"}`);
+                menuCopyLabel.set(copyItem?.label ?? "copy:none");
+                menuViewFlag.set(
+                  ids.has("view-mode") && ids.has("chat-detail-mode") ? "view:yes" : "view:no",
+                );
+                menuEndFlag.set(ids.has("end-terminal") ? "end:yes" : "end:no");
+              }}
+            />
+            <Button
+              testID="btn-select-rename-menu"
+              size="sm"
+              label="Select Rename"
+              onPress={() => selectLastPopupMenuItem("rename-pane")}
+            />
+          </View>
+          <View class="flex-row items-center gap-3 px-1">
+            <Text testID="pane-hover-status" class="text-(--text-caption) text-fg-muted">
+              {() => `Hover:${p1Hovered() ? "in" : "out"}|leaves:${hoverLeaves()}`}
+            </Text>
+            <Text testID="pane-menu-id" class="text-(--text-caption) text-fg-muted">
+              {menuIdLabel()}
+            </Text>
+            <Text testID="pane-menu-copy" class="text-(--text-caption) text-fg-muted">
+              {menuCopyLabel()}
+            </Text>
+            <Text testID="pane-menu-view" class="text-(--text-caption) text-fg-muted">
+              {menuViewFlag()}
+            </Text>
+            <Text testID="pane-menu-end" class="text-(--text-caption) text-fg-muted">
+              {menuEndFlag()}
+            </Text>
+          </View>
+          <View class="flex-1 flex-row gap-1.5">
+            <PaneChrome
+              paneId="p1"
+              layout={layoutSnap}
+              snapshot={shellSnap}
+              paneSlice={sliceP1}
+              needsYouCount={needsYouCount}
+              offline={offlineP1}
+              transfer={transferP1}
+              reducedMotion={reducedMotion}
+              skipNativeMenuPopup={true}
+              onHoverChange={(next) => {
+                if (p1Hovered() && !next) hoverLeaves.set(hoverLeaves() + 1);
+                p1Hovered.set(next);
+              }}
+            />
+            <PaneChrome
+              paneId="p2"
+              layout={layoutSnap}
+              snapshot={shellSnap}
+              paneSlice={sliceP2}
+              needsYouCount={needsYouCount}
+              reducedMotion={reducedMotion}
+              skipNativeMenuPopup={true}
+            />
+          </View>
+        </View>
+      ) : (
+        <View class="flex-1 p-1.5 bg-surface-ground">
+          <PaneChrome
+            paneId="p1"
+            layout={layoutSnap}
+            snapshot={shellSnap}
+            paneSlice={sliceP1}
+            needsYouCount={needsYouCount}
+            reducedMotion={() => true}
+            skipNativeMenuPopup={true}
+          />
+        </View>
+      )
+    }
+  </Window>
+));

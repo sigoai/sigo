@@ -21,12 +21,23 @@ pub mod connectors {
 }
 
 pub mod conversations {
+    #[expect(
+        clippy::allow_attributes,
+        clippy::allow_attributes_without_reason,
+        reason = "prost emits bare `#[allow(deprecated)]` around deprecated proto fields"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.conversations.v1.rs"));
     }
 }
 
 pub mod descriptor;
+
+pub mod desktop_bridge {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.desktop_bridge.v1.rs"));
+    }
+}
 
 pub mod runtime_state;
 
@@ -89,7 +100,10 @@ pub mod skills {
 }
 
 pub mod terminals {
-    #[allow(clippy::large_enum_variant)]
+    #[expect(
+        clippy::large_enum_variant,
+        reason = "prost-generated oneofs; variant sizes follow the proto schema"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminals.v1.rs"));
     }

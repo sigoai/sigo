@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { use } from "react";
 
 import {
   Alert,
@@ -19,13 +18,12 @@ import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-view
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
-import { LocalAccountLink } from "../environment/local-account-link.tsx";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
-// "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0158 and 0159): Account,
+// "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0164 and 0165): Account,
 // then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
 // environment Access); actions mutate only the environment and account without going through another client. Web has
 // no "My computers" list here: the account row links to it.
@@ -226,20 +224,17 @@ function RelayComputerState({
 }
 
 /**
- * "Account and devices" section of the Web settings dialog (settings only open inside the workbench, so there is always
- * a computer). A local workbench opens the local computer (Local owner): its account link sits under Account (SIGO-163)
- * and it manages allowed devices and "Add phone" like desktop (SIGO-166). A computer opened via Relay manages its
- * devices as a Trusted device.
+ * A browser can open account settings on its own or manage devices for the current computer.
  */
 export function WebSettingsAccount({ service }: { service: URL }) {
-  const local = use(WorkbenchContext)?.client.target.via === "local";
+  const environment = useOptionalEnvironmentContext();
   return (
     <>
       <SettingsSection title="Account">
         <AccountBody service={service} />
-        {local && <LocalAccountLink service={service} />}
       </SettingsSection>
-      {local ? <DesktopDevices /> : <RelayDevices />}
+      {environment?.client.target.via === "local" && <DesktopDevices />}
+      {environment?.client.target.via === "relay" && <RelayDevices />}
     </>
   );
 }

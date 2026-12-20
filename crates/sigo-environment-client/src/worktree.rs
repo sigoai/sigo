@@ -1,0 +1,417 @@
+//! Pure domain types and private protobuf edge adapters for `sigo.terminals.v1.WorktreeService`
+//! (`DP-078` worktree entry, `DP-091` / `DP-112` Scratch terminal lifecycle).
+
+use sigo_protocol::terminals::v1::{
+    AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
+    GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetWorktreeCatalogRequest,
+    GetWorktreeCatalogResponse, RemoveScratchRequest, ScratchFileTarget, ScratchSpaceTarget,
+    ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse, TerminalRef,
+    WorktreeBranchChoice, WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind,
+    WorktreeIntentKind, WorktreeOpenChoice, WorktreeSource, enter_worktree_request,
+    summon_scratch_request,
+};
+
+/// Git repository location anchoring worktree catalog and entry requests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeSourceInfo {
+    pub common_dir: String,
+    pub checkout: String,
+}
+
+/// Space already open on a worktree checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeSpaceRefInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// One Git worktree checkout returned by `WorktreeService/GetWorktreeCatalog`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeCheckoutInfo {
+    pub path: String,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub space: Option<WorktreeSpaceRefInfo>,
+}
+
+/// Coarse repository classification for a worktree catalog query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeCatalogKindInfo {
+    Unspecified,
+    NotGit,
+    Repository,
+}
+
+/// Planned intent classification returned by `WorktreeService/GetWorktreeCatalog` when a branch
+/// query is supplied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeIntentKindInfo {
+    Unspecified,
+    Invalid,
+    Conflict,
+    Open,
+    ExistingBranch,
+    NewBranch,
+}
+
+/// Planned intent returned by `WorktreeService/GetWorktreeCatalog`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeIntentInfo {
+    pub kind: WorktreeIntentKindInfo,
+    pub path: Option<String>,
+}
+
+/// Worktree catalog response for the active Space (`DP-078`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeCatalogInfo {
+    pub kind: WorktreeCatalogKindInfo,
+    pub source: Option<WorktreeSourceInfo>,
+    pub main: String,
+    pub checkouts: Vec<WorktreeCheckoutInfo>,
+    pub intent: Option<WorktreeIntentInfo>,
+}
+
+/// Expected plan kind passed in `WorktreeBranchChoice` for `WorktreeService/EnterWorktree`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeBranchPlanKindInfo {
+    Open,
+    ExistingBranch,
+    NewBranch,
+}
+
+/// Expected branch worktree plan for `WorktreeService/EnterWorktree`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeBranchPlanInfo {
+    pub kind: WorktreeBranchPlanKindInfo,
+    pub path: String,
+}
+
+/// Choice passed to `WorktreeService/EnterWorktree` (open existing checkout or enter/create branch).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnterWorktreeChoice {
+    Open {
+        path: String,
+    },
+    Branch {
+        branch: String,
+        expected: WorktreeBranchPlanInfo,
+    },
+}
+
+/// Availability of one coding-agent CLI preset on a core (`WorktreeService/GetAgentAvailability`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentPresetAvailabilityInfo {
+    Unspecified,
+    Available,
+    Missing,
+}
+
+/// Domain view of `WorktreeService/GetAgentAvailability`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentAvailabilityInfo {
+    pub claude: AgentPresetAvailabilityInfo,
+    pub codex: AgentPresetAvailabilityInfo,
+    pub opencode: AgentPresetAvailabilityInfo,
+    pub antigravity: AgentPresetAvailabilityInfo,
+}
+
+/// Result of `WorktreeService/EnterWorktree` (`DP-078`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnterWorktreeInfo {
+    pub space_id: String,
+    pub checkout: String,
+    pub snapshot_version: u64,
+    pub snapshot_value_json: Option<String>,
+}
+
+/// Target passed to `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScratchSummonTarget {
+    Terminal {
+        environment_id: String,
+        core_id: String,
+        terminal_id: String,
+    },
+    Space {
+        environment_id: String,
+        core_id: String,
+        space_id: String,
+    },
+    File {
+        environment_id: String,
+        core_id: String,
+        path: String,
+    },
+}
+
+/// Summoned Scratch terminal reference and resolved Git root (`DP-091`, `DP-112`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScratchTerminalInfo {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+    pub root: String,
+    pub name: String,
+}
+
+pub(crate) fn build_get_worktree_catalog_request(
+    core_id: &str,
+    space_id: &str,
+    source: Option<&WorktreeSourceInfo>,
+    branch: Option<&str>,
+) -> GetWorktreeCatalogRequest {
+    GetWorktreeCatalogRequest {
+        core_id: core_id.to_owned(),
+        space_id: space_id.to_owned(),
+        source: source.map(|s| WorktreeSource {
+            common_dir: s.common_dir.clone(),
+            checkout: s.checkout.clone(),
+        }),
+        branch: branch.map(ToOwned::to_owned),
+    }
+}
+
+pub(crate) fn map_get_worktree_catalog_response(
+    resp: GetWorktreeCatalogResponse,
+) -> WorktreeCatalogInfo {
+    let kind = match WorktreeCatalogKind::try_from(resp.kind) {
+        Ok(WorktreeCatalogKind::NotGit) => WorktreeCatalogKindInfo::NotGit,
+        Ok(WorktreeCatalogKind::Repository) => WorktreeCatalogKindInfo::Repository,
+        _ => WorktreeCatalogKindInfo::Unspecified,
+    };
+    let intent = resp.intent.map(|i| {
+        let intent_kind = match WorktreeIntentKind::try_from(i.kind) {
+            Ok(WorktreeIntentKind::Invalid) => WorktreeIntentKindInfo::Invalid,
+            Ok(WorktreeIntentKind::Conflict) => WorktreeIntentKindInfo::Conflict,
+            Ok(WorktreeIntentKind::Open) => WorktreeIntentKindInfo::Open,
+            Ok(WorktreeIntentKind::ExistingBranch) => WorktreeIntentKindInfo::ExistingBranch,
+            Ok(WorktreeIntentKind::NewBranch) => WorktreeIntentKindInfo::NewBranch,
+            _ => WorktreeIntentKindInfo::Unspecified,
+        };
+        WorktreeIntentInfo {
+            kind: intent_kind,
+            path: i.path,
+        }
+    });
+    WorktreeCatalogInfo {
+        kind,
+        source: resp.source.map(|s| WorktreeSourceInfo {
+            common_dir: s.common_dir,
+            checkout: s.checkout,
+        }),
+        main: resp.main,
+        checkouts: resp
+            .checkouts
+            .into_iter()
+            .map(|c| WorktreeCheckoutInfo {
+                path: c.path,
+                branch: c.branch,
+                head: c.head,
+                space: c.space.map(|sp| WorktreeSpaceRefInfo {
+                    id: sp.id,
+                    name: sp.name,
+                }),
+            })
+            .collect(),
+        intent,
+    }
+}
+
+pub(crate) fn build_enter_worktree_request(
+    core_id: &str,
+    space_id: &str,
+    source: &WorktreeSourceInfo,
+    choice: &EnterWorktreeChoice,
+) -> EnterWorktreeRequest {
+    let proto_choice = match choice {
+        EnterWorktreeChoice::Open { path } => {
+            enter_worktree_request::Choice::Open(WorktreeOpenChoice { path: path.clone() })
+        }
+        EnterWorktreeChoice::Branch { branch, expected } => {
+            let plan_kind = match expected.kind {
+                WorktreeBranchPlanKindInfo::Open => WorktreeBranchPlanKind::Open,
+                WorktreeBranchPlanKindInfo::ExistingBranch => {
+                    WorktreeBranchPlanKind::ExistingBranch
+                }
+                WorktreeBranchPlanKindInfo::NewBranch => WorktreeBranchPlanKind::NewBranch,
+            };
+            enter_worktree_request::Choice::Branch(WorktreeBranchChoice {
+                branch: branch.clone(),
+                expected: Some(WorktreeBranchPlan {
+                    kind: plan_kind as i32,
+                    path: expected.path.clone(),
+                }),
+            })
+        }
+    };
+    EnterWorktreeRequest {
+        core_id: core_id.to_owned(),
+        space_id: space_id.to_owned(),
+        source: Some(WorktreeSource {
+            common_dir: source.common_dir.clone(),
+            checkout: source.checkout.clone(),
+        }),
+        choice: Some(proto_choice),
+    }
+}
+
+pub(crate) fn build_get_agent_availability_request(core_id: &str) -> GetAgentAvailabilityRequest {
+    GetAgentAvailabilityRequest {
+        core_id: core_id.to_owned(),
+    }
+}
+
+fn map_preset_availability(raw: i32) -> AgentPresetAvailabilityInfo {
+    match AgentPresetAvailability::try_from(raw) {
+        Ok(AgentPresetAvailability::Available) => AgentPresetAvailabilityInfo::Available,
+        Ok(AgentPresetAvailability::Missing) => AgentPresetAvailabilityInfo::Missing,
+        _ => AgentPresetAvailabilityInfo::Unspecified,
+    }
+}
+
+pub(crate) fn map_get_agent_availability_response(
+    resp: GetAgentAvailabilityResponse,
+) -> AgentAvailabilityInfo {
+    AgentAvailabilityInfo {
+        claude: map_preset_availability(resp.claude),
+        codex: map_preset_availability(resp.codex),
+        opencode: map_preset_availability(resp.opencode),
+        antigravity: map_preset_availability(resp.antigravity),
+    }
+}
+
+pub(crate) fn map_enter_worktree_response(resp: EnterWorktreeResponse) -> EnterWorktreeInfo {
+    EnterWorktreeInfo {
+        space_id: resp.space_id,
+        checkout: resp.checkout,
+        snapshot_version: resp.snapshot_version,
+        snapshot_value_json: resp.snapshot_value_json,
+    }
+}
+
+pub(crate) fn build_summon_scratch_request(target: ScratchSummonTarget) -> SummonScratchRequest {
+    let proto_target = match target {
+        ScratchSummonTarget::Terminal {
+            environment_id,
+            core_id,
+            terminal_id,
+        } => summon_scratch_request::Target::Terminal(ScratchTerminalTarget {
+            reference: Some(TerminalRef {
+                environment_id,
+                core_id,
+                terminal_id,
+            }),
+        }),
+        ScratchSummonTarget::Space {
+            environment_id,
+            core_id,
+            space_id,
+        } => summon_scratch_request::Target::Space(ScratchSpaceTarget {
+            environment_id,
+            core_id,
+            space_id,
+        }),
+        ScratchSummonTarget::File {
+            environment_id,
+            core_id,
+            path,
+        } => summon_scratch_request::Target::File(ScratchFileTarget {
+            environment_id,
+            core_id,
+            path,
+        }),
+    };
+    SummonScratchRequest {
+        target: Some(proto_target),
+    }
+}
+
+pub(crate) fn map_summon_scratch_response(resp: SummonScratchResponse) -> ScratchTerminalInfo {
+    let reference = resp.reference.unwrap_or(TerminalRef {
+        environment_id: String::new(),
+        core_id: String::new(),
+        terminal_id: String::new(),
+    });
+    ScratchTerminalInfo {
+        environment_id: reference.environment_id,
+        core_id: reference.core_id,
+        terminal_id: reference.terminal_id,
+        root: resp.root,
+        name: resp.name,
+    }
+}
+
+pub(crate) fn build_remove_scratch_request(
+    environment_id: &str,
+    core_id: &str,
+    terminal_id: &str,
+) -> RemoveScratchRequest {
+    RemoveScratchRequest {
+        reference: Some(TerminalRef {
+            environment_id: environment_id.to_owned(),
+            core_id: core_id.to_owned(),
+            terminal_id: terminal_id.to_owned(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_protocol::terminals::v1::WorktreeIntent;
+
+    use super::*;
+
+    #[test]
+    fn encodes_enter_worktree_new_branch_and_decodes_agent_availability_and_intent() {
+        let source = WorktreeSourceInfo {
+            common_dir: String::from("/repo/.git"),
+            checkout: String::from("/repo"),
+        };
+        let req = build_enter_worktree_request(
+            "core-1",
+            "sp-1",
+            &source,
+            &EnterWorktreeChoice::Branch {
+                branch: String::from("feat/new"),
+                expected: WorktreeBranchPlanInfo {
+                    kind: WorktreeBranchPlanKindInfo::NewBranch,
+                    path: String::from("/repo/.worktrees/feat-new"),
+                },
+            },
+        );
+        match req.choice {
+            Some(enter_worktree_request::Choice::Branch(b)) => {
+                assert_eq!(b.branch, "feat/new");
+                let plan = b.expected.expect("branch plan present");
+                assert_eq!(plan.kind, WorktreeBranchPlanKind::NewBranch as i32);
+                assert_eq!(plan.path, "/repo/.worktrees/feat-new");
+            }
+            other => panic!("expected Branch choice, got {other:?}"),
+        }
+
+        let catalog = map_get_worktree_catalog_response(GetWorktreeCatalogResponse {
+            kind: WorktreeCatalogKind::Repository as i32,
+            source: None,
+            main: String::from("/repo"),
+            checkouts: vec![],
+            intent: Some(WorktreeIntent {
+                kind: WorktreeIntentKind::NewBranch as i32,
+                path: Some(String::from("/repo/.worktrees/feat-new")),
+            }),
+        });
+        let intent = catalog.intent.expect("intent mapped");
+        assert_eq!(intent.kind, WorktreeIntentKindInfo::NewBranch);
+        assert_eq!(intent.path.as_deref(), Some("/repo/.worktrees/feat-new"));
+
+        let avail = map_get_agent_availability_response(GetAgentAvailabilityResponse {
+            claude: AgentPresetAvailability::Available as i32,
+            codex: AgentPresetAvailability::Missing as i32,
+            opencode: AgentPresetAvailability::Available as i32,
+            antigravity: AgentPresetAvailability::Unspecified as i32,
+        });
+        assert_eq!(avail.claude, AgentPresetAvailabilityInfo::Available);
+        assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Missing);
+        assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Available);
+        assert_eq!(avail.antigravity, AgentPresetAvailabilityInfo::Unspecified);
+    }
+}

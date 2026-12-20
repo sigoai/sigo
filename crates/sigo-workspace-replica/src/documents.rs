@@ -5,7 +5,10 @@ use serde_json::Value;
 use sigo_service_client::workspaces::WorkspaceRole;
 use std::collections::HashMap;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn create_workspace_document_list_item(
     id: String,
     title: String,

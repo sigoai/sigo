@@ -283,13 +283,4 @@ for (const { perf, tag } of LANES) {
     test.setTimeout(240_000);
     await verifyProjectPerformance(browser, "web", perf, info);
   });
-
-  test(`Project filtering, grouping, search and online sync in Electron @desktop${tag}`, async ({
-    browser,
-  }, info) => {
-    requirePerfLane(perf);
-    test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-    test.setTimeout(240_000);
-    await verifyProjectPerformance(browser, "desktop", perf, info);
-  });
 }

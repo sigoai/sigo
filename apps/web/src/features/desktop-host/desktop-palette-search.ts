@@ -1,0 +1,133 @@
+import { normalizeQuery, type PaletteItem } from "@sigo/commands";
+import type { DesktopBridgePaletteSearchResultItemInput } from "@sigo/desktop-bridge";
+import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
+
+// Native Desktop Command palette search over `sigo.desktop_bridge.v1` (`PaletteSearchRequest`):
+// projects already-loaded Web palette sources (open Workspace Tasks and Documents, Explainers) into
+// bridge result items. Nothing here fetches; kinds without loaded data are simply omitted.
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 50;
+
+export interface DesktopPaletteExplainerRow {
+  readonly id: string;
+  readonly title: string;
+}
+
+export interface DesktopPaletteSearchSources {
+  /** Task palette items from the open Workspace's local replica; empty outside Workspaces. */
+  readonly taskItems: readonly PaletteItem[];
+  /** Workspace palette items from the open Workspace; only `document` refs are used. */
+  readonly workspaceItems: readonly PaletteItem[];
+  readonly explainers: readonly DesktopPaletteExplainerRow[];
+  /** Name of the open Workspace, used as result context. */
+  readonly workspaceName?: string | undefined;
+  /** Route key (identifier or id) for a Task in the open Workspace. */
+  readonly taskRouteKey?: ((taskId: string) => string | undefined) | undefined;
+}
+
+export function clampPaletteSearchLimit(limit: number): number {
+  return Math.max(1, Math.min(limit || DEFAULT_LIMIT, MAX_LIMIT));
+}
+
+function workspaceRoute(workspaceId: string, resource: WorkspaceBrowserResource): string {
+  return `/?${new URLSearchParams(workspaceBrowserSearch(workspaceId, resource)).toString()}`;
+}
+
+function matchesNeedle(needle: string, item: PaletteItem): boolean {
+  if (!needle) return true;
+  if (normalizeQuery(item.title).includes(needle)) return true;
+  return item.searchTerms.some((term) => normalizeQuery(term).includes(needle));
+}
+
+function taskResults(
+  needle: string,
+  sources: DesktopPaletteSearchSources,
+): DesktopBridgePaletteSearchResultItemInput[] {
+  const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  for (const item of sources.taskItems) {
+    const { ref } = item;
+    if (ref.kind !== "task" || !matchesNeedle(needle, item)) continue;
+    const routeKey = sources.taskRouteKey?.(ref.taskId) ?? ref.taskId;
+    results.push({
+      kind: "task",
+      id: ref.taskId,
+      title: item.title,
+      subtitle: item.subtitle ?? "Task",
+      route: workspaceRoute(ref.workspaceId, { kind: "task", id: routeKey }),
+      workspaceId: ref.workspaceId,
+      workspaceName: sources.workspaceName,
+    });
+  }
+  return results;
+}
+
+function documentResults(
+  needle: string,
+  sources: DesktopPaletteSearchSources,
+): DesktopBridgePaletteSearchResultItemInput[] {
+  const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  for (const item of sources.workspaceItems) {
+    const { ref } = item;
+    if (ref.kind !== "document" || !matchesNeedle(needle, item)) continue;
+    results.push({
+      kind: "document",
+      id: ref.documentId,
+      title: item.title,
+      subtitle: item.subtitle ?? "Document",
+      route: workspaceRoute(ref.workspaceId, { kind: "document", id: ref.documentId }),
+      workspaceId: ref.workspaceId,
+      workspaceName: sources.workspaceName,
+    });
+  }
+  return results;
+}
+
+function explainerResults(
+  needle: string,
+  sources: DesktopPaletteSearchSources,
+): DesktopBridgePaletteSearchResultItemInput[] {
+  const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  for (const row of sources.explainers) {
+    if (needle && !normalizeQuery(row.title).includes(needle)) continue;
+    results.push({
+      kind: "explainer",
+      id: row.id,
+      title: row.title,
+      subtitle: "Explainer",
+      route: `/?explainers=${encodeURIComponent(row.id)}`,
+    });
+  }
+  return results;
+}
+
+/**
+ * Searches loaded Tasks, Documents, and Explainers for a native palette request. Kinds are merged
+ * round-robin so one large kind never starves the others within `limit`.
+ */
+export function searchDesktopPaletteItems(
+  query: string,
+  limit: number,
+  sources: DesktopPaletteSearchSources,
+): DesktopBridgePaletteSearchResultItemInput[] {
+  const needle = normalizeQuery(query);
+  const max = clampPaletteSearchLimit(limit);
+  const groups = [
+    taskResults(needle, sources),
+    documentResults(needle, sources),
+    explainerResults(needle, sources),
+  ];
+  const merged: DesktopBridgePaletteSearchResultItemInput[] = [];
+  for (let index = 0; merged.length < max; index += 1) {
+    let added = false;
+    for (const group of groups) {
+      const next = group[index];
+      if (!next) continue;
+      added = true;
+      merged.push(next);
+      if (merged.length >= max) break;
+    }
+    if (!added) break;
+  }
+  return merged;
+}

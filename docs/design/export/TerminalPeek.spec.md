@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:375befb975b9c194`
+- Source hash: `sha256:a0b09d7635fb4421`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,20 +22,13 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=fitted | desktop | implemented | 0 |
-| peek=fitted | web | implemented | 0 |
-| peek=observing | desktop | implemented | 0 |
-| peek=control | desktop | implemented | 0 |
-| peek=exited | desktop | implemented | 0 |
-| peek=loading | desktop | implemented | 0 |
-| peek=nested | desktop | implemented | 0 |
-| peek=observing | web | implemented | 0 |
-| peek=control | web | implemented | 0 |
-| peek=exited | web | implemented | 0 |
-| peek=loading | web | implemented | 0 |
-| peek=nested | web | implemented | 0 |
-| peek=menu | desktop | implemented | 0 |
-| peek=menu | web | implemented | 0 |
+| peek=fitted | desktop | partial | 0 |
+| peek=observing | desktop | partial | 0 |
+| peek=control | desktop | partial | 0 |
+| peek=exited | desktop | partial | 0 |
+| peek=loading | desktop | partial | 0 |
+| peek=nested | desktop | partial | 0 |
+| peek=menu | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/export/TerminalPeek/`, 2×, not committed):
 
@@ -62,7 +55,7 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`
 
 ## Structure
 

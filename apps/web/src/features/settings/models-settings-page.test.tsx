@@ -258,7 +258,7 @@ describe("ModelsSettingsPageView (DeskModels, SIGO-805)", () => {
   });
 });
 
-describe("buildRowsForComputer (who a problem affects, decision 0159)", () => {
+describe("buildRowsForComputer (who a problem affects, decision 0165)", () => {
   const NOW = 1_750_000_300_000;
   const rejected: ModelCredentialSummary = {
     ...SAMPLE_CREDENTIAL,

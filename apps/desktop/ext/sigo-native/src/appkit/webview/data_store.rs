@@ -1,0 +1,168 @@
+//! Per-account `WKWebsiteDataStore` selection and sign-out wipe (`removeDataStoreForIdentifier:`)
+//! for `sigo.webview` (ADR-0087 §5, SIGO-1059).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use block2::RcBlock;
+use dispatch2::DispatchQueue;
+use nsh_platform_macos::objc2::rc::{Allocated, Retained};
+use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool};
+use nsh_platform_macos::objc2::{msg_send, sel};
+use nsh_platform_macos::objc2_foundation::NSString;
+
+use crate::appkit::webview::policy;
+
+/// Maximum retries for `WKWebsiteDataStore.removeDataStoreForIdentifier:` after `WKWebView`
+/// deallocation so WebKit's NetworkProcess has time to close file handles.
+const MAX_REMOVE_ATTEMPTS: u8 = 4;
+
+/// Configures `config.websiteDataStore` on the main thread for `account_id`.
+///
+/// - When `account_id` is non-empty and not `"ephemeral"`, assigns the deterministic per-account
+///   persistent `WKWebsiteDataStore` via `dataStoreForIdentifier:` (macOS 14+) and returns its
+///   UUIDv5 string.
+/// - Otherwise assigns `nonPersistentDataStore` and returns `None`.
+///
+/// # Safety
+/// Must be called on the macOS AppKit main thread with a valid `WKWebViewConfiguration` object.
+pub(crate) unsafe fn configure_website_data_store(
+    config: &AnyObject,
+    account_id: Option<&str>,
+) -> Option<String> {
+    let store_cls = AnyClass::get(c"WKWebsiteDataStore")?;
+    let trimmed_account = account_id.map(str::trim).filter(|s| !s.is_empty());
+    let store_uuid = trimmed_account
+        .filter(|acct| *acct != "ephemeral")
+        .map(policy::account_store_uuid);
+
+    // SAFETY: Caller guarantees main thread and valid `WKWebViewConfiguration`.
+    unsafe {
+        let store: Option<Retained<AnyObject>> = if let Some(uuid) = &store_uuid {
+            let responds: Bool =
+                msg_send![store_cls, respondsToSelector: sel!(dataStoreForIdentifier:)];
+            if responds.as_bool() {
+                AnyClass::get(c"NSUUID").and_then(|uuid_cls| {
+                    let alloc: Allocated<AnyObject> = msg_send![uuid_cls, alloc];
+                    let ns_uuid: Option<Retained<AnyObject>> =
+                        msg_send![alloc, initWithUUIDString: &*NSString::from_str(uuid)];
+                    ns_uuid.map(|u| msg_send![store_cls, dataStoreForIdentifier: &*u])
+                })
+            } else {
+                None
+            }
+        } else {
+            Some(msg_send![store_cls, nonPersistentDataStore])
+        };
+
+        if let Some(store) = store {
+            let _: () = msg_send![config, setWebsiteDataStore: &*store];
+        }
+    }
+
+    store_uuid
+}
+
+/// Removes the persistent per-account `WKWebsiteDataStore` on sign-out after the `WKWebView` has
+/// been destroyed, retrying with short Tokio delays if WebKit's NetworkProcess is still closing.
+pub(crate) fn remove_data_store_with_retry(
+    spawner: crate::runtime::RuntimeSpawner,
+    account_id: String,
+    uuid: String,
+    attempt: u8,
+    on_complete: Arc<dyn Fn(String, String, bool, Option<String>) + Send + Sync>,
+) {
+    let delay_ms: u64 = if attempt == 0 { 80 } else { 200 };
+    let spawner_next = spawner.clone();
+    let shutdown = spawner.shutdown_token();
+    spawner.spawn_tracked(async move {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+        }
+        DispatchQueue::main().exec_async(move || {
+            let Some(store_cls) = AnyClass::get(c"WKWebsiteDataStore") else {
+                on_complete(
+                    account_id,
+                    uuid,
+                    false,
+                    Some("WKWebsiteDataStore class unavailable".into()),
+                );
+                return;
+            };
+            let Some(uuid_cls) = AnyClass::get(c"NSUUID") else {
+                on_complete(account_id, uuid, false, Some("NSUUID unavailable".into()));
+                return;
+            };
+
+            // SAFETY: macOS 14+ WKWebsiteDataStore.removeDataStoreForIdentifier:completionHandler:
+            // invoked on the main queue.
+            unsafe {
+                let responds: Bool = msg_send![
+                    store_cls,
+                    respondsToSelector: sel!(removeDataStoreForIdentifier:completionHandler:)
+                ];
+                if !responds.as_bool() {
+                    on_complete(
+                        account_id,
+                        uuid,
+                        false,
+                        Some("removeDataStoreForIdentifier: requires macOS 14+".into()),
+                    );
+                    return;
+                }
+                let alloc: Allocated<AnyObject> = msg_send![uuid_cls, alloc];
+                let ns_uuid: Option<Retained<AnyObject>> =
+                    msg_send![alloc, initWithUUIDString: &*NSString::from_str(&uuid)];
+                let Some(ns_uuid) = ns_uuid else {
+                    on_complete(account_id, uuid, false, Some("invalid NSUUID".into()));
+                    return;
+                };
+
+                let acct_cb = account_id.clone();
+                let uuid_cb = uuid.clone();
+                let done_cb = Arc::clone(&on_complete);
+                let spawner_retry = spawner_next.clone();
+                let block = RcBlock::new(move |error: *mut AnyObject| {
+                    if error.is_null() {
+                        tracing::info!(
+                            account_id = %acct_cb,
+                            store_uuid = %uuid_cb,
+                            attempt,
+                            "removed per-account WKWebsiteDataStore"
+                        );
+                        done_cb(acct_cb.clone(), uuid_cb.clone(), true, None);
+                    } else {
+                        // SAFETY: Non-null NSError passed by WebKit completion handler.
+                        let desc: Retained<NSString> = msg_send![error, localizedDescription];
+                        let msg = desc.to_string();
+                        tracing::warn!(
+                            account_id = %acct_cb,
+                            store_uuid = %uuid_cb,
+                            attempt,
+                            error = %msg,
+                            "WKWebsiteDataStore removal attempt failed"
+                        );
+                        if attempt < MAX_REMOVE_ATTEMPTS {
+                            remove_data_store_with_retry(
+                                spawner_retry.clone(),
+                                acct_cb.clone(),
+                                uuid_cb.clone(),
+                                attempt + 1,
+                                Arc::clone(&done_cb),
+                            );
+                        } else {
+                            done_cb(acct_cb.clone(), uuid_cb.clone(), false, Some(msg));
+                        }
+                    }
+                });
+
+                let _: () = msg_send![
+                    store_cls,
+                    removeDataStoreForIdentifier: &*ns_uuid,
+                    completionHandler: &*block
+                ];
+            }
+        });
+    });
+}

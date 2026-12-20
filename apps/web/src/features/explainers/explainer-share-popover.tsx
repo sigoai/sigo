@@ -3,7 +3,6 @@ import { Building2, Copy, Globe2, LockKeyhole } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch, toast } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { workspaceExplainerHref } from "./explainer-links.ts";
@@ -44,7 +43,6 @@ function SharePanel({
   const [choice, setChoice] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [addingProject, setAddingProject] = useState(false);
-  const desktop = useDesktopBridge();
   const share = sharing.data;
   const eligible = (workspaces.data ?? []).filter(({ role }) => role !== "guest");
   const workspace = (workspaces.data ?? []).find(({ id }) => id === share?.workspaceId);
@@ -62,7 +60,7 @@ function SharePanel({
   async function copyLink() {
     if (!share) return;
     try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(
+      await navigator.clipboard.writeText(
         workspaceExplainerHref(share.workspaceId, share.entryId, access.origin),
       );
       toast.success("Link copied");

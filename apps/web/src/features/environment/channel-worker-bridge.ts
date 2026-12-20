@@ -12,7 +12,6 @@ import {
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
 import type { StreamOptions } from "@sigo/secure-channel";
 
-import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts";
 import {
   channelPortOutputSchema,
   LocalOwnerRequired,
@@ -52,7 +51,9 @@ export function isWebGateError(error: unknown): boolean {
 interface ChannelAuthority {
   readCredential?(signal: AbortSignal): Promise<CarrierCredential>;
   readGrant?(key: DeviceKey, signal: AbortSignal): Promise<string>;
-  readLocalCarrier?(signal: AbortSignal): Promise<DesktopSecureChannelLink>;
+  readLocalCarrier?(
+    signal: AbortSignal,
+  ): Promise<{ readonly port: MessagePort; readonly protocolVersion?: number | undefined }>;
   onRevoked?(): void;
 }
 
@@ -175,9 +176,7 @@ export function attachWebChannel(
         const request = message.request;
         void authority.readLocalCarrier?.(signal).then(
           (link) => {
-            const reply = { kind: "local-carrier", id, request } as const;
-            if (link.kind === "port") send(reply, [link.port]);
-            else send(reply);
+            send({ kind: "local-carrier", id, request }, [link.port]);
           },
           () => send({ kind: "local-carrier", id, request }),
         );

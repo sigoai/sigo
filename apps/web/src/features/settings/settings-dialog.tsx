@@ -15,17 +15,15 @@ import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx"
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
+import { useAccountScope } from "../account/account-transport.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { useDegradedModules } from "../desktop/daemon-state.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { formatPendingDeviceNotices, useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
-import { isComposingKey, useShortcut } from "../workbench/shortcuts.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
-import { useWorkbenchOverlays } from "../workbench/workbench-overlays.tsx";
-import { AccountSections } from "./desktop-account-settings.tsx";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
+import { isComposingKey, useShortcut } from "../keyboard/shortcuts.ts";
+import { useOverlayFocus } from "../shell/focus-return-context.ts";
 import { DesktopAppearance } from "./desktop-appearance.tsx";
-import { DesktopGeneral } from "./desktop-general.tsx";
 import { KeyboardSettings } from "./keyboard-settings.tsx";
 import { ModelsSettingsPage } from "./models-settings-page.tsx";
 import { PlanAndUsagePanel } from "./plan-and-usage.tsx";
@@ -64,22 +62,13 @@ function CloseIcon() {
 }
 
 function useSettingsAccountCard(): { signedIn: boolean; name: string; planBadge?: string } {
-  const { host, service } = useWorkbench();
-  const desktopAccount = useDesktopAccount();
-  const browserSession = useBrowserAccountSession(host ? undefined : service);
+  const { service } = useAccountScope();
+  const browserSession = useBrowserAccountSession(service);
   const cloudUsage = useCloudUsage();
   const planBadge = shouldShowPlanBadge({
     signedIn: cloudUsage.signedIn,
     cloudUsage: cloudUsage.data,
   });
-  if (host) {
-    if (desktopAccount.data?.kind === "signed_in") {
-      const name =
-        desktopAccount.data.account.name.trim() || desktopAccount.data.account.email || "Account";
-      return { signedIn: true, name, ...(planBadge && { planBadge }) };
-    }
-    return { signedIn: false, name: "Not signed in" };
-  }
   const user = browserSession.data?.user;
   if (user) {
     const name = user.name.trim() || user.email || "Account";
@@ -196,74 +185,86 @@ export function DeskSettingsNav({
   );
 }
 
-/** Desktop Account and devices body: Computers and Devices sections stay hidden until signed in (decision 0080). */
-// AccountSections draws Account, Devices that can access this computer, then My computers (decision 0159)
-function DesktopAccountSectionBody() {
-  return <AccountSections />;
-}
-
 function SectionBody({ section }: { section: SettingsSection }) {
-  const { host, localEnvironmentId, service } = useWorkbench();
-  if (section === "general") return <DesktopGeneral />;
+  const { service } = useAccountScope();
+  const hasEnvironment = useOptionalEnvironmentContext() !== undefined;
   if (section === "appearance") return <DesktopAppearance />;
   if (section === "keyboard") return <KeyboardSettings />;
   if (section === "plan") return <PlanAndUsagePanel />;
-  if (section === "models") return <ModelsSettingsPage />;
+  if (section === "models" && hasEnvironment) return <ModelsSettingsPage />;
   if (section === "tokens") return <AccessTokensSection />;
-  if (host) return <DesktopAccountSectionBody />;
   if (service) return <WebSettingsAccount service={service} />;
   return (
     <p className="text-body text-fg-muted">
-      {localEnvironmentId === undefined
-        ? "No account service selected. Open Sigo from your service link."
-        : "No account service configured. This computer can only be used locally; other devices cannot connect through an account."}
+      No account service selected. Open Sigo from your service link.
     </p>
   );
 }
 
 /**
- * Workbench settings dialog. Section comes from the URL; sections unsupported in the current shell (e.g. "General"
- * on hosted Web) fall back to the default section. Must be mounted inside the workbench (within WorkbenchContext).
+ * Settings dialog. Section comes from the URL; sections unsupported in the current shell (e.g. "General"
+ * on hosted Web) fall back to the default section. Works both inside EnvironmentContext and on `/` account home.
  */
 export function SettingsDialog() {
+  const desktopHost = useDesktopHost();
+  // Decision 0158: under host: "desktop", Settings is 100% native in NSH; hide Web Settings.
+  if (desktopHost) return null;
+  return <BrowserSettingsDialog />;
+}
+
+function BrowserSettingsDialog() {
   // Root route already validated `settings`; under non-strict mode its type is a union across route searches, so narrow it again.
   const requested = settingsParamSchema.parse(
     useSearch({ strict: false, select: (search) => search.settings }),
   );
-  const { host, localEnvironmentId } = useWorkbench();
+  const environment = useOptionalEnvironmentContext();
+  const host = environment?.host ?? false;
+  const local = environment?.localEnvironmentId !== undefined;
   const navigate = useNavigate();
   const settings = useSettingsLink();
   const keyboard = useSettingsLink("keyboard");
-  const local = localEnvironmentId !== undefined;
   const tokens = useAccessTokensAvailable();
   const section = requested && resolveSection(requested, { host, local, tokens });
   useShortcut("settings", () => void navigate(settings));
   useShortcut("keyboard-settings", () => void navigate(keyboard));
-  return (
-    section && (
-      <OpenSettingsDialog section={section} sections={settingsSections({ local, tokens })} />
-    )
+  if (!section) return null;
+  const sections = settingsSections({ local, tokens });
+  return environment ? (
+    <EnvironmentSettingsDialog section={section} sections={sections} />
+  ) : (
+    <OpenSettingsDialog section={section} sections={sections} noticeCount={0} />
   );
 }
 
-function OpenSettingsDialog({
+function EnvironmentSettingsDialog({
   section,
   sections,
 }: {
   section: SettingsSection;
   sections: readonly SettingsSection[];
 }) {
-  const navigate = useNavigate();
-  const { client } = useWorkbench();
-  const { captureFocus, restoreFocus } = useWorkbenchOverlays();
+  const environment = useOptionalEnvironmentContext();
   // Read cached Relay notices without starting a second poller; local owner notices share the owner-devices cache.
   const newDevices = useNewDevices(false);
   const deviceNotices = useDeviceNoticeCount();
-  const computerNotice = useDegradedModules().length > 0;
   const webNoticeCount = newDevices.data
     ? newDevices.data.approvals.length + newDevices.data.devices.length
     : 0;
-  const noticeCount = client.target.via === "relay" ? webNoticeCount : deviceNotices;
+  const noticeCount = environment?.client.target.via === "relay" ? webNoticeCount : deviceNotices;
+  return <OpenSettingsDialog section={section} sections={sections} noticeCount={noticeCount} />;
+}
+
+function OpenSettingsDialog({
+  section,
+  sections,
+  noticeCount,
+}: {
+  section: SettingsSection;
+  sections: readonly SettingsSection[];
+  noticeCount: number;
+}) {
+  const navigate = useNavigate();
+  const { captureFocus, restoreFocus } = useOverlayFocus();
   // This instance spans one open session; switching sections keeps it mounted, while closing and reopening starts a new generation.
   const generation = useRef<number | undefined>(undefined);
   return (
@@ -294,10 +295,10 @@ function OpenSettingsDialog({
             event.preventDefault();
         }}
         aria-describedby={undefined}
-        // A lighter scrim, so Settings reads as a panel over the work rather than a takeover (decision 0158).
+        // A lighter scrim, so Settings reads as a panel over the work rather than a takeover (decision 0164).
         overlayClassName="bg-fill-scrim/55"
         className={cn(
-          // DeskSettingsGeneral (decision 0158): 880 x 620, nav and content on one surface-pane; inherits DialogContent's elevation-modal + 0.5px line-hair ring.
+          // DeskSettingsGeneral (decision 0164): 880 x 620, nav and content on one surface-pane; inherits DialogContent's elevation-modal + 0.5px line-hair ring.
           "flex gap-0 overflow-hidden border-0 bg-surface-pane p-0",
           "max-sm:top-0 max-sm:flex-col max-sm:rounded-none",
           "sm:h-155 sm:max-h-[calc(100dvh-4rem)] sm:max-w-220 sm:rounded-panel",
@@ -311,7 +312,7 @@ function OpenSettingsDialog({
             section={section}
             sections={sections}
             noticeCount={noticeCount}
-            computerNotice={computerNotice}
+            computerNotice={false}
           />
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -23,7 +23,7 @@ import {
   type ComputerServiceState,
 } from "./computer-service.ts";
 
-// Presentation of "This computer" (DeskComputerService, decisions 0152, 0158 and 0159): one status row with its one action,
+// Presentation of "This computer" (DeskComputerService, decisions 0152, 0164 and 0165): one status row with its one action,
 // then a quiet row for the last failed start or for each degraded module, then any rows the host adds (Start at login).
 // The title is the Computer's state in a few words, after a dot; copy never names the service behind it (GLOSSARY: Host daemon).
 
@@ -155,7 +155,7 @@ const ATTENTION: ReadonlySet<ComputerServiceState["kind"]> = new Set([
   "update-computer",
 ]);
 
-/** Green when online, attention when something needs you, hollow while off or in progress (decision 0159). */
+/** Green when online, attention when something needs you, hollow while off or in progress (decision 0165). */
 function StateDot({ state, degraded }: { state: ComputerServiceState; degraded: boolean }) {
   if (state.kind === "running" || ATTENTION.has(state.kind))
     return (

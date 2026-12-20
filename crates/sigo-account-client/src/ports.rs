@@ -1,0 +1,451 @@
+//! Consumer-owned port traits and standard adapters for `sigo-account-client` (ADR-0087 §9).
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
+use sigo_service_client::account::{
+    AccountSession, AddDeviceLogin, BrowserTokenExchange, DeleteUserOutcome,
+};
+use sigo_service_client::cloud::CloudUsageSummary;
+use sigo_service_client::environments::{
+    AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
+};
+use sigo_service_client::pat::{
+    CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken, PersonalAccessTokenSummary,
+};
+use sigo_service_client::{ServiceClient, ServiceError};
+use sigo_types::secret::SecretString;
+
+use crate::error::AccountError;
+use crate::lifecycle::{AccountProfile, CredentialSource};
+
+/// Boxed `Send` future alias used by object-safe async ports.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// macOS / OS Keychain service identifier for the Sigo Desktop app.
+pub const DESKTOP_KEYCHAIN_SERVICE: &str = "sh.sigo.desktop";
+
+/// Long-lived Desktop account session stored in Keychain (never exposed to TSX or Web surfaces).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredDesktopSession {
+    pub service_origin: String,
+    pub bearer: SecretString,
+    pub account: AccountProfile,
+    #[serde(default = "default_credential_source")]
+    pub credential_source: CredentialSource,
+}
+
+fn default_credential_source() -> CredentialSource {
+    CredentialSource::InteractiveSession
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredDesktopSessionWire<'a> {
+    service_origin: &'a str,
+    bearer: &'a str,
+    account: &'a AccountProfile,
+    credential_source: CredentialSource,
+}
+
+/// Computes the deterministic Keychain item name for a Service origin.
+pub fn desktop_keychain_account_key(service_origin: &str) -> String {
+    let digest = Sha256::digest(service_origin.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    format!("desktop-session:{hex}")
+}
+
+/// Port for persisting and wiping the long-lived Desktop Account bearer credential.
+pub trait KeychainPort: Send + Sync {
+    /// Loads a stored session for `service_origin`, if present.
+    fn load_session(
+        &self,
+        service_origin: &str,
+    ) -> Result<Option<StoredDesktopSession>, AccountError>;
+
+    /// Persists or replaces a stored session for `session.service_origin`.
+    fn save_session(&self, session: &StoredDesktopSession) -> Result<(), AccountError>;
+
+    /// Removes any stored session for `service_origin`. Returns `true` if one existed.
+    fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError>;
+}
+
+/// Keychain adapter backed by `sigo-platform`'s `KeychainBackend` (`SystemKeychain` in prod,
+/// `FakeKeychain` in unit tests).
+pub struct PlatformKeychainPort<K: KeychainBackend = SystemKeychain> {
+    backend: K,
+    service_name: String,
+}
+
+impl PlatformKeychainPort<SystemKeychain> {
+    /// Creates a production Keychain port backed by the OS credential store (`SystemKeychain`).
+    pub fn system() -> Self {
+        Self::with_backend(SystemKeychain, DESKTOP_KEYCHAIN_SERVICE)
+    }
+}
+
+impl<K: KeychainBackend> PlatformKeychainPort<K> {
+    /// Creates a Keychain port backed by a caller-provided `KeychainBackend`.
+    pub fn with_backend(backend: K, service_name: impl Into<String>) -> Self {
+        Self {
+            backend,
+            service_name: service_name.into(),
+        }
+    }
+
+    fn map_err(err: KeychainError) -> AccountError {
+        AccountError::Keychain(err.to_string())
+    }
+}
+
+impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
+    fn load_session(
+        &self,
+        service_origin: &str,
+    ) -> Result<Option<StoredDesktopSession>, AccountError> {
+        let key = desktop_keychain_account_key(service_origin);
+        let Some(raw) = self
+            .backend
+            .get(&self.service_name, &key)
+            .map_err(Self::map_err)?
+        else {
+            return Ok(None);
+        };
+        let parsed: StoredDesktopSession = serde_json::from_str(raw.expose_secret())
+            .map_err(|err| AccountError::Keychain(format!("corrupt stored session: {err}")))?;
+        if parsed.service_origin != service_origin || parsed.bearer.expose_secret().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(parsed))
+    }
+
+    fn save_session(&self, session: &StoredDesktopSession) -> Result<(), AccountError> {
+        let key = desktop_keychain_account_key(&session.service_origin);
+        let wire = StoredDesktopSessionWire {
+            service_origin: &session.service_origin,
+            bearer: session.bearer.expose_secret(),
+            account: &session.account,
+            credential_source: session.credential_source,
+        };
+        let encoded = serde_json::to_string(&wire)
+            .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;
+        self.backend
+            .set(&self.service_name, &key, &encoded)
+            .map_err(Self::map_err)
+    }
+
+    fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
+        let key = desktop_keychain_account_key(service_origin);
+        self.backend
+            .delete(&self.service_name, &key)
+            .map_err(Self::map_err)
+    }
+}
+
+/// Port for opening validated `http://` / `https://` URLs in the user's system browser.
+pub trait ExternalBrowserPort: Send + Sync {
+    /// Opens a validated `http://` or `https://` URL in the system browser.
+    fn open_external(&self, url: &str) -> Result<(), AccountError>;
+}
+
+/// Structured native confirmation prompt describing a sensitive account operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmationPrompt {
+    /// Stable action identifier (e.g. `"create_personal_access_token"`, `"delete_account"`).
+    pub action_kind: String,
+    /// Human-readable dialog title naming the operation.
+    pub title: String,
+    /// Clear description naming both the operation and the target object / account / server.
+    pub message: String,
+    /// Target object name or identifier (e.g. token name, computer name, user code, account email).
+    pub target: String,
+    /// Label for the confirming button.
+    pub confirm_label: String,
+    /// Label for the cancelling button.
+    pub cancel_label: String,
+    /// Whether the operation is destructive (rendered with danger styling).
+    pub destructive: bool,
+}
+
+/// User decision from a native confirmation sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmationDecision {
+    Confirmed,
+    Cancelled,
+}
+
+/// Port for presenting native confirmation sheets before executing sensitive Service operations.
+pub trait ConfirmationPort: Send + Sync {
+    /// Presents `prompt` natively and resolves with the user's explicit decision.
+    fn confirm(
+        &self,
+        prompt: ConfirmationPrompt,
+    ) -> BoxFuture<'_, Result<ConfirmationDecision, AccountError>>;
+}
+
+/// Notification delivered to listeners whenever an Account session ends (sign-out, expiry, deletion).
+///
+/// Used by Web surfaces (`SIGO-1059`) to wipe per-account `WKWebsiteDataStore` and push
+/// `SessionCleared` envelopes over `sigo.desktop_bridge.v1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignOutEvent {
+    pub service_origin: String,
+    pub account_id: Option<String>,
+    pub reason: String,
+}
+
+/// Listener notified when an Account session is cleared.
+pub trait SignOutListenerPort: Send + Sync {
+    fn on_signed_out(&self, event: SignOutEvent);
+}
+
+/// No-op sign-out listener for callers that do not yet host Web surfaces.
+#[derive(Debug, Default)]
+pub struct NoopSignOutListener;
+
+impl SignOutListenerPort for NoopSignOutListener {
+    fn on_signed_out(&self, _event: SignOutEvent) {}
+}
+
+/// Port abstracting Service HTTP operations (backed in production by `sigo_service_client::ServiceClient`).
+pub trait ServiceAccountPort: Send + Sync {
+    fn exchange_browser_code<'a>(
+        &'a self,
+        identifier: &'a str,
+        state: &'a str,
+        code_verifier: &'a str,
+    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>>;
+
+    fn get_session<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Option<AccountSession>, ServiceError>>;
+
+    fn sign_out<'a>(&'a self, bearer: &'a str) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn mint_account_token<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<SecretString, ServiceError>>;
+
+    fn create_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        request: &'a CreatePersonalAccessTokenRequest,
+    ) -> BoxFuture<'a, Result<CreatedPersonalAccessToken, ServiceError>>;
+
+    fn list_personal_access_tokens<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<PersonalAccessTokenSummary>, ServiceError>>;
+
+    fn revoke_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn fetch_cloud_usage<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<CloudUsageSummary, ServiceError>>;
+
+    fn link_environment<'a>(
+        &'a self,
+        bearer: &'a str,
+        request: &'a EnvironmentLinkRequest,
+    ) -> BoxFuture<'a, Result<EnvironmentLinkOutcome, ServiceError>>;
+
+    fn list_environments<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<AccountEnvironments, ServiceError>>;
+
+    fn approve_device_code<'a>(
+        &'a self,
+        bearer: &'a str,
+        user_code: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn deny_device_code<'a>(
+        &'a self,
+        bearer: &'a str,
+        user_code: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn issue_add_device_login<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<AddDeviceLogin, ServiceError>>;
+
+    fn cancel_add_device_login<'a>(
+        &'a self,
+        bearer: &'a str,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>>;
+
+    fn delete_user<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<DeleteUserOutcome, ServiceError>>;
+}
+
+/// Production `ServiceAccountPort` delegating directly to the single workspace `ServiceClient`.
+#[derive(Debug, Clone)]
+pub struct HttpServiceAccountPort {
+    client: Arc<ServiceClient>,
+}
+
+impl HttpServiceAccountPort {
+    /// Wraps an existing `sigo_service_client::ServiceClient`.
+    pub fn new(client: ServiceClient) -> Self {
+        Self {
+            client: Arc::new(client),
+        }
+    }
+
+    /// Returns a reference to the underlying `ServiceClient`.
+    pub fn client(&self) -> &ServiceClient {
+        &self.client
+    }
+}
+
+impl ServiceAccountPort for HttpServiceAccountPort {
+    fn exchange_browser_code<'a>(
+        &'a self,
+        identifier: &'a str,
+        state: &'a str,
+        code_verifier: &'a str,
+    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>> {
+        Box::pin(async move {
+            self.client
+                .exchange_browser_code(identifier, state, code_verifier)
+                .await
+        })
+    }
+
+    fn get_session<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Option<AccountSession>, ServiceError>> {
+        Box::pin(async move { self.client.get_session(bearer).await })
+    }
+
+    fn sign_out<'a>(&'a self, bearer: &'a str) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move { self.client.sign_out(bearer).await })
+    }
+
+    fn mint_account_token<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<SecretString, ServiceError>> {
+        Box::pin(async move { self.client.mint_account_token(bearer).await })
+    }
+
+    fn create_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        request: &'a CreatePersonalAccessTokenRequest,
+    ) -> BoxFuture<'a, Result<CreatedPersonalAccessToken, ServiceError>> {
+        Box::pin(async move {
+            self.client
+                .create_personal_access_token(bearer, request)
+                .await
+        })
+    }
+
+    fn list_personal_access_tokens<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<PersonalAccessTokenSummary>, ServiceError>> {
+        Box::pin(async move { self.client.list_personal_access_tokens(bearer).await })
+    }
+
+    fn revoke_personal_access_token<'a>(
+        &'a self,
+        bearer: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move { self.client.revoke_personal_access_token(bearer, id).await })
+    }
+
+    fn fetch_cloud_usage<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<CloudUsageSummary, ServiceError>> {
+        Box::pin(async move { self.client.fetch_cloud_usage(bearer).await })
+    }
+
+    fn link_environment<'a>(
+        &'a self,
+        bearer: &'a str,
+        request: &'a EnvironmentLinkRequest,
+    ) -> BoxFuture<'a, Result<EnvironmentLinkOutcome, ServiceError>> {
+        Box::pin(async move { self.client.link_environment(bearer, request).await })
+    }
+
+    fn list_environments<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<AccountEnvironments, ServiceError>> {
+        Box::pin(async move { self.client.list_environments(bearer).await })
+    }
+
+    fn approve_device_code<'a>(
+        &'a self,
+        bearer: &'a str,
+        user_code: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move {
+            // Claim the short code under this interactive session first because embedded Web
+            // surfaces (holding only an Account JWT) cannot call SESSION_ONLY GET /api/auth/device.
+            let _ = self.client.review_device_code(bearer, user_code).await?;
+            self.client.approve_device_code(bearer, user_code).await
+        })
+    }
+
+    fn deny_device_code<'a>(
+        &'a self,
+        bearer: &'a str,
+        user_code: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move {
+            let _ = self.client.review_device_code(bearer, user_code).await?;
+            self.client.deny_device_code(bearer, user_code).await
+        })
+    }
+
+    fn issue_add_device_login<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<AddDeviceLogin, ServiceError>> {
+        Box::pin(async move { self.client.issue_add_device_login(bearer).await })
+    }
+
+    fn cancel_add_device_login<'a>(
+        &'a self,
+        bearer: &'a str,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<(), ServiceError>> {
+        Box::pin(async move { self.client.cancel_add_device_login(bearer, token).await })
+    }
+
+    fn delete_user<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, Result<DeleteUserOutcome, ServiceError>> {
+        Box::pin(async move { self.client.delete_user(bearer).await })
+    }
+}

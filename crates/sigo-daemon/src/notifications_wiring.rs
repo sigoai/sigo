@@ -280,7 +280,10 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
 }
 
 /// Builds the production notifications manager with daemon-backed narrow ports.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn build_notifications_manager(
     state_dir: &std::path::Path,
     tasks: TaskTracker,

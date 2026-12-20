@@ -75,7 +75,7 @@ Code also accepts `actions` (right header slot), `menu` (pane menu replacing per
 ## Tokens
 
 - `surface-pane`: focused pane card surface in multi-pane layouts (`#1D1D23` dark, `#FFFFFF` light; decision 0138)
-- `surface-pane-dim`: unfocused pane card surface (`#15151A` dark, `#F6F6F7` light; decisions 0138 / 0156)
+- `surface-pane-dim`: unfocused pane card surface (`#15151A` dark, `#F6F6F7` light; decisions 0138 / 0162)
 - `surface-pane-solo`: sole visible pane card surface (`#15151A` dark, `#FFFFFF` light; decision 0138)
 - `surface-card`: hover drag-grip capsule base fill
 - `status-attention-ring`: 1.5px ring on unfocused `Needs you` cards (decisions 0024 / 0116)

@@ -1,0 +1,27 @@
+[package]
+name = "sigo-relay-initiator"
+description = "Shared Layer 2 Relay v2 carrier adapter, Noise NK initiator, channel-key refresh, and device enrollment (ADR-0082, ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-channel.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-types.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

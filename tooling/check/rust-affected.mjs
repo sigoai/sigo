@@ -1,9 +1,7 @@
 // Single source of Rust inputs and affected crates (ADR-0080), shared by check-affected.mjs and
-// verification-plan.mjs.
+// rust-check.mjs.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import path from "node:path";
 import { dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
@@ -19,33 +17,23 @@ const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.ca
 const EXTERNAL_INPUTS = [
   { pattern: /^proto\//, crates: ["sigo-protocol", "sigo-rpc", "sigo-types"] },
   { pattern: /^herdr\.lock\.toml$/, crates: ["herdr-client"] },
+  { pattern: /^tooling\/ghostty\//, crates: ["sigo-vt-sys"] },
   {
     pattern: /^packages\/golden-vectors\//,
     crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-inbox", "sigo-records"],
-    testOnly: true,
   },
   {
     pattern: /^contexts\/conversations\/test\/fixtures\//,
     crates: ["sigo-conversations", "sigo-daemon"],
-    testOnly: true,
   },
-  { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"], testOnly: true },
+  { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"] },
 ];
 
 const isGlobalInput = (file) => GLOBAL_CHECK_INPUT.test(file) || GLOBAL_BUILD_INPUT.test(file);
 const externalInputs = (file) => EXTERNAL_INPUTS.filter(({ pattern }) => pattern.test(file));
 
 /** True for a file outside the crates that other, non-Rust code may also read. */
-export const isExternalRustInput = (file) => externalInputs(file).length > 0;
-
-/** True for a Rust input that cannot change a compiled artifact, only the result of a check. */
-export function isCheckOnlyRustInput(file) {
-  const external = externalInputs(file);
-  return (
-    GLOBAL_CHECK_INPUT.test(file) ||
-    (external.length > 0 && external.every(({ testOnly }) => testOnly))
-  );
-}
+const isExternalRustInput = (file) => externalInputs(file).length > 0;
 
 function ancestorIn(directories, file) {
   for (let dir = dirname(file); dir !== "."; dir = dirname(dir)) {
@@ -155,37 +143,10 @@ export function rustAffected({ cwd, files }) {
   });
 }
 
-/** The same computation for the tree of `commit`, which does not have to be checked out. */
-export function rustAffectedAt({ cwd, commit, files }) {
-  return computeAffected({
-    files,
-    manifests: nullSeparated(git(cwd, ["ls-tree", "-r", "--name-only", "-z", commit])).filter(
-      (file) => file === "Cargo.toml" || file.endsWith("/Cargo.toml"),
-    ),
-    readGraph: () => {
-      const root = mkdtempSync(join(tmpdir(), "sigo-crate-graph-"));
-      try {
-        // Cargo discovers targets from source paths, so manifests alone are not enough.
-        const archive = execFileSync(
-          "git",
-          ["archive", "--format=tar", commit, "--", ":(glob)**/Cargo.toml", ":(glob)**/*.rs"],
-          { cwd, maxBuffer: 256 * 1024 * 1024 },
-        );
-        execFileSync("tar", ["-xf", "-"], { cwd: root, input: archive });
-        return readCrateGraph(root);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-  });
-}
-
 // ---------------------------------------------------------------------------
 // CI pruning helpers (used by rust-check.mjs and check-affected.mjs).
 
 const DEFAULT_WORKSPACE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-
-export const WASM_RENDERER_CRATE = "sigo-terminal-renderer";
 
 // Global inputs that affect compiled Rust binaries as well as workspace checks.
 const RUST_BUILD_GLOBAL_INPUT_PATTERNS = [
@@ -209,8 +170,9 @@ export const RUST_GLOBAL_INPUT_PATTERNS = [
   ...RUST_CHECK_GLOBAL_INPUT_PATTERNS,
 ];
 
-const RUST_WORKSPACE_CRATE_PATH = /^(?:crates|packages\/terminal-renderer\/crates)\//;
+const RUST_WORKSPACE_CRATE_PATH = /^(?:crates|apps\/desktop\/ext)\//;
 const NATIVE_CRATE_PATH = /^crates\//;
+const CLIENT_ONLY_CRATE_PATH = /^crates\/(?:sigo-terminal-renderer|sigo-vt|sigo-vt-sys)\//;
 
 // Non-crate repository files consumed by Rust build scripts or tests (order matters: specific
 // golden-vector subdirectories precede the general vectors/ fallback).
@@ -224,6 +186,11 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     pattern: /^herdr\.lock\.toml$/,
     crates: ["herdr-client"],
     affectsCliBinary: true,
+  },
+  {
+    pattern: /^tooling\/ghostty\//,
+    crates: ["sigo-vt-sys"],
+    affectsCliBinary: false,
   },
   {
     pattern: /^packages\/golden-vectors\/vectors\/layout\//,
@@ -308,7 +275,10 @@ export function isRustInput(file) {
 
 export function isRustCliBinaryInput(file) {
   const normalized = normalizeRepoPath(file);
-  if (isRustBuildGlobalInput(normalized) || NATIVE_CRATE_PATH.test(normalized)) {
+  if (isRustBuildGlobalInput(normalized)) {
+    return true;
+  }
+  if (NATIVE_CRATE_PATH.test(normalized) && !CLIENT_ONLY_CRATE_PATH.test(normalized)) {
     return true;
   }
   return matchRustExternalInput(normalized)?.affectsCliBinary === true;
@@ -439,7 +409,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
     return {
       scope: "all",
       crates: allCrates,
-      includesWasmRenderer: memberNames.has(WASM_RENDERER_CRATE),
       reasons: [...globalReasons].sort(compareStrings),
     };
   }
@@ -448,7 +417,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
     return {
       scope: "none",
       crates: [],
-      includesWasmRenderer: false,
       reasons: [],
     };
   }
@@ -469,7 +437,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
   return {
     scope: "partial",
     crates,
-    includesWasmRenderer: affected.has(WASM_RENDERER_CRATE),
     reasons: [...reasons].sort(compareStrings),
   };
 }

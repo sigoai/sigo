@@ -2,6 +2,13 @@
   "v": 3,
   "attachments": {},
   "boards": {
+    "DeskSidebarMenus.dc.html": {
+      "x": 14320,
+      "y": -3600,
+      "w": 1440,
+      "h": 800,
+      "title": "Component · Sidebar context menus"
+    },
     "DeskCliInstall.dc.html": {
       "h": 146,
       "title": "Desktop · Install sigo command",
@@ -18,13 +25,13 @@
     },
     "DeskComputerOffline.dc.html": {
       "h": 900,
-      "title": "Desktop · Settings while offline",
+      "title": "Desktop · Startup recovery",
       "w": 1280,
       "x": 11720,
       "y": 4020
     },
     "DeskComputerService.dc.html": {
-      "h": 340,
+      "h": 280,
       "title": "Desktop · This computer",
       "w": 615,
       "x": 11720,
@@ -386,7 +393,7 @@
       "x": 5200,
       "y": -3600,
       "w": 208,
-      "h": 300,
+      "h": 344,
       "title": "Component · DeskSettingsNav settings nav"
     },
     "MainOverview.dc.html": {
@@ -458,9 +465,9 @@
     },
     "DeskKeyboardSettings.dc.html": {
       "expand": "fill",
-      "h": 780,
+      "h": 900,
       "title": "Desktop · Shortcut editor",
-      "w": 720,
+      "w": 1440,
       "x": 1440,
       "y": 7951
     },
@@ -1047,13 +1054,6 @@
       "w": 400,
       "h": 720,
       "title": "Component · StatusPicker status picker"
-    },
-    "DeskSidebarMenus.dc.html": {
-      "x": 14320,
-      "y": -3600,
-      "w": 1440,
-      "h": 800,
-      "title": "Component · Sidebar context menus"
     }
   },
   "createdOnFiles": {

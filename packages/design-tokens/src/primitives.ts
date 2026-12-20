@@ -120,7 +120,7 @@ export const CARD_SCHEME: Schemes<{
     needsRing: "rgba(248,113,113,0.45)",
   },
   light: {
-    // Decision 0156: lighter neutral ground; unfocused #F6F6F7 panes still separate from it and from white without a border (0138)
+    // Decision 0162: lighter neutral ground; unfocused #F6F6F7 panes still separate from it and from white without a border (0138)
     ground: "#EEEEF0",
     pane: "#FFFFFF",
     paneDim: "#F6F6F7",

@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:abb19311d046240a`
+- Source hash: `sha256:170d239ea0eb1ce8`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,13 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
-| view=empty / results / spaces / actions / inside | web | partial | 0 |
-| view=pane-name | desktop | partial | 1 |
+| view=pane-name | desktop | partial | 0 |
 | view=pane-commands | desktop | partial | 0 |
-| view=pane-name | web | partial | 1 |
-| view=pane-commands | web | partial | 0 |
-| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | partial | 1 |
-| view=labels-mixed / labels-similar / labels-long / labels-empty | web | partial | 1 |
+| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
