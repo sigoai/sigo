@@ -26,6 +26,7 @@ for (const compact of [false, true]) {
     expect(Math.abs(window.x + window.width / 2 - panel.x - panel.width / 2)).toBeLessThan(2);
     expect(Math.abs(window.y + window.height / 2 - panel.y - panel.height / 2)).toBeLessThan(2);
     expect(account.y > result.y + result.height).toBe(compact);
+    expect(account.x + account.width).toBeLessThan(panel.x + panel.width);
     expect(close.clipped).toBe(false);
     expect(done.clipped).toBe(false);
     expect(app.accessibility("id:desk-add-phone-dialog")?.label).toBe("Add phone");
