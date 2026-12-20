@@ -36,7 +36,7 @@ SIGO_TEST_HC="$(command -v hc)" \
   tooling/tests/host-daemon-memory-benchmark.spec.ts
 ```
 
-## Browser & Desktop Verification
+## Host Daemon Black-Box Specs
 
 Build the release Rust binary and test bundles (`pnpm build:e2e`), then run Playwright specs directly:
 
@@ -44,9 +44,9 @@ Build the release Rust binary and test bundles (`pnpm build:e2e`), then run Play
 pnpm build:e2e
 SIGO_TEST_HC="$(command -v hc)" \
   pnpm exec playwright test --config tooling/tests/playwright.config.ts \
-  tooling/tests/loopback-gateway.spec.ts \
-  tooling/tests/environment-protocol.spec.ts \
-  tooling/tests/local-workbench.spec.ts \
+  tooling/tests/proto-daemon-smoke.spec.ts \
+  tooling/tests/daemon-recovery.spec.ts \
+  tooling/tests/host-daemon-workers.spec.ts \
   tooling/tests/sigo-cli.spec.ts \
   tooling/tests/workbench-contract.spec.ts
 ```

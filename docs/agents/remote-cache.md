@@ -1,16 +1,17 @@
 # Remote build cache
 
-Sigo uses a five-tier CI cache architecture backed by Cloudflare R2 and GitHub Actions caches. Developers can attach their local shells and new git worktrees to the read-only Turbo (L1) and `sccache` (L2) tiers to avoid cold rebuilds.
+Sigo uses a four-tier CI cache architecture backed by Cloudflare R2 and GitHub Actions caches. Developers can attach their local shells and new git worktrees to the read-only Turbo (L1) and `sccache` (L2) tiers to avoid cold rebuilds.
 
-## Five-tier CI cache architecture
+## Four-tier CI cache architecture
 
-| Tier | Layer                          | Mechanism                                                                                              | Purpose                                                                                                                                    |
-| ---- | ------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| L0   | Incremental pruning            | `tooling/check/ci-scope.mjs`, `tooling/check/verification-plan.mjs`, `tooling/check/rust-affected.mjs` | Skip unaffected CI jobs and Rust crates on pull requests.                                                                                  |
-| L1   | Turbo remote cache (R2)        | `@sigo/turbo-cache` Worker (`https://turbo-cache.sigo.sh`)                                             | Share deterministic Turborepo build, typecheck, and test outputs across CI and developer machines.                                         |
-| L2   | Rust `sccache` (R2)            | `.github/actions/setup-sccache` against R2 bucket `sigo-rust-sccache`                                  | Cache Rust, C, and CMake object compilation outputs across jobs and worktrees.                                                             |
-| L3   | Rust release binary cache (R2) | `tooling/check/rust-bin-cache.mjs` (`/v1/rust-bin/<target>/<sha256>`)                                  | Restore content-addressed `sigo` release binaries once per platform in `sigo-bin` for `cli-binary`, `e2e`, `e2e-real-core`, and `desktop`. |
-| L4   | Lightweight download caches    | `actions/cache` and pinned Playwright container image                                                  | Reuse pnpm store, Cargo registry/git metadata, `wasm-bindgen`, C `*-sys` build scripts, and browser binaries.                              |
+Job selection is not a cache: `tooling/check/ci-scope.mjs` picks the required or full tier, and `tooling/check/rust-affected.mjs` limits Rust checks to affected crates ([Quality Gates](./acceptance.md#quality-gates)).
+
+| Tier | Layer                          | Mechanism                                                             | Purpose                                                                                                                                    |
+| ---- | ------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| L1   | Turbo remote cache (R2)        | `@sigo/turbo-cache` Worker (`https://turbo-cache.sigo.sh`)            | Share deterministic Turborepo build, typecheck, and test outputs across CI and developer machines.                                         |
+| L2   | Rust `sccache` (R2)            | `.github/actions/setup-sccache` against R2 bucket `sigo-rust-sccache` | Cache Rust, C, and CMake object compilation outputs across jobs and worktrees.                                                             |
+| L3   | Rust release binary cache (R2) | `tooling/check/rust-bin-cache.mjs` (`/v1/rust-bin/<target>/<sha256>`) | Restore content-addressed `sigo` release binaries once per platform in `sigo-bin` for `cli-binary`, `e2e`, `e2e-real-core`, and `desktop`. |
+| L4   | Lightweight download caches    | `actions/cache` and pinned Playwright container image                 | Reuse pnpm store, Cargo registry/git metadata, C `*-sys` build scripts, and browser binaries.                                              |
 
 See [CI task cache](./ci-task-cache.md) for Turbo task hashing and cache isolation rules.
 
