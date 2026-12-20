@@ -344,7 +344,9 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
                 if (!trusted) trust(identityInfo);
                 await sendJsonResponse(stream, 200, { trusted: true });
               } else {
-                await sendJsonResponse(stream, 403, { error: result });
+                await sendJsonResponse(stream, result === "update_client" ? 412 : 403, {
+                  error: result,
+                });
               }
               return;
             }

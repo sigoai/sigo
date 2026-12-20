@@ -14,15 +14,14 @@ use sigo_protocol::access::v1::{
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::codes;
-use sigo_types::time::UnixMs;
 
 use super::{
-    internal, not_found, pending_approvals, require_device_id, require_policy, require_ticket,
-    trusted_devices,
+    internal, map_pending, not_found, pending_approvals, require_device_id, require_policy,
+    require_ticket, trusted_devices,
 };
 use crate::auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::manager::AccessManager;
-use crate::model::{AccessError, AddDeviceCodePollStatus, PendingApprovalLink};
+use crate::model::{AccessError, AddDeviceCodePollStatus};
 use crate::ports::{
     ApprovalDeferred, ApprovalExecutionOutcome, ApprovalFacts, ApprovalFuture, ApprovalGatePort,
 };
@@ -95,29 +94,6 @@ impl OwnerAccess {
     }
 }
 
-/// Approves a pending device. With an expected approval, only the request that the owner saw counts.
-fn approve_pending(
-    access: &AccessManager,
-    device_id: &sigo_types::id::DeviceId,
-    expected: Option<(&str, UnixMs)>,
-) -> Result<bool, AccessError> {
-    let store = access.store();
-    let Some((expected_code, expected_expires_at)) = expected else {
-        return store.approve(device_id, None);
-    };
-    match store.pending_approval_link(device_id) {
-        Some(PendingApprovalLink {
-            receipt_digest,
-            code,
-            expires_at,
-            ..
-        }) if code == expected_code && expires_at == expected_expires_at => {
-            store.approve(device_id, Some(&receipt_digest))
-        }
-        _ => Ok(false),
-    }
-}
-
 impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
     async fn list_owner_devices(
         &self,
@@ -166,29 +142,36 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         request: ApproveOwnerDeviceRequest,
     ) -> Result<ApproveOwnerDeviceResponse, Trailer> {
         let device_id = require_device_id(&request.device_id)?;
-        let expected = request.has_expected_approval.then_some((
-            request.expected_code,
-            UnixMs(request.expected_expires_at_ms),
-        ));
-        let expected_for_change = expected.clone();
-        let device_for_change = device_id.clone();
+        let missing = (
+            codes::UNKNOWN_REQUEST,
+            "Pending approval request was not found or expired.",
+        );
+        let Some(pending) = self.access.store().pending_approval_link(&device_id) else {
+            return Err(not_found(missing.0, missing.1));
+        };
+        if request.has_expected_approval
+            && (request.expected_code != pending.code
+                || request.expected_expires_at_ms != pending.expires_at.0)
+        {
+            return Err(not_found(missing.0, missing.1));
+        }
         let policy = self
             .change_device(
                 &caller,
                 "Approve new device",
                 &request.device_id,
-                (
-                    codes::UNKNOWN_REQUEST,
-                    "Pending approval request was not found or expired.",
-                ),
+                missing,
                 Arc::new(move |access| {
-                    approve_pending(
-                        access,
-                        &device_for_change,
-                        expected_for_change
-                            .as_ref()
-                            .map(|(code, expires)| (code.as_str(), *expires)),
-                    )
+                    if pending.from_ticket
+                        && !pending.link.as_ref().is_some_and(|link| {
+                            access.matches_linked_account(&link.service, &link.account_id)
+                        })
+                    {
+                        return Ok(false);
+                    }
+                    access
+                        .store()
+                        .approve(&device_id, Some(&pending.receipt_digest))
                 }),
             )
             .await?;
@@ -287,6 +270,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
             fingerprint,
             environment_id,
             environment_name,
+            policy_enforced: true,
         })
     }
 
@@ -296,7 +280,11 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         request: GetAddDeviceCodeStatusRequest,
     ) -> Result<GetAddDeviceCodeStatusResponse, Trailer> {
         require_ticket(&request.code)?;
-        let state = self.access.store().ticket_status(&request.code);
+        let state = self
+            .access
+            .store()
+            .ticket_status(&request.code)
+            .map_err(internal)?;
         Ok(match state {
             AddDeviceCodePollStatus::Waiting { expires_at } => GetAddDeviceCodeStatusResponse {
                 state: AddDeviceCodeState::Waiting as i32,
@@ -313,9 +301,21 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 device_name: device_name.unwrap_or_default(),
                 has_device_kind: device_kind.is_some(),
                 device_kind: device_kind.unwrap_or_default(),
+                ..Default::default()
             },
-            AddDeviceCodePollStatus::Expired => GetAddDeviceCodeStatusResponse {
-                state: AddDeviceCodeState::Expired as i32,
+            AddDeviceCodePollStatus::Pending(approval) => GetAddDeviceCodeStatusResponse {
+                state: AddDeviceCodeState::Pending as i32,
+                expires_at_ms: approval.expires_at.0,
+                approval: Some(map_pending(approval)),
+                ..Default::default()
+            },
+            state => GetAddDeviceCodeStatusResponse {
+                state: match state {
+                    AddDeviceCodePollStatus::Denied => AddDeviceCodeState::Denied,
+                    AddDeviceCodePollStatus::Cancelled => AddDeviceCodeState::Cancelled,
+                    AddDeviceCodePollStatus::Revoked => AddDeviceCodeState::Revoked,
+                    _ => AddDeviceCodeState::Expired,
+                } as i32,
                 ..Default::default()
             },
         })

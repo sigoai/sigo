@@ -117,12 +117,17 @@ pub struct IssuedAddDeviceCode {
     pub expires_at_ms: i64,
     pub environment_id: String,
     pub fingerprint: String,
+    pub policy_enforced: bool,
 }
 
 pub enum OwnerAddDeviceStatus {
     Waiting,
     Redeemed { device_name: String },
+    Pending(sigo_protocol::access::v1::PendingApproval),
+    Denied,
+    Cancelled,
     Expired,
+    Revoked,
 }
 
 fn deadline(timeout: Duration) -> RpcCallOptions {
@@ -728,6 +733,7 @@ impl LocalDaemonClient {
             expires_at_ms: issued.expires_at_ms,
             environment_id: issued.environment_id,
             fingerprint: issued.fingerprint,
+            policy_enforced: issued.policy_enforced,
         })
     }
 
@@ -757,7 +763,16 @@ impl LocalDaemonClient {
                     String::new()
                 },
             }),
+            Some(AddDeviceCodeState::Pending) => response
+                .approval
+                .map(OwnerAddDeviceStatus::Pending)
+                .ok_or_else(|| {
+                    LocalClientError::Rpc("The pending request has no approval details".into())
+                }),
+            Some(AddDeviceCodeState::Denied) => Ok(OwnerAddDeviceStatus::Denied),
+            Some(AddDeviceCodeState::Cancelled) => Ok(OwnerAddDeviceStatus::Cancelled),
             Some(AddDeviceCodeState::Expired) => Ok(OwnerAddDeviceStatus::Expired),
+            Some(AddDeviceCodeState::Revoked) => Ok(OwnerAddDeviceStatus::Revoked),
             _ => Err(LocalClientError::Rpc(
                 "The daemon returned an unsupported Add-device code status".into(),
             )),
@@ -803,13 +818,6 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
-    pub async fn allows_immediate_device_trust(
-        &self,
-        timeout: Duration,
-    ) -> Result<bool, LocalClientError> {
-        Ok(self.list_owner_devices(timeout).await?.policy == "trust")
-    }
-
     /// Calls `OwnerAccessService/SetOwnerPolicy`.
     pub async fn set_owner_policy(
         &self,
@@ -830,6 +838,25 @@ impl LocalDaemonClient {
             )
             .await
             .map_err(map_rpc_error)
+    }
+
+    pub async fn approve_reviewed_device(
+        &self,
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+        timeout: Duration,
+    ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
+        self.approve_owner_device(
+            &ApproveOwnerDeviceRequest {
+                device_id,
+                has_expected_approval: true,
+                expected_code: code,
+                expected_expires_at_ms: expires_at_ms,
+            },
+            timeout,
+        )
+        .await
     }
 
     /// Calls `OwnerAccessService/ApproveOwnerDevice`.

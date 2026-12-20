@@ -80,3 +80,16 @@ for (const state of ["ready", "expired"]) {
     await app.waitFor("id:desk-add-phone-qr");
   });
 }
+
+test("Add phone displays the reviewed code before showing Phone added", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    storage: { sigo_fixture_state: JSON.stringify({ state: "approval" }) },
+  });
+  await app.waitFor("id:desk-add-phone-approval");
+  expect(app.shows("id:desk-add-phone-approval-code")).toBe(true);
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  expect(app.shows("id:desk-add-phone-connected")).toBe(false);
+  await app.press("id:desk-add-phone-approve");
+  await app.waitFor("id:desk-add-phone-connected");
+});

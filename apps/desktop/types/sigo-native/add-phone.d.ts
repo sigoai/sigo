@@ -16,10 +16,21 @@ export type PhonePairingSnapshot =
         | "accountMismatch"
         | "hostUnavailable"
         | "serviceUnavailable"
-        | "approvalRequired"
+        | "updateRequired"
         | "failed";
     }
-  | { readonly phase: "expired"; readonly target: PhonePairingTarget }
+  | {
+      readonly phase: "expired" | "denied" | "cancelled" | "revoked";
+      readonly target: PhonePairingTarget;
+    }
+  | {
+      readonly phase: "pending";
+      readonly target: PhonePairingTarget;
+      readonly deviceId: string;
+      readonly deviceName: string;
+      readonly code: string;
+      readonly expiresAtMs: number;
+    }
   | { readonly phase: "ready"; readonly target: PhonePairingTarget }
   | { readonly phase: "creating"; readonly target: PhonePairingTarget }
   | {
@@ -41,4 +52,5 @@ export interface SigoAddPhoneModule {
   refresh(): void;
   linkComputer(): void;
   createCode(): void;
+  approvePhone(deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
 }

@@ -9,12 +9,14 @@ import {
 
 import { Button, Dialog, Icon, IconButton, Scroll } from "../ui/index.ts";
 import { QrMatrix } from "../ui/QrMatrix.tsx";
+import { PhoneApprovalPanel } from "./PhoneApprovalPanel.tsx";
 
 interface PhonePairingActions {
   readonly snapshot: Accessor<PhonePairingSnapshot>;
   readonly refresh: () => void;
   readonly createCode: () => void;
   readonly linkComputer: () => void;
+  readonly approvePhone: (id: string, code: string, expires: number) => Promise<boolean>;
 }
 
 export interface AddPhoneContentProps {
@@ -79,6 +81,7 @@ function createPhonePairingProjection(account?: Accessor<AccountSnapshot>): Phon
 
   return {
     snapshot: () => (error() ? { phase: "failed" } : nativeSnapshot()()),
+    approvePhone: (id, code, expires) => SigoAddPhone.approvePhone(id, code, expires),
     createCode: () => dispatch(() => SigoAddPhone.createCode()),
     linkComputer: () => dispatch(() => SigoAddPhone.linkComputer()),
     refresh: () => dispatch(() => SigoAddPhone.refresh()),
@@ -120,6 +123,8 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
   const compact = signal(false);
   const now = signal(0);
   const signInError = signal(false);
+  const approving = signal(false);
+  const approvalFailure = signal("");
   const pastDeadline = signal(false);
   effect(() => {
     const snapshot = pairing.snapshot();
@@ -168,8 +173,16 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
         return "This Computer is unavailable. Check that Sigo is running and try again.";
       case "serviceUnavailable":
         return "The Account Service is unavailable. Check your connection and try again.";
-      case "approvalRequired":
-        return "This Computer requires approval for new devices. Use the approval request in Inbox after signing in on your phone.";
+      case "updateRequired":
+        return "Update Sigo on this Computer, then try again.";
+      case "pending":
+        return "Match this code on your phone before approving. You can also approve this request from Inbox.";
+      case "denied":
+        return "The request was declined. To try again, restore the phone in Account and devices and get a new code.";
+      case "cancelled":
+        return "The request was cancelled. Get a new code to try again.";
+      case "revoked":
+        return "This phone's access was revoked. Restore it in Account and devices before trying again.";
       case "failed":
         return "Could not finish adding your phone. Try again.";
       case "expired":
@@ -179,14 +192,15 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
       case "creating":
         return "Creating your QR code...";
       case "waiting":
-        return "Open Sigo on your phone and scan the QR code from Add computer. If you need Sigo, install it from the App Store or Google Play, then scan again.";
+        return "Open Sigo and scan this code from Add computer. If you need Sigo, install it from the App Store on iPhone or Google Play on Android, then scan again.";
       case "added":
         return "";
     }
   };
 
   const actions = () => {
-    switch (presentation().phase) {
+    const snapshot = presentation();
+    switch (snapshot.phase) {
       case "signedOut":
       case "sessionExpired":
       case "accountMismatch":
@@ -201,12 +215,37 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
         );
       case "linkRequired":
         return primaryAction("Link this Computer", "desk-add-phone-link", pairing.linkComputer);
+      case "pending":
+        return (
+          <Button
+            testID="desk-add-phone-approve"
+            variant="primary"
+            size="md"
+            label="Approve phone"
+            disabled={approving()}
+            onPress={() => {
+              if (approving()) return;
+              approving.set(true);
+              approvalFailure.set("");
+              const failed = () => approvalFailure.set(snapshot.code);
+              void pairing
+                .approvePhone(snapshot.deviceId, snapshot.code, snapshot.expiresAtMs)
+                .then((approved) => {
+                  if (!approved) failed();
+                }, failed)
+                .finally(() => approving.set(false));
+            }}
+          />
+        );
       case "expired":
+      case "cancelled":
+      case "denied":
+      case "revoked":
         return primaryAction("Get a new code", "desk-add-phone-retry", pairing.createCode);
       case "failed":
       case "serviceUnavailable":
       case "hostUnavailable":
-      case "approvalRequired":
+      case "updateRequired":
         return primaryAction("Try again", "desk-add-phone-retry", pairing.refresh);
       case "ready":
         return primaryAction("Create QR code", "desk-add-phone-create", pairing.createCode);
@@ -254,6 +293,9 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
             </Text>
           </View>
         ) : null}
+        {snapshot.phase === "pending" ? (
+          <PhoneApprovalPanel request={snapshot} compact={compact()} />
+        ) : null}
         {snapshot.phase === "added" ? (
           <View
             testID="desk-add-phone-connected"
@@ -272,6 +314,11 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
           {message() ? (
             <Text role="status" class="text-(--text-body) text-fg-muted select-none">
               {message()}
+            </Text>
+          ) : null}
+          {snapshot.phase === "pending" && approvalFailure() === snapshot.code ? (
+            <Text role="status" class="text-(--text-body) text-fg-muted select-none">
+              Could not approve this request. Try again or check Inbox for the latest request.
             </Text>
           ) : null}
           {signInError() ? (

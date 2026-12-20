@@ -45,3 +45,7 @@ Rust checks prerequisites before showing `Create QR code`. The waiting state ren
 
 - Do not invert the QR matrix to dark-on-dark in dark mode; phone cameras require dark modules on white.
 - Do not open `AddPhoneDialog` as a stacked modal on top of the Settings window; always expand `AddPhoneContent` inline inside Settings.
+
+## Device approval
+
+Under New-device approval, the QR matrix gives way to the phone name and matching Verification code. The Approve phone action targets the exact request and stays in the persistent action row. The same Access request remains available in Inbox after dismissal. A cancelled, declined, expired, or revoked request shows its own recovery message.

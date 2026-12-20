@@ -1310,7 +1310,7 @@
     {
       "board": "DeskAddPhone",
       "state": {
-        "state": "waiting|connected"
+        "state": "waiting|approval|connected"
       },
       "platform": "desktop",
       "target": {
@@ -1319,6 +1319,12 @@
       "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
       "status": "partial",
       "exceptions": [
+        {
+          "state": { "state": "approval" },
+          "what": "The approval button occupies the persistent action row, and the Account, Service and Computer remain visible beside the reviewed Verification code",
+          "reason": "Decision 0161 keeps the action available in short windows and preserves the confirmed target through approval",
+          "ticket": "SIGO-1129"
+        },
         {
           "state": { "state": "connected" },
           "what": "Completion actions occupy a persistent row below the scrollable body",
@@ -3071,6 +3077,11 @@
       "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
       "status": "partial",
       "exceptions": [
+        {
+          "what": "Pending new-device approvals appear above the local Inbox roster until decided or expired",
+          "reason": "Decision 0161 preserves the same Access request in Inbox after Add phone closes",
+          "ticket": "SIGO-1129"
+        },
         {
           "state": {
             "pins": "menu"
@@ -8968,7 +8979,14 @@
         "component": "apps/desktop/src/inbox/InboxPanel.tsx#InboxPanel"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "what": "The sidebar can show a pending new-device approval above the existing Inbox groups",
+          "reason": "Decision 0161 places the same Access request in Inbox after Add phone closes",
+          "ticket": "SIGO-1129"
+        }
+      ]
     },
     {
       "board": "IOSWorkspaceJoin",

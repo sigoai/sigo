@@ -116,15 +116,27 @@ pub enum AddDeviceCodePollStatus {
         device_name: Option<String>,
         device_kind: Option<String>,
     },
+    Pending(PendingApproval),
+    Denied,
+    Cancelled,
     Expired,
+    Revoked,
 }
 
 /// Outcome of redeeming a live Relay channel's Add-device code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TicketRedemptionOutcome {
     Trusted,
+    Pending {
+        request: PendingApproval,
+        created: bool,
+    },
     Invalid,
     Revoked,
+    UpdateRequired,
+    ApprovalExpired,
+    ApprovalDenied,
+    ApprovalCancelled,
 }
 
 /// Outcome of redeeming a pending approval receipt.
@@ -134,6 +146,7 @@ pub enum ApprovalPollStatus {
     Approved,
     Denied,
     Expired,
+    Revoked,
 }
 
 /// Link binding a pending approval request to an Account Service generation.
@@ -151,6 +164,7 @@ pub struct PendingApprovalLink {
     pub code: String,
     pub expires_at: UnixMs,
     pub link: Option<GrantLink>,
+    pub from_ticket: bool,
 }
 
 /// Outcome of atomically redeeming a BootstrapGrant JWT.

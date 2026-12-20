@@ -15,14 +15,16 @@ use sigo_access::{
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::access::v1::{
-    AddDeviceCodeState, CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse,
-    DeviceAccessServiceServer, GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse,
+    AddDeviceCodeState, ApprovalState, ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse,
+    CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse, DenyOwnerDeviceRequest,
+    DenyOwnerDeviceResponse, DeviceAccessServiceServer, GetAddDeviceCodeStatusRequest,
+    GetAddDeviceCodeStatusResponse, GetApprovalStatusRequest, GetApprovalStatusResponse,
     IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse, ListDevicesRequest, ListDevicesResponse,
-    ListOwnerDevicesRequest, ListOwnerDevicesResponse, OwnerAccessServiceServer,
-    RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse, SetOwnerPolicyRequest,
-    SetOwnerPolicyResponse, device_access_service, owner_access_service,
+    ListOwnerDevicesRequest, ListOwnerDevicesResponse, LogoutRequest, LogoutResponse,
+    OwnerAccessServiceServer, RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse,
+    SetOwnerPolicyRequest, SetOwnerPolicyResponse, device_access_service, owner_access_service,
 };
-use sigo_rpc::{RpcClient, RpcRouter, Trailer};
+use sigo_rpc::{RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
 use sigo_service_client::signing::DeviceKeyJwk;
 use sigo_types::time::FakeClock;
 use uuid::Uuid;
@@ -94,7 +96,7 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
 
     let plan = sigo_access::schema_plan();
     assert_eq!(plan.namespace, "access");
-    assert_eq!(plan.migrations.len(), 1);
+    assert_eq!(plan.migrations.len(), 2);
     assert_eq!(plan.migrations[0].version, 1);
     assert!(AccessManager::schema_plan().namespace == "access");
     assert!(OfflineAccess::schema_plan().namespace == "access");
@@ -156,6 +158,20 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     assert!(access.online_device_ids().contains(&first));
     assert!(!watch.is_revoked());
 
+    // A code issued under Trust has to use the policy at redemption.
+    let policy_changed = access.issue_add_device_code().unwrap();
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&second, &policy_changed.code, None),
+        TicketRedemptionOutcome::UpdateRequired
+    );
+    assert!(!access.is_trusted(&second));
+    assert_eq!(
+        access.redeem_channel_ticket(&first, &policy_changed.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+
     // The same Add-device code is single-use.
     assert_eq!(
         access.redeem_channel_ticket(&second, &issued.code, None),
@@ -203,6 +219,32 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     assert!(offline.restore_device(&first).unwrap());
     assert_eq!(offline.check_device_trust(&first), DeviceTrust::Untrusted);
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_redemption_and_revocation_leave_the_device_revoked() {
+    let dir = temp_state_dir("sigo-access-ticket-race");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let access = manager(&dir, clock, Arc::new(TestEnvironment::default()));
+    let issued = access.issue_add_device_code().unwrap();
+    let phone = device_id('a');
+    let start = std::sync::Barrier::new(2);
+    let redeemed = std::thread::scope(|scope| {
+        let redemption = scope.spawn(|| {
+            start.wait();
+            access.redeem_channel_ticket(&phone, &issued.code, None)
+        });
+        start.wait();
+        access.revoke_device(&phone).unwrap();
+        redemption.join().unwrap()
+    });
+    assert!(matches!(
+        redeemed,
+        TicketRedemptionOutcome::Trusted | TicketRedemptionOutcome::Revoked
+    ));
+    assert_eq!(access.check_device_trust(&phone), DeviceTrust::Revoked);
+    assert!(access.watch_device(&phone).is_revoked());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -316,12 +358,31 @@ fn spawn_router(
     })
 }
 
+fn relay_session(
+    router: Arc<RpcRouter<DaemonAuthorizer>>,
+    id: DeviceId,
+) -> (RpcClient, MuxSession, tokio::task::JoinHandle<()>) {
+    let (ctx, _, _) =
+        RelayDeviceContext::new(id, [4u8; 65], "env-key".to_owned(), None, None, None);
+    let (initiator, responder) = memory_carrier_pair(65_536);
+    let responder =
+        MuxSession::open_local(responder, SessionRole::Responder, SessionOptions::default());
+    let initiator =
+        MuxSession::open_local(initiator, SessionRole::Initiator, SessionOptions::default());
+    let task = spawn_router(router, responder, Arc::new(SessionCaller::Relay(ctx)));
+    (RpcClient::new(initiator.clone()), initiator, task)
+}
+
 #[tokio::test]
 async fn generated_owner_and_device_access_services_drive_facade_ports() {
     let dir = temp_state_dir("sigo-access-rpc");
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
-    let env = Arc::new(TestEnvironment::default());
-    let access = manager(&dir, clock, env);
+    let env = Arc::new(TestEnvironment::linked(
+        "env-test",
+        "https://example.com",
+        "owner",
+    ));
+    let access = manager(&dir, clock.clone(), env.clone());
     let router = Arc::new(
         RpcRouter::new(DaemonAuthorizer::new(access.clone(), false))
             .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
@@ -401,7 +462,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         )
         .await
         .unwrap();
-    assert_eq!(expired.state, AddDeviceCodeState::Expired as i32);
+    assert_eq!(expired.state, AddDeviceCodeState::Cancelled as i32);
 
     let issued: IssueAddDeviceCodeResponse = owner_rpc
         .unary(
@@ -435,7 +496,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         )
         .await
         .unwrap();
-    assert_eq!(revoked.state, AddDeviceCodeState::Expired as i32);
+    assert_eq!(revoked.state, AddDeviceCodeState::Revoked as i32);
 
     // The approval gate port is invoked by owner policy changes.
     let policy: SetOwnerPolicyResponse = owner_rpc
@@ -470,37 +531,15 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .await
         .unwrap();
     let id = device_id('e');
-    let (relay_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
-        id.clone(),
-        [4u8; 65],
-        "env-key".to_owned(),
-        None,
-        None,
-        None,
-    );
-    let (relay_client_carrier, relay_server_carrier) = memory_carrier_pair(65_536);
-    let relay_server_session = MuxSession::open_local(
-        relay_server_carrier,
-        SessionRole::Responder,
-        SessionOptions::default(),
-    );
-    let relay_client_session = MuxSession::open_local(
-        relay_client_carrier,
-        SessionRole::Initiator,
-        SessionOptions::default(),
-    );
-    let relay_task = spawn_router(
-        Arc::clone(&router),
-        relay_server_session,
-        Arc::new(SessionCaller::Relay(relay_ctx)),
-    );
-    let relay_rpc = RpcClient::new(relay_client_session.clone());
+    let (relay_rpc, relay_client_session, relay_task) =
+        relay_session(Arc::clone(&router), id.clone());
     let redeemed: RedeemAddDeviceCodeResponse = relay_rpc
         .unary(
             device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
             &RedeemAddDeviceCodeRequest {
                 code: fresh.code,
                 device: None,
+                supports_approval: false,
             },
             Default::default(),
         )
@@ -530,6 +569,210 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unwrap();
     assert_eq!(owner_list.devices.len(), 1);
     assert_eq!(owner_list.devices[0].id, id.to_string());
+
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    for (id, decision) in [
+        (device_id('1'), AddDeviceCodeState::Redeemed),
+        (device_id('2'), AddDeviceCodeState::Denied),
+        (device_id('3'), AddDeviceCodeState::Cancelled),
+        (device_id('4'), AddDeviceCodeState::Expired),
+        (device_id('5'), AddDeviceCodeState::Revoked),
+    ] {
+        let issued: IssueAddDeviceCodeResponse = owner_rpc
+            .unary(
+                owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+                &IssueAddDeviceCodeRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(issued.policy_enforced);
+        let status_request = GetAddDeviceCodeStatusRequest {
+            code: issued.code.clone(),
+        };
+        let (mobile, session, task) = relay_session(router.clone(), id.clone());
+        let cap: GetApprovalStatusResponse = mobile
+            .unary(
+                device_access_service::methods::GET_APPROVAL_STATUS,
+                &GetApprovalStatusRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(cap.supports_add_device_approval);
+        let mut redemption = RedeemAddDeviceCodeRequest {
+            code: issued.code,
+            device: None,
+            supports_approval: false,
+        };
+        let legacy = mobile
+            .unary::<_, RedeemAddDeviceCodeResponse>(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &redemption,
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(legacy, RpcError::Status { status, .. } if status == StatusCode::FailedPrecondition as i32)
+        );
+        redemption.supports_approval = true;
+        let reply: RedeemAddDeviceCodeResponse = mobile
+            .unary(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &redemption,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(!reply.trusted);
+        let approval = reply.approval.unwrap();
+        let denied = mobile
+            .unary::<_, ListDevicesResponse>(
+                device_access_service::methods::LIST_DEVICES,
+                &ListDevicesRequest {},
+                Default::default(),
+            )
+            .await;
+        assert!(denied.is_err());
+
+        // A disconnected attempt resumes only for the same authenticated device.
+        session.close("reconnecting");
+        task.abort();
+        let (mobile, session, task) = relay_session(router.clone(), id.clone());
+        let resumed: RedeemAddDeviceCodeResponse = mobile
+            .unary(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &redemption,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resumed.approval, Some(approval.clone()));
+        let status: GetAddDeviceCodeStatusResponse = owner_rpc
+            .unary(
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &status_request,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status.state, AddDeviceCodeState::Pending as i32);
+        assert_eq!(status.approval, Some(approval.clone()));
+
+        // Desktop dismissal cancels only unused QR credentials.
+        let _: CancelAddDeviceCodeResponse = owner_rpc
+            .unary(
+                owner_access_service::methods::CANCEL_ADD_DEVICE_CODE,
+                &CancelAddDeviceCodeRequest {
+                    code: status_request.code.clone(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(offline.pending_approvals().len(), 1);
+        let mut request = ApproveOwnerDeviceRequest {
+            device_id: approval.device_id,
+            expected_code: approval.code,
+            has_expected_approval: true,
+            expected_expires_at_ms: approval.expires_at_ms - 1,
+        };
+        let stale = owner_rpc
+            .unary::<_, ApproveOwnerDeviceResponse>(
+                owner_access_service::methods::APPROVE_OWNER_DEVICE,
+                &request,
+                Default::default(),
+            )
+            .await;
+        assert!(stale.is_err());
+        request.expected_expires_at_ms = approval.expires_at_ms;
+        match decision {
+            AddDeviceCodeState::Redeemed => {
+                let approved: ApproveOwnerDeviceResponse = owner_rpc
+                    .unary(
+                        owner_access_service::methods::APPROVE_OWNER_DEVICE,
+                        &request,
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(approved.done);
+                let ready: GetApprovalStatusResponse = mobile
+                    .unary(
+                        device_access_service::methods::GET_APPROVAL_STATUS,
+                        &GetApprovalStatusRequest {},
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(ready.state, ApprovalState::Approved as i32);
+                let _: ListDevicesResponse = mobile
+                    .unary(
+                        device_access_service::methods::LIST_DEVICES,
+                        &ListDevicesRequest {},
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            AddDeviceCodeState::Denied => {
+                let denied: DenyOwnerDeviceResponse = owner_rpc
+                    .unary(
+                        owner_access_service::methods::DENY_OWNER_DEVICE,
+                        &DenyOwnerDeviceRequest {
+                            device_id: id.to_string(),
+                        },
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(denied.done);
+            }
+            AddDeviceCodeState::Cancelled => {
+                let cancelled: LogoutResponse = mobile
+                    .unary(
+                        device_access_service::methods::LOGOUT,
+                        &LogoutRequest {},
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(cancelled.disconnected);
+            }
+            AddDeviceCodeState::Expired => clock.advance(Duration::from_secs(601)),
+            AddDeviceCodeState::Revoked => {
+                access.revoke_device(&id).unwrap();
+                let revoked: GetApprovalStatusResponse = mobile
+                    .unary(
+                        device_access_service::methods::GET_APPROVAL_STATUS,
+                        &GetApprovalStatusRequest {},
+                        Default::default(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(revoked.state, ApprovalState::Revoked as i32);
+            }
+            _ => unreachable!(),
+        }
+        let status: GetAddDeviceCodeStatusResponse = owner_rpc
+            .unary(
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &status_request,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status.state, decision as i32);
+        assert_eq!(
+            access.is_trusted(&id),
+            decision == AddDeviceCodeState::Redeemed
+        );
+        assert!(offline.pending_approvals().is_empty());
+        session.close("done");
+        task.abort();
+    }
 
     relay_client_session.close("done");
     client_session.close("done");

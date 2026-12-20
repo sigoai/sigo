@@ -57,6 +57,8 @@ export function mapApprovalState(state: ApprovalState, expiresAtMs: number): App
       return { state: "approved" };
     case ApprovalState.DENIED:
       return { state: "denied" };
+    case ApprovalState.REVOKED:
+      return { state: "revoked" };
     default:
       return { state: "expired" };
   }
@@ -75,6 +77,16 @@ export function mapAddDeviceCodeState(status: GetAddDeviceCodeStatusResponse): A
           kind: mapDeviceKind(deviceKind, hasDeviceKind),
         },
       };
+    case AddDeviceCodeState.PENDING:
+      if (!status.approval)
+        throw new Error("Pending Add-device request is missing approval details.");
+      return { state: "pending", approval: mapPendingApproval(status.approval) };
+    case AddDeviceCodeState.DENIED:
+      return { state: "denied" };
+    case AddDeviceCodeState.CANCELLED:
+      return { state: "cancelled" };
+    case AddDeviceCodeState.REVOKED:
+      return { state: "revoked" };
     default:
       return { state: "expired" };
   }

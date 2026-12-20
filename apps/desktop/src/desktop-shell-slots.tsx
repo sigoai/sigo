@@ -130,7 +130,11 @@ export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellS
       input.customSlots?.inbox ??
       (() =>
         input.sidebarInbox ? (
-          <InboxPanel inbox={input.sidebarInbox} theme={input.resolvedTheme()} />
+          <InboxPanel
+            inbox={input.sidebarInbox}
+            theme={input.resolvedTheme()}
+            localDeviceApprovals
+          />
         ) : null),
     ...(input.customSlots?.explainers
       ? { explainers: input.customSlots.explainers }

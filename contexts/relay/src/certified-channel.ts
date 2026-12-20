@@ -45,7 +45,10 @@ export interface CertifiedChannelOptions {
   carrier(signal: AbortSignal): Carrier;
   enrollment?(signal: AbortSignal): Promise<ChannelEnrollment>;
   /** Redeems the scanned Add-device code after verifying the Host reply, including for a Trusted device. */
-  readonly redeemAddDeviceCode?: (session: Session, signal: AbortSignal) => Promise<void>;
+  readonly redeemAddDeviceCode?: (
+    session: Session,
+    signal: AbortSignal,
+  ) => Promise<{ approval?: Promise<void> }>;
 }
 
 /** Each attempt verifies the pinned key before dialing and handles at most one signed replacement. */
@@ -110,8 +113,8 @@ export function createCertifiedChannelConnector(
       if (reply.status === "revoked") throw new ChannelRevoked();
       if (redeemAddDeviceCode) {
         enrollmentResolved = true;
-        await redeemAddDeviceCode(session, active);
-        return { session, earlyAccepted: false };
+        const result = await redeemAddDeviceCode(session, active);
+        return { session, earlyAccepted: false, ...result };
       }
       if (reply.status === "trusted") {
         enrollmentResolved = true;

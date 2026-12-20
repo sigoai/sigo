@@ -161,7 +161,7 @@ impl AccessManager {
 
     /// Issues a fresh single-use Add-device code for this Environment.
     pub fn issue_add_device_code(&self) -> Result<IssuedAddDeviceCode, AccessError> {
-        self.store.issue_ticket()
+        self.store.issue_ticket(self.current_ticket_link().as_ref())
     }
 
     pub fn redeem_channel_ticket(
@@ -171,8 +171,52 @@ impl AccessManager {
         label: Option<&ValidatedDeviceLabel>,
     ) -> TicketRedemptionOutcome {
         self.store
-            .redeem_ticket(code, device_id, label)
+            .redeem_ticket(
+                code,
+                device_id,
+                label,
+                self.current_ticket_link().as_ref(),
+                None,
+            )
             .unwrap_or(TicketRedemptionOutcome::Invalid)
+    }
+
+    fn current_ticket_link(&self) -> Option<GrantLink> {
+        self.environment.active_link().map(|linked| GrantLink {
+            service: linked.service_origin,
+            account_id: linked.account_id,
+            generation: None,
+        })
+    }
+
+    pub(crate) fn enroll_channel_ticket(
+        &self,
+        device_id: &DeviceId,
+        public_key: &[u8; POINT_SIZE],
+        environment_key: &str,
+        ticket: &str,
+        label: Option<&ValidatedDeviceLabel>,
+    ) -> Result<TicketRedemptionOutcome, AccessError> {
+        let Some(link) = self.current_ticket_link() else {
+            return Ok(TicketRedemptionOutcome::Invalid);
+        };
+        let code = verification_code(
+            environment_key,
+            &device_jwk_from_point(public_key),
+            ticket,
+            "add-device",
+        );
+        let outcome =
+            self.store
+                .redeem_ticket(ticket, device_id, label, Some(&link), Some(&code))?;
+        if let TicketRedemptionOutcome::Pending {
+            request,
+            created: true,
+        } = &outcome
+        {
+            emit_stdout_notice(&approval_request_notice(request));
+        }
+        Ok(outcome)
     }
 
     /// Revokes `device_id` (trusted or not), tears down active sessions/streams, and emits

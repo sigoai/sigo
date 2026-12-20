@@ -23,7 +23,6 @@
 // The system browser's jump to GitHub authorization is rewritten by this script's front proxy: when the Service sends
 // the browser to github.com's authorize page, it rewrites the redirect to the callback with an auth code, simulating
 // the user clicking "Authorize" on GitHub. All other requests and WebSockets are forwarded to the Worker verbatim.
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { connect, createServer as createTcpServer } from "node:net";
@@ -32,10 +31,11 @@ import { fileURLToPath } from "node:url";
 
 import { fakeGitHub, GITHUB_AUTHORIZE_URL } from "../../apps/server/test/fake-github.ts";
 import { CookieJar, startService } from "../../apps/server/test/service.ts";
-import { Access } from "../../contexts/access/src/application/access.ts";
 import { addDeviceLink } from "../../contexts/access/src/contract.ts";
+import { issueAddDeviceCode } from "../../contexts/environment/src/client/owner-access.ts";
 import { loginEnvironment } from "../../contexts/environment/src/infrastructure/account-login.ts";
 import { runHostDaemon, runLogin } from "./host-daemon-fixture.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
 const MOBILE_ORIGIN = "sigo://";
 
@@ -337,16 +337,15 @@ async function printAddPhoneLink(bearer: string) {
       body: "{}",
     })
   ).json()) as { token: string };
-  const access = new Access(stateDir);
-  const { code } = access.issueAddDeviceCode();
-  access.close();
+  const local = await connectProtoLocalDaemon(stateDir);
+  const issued = await issueAddDeviceCode(local.rpc).finally(() => local.close());
+  if (issued.environmentId !== computer.id) throw new Error("Unexpected local Computer.");
+
   const link = addDeviceLink({
     service: front,
     environmentId: computer.id,
-    fingerprint: createHash("sha256")
-      .update(Buffer.from(computer.publicKey, "base64url"))
-      .digest("base64url"),
-    code,
+    fingerprint: issued.fingerprint,
+    code: issued.code,
     login: login.token,
     account: "Ada Lovelace",
     provider: "github",

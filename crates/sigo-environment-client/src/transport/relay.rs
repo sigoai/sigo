@@ -1201,6 +1201,7 @@ mod tests {
             Ok(GetApprovalStatusResponse {
                 state: st as i32,
                 expires_at_ms: 88_000,
+                ..Default::default()
             })
         }
 
