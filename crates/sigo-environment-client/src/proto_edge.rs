@@ -126,19 +126,17 @@ pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
         details,
         ..
     } = &err
-    {
-        if domain_code == codes::UPDATE_CLIENT
+        && (domain_code == codes::UPDATE_CLIENT
             || domain_code == codes::UPDATE_DAEMON
-            || *status == StatusCode::Unimplemented as i32
-        {
-            return EnvironmentClientError::LocalProtocolMismatch {
-                update_desktop: domain_code == codes::UPDATE_CLIENT,
-                daemon_version: details
-                    .get("daemon_version")
-                    .filter(|version| !version.is_empty())
-                    .cloned(),
-            };
-        }
+            || *status == StatusCode::Unimplemented as i32)
+    {
+        return EnvironmentClientError::LocalProtocolMismatch {
+            update_desktop: domain_code == codes::UPDATE_CLIENT,
+            daemon_version: details
+                .get("daemon_version")
+                .filter(|version| !version.is_empty())
+                .cloned(),
+        };
     }
     map_rpc_error(err)
 }
