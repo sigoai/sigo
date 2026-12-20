@@ -598,7 +598,7 @@ impl WebSurfaceController {
 
     /// Closes a Web tab and asks the SPA to evict its mounted subtree from the bounded tab pool.
     pub fn close_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
-        let (next_active, still_visible, snap) = {
+        let (next_active, snap) = {
             let Ok(mut guard) = self.inner.lock() else {
                 return self.snapshot();
             };
@@ -621,9 +621,7 @@ impl WebSurfaceController {
                 guard.snapshot.visible = false;
             }
             guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
-            let still_visible = guard.snapshot.visible || guard.snapshot.peek_open;
-            let snap = self.publish_locked(&mut guard);
-            (next_active, still_visible, snap)
+            (next_active, self.publish_locked(&mut guard))
         };
 
         self.push_outgoing(BridgeOutgoing::CloseWebTab {
@@ -642,7 +640,7 @@ impl WebSurfaceController {
         }
 
         #[cfg(target_os = "macos")]
-        if !still_visible {
+        if !snap.visible && !snap.peek_open {
             crate::appkit::webview::set_active_visible(false);
         }
 
@@ -716,7 +714,7 @@ impl WebSurfaceController {
 
     /// Closes the floating Explainer Peek and hides `sigo.webview` if no regular Web tab is active.
     pub fn close_explainer_peek(&self) -> WebSurfaceSnapshot {
-        let (peek_id, still_visible, snap) = {
+        let (peek_id, snap) = {
             let Ok(mut guard) = self.inner.lock() else {
                 return self.snapshot();
             };
@@ -725,9 +723,7 @@ impl WebSurfaceController {
             guard.snapshot.peek_tab_id.clear();
             guard.snapshot.peek_route.clear();
             guard.snapshot.peek_title.clear();
-            let still_visible = guard.snapshot.visible;
-            let snap = self.publish_locked(&mut guard);
-            (peek_id, still_visible, snap)
+            (peek_id, self.publish_locked(&mut guard))
         };
 
         if !peek_id.is_empty() {
@@ -737,7 +733,7 @@ impl WebSurfaceController {
             });
         }
         #[cfg(target_os = "macos")]
-        if !still_visible {
+        if !snap.visible {
             crate::appkit::webview::set_active_visible(false);
         }
         snap
@@ -773,14 +769,18 @@ impl WebSurfaceController {
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
     pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
-        let target_pane = pane_id
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| self.layout.snapshot().focused_pane_id);
-
         #[cfg(target_os = "macos")]
-        let focused = crate::appkit::pane::focus_pane_by_id(target_pane).await;
+        let focused = {
+            let target_pane = pane_id
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| self.layout.snapshot().focused_pane_id);
+            crate::appkit::pane::focus_pane_by_id(target_pane).await
+        };
         #[cfg(not(target_os = "macos"))]
-        let focused = false;
+        let focused = {
+            let _ = pane_id;
+            false
+        };
 
         let snap = self.update_snapshot(|s| {
             s.last_focus_target = "pane".into();
