@@ -1,5 +1,18 @@
 import { expect, open, test } from "nsh/test";
 
+import { makeFixtureComputerSnapshot } from "../shell/fixture-snapshots.ts";
+import { hasComputerNotice } from "./computer-format.ts";
+
+test("computer notice covers every actionable recovery phase and failure", () => {
+  const healthy = makeFixtureComputerSnapshot();
+  expect(hasComputerNotice(healthy)).toBe(false);
+  for (const servicePhase of ["attention", "startFailed", "updateDesktop", "updateComputer"]) {
+    expect(hasComputerNotice({ ...healthy, servicePhase })).toBe(true);
+  }
+  expect(hasComputerNotice({ ...healthy, actionError: "Could not connect" })).toBe(true);
+  expect(hasComputerNotice({ ...healthy, degradedCount: 1 })).toBe(true);
+});
+
 test("This computer shows the service status while General owns Startup", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.press("id:desk-sidebar-settings-button");

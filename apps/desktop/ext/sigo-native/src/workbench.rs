@@ -158,6 +158,7 @@ struct WorkbenchInner {
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     managed_daemon: Mutex<Option<ManagedDaemon>>,
     local_connect: tokio::sync::Mutex<()>,
+    local_online: AtomicBool,
     local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
     viewer_fit_locked: AtomicBool,
@@ -189,6 +190,7 @@ impl WorkbenchManager {
                 render_metrics: RwLock::new(BTreeMap::new()),
                 managed_daemon: Mutex::new(None),
                 local_connect: tokio::sync::Mutex::new(()),
+                local_online: AtomicBool::new(true),
                 local_protocol_mismatch: RwLock::new(None),
                 connected_core_tx,
                 viewer_fit_locked: AtomicBool::new(false),
@@ -424,6 +426,10 @@ impl WorkbenchManager {
 
     /// Latest incompatible local handshake, retained while no client exists.
     pub fn local_protocol_mismatch(&self) -> Option<(bool, Option<String>)> {
+        if !resolve_local_socket_endpoint(&self.state_dir()).is_ok_and(|ep| ep.path.exists()) {
+            self.clear_local_mismatch();
+            return None;
+        }
         self.inner
             .local_protocol_mismatch
             .read()
@@ -442,6 +448,10 @@ impl WorkbenchManager {
             return Ok(());
         }
         self.connect_local_locked(None).await
+    }
+
+    pub fn allow_local_connection(&self, allowed: bool) {
+        self.inner.local_online.store(allowed, Ordering::Release);
     }
 
     /// Reaps a Desktop-managed daemon child if it exited so zombie PIDs are never reported alive.
@@ -545,6 +555,8 @@ impl WorkbenchManager {
 
     /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
     pub async fn stop_managed_daemon_only(&self) {
+        self.allow_local_connection(false);
+        let _guard = self.inner.local_connect.lock().await;
         let session = self
             .inner
             .session
@@ -572,10 +584,14 @@ impl WorkbenchManager {
         if let Some(mut child) = daemon {
             child.stop();
         }
+        self.clear_local_mismatch();
+        self.inner.connected_core_tx.send_replace(None);
     }
 
     /// Closes client connections without stopping an external CLI or OS-service daemon on quit.
     pub async fn detach_without_stopping_daemon(&self) {
+        self.allow_local_connection(false);
+        let _guard = self.inner.local_connect.lock().await;
         let session = self
             .inner
             .session
@@ -1083,6 +1099,10 @@ impl WorkbenchManager {
     }
 
     async fn connect_local_locked(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
+        if !self.inner.local_online.load(Ordering::Acquire) {
+            return Err(ShellError::Workbench(String::from("Computer offline")));
+        }
+        self.clear_local_mismatch();
         let state_dir = match override_dir {
             Some(dir) => {
                 *self
@@ -1122,11 +1142,6 @@ impl WorkbenchManager {
             .clear();
 
         let env = self.connect_or_spawn_local(&state_dir).await?;
-        *self
-            .inner
-            .local_protocol_mismatch
-            .write()
-            .unwrap_or_else(|p| p.into_inner()) = None;
         let env_snap = env.snapshot();
         *self
             .inner
@@ -1288,6 +1303,14 @@ impl WorkbenchManager {
                 Some((*update_desktop, daemon_version.clone()));
         }
         ShellError::Workbench(err.to_string())
+    }
+
+    fn clear_local_mismatch(&self) {
+        *self
+            .inner
+            .local_protocol_mismatch
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     fn ensure_managed_daemon_spawned(
@@ -1863,8 +1886,36 @@ fn should_manage_daemon() -> bool {
 }
 
 fn configured_daemon_bin() -> Option<PathBuf> {
-    std::env::var_os("SIGO_HOST_DAEMON_BIN")
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty() && path.exists())
-        .or_else(crate::daemon_supervisor::resolve_current_bundle_daemon_bin)
+    crate::daemon_supervisor::resolve_bundled_daemon_bin()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn going_offline_supersedes_a_queued_connection() {
+        let workbench = WorkbenchManager::new(ShellStore::new());
+        let state_dir = std::env::temp_dir().join(format!("sigo-offline-{}", uuid::Uuid::new_v4()));
+        let guard = workbench.inner.local_connect.lock().await;
+        let connect = workbench.dispatch_intent_async(ShellIntent::ConnectLocal {
+            state_dir: Some(state_dir.to_string_lossy().into_owned()),
+        });
+        let stop = workbench.stop_managed_daemon_only();
+        tokio::pin!(connect, stop);
+        tokio::select! {
+            biased;
+            _ = &mut connect => panic!("connection ran before obtaining the lock"),
+            _ = &mut stop => panic!("offline teardown ran before obtaining the lock"),
+            _ = tokio::task::yield_now() => {}
+        }
+        drop(guard);
+        let (connection, ()) = tokio::join!(connect, stop);
+        assert!(
+            matches!(connection, Err(ShellError::Workbench(message)) if message == "Computer offline")
+        );
+        assert!(workbench.active_environment().is_none());
+        assert!(workbench.managed_daemon_pid().is_none());
+        assert!(!state_dir.exists());
+    }
 }

@@ -701,6 +701,10 @@ pub fn run_update(
             noop_platform_verifier()
         };
         let mut progress_msgs = Vec::<String>::new();
+        let cutover_options = CutoverOptions {
+            activate_desktop: std::env::var("SIGO_DAEMON_HOST").as_deref() == Ok("desktop"),
+            ..CutoverOptions::default()
+        };
         let res = rt.block_on(async {
             let mut collect = |msg: &str| progress_msgs.push(msg.to_owned());
             install_bundled_runtime(
@@ -710,7 +714,7 @@ pub fn run_update(
                 &exe,
                 None,
                 &verifier,
-                &CutoverOptions::default(),
+                &cutover_options,
                 Some(&mut collect),
             )
             .await

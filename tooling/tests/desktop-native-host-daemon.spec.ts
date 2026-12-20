@@ -558,12 +558,15 @@ time.sleep(600)
       chmodSync(root, 0o700);
       const stateDir = join(root, "state");
       mkdirSync(stateDir, { mode: 0o700 });
+      const coreSocket = join(root, "core.sock");
+      core = await startCore(join(root, "core"), "mismatch-probe", coreSocket);
       const peer = spawn(fixture, [stateDir, direction], { stdio: "inherit" });
       try {
         await expect.poll(() => existsSync(join(stateDir, "daemon.sock"))).toBe(true);
         session = await launchNativeDesktop(root, {
           env: {
             SIGO_STATE_DIR: stateDir,
+            HC_SOCKET: coreSocket,
             SIGO_DESKTOP_DAEMON_MODE: "external",
             SIGO_DISABLE_AUTO_UPDATE: "1",
           },
@@ -583,8 +586,18 @@ time.sleep(600)
         peer.kill();
         await peerExit;
         rmSync(join(stateDir, "daemon.sock"), { force: true });
+        await expect
+          .poll(() => computer.computerSnapshot())
+          .toMatchObject({ incompatibleDaemonVersion: "" });
+        expect((await computer.computerSnapshot()).servicePhase).not.toBe(phase);
         daemon = runHostDaemon(
-          { PATH: process.env.PATH ?? "", HOME: root, SIGO_STATE_DIR: stateDir, SIGO_PORT: "0" },
+          {
+            PATH: process.env.PATH ?? "",
+            HOME: root,
+            SIGO_STATE_DIR: stateDir,
+            SIGO_PORT: "0",
+            HC_SOCKET: coreSocket,
+          },
           20_000,
           false,
           sigoBin,
@@ -604,6 +617,8 @@ time.sleep(600)
         session = undefined;
         await daemon?.stop();
         daemon = undefined;
+        await core?.stop();
+        core = undefined;
         rmSync(root, { recursive: true, force: true });
         root = undefined;
       }
@@ -623,28 +638,48 @@ time.sleep(600)
     test.setTimeout(90_000);
     root = mkdtempSync("/tmp/sigo-managed-mismatch-");
     chmodSync(root, 0o700);
-    session = await launchNativeDesktop(root, {
-      env: {
-        SIGO_HOST_DAEMON_BIN: fixture,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_FIXTURE_REPLACEMENT_DAEMON: sigoBin!,
-      },
+    const stateDir = join(root, "state");
+    mkdirSync(stateDir, { mode: 0o700 });
+    const coreSocket = join(root, "core.sock");
+    core = await startCore(join(root, "core"), "managed-mismatch-probe", coreSocket);
+    const peer = spawn(fixture, [stateDir, "computer"], {
+      env: { ...process.env, SIGO_DAEMON_HOST: "desktop" },
+      stdio: "inherit",
     });
-    const computer = computerClient(session.client);
-    await expect
-      .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
-      .toMatchObject({
-        servicePhase: "updateComputer",
-        startupRecovery: true,
-        canUpdateComputer: true,
+    try {
+      await expect.poll(() => existsSync(join(stateDir, "daemon.sock"))).toBe(true);
+      session = await launchNativeDesktop(root, {
+        env: {
+          SIGO_STATE_DIR: stateDir,
+          HC_SOCKET: coreSocket,
+          SIGO_HOST_DAEMON_BIN: sigoBin!,
+          SIGO_MANAGE_HOST_DAEMON: "1",
+        },
       });
-    await session.client.windowScreenshot({
-      path: test.info().outputPath("update-managed-computer.png"),
-    });
-    await computer.computerUpdateComputer();
-    await expect
-      .poll(() => computer.computerSnapshot(), { timeout: 20_000 })
-      .toMatchObject({ servicePhase: "running", startupRecovery: false });
+      const computer = computerClient(session.client);
+      await expect
+        .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
+        .toMatchObject({
+          servicePhase: "updateComputer",
+          startupRecovery: true,
+          canUpdateComputer: true,
+        });
+      await session.client.windowScreenshot({
+        path: test.info().outputPath("update-managed-computer.png"),
+      });
+      await computer.computerUpdateComputer();
+      await expect
+        .poll(() => computer.computerSnapshot(), { timeout: 20_000 })
+        .toMatchObject({ servicePhase: "running", startupRecovery: false });
+      expect((await computer.computerSnapshot()).daemonPid).not.toBe(peer.pid);
+      expect(existsSync(join(root, ".sigo-host", "runtime", "current", "sigo"))).toBe(true);
+    } finally {
+      if (peer.exitCode === null && peer.signalCode === null) {
+        const exited = once(peer, "exit");
+        peer.kill();
+        await exited;
+      }
+    }
   });
 
   test("DP-007, DP-008, DP-009, DP-016 & DP-022: offline launch, Go offline/online, Remove Sigo, window close, and online quit confirmation", async () => {

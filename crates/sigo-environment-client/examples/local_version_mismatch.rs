@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_host_core::{ensure_private_socket_dir, resolve_socket_endpoint};
-use sigo_protocol::environment::v1::environment_service;
 use sigo_rpc::{StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_types::error::codes;
 
@@ -30,10 +29,7 @@ async fn answer(
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let call = session.accept_stream().await.ok_or("missing Hello")?;
-    let header = decode_open_header(&call.options().metadata)?;
-    if header.method != environment_service::methods::HELLO {
-        return Err("expected Hello".into());
-    }
+    let _header = decode_open_header(&call.options().metadata)?;
     let _request = call.recv().await?;
     let (code, version) = if update_desktop {
         (codes::UPDATE_CLIENT, "99.0.0")
@@ -58,29 +54,15 @@ async fn answer(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next().ok_or("state directory required")?;
-    // Also act as the first launch of a managed service, with the replacement being the real daemon.
-    let (state_dir, update_desktop) = if first == "daemon" {
-        use std::os::unix::process::CommandExt;
-        let state_dir =
-            PathBuf::from(std::env::var_os("SIGO_STATE_DIR").ok_or("state directory required")?);
-        let replacement = std::env::var_os("SIGO_FIXTURE_REPLACEMENT_DAEMON")
-            .ok_or("replacement daemon required")?;
-        let marker = state_dir.join("mismatch-fixture-started");
-        if marker.exists() {
-            let socket = resolve_socket_endpoint(&state_dir)?.path;
-            let _ = std::fs::remove_file(socket);
-            return Err(std::process::Command::new(replacement)
-                .args(["daemon", "run"])
-                .exec()
-                .into());
-        }
-        std::fs::write(marker, "started")?;
-        (state_dir, false)
-    } else {
-        (
-            PathBuf::from(first),
-            args.next().ok_or("update direction required")? == "desktop",
-        )
+    let state_dir = PathBuf::from(first);
+    let update_desktop = args.next().ok_or("update direction required")? == "desktop";
+    // Hold the same live instance lock as the real daemon so Desktop can establish ownership
+    // without relying on a compatible Hello response.
+    let host = std::env::var("SIGO_DAEMON_HOST").unwrap_or_else(|_| String::from("cli"));
+    let sigo_store::AcquireOutcome::Acquired(_instance) =
+        sigo_store::InstanceLock::acquire(&state_dir, &host)?
+    else {
+        return Err("state directory already has a live instance".into());
     };
     let (listener, _socket) = listen(&state_dir).await?;
     loop {

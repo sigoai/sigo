@@ -26,7 +26,8 @@ use sigo_environment_client::{
     PrepareRestartInfo, StartupHealthSummary,
 };
 use sigo_host_core::{
-    daemon_registration, read_startup_health, resolve_current_runtime, uninstall_service,
+    daemon_registration, desktop_daemon_pid, read_startup_health, resolve_current_runtime,
+    uninstall_service,
 };
 use sigo_platform::process::{Signal, is_process_alive, signal_process};
 use sigo_types::time::SystemClock;
@@ -191,6 +192,12 @@ impl LocalDaemonHostPort {
             .child
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if child_guard
+            .as_ref()
+            .is_some_and(|child| u64::from(child.id()) == new_pid)
+        {
+            return;
+        }
         if let Some(mut old) = child_guard.take() {
             let _ = old.try_wait();
         }
@@ -276,7 +283,12 @@ impl DaemonHostPort for LocalDaemonHostPort {
         {
             let _ = signal_process(pid_u32, Signal::Terminate);
             let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && is_process_alive(pid_u32) {
+            while Instant::now() < deadline
+                && self
+                    .workbench
+                    .try_reap_managed_daemon(target_pid)
+                    .unwrap_or_else(|| is_process_alive(pid_u32))
+            {
                 std::thread::sleep(Duration::from_millis(25));
             }
             if is_process_alive(pid_u32) {
@@ -345,6 +357,7 @@ pub struct ComputerController {
     power: PowerMonitor,
     host_port: Arc<LocalDaemonHostPort>,
     coordinator: Arc<DaemonHostCoordinator>,
+    lifecycle: Arc<tokio::sync::Mutex<()>>,
     inner: Arc<RwLock<ControllerState>>,
     snapshot_tx: watch::Sender<ComputerSnapshot>,
 }
@@ -394,6 +407,7 @@ impl ComputerController {
             power,
             host_port,
             coordinator,
+            lifecycle: Arc::new(tokio::sync::Mutex::new(())),
             inner: Arc::new(RwLock::new(ControllerState {
                 snapshot: initial,
                 degraded: Vec::new(),
@@ -492,16 +506,31 @@ impl ComputerController {
 
     /// Syncs current daemon holder, degraded modules, and core state from a connected `EnvironmentClient`.
     pub async fn sync_from_environment(&self) -> Result<ComputerSnapshot, ShellError> {
+        let _guard = self.lifecycle.lock().await;
+        self.sync_environment_locked().await
+    }
+
+    async fn sync_environment_locked(&self) -> Result<ComputerSnapshot, ShellError> {
+        if matches!(
+            self.coordinator.snapshot().phase.label(),
+            "offline" | "removed"
+        ) {
+            return Ok(self.refresh_projection());
+        }
         let Some(env) = self.workbench.active_environment() else {
             let _ = self.coordinator.refresh_startup_health();
-            if !matches!(
-                self.coordinator.snapshot().phase.label(),
-                "offline" | "removed"
-            ) && let Some((update_desktop, _)) = self.workbench.local_protocol_mismatch()
-            {
+            if let Some((update_desktop, _)) = self.workbench.local_protocol_mismatch() {
                 let _ = self
                     .coordinator
                     .handle_event(DaemonEvent::ProtocolMismatch { update_desktop });
+            } else if matches!(
+                self.coordinator.snapshot().phase.label(),
+                "updateDesktop" | "updateComputer"
+            ) {
+                let _ = self
+                    .coordinator
+                    .handle_event(DaemonEvent::GoOnlineRequested { can_manage: false });
+                let _ = self.coordinator.refresh_startup_health();
             }
             return Ok(self.refresh_projection());
         };
@@ -540,6 +569,7 @@ impl ComputerController {
         &self,
         next_executable: Option<String>,
     ) -> Result<PrepareRestartInfo, ShellError> {
+        let _guard = self.lifecycle.lock().await;
         let env = self.workbench.active_environment().ok_or_else(|| {
             ShellError::Workbench(String::from("local environment not connected"))
         })?;
@@ -657,30 +687,55 @@ impl ComputerController {
         if !self.begin_action() {
             return Ok(self.snapshot());
         }
-        if let Some(env) = self.workbench.active_environment() {
+        let _guard = self.lifecycle.lock().await;
+        let result = if let Some(env) = self.workbench.active_environment() {
             env.apply_core_health_event(CoreHealthEvent::RetryRequested)
                 .await;
             env.request_reconnect();
-            let _ = env.get_core_state().await;
-            let _ = self.workbench.reconnect_terminal_session().await;
+            self.retry_core(&env).await
         } else {
-            let result = self
+            let connected = self
                 .workbench
                 .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
-                .await;
-            self.finish_action(result.as_ref().err());
-            return self.sync_from_environment().await;
+                .await
+                .map(|_| ());
+            match connected {
+                Ok(()) => match self.workbench.active_environment() {
+                    Some(env) => self.retry_core(&env).await,
+                    None => Err(ShellError::Workbench(String::from(
+                        "Computer service not connected",
+                    ))),
+                },
+                Err(err) => Err(err),
+            }
+        };
+        self.finish_action(result.as_ref().err());
+        self.sync_environment_locked().await
+    }
+
+    async fn retry_core(&self, env: &EnvironmentClient) -> Result<(), ShellError> {
+        let state = env
+            .get_core_state()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        self.apply_core_state_projection(&state);
+        if !matches!(state.current.state.as_str(), "reachable" | "connected") {
+            return Err(ShellError::Workbench(String::from(
+                "Local core is not responding. Choose a core or try again.",
+            )));
         }
-        self.finish_action(None);
-        self.sync_from_environment().await
+        self.workbench.reconnect_terminal_session().await
     }
 
     /// Stops the local Host daemon and transitions `This computer` to `offline` (`DP-007`).
     pub async fn go_offline(&self) -> Result<ComputerSnapshot, ShellError> {
-        self.workbench.stop_managed_daemon_only().await;
+        let _guard = self.lifecycle.lock().await;
+        self.workbench.allow_local_connection(false);
         let _ = self
             .coordinator
             .handle_event(DaemonEvent::GoOfflineRequested);
+        self.refresh_projection();
+        self.workbench.stop_managed_daemon_only().await;
         Ok(self.refresh_projection())
     }
 
@@ -689,16 +744,18 @@ impl ComputerController {
         if !self.begin_action() {
             return Ok(self.snapshot());
         }
+        let _guard = self.lifecycle.lock().await;
         // Workbench owns the initial connection and managed child startup.
         let _ = self
             .coordinator
             .handle_event(DaemonEvent::GoOnlineRequested { can_manage: false });
+        self.workbench.allow_local_connection(true);
         let result = self
             .workbench
             .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
             .await;
         self.finish_action(result.as_ref().err());
-        self.sync_from_environment().await
+        self.sync_environment_locked().await
     }
 
     /// Restarts a Desktop-owned incompatible service using the bundled executable.
@@ -712,13 +769,58 @@ impl ComputerController {
         if !self.begin_action() {
             return Ok(self.snapshot());
         }
-        self.workbench.stop_managed_daemon_only().await;
-        let result = self
-            .workbench
-            .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
-            .await;
+        let _guard = self.lifecycle.lock().await;
+        let result = self.install_computer_runtime().await;
         self.finish_action(result.as_ref().err());
-        self.sync_from_environment().await
+        self.sync_environment_locked().await
+    }
+
+    async fn install_computer_runtime(&self) -> Result<(), ShellError> {
+        let state_dir = self.workbench.state_dir();
+        let bundle = resolve_configured_or_bundle_daemon_bin().ok_or_else(|| {
+            ShellError::Workbench(String::from("Bundled computer service unavailable."))
+        })?;
+        let old_pid = desktop_daemon_pid(&state_dir).ok_or_else(|| {
+            ShellError::Workbench(String::from(
+                "Desktop does not manage this computer service",
+            ))
+        })?;
+        self.workbench.allow_local_connection(false);
+        let outcome = tokio::task::spawn_blocking(move || {
+            Command::new(bundle)
+                .args(["update", "--bootstrap"])
+                .env("SIGO_STATE_DIR", state_dir)
+                .env("SIGO_DAEMON_HOST", "desktop")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+        })
+        .await;
+        self.workbench.allow_local_connection(true);
+        if let Some(pid) = desktop_daemon_pid(&self.workbench.state_dir())
+            && pid != old_pid
+        {
+            self.host_port.adopt_replacement_pid(pid);
+            self.workbench.adopt_managed_daemon_pid(pid);
+        }
+        let status = outcome
+            .map_err(|err| ShellError::Workbench(err.to_string()))?
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        if !status.success() {
+            return Err(ShellError::Workbench(String::from(
+                "Could not install the computer service. Try again.",
+            )));
+        }
+        self.workbench
+            .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
+            .await?;
+        if desktop_daemon_pid(&self.workbench.state_dir()) == Some(old_pid) {
+            return Err(ShellError::Workbench(String::from(
+                "The computer service version has not changed. Install the latest Desktop and try again.",
+            )));
+        }
+        Ok(())
     }
 
     fn begin_action(&self) -> bool {
@@ -741,10 +843,13 @@ impl ComputerController {
 
     /// Stops service, removes OS service registration, and disables login item (`DP-007`).
     pub async fn remove_sigo(&self) -> Result<ComputerSnapshot, ShellError> {
-        self.workbench.stop_managed_daemon_only().await;
+        let _guard = self.lifecycle.lock().await;
+        self.workbench.allow_local_connection(false);
         let _ = self
             .coordinator
             .handle_event(DaemonEvent::RemoveSigoRequested);
+        self.refresh_projection();
+        self.workbench.stop_managed_daemon_only().await;
         Ok(self.refresh_projection())
     }
 
@@ -772,6 +877,7 @@ impl ComputerController {
 
     /// Evaluates quit confirmation policy and triggers clean shutdown if approved (`DP-016`, `DP-017`).
     pub async fn request_quit(&self, force: bool) -> Result<QuitOutcome, ShellError> {
+        let _guard = self.lifecycle.lock().await;
         let coord = self.coordinator.snapshot();
         let signed_in = self.account.snapshot().phase == "signedIn";
         let outcome = self
@@ -810,6 +916,7 @@ impl ComputerController {
         dialog_id: u64,
         confirmed: bool,
     ) -> Result<QuitOutcome, ShellError> {
+        let _guard = self.lifecycle.lock().await;
         let coord = self.coordinator.snapshot();
         let outcome = self.menu_bar.resolve_quit_dialog(dialog_id, confirmed)?;
         if let QuitOutcome::Proceed {
@@ -934,14 +1041,17 @@ impl ComputerController {
             .as_ref()
             .and_then(|(_, version)| version.clone())
             .unwrap_or_default();
-        snap.can_update_computer = should_manage_daemon()
-            && resolve_bundled_daemon_bin().is_some()
-            && self.workbench.managed_daemon_pid().is_some();
+        snap.can_update_computer = snap.service_phase == "updateComputer"
+            && should_manage_daemon()
+            && resolve_configured_or_bundle_daemon_bin().is_some()
+            && desktop_daemon_pid(&self.workbench.state_dir()).is_some();
         let service_connected = env_snap.as_ref().is_some_and(|env| env.connected);
-        if !service_connected && !planned {
+        if matches!(snap.service_phase.as_str(), "offline" | "removed") {
+            snap.startup_recovery = true;
+        } else if !service_connected && !planned {
             if matches!(
                 snap.service_phase.as_str(),
-                "updateDesktop" | "updateComputer" | "offline" | "removed"
+                "updateDesktop" | "updateComputer"
             ) {
                 snap.startup_recovery = true;
             } else if self.started_at.elapsed() >= STARTUP_RECOVERY_DELAY && env_snap.is_none() {
@@ -952,7 +1062,6 @@ impl ComputerController {
             }
         } else if service_connected {
             snap.startup_recovery = false;
-            snap.action_error.clear();
         }
         snap.daemon_holder = coord.holder.host_label().to_owned();
         snap.daemon_pid = env_snap
@@ -1013,8 +1122,9 @@ impl ComputerController {
             }
         }
 
-        snap.input_allowed =
-            !transport_banner && matches!(snap.core_phase.as_str(), "connected" | "not_found");
+        snap.input_allowed = !matches!(snap.service_phase.as_str(), "offline" | "removed")
+            && !transport_banner
+            && matches!(snap.core_phase.as_str(), "connected" | "not_found");
         snap.revision = snap.revision.saturating_add(1);
         let out = snap.clone();
         drop(guard);
@@ -1058,7 +1168,7 @@ impl ComputerController {
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let stream_tracker = tokio_util::task::TaskTracker::new();
-            let mut stream_task_active = false;
+            let mut stream_task: Option<(EnvironmentClient, tokio::task::JoinHandle<()>)> = None;
             let mut last_probe = Instant::now();
             let mut last_degraded_refresh = Instant::now();
             let mut probe_task: Option<tokio::task::JoinHandle<()>> = None;
@@ -1069,6 +1179,19 @@ impl ComputerController {
                 }
                 if shutdown.is_cancelled() {
                     break;
+                }
+                let Ok(_guard) = controller.lifecycle.try_lock() else {
+                    let _ = controller.refresh_projection();
+                    continue;
+                };
+                if matches!(
+                    controller.coordinator.snapshot().phase.label(),
+                    "offline" | "removed"
+                ) {
+                    if let Some((_, task)) = stream_task.take() {
+                        task.abort();
+                    }
+                    continue;
                 }
 
                 // 1. Poll daemon holder liveness and respawn timers (DP-003, DP-024, DP-025).
@@ -1097,13 +1220,18 @@ impl ComputerController {
                 if let Some(env) = controller.workbench.active_environment() {
                     let env_snap = env.snapshot();
                     if env_snap.connected {
-                        if !stream_task_active {
-                            stream_task_active = true;
-                            controller.spawn_environment_stream_reader(
+                        if stream_task.as_ref().is_none_or(|(active, task)| {
+                            !active.same_client(&env) || task.is_finished()
+                        }) {
+                            if let Some((_, task)) = stream_task.take() {
+                                task.abort();
+                            }
+                            let task = controller.spawn_environment_stream_reader(
                                 env.clone(),
                                 &stream_tracker,
                                 shutdown.clone(),
                             );
+                            stream_task = Some((env.clone(), task));
                         }
                         if controller.coordinator.snapshot().holder == DaemonHolder::None
                             || matches!(
@@ -1113,7 +1241,7 @@ impl ComputerController {
                             || (!controller.coordinator.snapshot().degraded.is_empty()
                                 && last_degraded_refresh.elapsed() >= Duration::from_secs(5))
                         {
-                            let _ = controller.sync_from_environment().await;
+                            let _ = controller.sync_environment_locked().await;
                             last_degraded_refresh = Instant::now();
                         }
                     } else if env_snap.state_label == "reconnecting"
@@ -1122,7 +1250,10 @@ impl ComputerController {
                         controller.workbench.set_all_pane_input_gated(true);
                     }
                 } else {
-                    let _ = controller.sync_from_environment().await;
+                    if let Some((_, task)) = stream_task.take() {
+                        task.abort();
+                    }
+                    let _ = controller.sync_environment_locked().await;
                     let phase = controller.coordinator.snapshot().phase.label();
                     if !matches!(phase, "offline" | "removed")
                         && !controller.snapshot().action_in_flight
@@ -1132,12 +1263,20 @@ impl ComputerController {
                             .is_none_or(tokio::task::JoinHandle::is_finished)
                     {
                         last_probe = Instant::now();
-                        let workbench = controller.workbench.clone();
+                        let probe = controller.clone();
                         let cancellation = shutdown.clone();
                         probe_task = Some(stream_tracker.spawn(async move {
+                            let _guard = probe.lifecycle.lock().await;
+                            if matches!(
+                                probe.coordinator.snapshot().phase.label(),
+                                "offline" | "removed"
+                            ) || probe.snapshot().action_in_flight
+                            {
+                                return;
+                            }
                             tokio::select! {
                                 () = cancellation.cancelled() => {}
-                                _ = workbench.connect_available_local() => {}
+                                _ = probe.workbench.connect_available_local() => {}
                             }
                         }));
                     }
@@ -1155,9 +1294,9 @@ impl ComputerController {
         env: EnvironmentClient,
         tracker: &tokio_util::task::TaskTracker,
         shutdown: tokio_util::sync::CancellationToken,
-    ) {
+    ) -> tokio::task::JoinHandle<()> {
         let controller = self.clone();
-        drop(tracker.spawn(async move {
+        tracker.spawn(async move {
             let mut cursor = None;
             loop {
                 if shutdown.is_cancelled() {
@@ -1190,6 +1329,13 @@ impl ComputerController {
                             }
                             env.ingest_stream_event(&event).await;
                             let core_snap = env.core_health_snapshot().await;
+                            if !controller
+                                .workbench
+                                .active_environment()
+                                .is_some_and(|active| active.same_client(&env))
+                            {
+                                return;
+                            }
                             {
                                 let mut guard = controller
                                     .inner
@@ -1217,7 +1363,7 @@ impl ComputerController {
                     }
                 }
             }
-        }));
+        })
     }
 
     async fn wait_and_resume_after_respawn(&self) -> Result<(), ShellError> {
@@ -1227,7 +1373,7 @@ impl ComputerController {
                 env.request_reconnect();
                 if env.status().await.is_ok() {
                     let _ = self.workbench.reconnect_terminal_session().await;
-                    let _ = self.sync_from_environment().await;
+                    let _ = self.sync_environment_locked().await;
                     let _ = self.workbench.sync_store_snapshot();
                     return Ok(());
                 }
@@ -1237,7 +1383,7 @@ impl ComputerController {
                 .await
                 .is_ok()
             {
-                let _ = self.sync_from_environment().await;
+                let _ = self.sync_environment_locked().await;
                 return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -1277,22 +1423,21 @@ pub(crate) fn resolve_current_bundle_daemon_bin() -> Option<PathBuf> {
 /// packaged `.app/Contents/Resources/host-daemon/sigo`, and runtime store).
 #[must_use]
 pub fn resolve_bundled_daemon_bin() -> Option<PathBuf> {
+    resolve_configured_or_bundle_daemon_bin().or_else(|| {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        let (exe, _) = resolve_current_runtime(&home).ok()?;
+        exe.exists().then_some(exe)
+    })
+}
+
+fn resolve_configured_or_bundle_daemon_bin() -> Option<PathBuf> {
     if let Some(configured) = std::env::var_os("SIGO_HOST_DAEMON_BIN")
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty() && path.exists())
     {
         return Some(configured);
     }
-    if let Some(bundled) = resolve_current_bundle_daemon_bin() {
-        return Some(bundled);
-    }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
-        && let Ok((exe, _)) = resolve_current_runtime(&home)
-        && exe.exists()
-    {
-        return Some(exe);
-    }
-    None
+    resolve_current_bundle_daemon_bin()
 }
 
 fn should_manage_daemon() -> bool {

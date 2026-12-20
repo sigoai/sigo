@@ -22,6 +22,7 @@ import {
   type WindowChromeSliceVm,
 } from "sigo-native";
 
+import { hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
 import {
   DeskOverlayRoot,
@@ -299,17 +300,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenAddPhone: handleOpenAddPhone,
     onOpenAccountAndDevices: () => openSettings("account"),
     onOpenComputer: () => openSettings("computer"),
-    computerNotice: () => {
-      const snap = props.computerSnapshot?.();
-      return Boolean(
-        snap &&
-        (snap.degradedCount > 0 ||
-          snap.startupFailureCode ||
-          ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(
-            snap.servicePhase,
-          )),
-      );
-    },
+    computerNotice: () => hasComputerNotice(props.computerSnapshot?.()),
   });
 
   const resolvedMainStageSlots = resolveMainStageSlots({

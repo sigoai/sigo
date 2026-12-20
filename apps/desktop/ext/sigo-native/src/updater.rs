@@ -351,6 +351,7 @@ struct InnerUpdater {
 #[derive(Clone)]
 pub struct UpdaterStore {
     inner: Arc<RwLock<InnerUpdater>>,
+    operation: Arc<tokio::sync::Mutex<()>>,
     snapshot_tx: watch::Sender<UpdaterSnapshot>,
     shell_store: ShellStore,
 }
@@ -399,6 +400,7 @@ impl UpdaterStore {
 
         let (snapshot_tx, _) = watch::channel(snapshot.clone());
         let store = Self {
+            operation: Arc::new(tokio::sync::Mutex::new(())),
             inner: Arc::new(RwLock::new(InnerUpdater {
                 config,
                 preferences,
@@ -461,11 +463,14 @@ impl UpdaterStore {
         runtime: &ShellRuntime,
         manual: bool,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let (disabled, current_snapshot) = {
-            let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            (guard.config.disabled, guard.snapshot.clone())
+        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+            return self.snapshot();
         };
-        if disabled {
+        let current_snapshot = self.snapshot()?;
+        if current_snapshot.disabled
+            || current_snapshot.restarting
+            || current_snapshot.state == "readyToRestart"
+        {
             return Ok(current_snapshot);
         }
         let checking = self.mutate(|inner| {
@@ -474,7 +479,8 @@ impl UpdaterStore {
         })?;
         let store = self.clone();
         runtime.spawn_tracked(async move {
-            store.run_check(manual).await;
+            let _operation = operation;
+            store.run_check_locked(manual, false).await;
         });
         Ok(checking)
     }
@@ -484,8 +490,11 @@ impl UpdaterStore {
         &self,
         runtime: &ShellRuntime,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+            return self.snapshot();
+        };
         let current = self.snapshot()?;
-        if current.disabled || matches!(current.state.as_str(), "checking" | "downloading") {
+        if current.disabled || current.restarting || current.state == "readyToRestart" {
             return Ok(current);
         }
         let checking = self.mutate(|inner| {
@@ -494,16 +503,27 @@ impl UpdaterStore {
         })?;
         let store = self.clone();
         runtime.spawn_tracked(async move {
-            let checked = store.run_check(true).await;
-            if checked.state == UpdaterStateKind::Available.as_str() {
-                let downloaded = store.run_download().await;
-                if downloaded.state == UpdaterStateKind::Available.as_str() {
-                    let _ = store.open_download_url();
+            let _operation = operation;
+            let checked = store.run_check_locked(true, true).await;
+            if matches!(
+                checked.state.as_str(),
+                "available" | "minimumVersionRequired"
+            ) {
+                if store.open_download_url().is_err() {
+                    let _ = store.mutate(|inner| {
+                        inner.snapshot.error_message =
+                            String::from("Could not open the Desktop download page.");
+                    });
                 }
             } else if checked.state == UpdaterStateKind::UpToDate.as_str() {
                 let _ = store.mutate(|inner| {
                     inner.snapshot.error_message =
                         String::from("No newer Desktop version is available.");
+                });
+            } else if checked.state == UpdaterStateKind::Paused.as_str() {
+                let _ = store.mutate(|inner| {
+                    inner.snapshot.error_message =
+                        String::from("Desktop updates are currently paused.");
                 });
             }
         });
@@ -512,9 +532,27 @@ impl UpdaterStore {
 
     /// Executes the full anonymous HTTP feed & minimum-version check asynchronously.
     pub async fn run_check(&self, manual: bool) -> UpdaterSnapshot {
+        let Ok(_operation) = self.operation.try_lock() else {
+            return self.snapshot_or_fallback();
+        };
+        let current = self.snapshot_or_fallback();
+        if current.disabled || current.restarting || current.state == "readyToRestart" {
+            return current;
+        }
+        let _ = self.mutate(|inner| {
+            inner.snapshot.state = UpdaterStateKind::Checking.as_str().to_owned();
+            inner.snapshot.error_message.clear();
+        });
+        self.run_check_locked(manual, false).await
+    }
+
+    async fn run_check_locked(&self, manual: bool, download_requested: bool) -> UpdaterSnapshot {
         let config = match self.inner.read() {
             Ok(guard) => {
-                if guard.config.disabled {
+                if guard.config.disabled
+                    || guard.snapshot.restarting
+                    || guard.snapshot.state == "readyToRestart"
+                {
                     return guard.snapshot.clone();
                 }
                 guard.config.clone()
@@ -679,8 +717,8 @@ impl UpdaterStore {
             Err(_) => return self.snapshot_or_fallback(),
         };
 
-        if auto_check && can_auto_download {
-            return self.run_download().await;
+        if (auto_check || download_requested) && can_auto_download {
+            return self.run_download_locked().await;
         }
 
         self.snapshot_or_fallback()
@@ -688,8 +726,14 @@ impl UpdaterStore {
 
     /// Starts downloading the currently available archive asynchronously on the owned runtime.
     pub fn spawn_download(&self, runtime: &ShellRuntime) -> Result<UpdaterSnapshot, UpdaterError> {
+        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+            return self.snapshot();
+        };
         let (has_archive, download_url) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
+            if guard.snapshot.restarting || guard.snapshot.state == "readyToRestart" {
+                return Ok(guard.snapshot.clone());
+            }
             match &guard.candidate {
                 Some(candidate) => (
                     candidate.archive_url.is_some() && candidate.archive_sha256.is_some(),
@@ -708,13 +752,25 @@ impl UpdaterStore {
         })?;
         let store = self.clone();
         runtime.spawn_tracked(async move {
-            store.run_download().await;
+            let _operation = operation;
+            store.run_download_locked().await;
         });
         Ok(downloading)
     }
 
     /// Downloads and verifies the complete-app `.tar.gz` update archive by exact size & SHA-256.
     pub async fn run_download(&self) -> UpdaterSnapshot {
+        let Ok(_operation) = self.operation.try_lock() else {
+            return self.snapshot_or_fallback();
+        };
+        let current = self.snapshot_or_fallback();
+        if current.disabled || current.restarting || current.state == "readyToRestart" {
+            return current;
+        }
+        self.run_download_locked().await
+    }
+
+    async fn run_download_locked(&self) -> UpdaterSnapshot {
         let (candidate, data_dir, allow_loopback_http) = match self.inner.read() {
             Ok(guard) => match &guard.candidate {
                 Some(candidate) => (
@@ -857,6 +913,9 @@ impl UpdaterStore {
 
     /// Installs the staged verified update and triggers relaunch (explicit or silent).
     pub fn install_and_restart(&self, silent: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+        let Ok(_operation) = self.operation.try_lock() else {
+            return self.snapshot();
+        };
         let (
             target_version,
             release_notes_url,
@@ -1076,11 +1135,28 @@ impl UpdaterStore {
             return Err(UpdaterError::InvalidUrl);
         }
         validate_external_url(url).map_err(|_| UpdaterError::InvalidUrl)?;
-        let _ = self
-            .shell_store
+        self.shell_store
             .dispatch(crate::state::ShellIntent::OpenExternal {
                 url: url.to_owned(),
-            });
+            })
+            .map_err(|_| {
+                UpdaterError::OperationFailed(String::from(
+                    "Could not open the Desktop download page.",
+                ))
+            })?;
+        #[cfg(not(test))]
+        if !self
+            .shell_store
+            .snapshot()
+            .map_err(|_| UpdaterError::StatePoisoned)?
+            .automation_active
+        {
+            crate::account::open_in_os_browser(url).map_err(|_| {
+                UpdaterError::OperationFailed(String::from(
+                    "Could not open the Desktop download page.",
+                ))
+            })?;
+        }
         self.snapshot()
     }
 
@@ -1789,7 +1865,25 @@ mod tests {
             shell.clone(),
         );
 
-        let snap = rt.handle().block_on(store.run_check(true));
+        store.set_auto_check_preference(false).unwrap();
+        let initial = store.spawn_check_and_download(&rt).unwrap();
+        assert_eq!(initial.state, "checking");
+        let _ = store.spawn_check(&rt, true).unwrap();
+        let _ = store.spawn_check_and_download(&rt).unwrap();
+        let snap = rt.handle().block_on(async {
+            let mut snapshots = store.subscribe_snapshots();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let snapshot = snapshots.borrow_and_update().clone();
+                    if snapshot.state == "readyToRestart" || snapshot.state == "error" {
+                        break snapshot;
+                    }
+                    snapshots.changed().await.unwrap();
+                }
+            })
+            .await
+            .unwrap()
+        });
         assert_eq!(snap.state, "readyToRestart");
         assert_eq!(snap.available_version, "0.2.0");
         assert_eq!(snap.progress_percent, 100);
@@ -1798,6 +1892,20 @@ mod tests {
 
         // Verify anonymous requests (zero Authorization, Cookie, or x-sigo-* headers).
         let recorded = server.requests.lock().unwrap();
+        assert_eq!(
+            recorded
+                .iter()
+                .filter(|(path, _)| path == "/latest.json")
+                .count(),
+            1
+        );
+        assert_eq!(
+            recorded
+                .iter()
+                .filter(|(path, _)| path.ends_with(".tar.gz"))
+                .count(),
+            1
+        );
         assert!(recorded.len() >= 3);
         for (_path, headers) in recorded.iter() {
             assert!(!headers.iter().any(|h| h.starts_with("authorization:")));
@@ -1848,6 +1956,7 @@ mod tests {
         );
         let server = spawn_test_server(routes);
 
+        let shell = ShellStore::new();
         let store = UpdaterStore::new(
             UpdaterConfig {
                 current_version: "0.1.0".to_owned(),
@@ -1857,7 +1966,7 @@ mod tests {
                 disabled: false,
                 allow_loopback_http: true,
             },
-            ShellStore::new(),
+            shell.clone(),
         );
 
         let snap = rt.handle().block_on(store.run_check(true));
@@ -1865,6 +1974,20 @@ mod tests {
         assert_eq!(snap.minimum_version, "0.2.0");
         assert!(snap.banner_required);
         assert!(!snap.toast_visible);
+        store.spawn_check_and_download(&rt).unwrap();
+        rt.handle().block_on(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while shell.snapshot().unwrap().last_external_url.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        });
+        assert_eq!(
+            shell.snapshot().unwrap().last_external_url,
+            "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
+        );
 
         // Dismiss attempt is ignored for required minimum version.
         let after_dismiss = store.dismiss_update_prompt().unwrap();
