@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
+use herdr_client::layout as core_layout;
 use serde_json::{Map, Value};
 use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
@@ -41,6 +42,8 @@ pub struct LayoutSceneView {
     pub active_tab_id: Option<String>,
     pub focused_pane_id: Option<String>,
     pub zoomed_pane_id: Option<String>,
+    pub waiting_pane_id: Option<String>,
+    pub closing_pane_id: Option<String>,
     pub visible_pane_ids: Vec<String>,
     pub peek: Option<PeekSession>,
     pub divider_drag: Option<DividerDragSession>,
@@ -63,6 +66,7 @@ struct ClientState {
     cursor: Option<LayoutTopicCursor>,
     coalescer: CloseCoalescer,
     focus_revision: u64,
+    pending_pane_edit: Option<PendingPaneEdit>,
 }
 
 struct ClientInner {
@@ -82,6 +86,28 @@ struct ClientInner {
 #[derive(Clone)]
 pub struct LayoutClient {
     inner: Arc<ClientInner>,
+}
+
+struct PendingPaneEdit {
+    intent: LayoutIntent,
+    focus_revision: u64,
+}
+
+/// Clears the local projection even when the caller cancels its edit future.
+struct PendingPaneEditGuard<'a>(&'a LayoutClient);
+
+impl Drop for PendingPaneEditGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self
+            .0
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(|p| p.into_inner());
+        if state.pending_pane_edit.take().is_some() {
+            self.0.publish_locked(&state);
+        }
+    }
 }
 
 impl LayoutClient {
@@ -117,6 +143,7 @@ impl LayoutClient {
             cursor: None,
             coalescer: CloseCoalescer::new(),
             focus_revision: 0,
+            pending_pane_edit: None,
         };
         let initial_view = build_view(&core_id, &initial_state, 0);
         let (view_tx, _) = watch::channel(initial_view);
@@ -290,6 +317,11 @@ impl LayoutClient {
                         self.inner.edit_write_count.fetch_add(1, Ordering::Relaxed);
                     }
                     let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+                    let desired_focus = guard.pending_pane_edit.take().and_then(|edit| {
+                        matches!(edit.intent, LayoutIntent::CreateTerminal { .. })
+                            .then_some(edit.focus_revision)
+                    });
+                    let split_focus_revision = desired_focus.or(split_focus_revision);
                     if document.version >= guard.machine.document().version {
                         guard.machine.apply_document(document.clone());
                     }
@@ -442,9 +474,14 @@ impl LayoutClient {
             new_worktree: None,
             name,
         };
-        self.edit_locked(intent, None, Some(focus_revision))
-            .await
-            .map(Some)
+        let _preview = self.preview_pane_edit(intent.clone(), focus_revision);
+        let outcome = self.edit_locked(intent, None, Some(focus_revision)).await?;
+        if matches!(outcome, LayoutEditResult::Settled { obsolete: true, .. }) {
+            return Err(LayoutClientError::Rejected {
+                code: String::from("split_target_changed"),
+            });
+        }
+        Ok(Some(outcome))
     }
 
     /// Starts an agent preset terminal from the Create menu (`DP-063`).
@@ -491,19 +528,27 @@ impl LayoutClient {
         pane_id: String,
         disposition: CloseDisposition,
     ) -> Result<LayoutEditResult, LayoutClientError> {
+        let _serial = self.inner.edit_lock.lock().await;
         let captured = if disposition == CloseDisposition::Keep {
             self.capture_entry(&space_id, &tab_id, Some(&pane_id))
         } else {
             None
         };
-        let outcome = self
-            .edit_cas(LayoutIntent::ClosePane {
-                space_id,
-                tab_id,
-                pane_id,
-                disposition,
-            })
-            .await?;
+        let focus_revision = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .focus_revision;
+        let intent = LayoutIntent::ClosePane {
+            space_id,
+            tab_id,
+            pane_id,
+            disposition,
+        };
+        let _preview = (disposition == CloseDisposition::Keep)
+            .then(|| self.preview_pane_edit(intent.clone(), focus_revision));
+        let outcome = self.edit_locked(intent, None, None).await?;
         if let LayoutEditResult::Settled {
             obsolete: false, ..
         } = &outcome
@@ -983,9 +1028,25 @@ impl LayoutClient {
     }
 
     pub fn focus_pane(&self, pane_id: &str) -> LayoutSceneView {
-        self.mutate_scene(|m| {
-            let _ = m.focus_pane(pane_id);
-        })
+        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let waiting = self.with_current_view(|view| {
+            view.waiting_pane_id.as_deref() == Some(pane_id)
+                && view.active_tab_id.as_deref().is_some_and(|tab| {
+                    view.model
+                        .locate_pane(pane_id)
+                        .is_some_and(|(_, owner, _)| owner.id == tab)
+                })
+        });
+        if waiting {
+            state.focus_revision += 1;
+            let revision = state.focus_revision;
+            if let Some(pending) = &mut state.pending_pane_edit {
+                pending.focus_revision = revision;
+            }
+        } else if state.machine.focus_pane(pane_id) {
+            state.focus_revision += 1;
+        }
+        self.publish_locked(&state)
     }
 
     /// Records a pointer focus change from the visible native terminal surface.
@@ -1000,7 +1061,9 @@ impl LayoutClient {
             return;
         }
         guard.focus_revision += 1;
-        if guard.machine.focused_pane_id() != Some(pane_id) && guard.machine.focus_pane(pane_id) {
+        let changed =
+            guard.machine.focused_pane_id() != Some(pane_id) && guard.machine.focus_pane(pane_id);
+        if changed || guard.pending_pane_edit.is_some() {
             self.publish_locked(&guard);
         }
     }
@@ -1194,6 +1257,20 @@ impl LayoutClient {
             guard.focus_revision += 1;
         }
         self.publish_locked(&guard)
+    }
+
+    fn preview_pane_edit(
+        &self,
+        intent: LayoutIntent,
+        focus_revision: u64,
+    ) -> PendingPaneEditGuard<'_> {
+        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        state.pending_pane_edit = Some(PendingPaneEdit {
+            intent,
+            focus_revision,
+        });
+        self.publish_locked(&state);
+        PendingPaneEditGuard(self)
     }
 
     fn publish_locked(&self, state: &ClientState) -> LayoutSceneView {
@@ -1392,27 +1469,112 @@ fn build_topic_view_value(
     Value::Object(obj)
 }
 
+fn project_pending_pane_edit(
+    state: &ClientState,
+) -> (
+    Option<WorkbenchSceneMachine>,
+    Option<String>,
+    Option<String>,
+) {
+    let Some(pending) = &state.pending_pane_edit else {
+        return (None, None, None);
+    };
+    let document = state.machine.document();
+    let follow_focus = pending.focus_revision == state.focus_revision;
+    let mut projected = state.machine.clone();
+    let Some(raw) = document.raw.as_ref() else {
+        return (None, None, None);
+    };
+    if let LayoutIntent::CreateTerminal {
+        id,
+        placement:
+            CreateTerminalPlacement::SplitCurrentDirectory {
+                space_id,
+                tab_id,
+                pane_id,
+                direction,
+                terminal,
+            },
+        ..
+    } = &pending.intent
+    {
+        let placement = core_layout::CreateTerminalPlacement::SplitCurrentDirectory {
+            space_id: space_id.clone(),
+            tab_id: tab_id.clone(),
+            pane_id: pane_id.clone(),
+            direction: match direction {
+                SplitDirection::Right => core_layout::SplitDirection::Right,
+                SplitDirection::Down => core_layout::SplitDirection::Down,
+                SplitDirection::Left => core_layout::SplitDirection::Left,
+                SplitDirection::Up => core_layout::SplitDirection::Up,
+            },
+            terminal: terminal.clone(),
+        };
+        if let Some((raw, pane_id)) = core_layout::preview_terminal_split(raw, id, &placement)
+            && let Ok(preview) = VersionedLayoutDocument::from_value(document.version, Some(raw))
+        {
+            projected.apply_document(preview);
+            if follow_focus {
+                projected.focus_pane(&pane_id);
+                projected.clear_pane_zoom();
+            }
+            return (Some(projected), Some(pane_id), None);
+        }
+    }
+    if let LayoutIntent::ClosePane {
+        space_id,
+        tab_id,
+        pane_id,
+        ..
+    } = &pending.intent
+    {
+        let result = core_layout::edit_layout_document(
+            document.version,
+            Some(raw),
+            document.version,
+            &core_layout::LayoutIntent::ClosePane {
+                space_id: space_id.clone(),
+                tab_id: tab_id.clone(),
+                pane_id: pane_id.clone(),
+                disposition: None,
+            },
+            None,
+        );
+        if let Some(raw) = result.after
+            && let Ok(preview) = VersionedLayoutDocument::from_value(document.version, Some(raw))
+        {
+            projected.apply_document(preview);
+            return (Some(projected), None, Some(pane_id.clone()));
+        }
+    }
+    (None, None, None)
+}
+
 fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> LayoutSceneView {
+    let (projected, waiting_pane_id, closing_pane_id) = project_pending_pane_edit(state);
+    let machine = projected.as_ref().unwrap_or(&state.machine);
     LayoutSceneView {
         core_id: core_id.to_owned(),
-        version: state.machine.document().version,
-        model: state.machine.model().clone(),
+        version: machine.document().version,
+        model: machine.model().clone(),
         places: state.places.clone(),
         home: state.home.clone(),
         pending_repositories: state.pending_repositories.clone(),
         repositories: state.repositories.clone(),
-        active_space_id: state.machine.active_space_id().map(str::to_owned),
-        active_tab_id: state.machine.active_tab_id().map(str::to_owned),
-        focused_pane_id: state.machine.focused_pane_id().map(str::to_owned),
-        zoomed_pane_id: state.machine.zoomed_pane_id().map(str::to_owned),
-        visible_pane_ids: state.machine.visible_pane_ids(),
-        peek: state.machine.peek().cloned(),
-        divider_drag: state.machine.divider_drag().cloned(),
-        undo_toast: state.machine.undo_toast().cloned(),
-        closed_history_len: state.machine.closed_history().len(),
-        chrome: state.machine.chrome_metrics(),
-        theme: state.machine.theme(),
-        window_title: state.machine.window_title().to_owned(),
+        active_space_id: machine.active_space_id().map(str::to_owned),
+        active_tab_id: machine.active_tab_id().map(str::to_owned),
+        focused_pane_id: machine.focused_pane_id().map(str::to_owned),
+        zoomed_pane_id: machine.zoomed_pane_id().map(str::to_owned),
+        waiting_pane_id,
+        closing_pane_id,
+        visible_pane_ids: machine.visible_pane_ids(),
+        peek: machine.peek().cloned(),
+        divider_drag: machine.divider_drag().cloned(),
+        undo_toast: machine.undo_toast().cloned(),
+        closed_history_len: machine.closed_history().len(),
+        chrome: machine.chrome_metrics(),
+        theme: machine.theme(),
+        window_title: machine.window_title().to_owned(),
         edit_write_count,
     }
 }
@@ -1525,7 +1687,11 @@ mod tests {
                 let barrier = self.next_edit_barrier.lock().unwrap().take();
                 if let Some(barrier) = barrier {
                     barrier.entered.send(()).unwrap();
-                    barrier.resume.await.unwrap();
+                    if barrier.resume.await.is_err() {
+                        return Ok(LayoutEditResult::Rejected {
+                            code: String::from("edit_rejected"),
+                        });
+                    }
                 }
                 if self.force_conflict_once.swap(0, AtomicOrdering::AcqRel) == 1 {
                     let mut v = self.version.lock().unwrap();
@@ -1648,6 +1814,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejected_splits_restore_the_confirmed_scene() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let (entered, reject) = server.pause_next_edit();
+        let opening_client = client.clone();
+        let opening = tokio::spawn(async move {
+            opening_client
+                .create_split(None, SplitDirection::Right, TerminalLaunch::Shell, None)
+                .await
+        });
+        entered.await.unwrap();
+        assert!(client.snapshot().waiting_pane_id.is_some());
+        assert_eq!(client.snapshot().visible_pane_ids.len(), 3);
+        drop(reject);
+        assert!(matches!(
+            opening.await.unwrap(),
+            Err(LayoutClientError::Rejected { .. })
+        ));
+        let restored = client.snapshot();
+        assert_eq!(restored.version, 1);
+        assert_eq!(restored.focused_pane_id.as_deref(), Some("p-left"));
+        assert_eq!(restored.visible_pane_ids, ["p-left", "p-right"]);
+        assert_eq!(restored.waiting_pane_id, None);
+        assert_eq!(server.next_terminal.load(AtomicOrdering::Relaxed), 10);
+    }
+
+    #[tokio::test]
+    async fn kept_close_collapses_locally_and_records_undo_only_after_confirmation() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        let (entered, confirm) = server.pause_next_edit();
+        let closing_client = client.clone();
+        let closing = tokio::spawn(async move {
+            closing_client
+                .close_pane(
+                    String::from("sp-1"),
+                    String::from("tb-1"),
+                    String::from("p-left"),
+                    CloseDisposition::Keep,
+                )
+                .await
+        });
+        entered.await.unwrap();
+        let preview = client.snapshot();
+        assert_eq!(preview.visible_pane_ids, ["p-right"]);
+        assert_eq!(preview.closed_history_len, 0);
+        assert_eq!(preview.version, 1);
+        assert!(server.snapshot().model.locate_pane("p-left").is_some());
+        confirm.send(()).unwrap();
+        closing.await.unwrap().unwrap();
+        let confirmed = client.snapshot();
+        assert_eq!(confirmed.visible_pane_ids, ["p-right"]);
+        assert_eq!(confirmed.closed_history_len, 1);
+        assert_eq!(confirmed.closing_pane_id, None);
+        assert!(server.snapshot().model.locate_pane("p-left").is_none());
+    }
+
+    #[tokio::test]
     async fn split_completion_respects_focus_changed_during_the_edit() {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
@@ -1704,6 +1941,24 @@ mod tests {
                 .await
         });
         started.await.unwrap();
+        let preview = client.snapshot();
+        let pending_id = preview
+            .focused_pane_id
+            .expect("split immediately focuses its new pane");
+        let (_, _, pending) = preview.model.locate_pane(&pending_id).unwrap();
+        assert_eq!(pending.terminal_id(), None);
+        assert_eq!(preview.visible_pane_ids.len(), 3);
+        assert_eq!(
+            server
+                .snapshot()
+                .model
+                .tab("sp-1", "tb-1")
+                .unwrap()
+                .panes()
+                .len(),
+            2
+        );
+
         let second = client.create_split(None, SplitDirection::Right, TerminalLaunch::Shell, None);
         tokio::pin!(second);
         tokio::select! {
@@ -1713,6 +1968,16 @@ mod tests {
         }
         resume.send(()).unwrap();
         first.await.unwrap().unwrap().unwrap();
+        assert_eq!(
+            client
+                .snapshot()
+                .model
+                .locate_pane(&pending_id)
+                .unwrap()
+                .2
+                .terminal_id(),
+            Some("t10")
+        );
         second.await.unwrap().unwrap();
 
         let view = client.snapshot();

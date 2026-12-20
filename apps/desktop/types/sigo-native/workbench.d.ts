@@ -184,6 +184,10 @@ export interface LayoutShellSnapshot {
   readonly activeSpaceId: string;
   readonly activeTabId: string;
   readonly focusedPaneId: string;
+  readonly waitingPaneId?: string;
+  readonly closingPaneId?: string;
+  readonly paneEditNotice?: string;
+  readonly paneEditNoticeId?: number;
   readonly zoomedPaneId: string;
   readonly spaces: readonly SpaceSummaryVm[];
   readonly tabs: readonly TabSummaryVm[];

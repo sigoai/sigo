@@ -279,6 +279,10 @@ pub struct LayoutShellSnapshot {
     pub active_space_id: String,
     pub active_tab_id: String,
     pub focused_pane_id: String,
+    pub waiting_pane_id: String,
+    pub closing_pane_id: String,
+    pub pane_edit_notice: String,
+    pub pane_edit_notice_id: u32,
     pub zoomed_pane_id: String,
     pub spaces: Vec<SpaceSummaryVm>,
     pub tabs: Vec<TabSummaryVm>,
@@ -320,6 +324,10 @@ impl Default for LayoutShellSnapshot {
             active_space_id: String::new(),
             active_tab_id: String::new(),
             focused_pane_id: String::new(),
+            waiting_pane_id: String::new(),
+            closing_pane_id: String::new(),
+            pane_edit_notice: String::new(),
+            pane_edit_notice_id: 0,
             zoomed_pane_id: String::new(),
             spaces: Vec::new(),
             tabs: Vec::new(),
@@ -659,6 +667,7 @@ struct LayoutControllerInner {
     clipboard: Mutex<String>,
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
+    pane_edit_notice: Mutex<(u32, String)>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
     agent_states: RwLock<BTreeMap<String, AgentState>>,
     /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
@@ -761,6 +770,7 @@ impl LayoutController {
                 live_resize_presents: AtomicU64::new(0),
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
+                pane_edit_notice: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 preferred_theme: RwLock::new(ThemeMode::Dark),
                 worktree_picker: Mutex::new(WorktreePickerState::default()),
@@ -827,16 +837,31 @@ impl LayoutController {
         }
     }
 
+    // Until SIGO-1134 hands input to a waiting pane, discard input addressed to a stale responder.
+    pub(crate) fn blocks_pending_pane_input(&self, responder_pane_id: &str) -> bool {
+        let blocks = |view: &LayoutSceneView| {
+            let focused = view.focused_pane_id.as_deref();
+            (view.waiting_pane_id.as_deref() == focused
+                && focused.is_some()
+                && focused != Some(responder_pane_id))
+                || view.closing_pane_id.as_deref() == Some(responder_pane_id)
+        };
+        self.current_client()
+            .is_some_and(|client| client.with_current_view(blocks))
+            || self.inner.scene_tx.borrow().as_ref().is_some_and(blocks)
+    }
+
     pub(crate) fn can_split_focused_terminal(&self) -> bool {
         let Some(client) = self.current_client() else {
             return false;
         };
         let scene = client.snapshot();
-        scene
-            .focused_pane_id
-            .as_deref()
-            .and_then(|id| scene.model.locate_pane(id))
-            .is_some_and(|(_, _, pane)| pane.terminal_id().is_some())
+        (scene.waiting_pane_id.is_some() && scene.waiting_pane_id == scene.focused_pane_id)
+            || scene
+                .focused_pane_id
+                .as_deref()
+                .and_then(|id| scene.model.locate_pane(id))
+                .is_some_and(|(_, _, pane)| pane.terminal_id().is_some())
     }
 
     /// Subscribes to layout snapshot updates.
@@ -1105,10 +1130,18 @@ impl LayoutController {
                     Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
                     _ => TerminalLaunch::Shell,
                 };
-                let _ = client
+                if let Err(error) = client
                     .create_split(pane_id.as_deref(), direction, run, name)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                {
+                    let message =
+                        if matches!(error, sigo_layout_client::LayoutClientError::Transport(_)) {
+                            "Check the terminal list before trying the split again."
+                        } else {
+                            "Could not split the pane. Select an open terminal and try again."
+                        };
+                    return self.report_pane_edit_error(error, message).await;
+                }
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SplitPane {
@@ -1151,10 +1184,25 @@ impl LayoutController {
                 let pn = pane_id
                     .or(snap.focused_pane_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
-                let _ = client
-                    .close_pane(sp, tb, pn, disposition.unwrap_or(CloseDisposition::Keep))
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let disposition = disposition.unwrap_or(CloseDisposition::Keep);
+                match client.close_pane(sp, tb, pn, disposition).await {
+                    Err(error) => {
+                        let message = if disposition == CloseDisposition::End {
+                            "Could not end the terminal. Check the terminal list and try again."
+                        } else {
+                            "Could not close the pane. Check the current layout and try again."
+                        };
+                        return self.report_pane_edit_error(error, message).await;
+                    }
+                    Ok(sigo_layout_client::LayoutEditResult::Settled {
+                        release_failures, ..
+                    }) if !release_failures.is_empty() => {
+                        self.record_pane_edit_notice(
+                            "Could not end the terminal. Check the terminal list and try again.",
+                        );
+                    }
+                    Ok(_) => {}
+                }
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CloseTab {
@@ -2068,6 +2116,8 @@ impl LayoutController {
         let controller = self.clone();
         let shutdown = spawner.shutdown_token();
         spawner.spawn_tracked(async move {
+            #[cfg(target_os = "macos")]
+            let mut had_native_preview = false;
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -2077,7 +2127,17 @@ impl LayoutController {
                         if changed.is_err() {
                             break;
                         }
+                        #[cfg(not(target_os = "macos"))]
                         let _ = rx.borrow_and_update();
+                        #[cfg(target_os = "macos")]
+                        {
+                            let next = rx.borrow_and_update().clone();
+                            let preview = next.waiting_pane_id.is_some() || next.closing_pane_id.is_some();
+                            if preview || had_native_preview {
+                                controller.present_native_pane_edit(&next);
+                            }
+                            had_native_preview = preview;
+                        }
                         controller.reconcile_and_publish().await;
                     }
                     _ = coalesce_tick.tick() => {
@@ -2106,6 +2166,35 @@ impl LayoutController {
                 }
             }
         });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn present_native_pane_edit(&self, view: &LayoutSceneView) {
+        crate::appkit::pane_edit::present(
+            self.solve_active_geometry(view),
+            view.waiting_pane_id.clone(),
+            view.closing_pane_id.clone(),
+        );
+    }
+
+    fn record_pane_edit_notice(&self, message: &str) {
+        let mut notice = self
+            .inner
+            .pane_edit_notice
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        notice.0 = notice.0.wrapping_add(1);
+        notice.1 = message.to_owned();
+    }
+
+    async fn report_pane_edit_error(
+        &self,
+        error: sigo_layout_client::LayoutClientError,
+        message: &str,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        self.record_pane_edit_notice(message);
+        self.reconcile_and_publish().await;
+        Err(ShellError::Workbench(error.to_string()))
     }
 
     /// Mounts and publishes only the latest scene. Mounting can yield while the user navigates.
@@ -2166,7 +2255,9 @@ impl LayoutController {
                 .unwrap_or_else(|p| p.into_inner());
             mounted
                 .keys()
-                .filter(|id| !desired_ids.contains(*id))
+                .filter(|id| {
+                    !desired_ids.contains(*id) && view.closing_pane_id.as_ref() != Some(*id)
+                })
                 .cloned()
                 .collect()
         };
@@ -2543,7 +2634,15 @@ impl LayoutController {
             .unwrap_or_else(|p| p.into_inner())
             .to_vm();
 
+        let (pane_edit_notice_id, pane_edit_notice) = self
+            .inner
+            .pane_edit_notice
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         LayoutShellSnapshot {
+            pane_edit_notice_id,
+            pane_edit_notice,
             connected: true,
             core_id: view.core_id.clone(),
             version: view.version,
@@ -2561,6 +2660,8 @@ impl LayoutController {
             active_space_id: view.active_space_id.clone().unwrap_or_default(),
             active_tab_id: view.active_tab_id.clone().unwrap_or_default(),
             focused_pane_id: view.focused_pane_id.clone().unwrap_or_default(),
+            waiting_pane_id: view.waiting_pane_id.clone().unwrap_or_default(),
+            closing_pane_id: view.closing_pane_id.clone().unwrap_or_default(),
             zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
             spaces,
             tabs,

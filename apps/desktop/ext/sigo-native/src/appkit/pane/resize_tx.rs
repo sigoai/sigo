@@ -89,6 +89,14 @@ pub(crate) fn apply_solved_geometry_for_live_resize(
     solved: &SolvedLayoutGeometry,
     stage_view: &NSView,
 ) {
+    apply_solved_stage_geometry(solved, stage_view, true);
+}
+
+pub(crate) fn apply_solved_stage_geometry(
+    solved: &SolvedLayoutGeometry,
+    stage_view: &NSView,
+    synchronize: bool,
+) {
     let deadline = Instant::now() + LIVE_RESIZE_WAIT_BUDGET;
     let stage_ptr = stage_view as *const NSView as usize;
 
@@ -117,7 +125,7 @@ pub(crate) fn apply_solved_geometry_for_live_resize(
                     continue;
                 }
                 moved = true;
-                let layer = if old_frame.size != target_frame.size {
+                let layer = if synchronize && old_frame.size != target_frame.size {
                     surface.metal_layer()
                 } else {
                     None
@@ -169,7 +177,10 @@ pub(crate) fn apply_solved_geometry_for_live_resize(
         present.layer.setPresentsWithTransaction(false);
     }
 
-    if moved && let Ok((_, layout)) = crate::layout_handles() {
+    if synchronize
+        && moved
+        && let Ok((_, layout)) = crate::layout_handles()
+    {
         let _ = layout.record_live_resize_present();
     }
 }
@@ -196,6 +207,12 @@ struct PendingPresent {
 }
 
 /// Collects the native view and its wrappers up to the flat pane slot.
+pub(crate) fn pane_slot(pane_id: &str, stage_view: &NSView) -> Option<Retained<NSView>> {
+    let stage_ptr = stage_view as *const NSView as usize;
+    let surface = LIVE_SURFACES.with(|cell| cell.borrow().get(pane_id).cloned())?;
+    pane_slot_chain(&surface, stage_ptr)?.pop()
+}
+
 fn pane_slot_chain(
     surface: &Retained<SigoPaneSurfaceView>,
     stage_ptr: usize,

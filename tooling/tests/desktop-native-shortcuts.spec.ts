@@ -144,6 +144,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       const sigoBin = resolveSigoBin();
       test.skip(!hc || !sigoBin, "Requires an isolated real core and compiled Sigo Host daemon.");
       if (!sigoBin) throw new Error("Missing Sigo Host daemon");
+      test.setTimeout(60_000);
 
       root = mkdtempSync("/tmp/sigo-split-focus-");
       chmodSync(root, 0o700);
@@ -203,14 +204,49 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
           consumed: true,
         });
       };
-      await split(firstDown);
-      await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(3);
+      const initialProbe = await core.probeExtra?.(0);
+      if (!initialProbe) throw new Error("Missing real split-source probe");
+      const serverStatus = core.serverStatus?.();
+      if (!serverStatus) throw new Error("Missing isolated core status");
+      const { pid } = z
+        .object({ pid: z.number().int().positive() })
+        .parse(JSON.parse(serverStatus));
+      let firstSplit: Promise<void> | undefined;
+      let waitingPaneId = "";
+      // Pause only the isolated core. The native layout and keyboard should still respond.
+      process.kill(pid, "SIGSTOP");
+      try {
+        firstSplit = split(firstDown);
+        await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(3);
+        const pending = await client.layoutSnapshot();
+        waitingPaneId = pending.waitingPaneId ?? "";
+        expect(waitingPaneId).not.toBe("");
+        expect(pending.version).toBe(before.version);
+        expect(pending.focusedPaneId).toBe(waitingPaneId);
+        expect(pending.panes.find(({ paneId }) => paneId === waitingPaneId)?.terminalId).toBe("");
+        expect(
+          await client.call("test.window.keyDown", {
+            windowPaneId: "source",
+            expectedPaneId: "source",
+            text: "z",
+            keyCode: 6,
+          }),
+        ).toEqual({ firstResponderPaneId: "source" });
+        expect((await core.probeExtra?.(0))?.keys).toBe(initialProbe.keys);
+      } finally {
+        process.kill(pid, "SIGCONT");
+        await firstSplit;
+      }
+      await expect.poll(async () => (await client.layoutSnapshot()).waitingPaneId).toBe("");
       const first = await client.layoutSnapshot();
       const firstPane = first.stagePanes?.find(
         ({ paneId }) => paneId !== "neighbor" && paneId !== "source",
       );
       if (!firstPane) throw new Error("First split pane did not mount");
       expect(first.focusedPaneId).toBe(firstPane.paneId);
+      expect(firstPane.paneId).toBe(waitingPaneId);
+      expect((await core.probeExtra?.(0))?.pid).toBe(initialProbe.pid);
+      expect((await core.probeExtra?.(0))?.keys).toBe(initialProbe.keys);
 
       await split(!firstDown);
       await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(4);
@@ -248,6 +284,49 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       expect(second.stagePanes?.find(({ paneId }) => paneId === "neighbor")).toEqual(
         before.stagePanes?.find(({ paneId }) => paneId === "neighbor"),
       );
+      const terminalId = second.panes.find(
+        ({ paneId }) => paneId === secondPane.paneId,
+      )?.terminalId;
+      if (!terminalId) throw new Error("Missing terminal in confirmed split");
+      const close = async () => {
+        if (!session) throw new Error("Missing Desktop session");
+        if (firstDown) {
+          const result = await invokeMenuItem(session, { id: "close-pane" });
+          expect(result.outcome).toBe("executed");
+        } else {
+          const result = await dispatchShortcutKey(session, {
+            key: "w",
+            code: "KeyW",
+            meta: true,
+            focus: "terminal",
+          });
+          expect(result).toMatchObject({ action: "close-pane", consumed: true });
+        }
+      };
+      let closing: Promise<void> | undefined;
+      process.kill(pid, "SIGSTOP");
+      try {
+        closing = close();
+        await expect
+          .poll(async () => (await client.layoutSnapshot()).closingPaneId)
+          .toBe(secondPane.paneId);
+        const pending = await client.layoutSnapshot();
+        expect(pending.version).toBe(second.version);
+        expect(pending.stagePanes?.map(({ paneId }) => paneId)).not.toContain(secondPane.paneId);
+      } finally {
+        process.kill(pid, "SIGCONT");
+        await closing;
+      }
+      expect(core.get?.(terminalId).state).toBe("live");
+      const reopened = await client.layoutDispatchIntent({ type: "reopenClosed" });
+      const restored = reopened.panes.find((pane) => pane.terminalId === terminalId);
+      if (!restored) throw new Error("Undo did not restore the running terminal");
+      await client.layoutDispatchIntent({
+        type: "closePane",
+        paneId: restored.paneId,
+        disposition: "end",
+      });
+      await expect.poll(() => core?.get?.(terminalId)?.state).toBe("finished");
     });
   }
 

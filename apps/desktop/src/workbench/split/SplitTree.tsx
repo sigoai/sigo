@@ -7,7 +7,7 @@ import {
   type StagePaneRectVm,
 } from "sigo-native";
 
-import { toast } from "../../ui/index.ts";
+import { Button, toast } from "../../ui/index.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
 import {
   activeStageDropZone,
@@ -20,6 +20,10 @@ import {
   PaneDragHighlightOverlay,
   resolveStageDropZone,
 } from "../drag/index.ts";
+
+const StageMarker = nativeComponent<{ readonly revision: number }>("sigo.stage-marker", {
+  props: ["revision"],
+});
 
 const SplitDivider = nativeComponent<{
   readonly splitId: string;
@@ -61,8 +65,9 @@ function PaneStageSlot(props: {
     if (!current || !current.visible) return false;
     return current.zoomed || (props.layout().stagePanes?.length ?? 0) === 1;
   });
-  const slotVisible = computed(() => (rect()?.visible ?? true) && !props.stageHidden?.());
+  const slotVisible = computed(() => (rect()?.visible ?? false) && !props.stageHidden?.());
   const slotHidden = computed(() => !slotVisible());
+  const waiting = computed(() => props.layout().waitingPaneId === props.paneId);
 
   return (
     <View
@@ -90,12 +95,26 @@ function PaneStageSlot(props: {
             }
       }
     >
-      <PaneChrome
-        paneId={props.paneId}
-        layout={props.layout}
-        stageHidden={slotHidden}
-        {...(props.snapshot ? { snapshot: props.snapshot } : {})}
-      />
+      {() =>
+        waiting() ? (
+          <Button
+            testID={`waiting-pane-${props.paneId}`}
+            class="flex-1 items-center justify-center bg-surface-pane rounded-(--radius-card)"
+            onPress={() =>
+              void SigoLayout.dispatch(JSON.stringify({ type: "focusPane", paneId: props.paneId }))
+            }
+          >
+            <Text class="text-fg-muted">Waiting for terminal...</Text>
+          </Button>
+        ) : (
+          <PaneChrome
+            paneId={props.paneId}
+            layout={props.layout}
+            stageHidden={slotHidden}
+            {...(props.snapshot ? { snapshot: props.snapshot } : {})}
+          />
+        )
+      }
     </View>
   );
 }
@@ -205,15 +224,20 @@ export function SplitTree(props: SplitTreeProps) {
     stageSize.set({ width, height });
   });
   const paneIds = createStableKeySelector(
-    () => props.layout().stagePanes ?? [],
-    (entry) => entry.paneId,
+    () => {
+      const layout = props.layout();
+      const paneIds = (layout.stagePanes ?? []).map((entry) => entry.paneId);
+      if (layout.closingPaneId) paneIds.push(layout.closingPaneId);
+      return paneIds;
+    },
+    (paneId) => paneId,
     true,
   );
   const dividerKeys = createStableKeySelector(
     () => props.layout().stageDividers ?? [],
     (entry) => dividerKey(entry),
   );
-  const isEmpty = computed(() => paneIds().length === 0);
+  const isEmpty = computed(() => (props.layout().stagePanes?.length ?? 0) === 0);
   const reducedMotion = computed(() => Boolean(props.snapshot?.().reducedMotion));
 
   // Cancel any active pane drag immediately if a remote edit changes layout version mid-drag.
@@ -335,6 +359,11 @@ export function SplitTree(props: SplitTreeProps) {
         clearPaneDragSession();
       }}
     >
+      {() =>
+        props.stageHidden?.() ? null : (
+          <StageMarker revision={props.layout().revision} class="absolute size-0" />
+        )
+      }
       <Each of={paneIds()} key={(id) => id}>
         {(paneId) => (
           <PaneStageSlot

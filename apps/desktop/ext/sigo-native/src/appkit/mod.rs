@@ -6,6 +6,7 @@
 pub mod divider;
 pub mod glyph_cache;
 pub mod pane;
+pub(crate) mod pane_edit;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 pub mod webview;
@@ -27,6 +28,7 @@ pub(crate) fn require_main_thread() -> MainThreadMarker {
 /// Registers Sigo-owned native AppKit components with the NSH macOS backend.
 pub fn register(components: &Components) {
     pane::register(components);
+    pane_edit::register(components);
     divider::register(components);
     webview::register(components);
 }

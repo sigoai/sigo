@@ -356,6 +356,9 @@ define_class!(
 
             // 5. Canonical native `sigo-vt::KeyEncoder` encoding with pane Option-as-Alt policy (`DP-102`).
             self.with_pane(|pane| {
+                if !super::ime::accepts_terminal_input(pane) {
+                    return;
+                }
                 let _ = pane.send_key_with_pane_option(&KeyInput {
                     action,
                     key,

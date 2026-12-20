@@ -1,4 +1,4 @@
-import { type Accessor, View } from "nsh";
+import { type Accessor, computed, effect, View } from "nsh";
 import type {
   LayoutShellSnapshot,
   ScratchSnapshot,
@@ -9,7 +9,7 @@ import type {
 } from "sigo-native";
 
 import type { DeskShellOverlaySlots } from "../../shell/index.ts";
-import { ToastViewport } from "../../ui/index.ts";
+import { toast, ToastViewport } from "../../ui/index.ts";
 import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
@@ -40,6 +40,16 @@ export interface DeskWorkbenchOverlaysProps {
  * closing any overlay never shrinks or reflows underlying PTY dimensions.
  */
 export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
+  const noticeId = computed(() => props.layout?.()?.paneEditNoticeId);
+  let shown = noticeId();
+  effect(() => {
+    const id = noticeId();
+    if (!id || id === shown) return;
+    shown = id;
+    const title = props.layout?.()?.paneEditNotice;
+    if (title) toast({ tone: "attention", title });
+  });
+
   return (
     <View
       testID="desk-workbench-overlays"

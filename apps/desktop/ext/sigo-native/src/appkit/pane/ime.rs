@@ -376,7 +376,9 @@ define_class!(
                         self.ivars().shared.set_preedit(None);
                     }
                     self.with_pane(|pane| {
-                        let _ = pane.send_text(&text);
+                        if accepts_terminal_input(pane) {
+                            let _ = pane.send_text(&text);
+                        }
                     });
                 }
                 ImeCommitAction::EncodeKey { key_ctx, text } => {
@@ -569,6 +571,9 @@ impl SigoPaneImeView {
     fn send_encoded_key(&self, ctx: ImeKeyContext, text: &str) {
         let (key, unshifted) = keys::from_macos_keycode(ctx.key_code);
         self.with_pane(|pane| {
+            if !accepts_terminal_input(pane) {
+                return;
+            }
             let _ = pane.send_key(
                 &KeyInput {
                     action: ctx.action,
@@ -590,6 +595,11 @@ impl SigoPaneImeView {
             f(&pane);
         }
     }
+}
+
+pub(super) fn accepts_terminal_input(pane: &TerminalPane) -> bool {
+    !crate::layout_handles()
+        .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
 }
 
 /// Test-only (`--features automation`) main-thread bridge allowing Playwright E2E specs to invoke

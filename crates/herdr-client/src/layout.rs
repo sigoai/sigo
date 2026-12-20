@@ -1103,23 +1103,12 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
             title,
         } => {
             let ids = layout_ids(id);
-            let Some(root) = find_tab_root(doc, space_id, tab_id) else {
-                return EditState::Obsolete;
-            };
-            if find_block_by_id(root, &ids.pane_id).is_some() {
-                return EditState::Noop;
-            }
-            let next_pane = make_pane(&ids.pane_id, terminal, title.as_deref());
-            edit_tab_root_pane(
+            split_tab_pane(
                 doc,
-                space_id,
-                tab_id,
-                pane_id,
-                PaneOp::Split {
-                    group_id: ids.group_id,
-                    direction: *direction,
-                    next_pane,
-                },
+                (space_id, tab_id, pane_id),
+                ids.group_id,
+                *direction,
+                make_pane(&ids.pane_id, terminal, title.as_deref()),
             )
         }
         LayoutIntent::ClosePane {
@@ -1132,6 +1121,65 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
             EditState::Obsolete
         }
     }
+}
+
+/// Projects a split with the same edit as a confirmed launch, before it has a terminal address.
+/// The returned document is for display only.
+pub fn preview_terminal_split(
+    document: &Value,
+    id: &str,
+    placement: &CreateTerminalPlacement,
+) -> Option<(Value, String)> {
+    let CreateTerminalPlacement::SplitCurrentDirectory {
+        space_id,
+        tab_id,
+        pane_id,
+        direction,
+        ..
+    } = placement
+    else {
+        return None;
+    };
+    if !placement_target_exists(document, placement) {
+        return None;
+    }
+    let ids = layout_ids(id);
+    let mut projected = document.clone();
+    let waiting = serde_json::json!({ "id": ids.pane_id, "type": "block" });
+    let outcome = split_tab_pane(
+        &mut projected,
+        (space_id, tab_id, pane_id),
+        ids.group_id,
+        *direction,
+        waiting,
+    );
+    (outcome == EditState::Updated).then_some((projected, ids.pane_id))
+}
+
+fn split_tab_pane(
+    doc: &mut Value,
+    (space_id, tab_id, pane_id): (&str, &str, &str),
+    group_id: String,
+    direction: SplitDirection,
+    next_pane: Value,
+) -> EditState {
+    let Some(root) = find_tab_root(doc, space_id, tab_id) else {
+        return EditState::Obsolete;
+    };
+    if node_id(&next_pane).is_some_and(|id| find_block_by_id(root, id).is_some()) {
+        return EditState::Noop;
+    }
+    edit_tab_root_pane(
+        doc,
+        space_id,
+        tab_id,
+        pane_id,
+        PaneOp::Split {
+            group_id,
+            direction,
+            next_pane,
+        },
+    )
 }
 
 fn find_tab_mut<'a>(doc: &'a mut Value, space_id: &str, tab_id: &str) -> Option<&'a mut Value> {

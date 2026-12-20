@@ -58,6 +58,24 @@ pub(crate) fn live_divider_slot(split_id: &str, divider_index: usize) -> Option<
     })
 }
 
+/// Hides dividers removed from the projected stage until NSH applies the same layout.
+pub(crate) fn update_projected_dividers(
+    stage: &NSView,
+    geometry: &sigo_layout_client::SolvedLayoutGeometry,
+) {
+    LIVE_DIVIDERS.with(|cell| {
+        for ((split_id, index), divider) in cell.borrow().iter() {
+            let Some(slot) = divider.slot_view() else {
+                continue;
+            };
+            // SAFETY: The registered divider and its parent are accessed on the AppKit main thread.
+            if (unsafe { slot.superview() }).is_some_and(|parent| std::ptr::eq(&*parent, stage)) {
+                slot.setHidden(geometry.divider(split_id, *index).is_none());
+            }
+        }
+    });
+}
+
 fn register_divider(split_id: &str, divider_index: usize, view: Retained<SigoDividerView>) {
     if split_id.is_empty() {
         return;

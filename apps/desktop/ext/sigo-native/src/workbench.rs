@@ -212,6 +212,13 @@ impl WorkbenchManager {
 
     /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
     pub fn paste_into_pane(&self, pane: &TerminalPane) -> Result<PasteOutcome, ShellError> {
+        if crate::layout_handles()
+            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
+        {
+            return Err(ShellError::Workbench(String::from(
+                "Wait for the focused terminal before pasting.",
+            )));
+        }
         let outcome = self.inner.interactions.paste_into_pane(pane)?;
         let _ = self.sync_store_snapshot();
         Ok(outcome)

@@ -357,6 +357,16 @@
           },
           "what": "The signed-in desktop sidebar defaults to This computer until the user saves a computer choice.",
           "reason": "The board depicts the all-computer view. Desktop opens in the local scope to keep the sidebar focused on the computer in use."
+        },
+        {
+          "state": {
+            "focus": "zsh",
+            "platform": "desktop",
+            "sidebarCollapsed": "false"
+          },
+          "what": "A pane opening after a split shows a waiting message until the terminal is confirmed.",
+          "reason": "The static board shows attached terminals. An unconfirmed pane uses the same layout geometry with a waiting state and no writable PTY.",
+          "ticket": "SIGO-1133"
         }
       ],
       "legacyDeviations": [

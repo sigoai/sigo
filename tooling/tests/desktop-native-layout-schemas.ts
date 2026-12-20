@@ -124,6 +124,8 @@ export const layoutSnapshotSchema = z.object({
   activeSpaceId: z.string(),
   activeTabId: z.string(),
   focusedPaneId: z.string(),
+  waitingPaneId: z.string().optional(),
+  closingPaneId: z.string().optional(),
   zoomedPaneId: z.string(),
   spaces: z.array(spaceSummarySchema),
   tabs: z.array(tabSummarySchema),
