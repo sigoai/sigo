@@ -2,27 +2,19 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
 import * as React from "react";
 
+import {
+  OVERLAY_CHECK_ICON_CLASS,
+  OVERLAY_CHECK_ITEM_CLASS,
+  OVERLAY_CHECK_SLOT_CLASS,
+  OVERLAY_ITEM_CLASS,
+  OVERLAY_LABEL_CLASS,
+  OVERLAY_SEPARATOR_CLASS,
+  overlayContentVariants,
+} from "./lib/overlay-shell.ts";
 import { cn } from "./lib/utils.ts";
 
-// Overlay surface and item styles come from the overlay contract; inlined here until SIGO-17 migrates full overlay components.
-const OVERLAY_CONTENT_CLASS =
-  "bg-surface-popover text-fg-on-popover border-line-overlay shadow-overlay z-(--z-overlay) border outline-hidden rounded-card p-1.5 [--line:var(--line-overlay-divider)]";
-const OVERLAY_ITEM_BASE_CLASS =
-  "rounded-inner relative flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-fg-muted text-body-lg font-medium outline-hidden select-none [&_svg:not([class*='text-'])]:text-fg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0";
-const OVERLAY_ITEM_CLASS = cn(
-  OVERLAY_ITEM_BASE_CLASS,
-  "focus:bg-fill-strong focus:text-fg focus:[&_svg:not([class*='text-'])]:text-fg",
-  "data-[selected]:font-bold data-[selected]:text-fill-primary",
-  "data-[state=checked]:font-bold data-[state=checked]:text-fill-primary",
-  "data-[disabled]:pointer-events-none data-[disabled]:text-fg-muted data-[disabled]:opacity-50",
-);
-const OVERLAY_LABEL_CLASS = "px-2.5 py-1.5 data-[inset]:pl-8";
-const OVERLAY_SEPARATOR_CLASS = "bg-line -mx-1.5 my-1 h-px";
-const OVERLAY_CHECK_ITEM_CLASS = "pr-8";
-const OVERLAY_CHECK_SLOT_CLASS =
-  "pointer-events-none absolute right-2 flex size-4 items-center justify-center";
-const OVERLAY_CHECK_ICON_CLASS = "size-4 text-current";
-const OVERLAY_ANIMATION_CLASS =
+// Selects open without the menus' slide, so only the fade and zoom are shared.
+const SELECT_ANIMATION_CLASS =
   "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95";
 
 export type SelectContentProps = React.ComponentProps<typeof SelectPrimitive.Content> & {
@@ -48,9 +40,9 @@ function SelectContent({
         data-slot="select-content"
         data-mobile-sheet-disabled={disableMobileSheet || undefined}
         className={cn(
-          OVERLAY_CONTENT_CLASS,
-          "relative overflow-x-hidden overflow-y-auto px-0 duration-100",
-          OVERLAY_ANIMATION_CLASS,
+          overlayContentVariants(),
+          "relative overflow-x-hidden overflow-y-auto duration-100",
+          SELECT_ANIMATION_CLASS,
           "max-h-(--radix-select-content-available-height) min-w-32 origin-(--radix-select-content-transform-origin)",
           position === "popper" && "min-w-(--radix-select-trigger-width)",
           className,
@@ -80,7 +72,7 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn(OVERLAY_LABEL_CLASS, "text-label text-fg-muted", className)}
+      className={cn(OVERLAY_LABEL_CLASS, className)}
       {...props}
     />
   );
@@ -97,7 +89,7 @@ function SelectItem({
       className={cn(
         OVERLAY_ITEM_CLASS,
         OVERLAY_CHECK_ITEM_CLASS,
-        "w-full rounded-none [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:w-full *:[span]:last:items-center *:[span]:last:gap-2",
+        "w-full *:[span]:last:flex *:[span]:last:w-full *:[span]:last:items-center *:[span]:last:gap-2",
         className,
       )}
       {...props}
@@ -119,7 +111,7 @@ function SelectSeparator({
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn(OVERLAY_SEPARATOR_CLASS, "pointer-events-none mx-0", className)}
+      className={cn(OVERLAY_SEPARATOR_CLASS, "pointer-events-none", className)}
       {...props}
     />
   );

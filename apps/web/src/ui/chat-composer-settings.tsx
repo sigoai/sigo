@@ -4,6 +4,7 @@ import type * as React from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuFooter,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -31,7 +32,7 @@ interface ChatSetting {
     value: string;
     name: string;
     description?: string | undefined;
-    /** Comes last, after a rule, with its name in `danger` (Codex's Full Access). */
+    /** Comes last, after a rule (Codex's Full Access); a choice, not an action, so it keeps the row's text colour (decision 0160). */
     danger?: true | undefined;
   }[];
 }
@@ -103,9 +104,7 @@ function ChatSettingMenus({
               onCloseAutoFocus={onCloseAutoFocus}
               className="w-80 max-w-[calc(100vw-1.5rem)]"
             >
-              <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-caption font-medium text-fg-subtle">
-                {setting.name}
-              </DropdownMenuLabel>
+              <DropdownMenuLabel>{setting.name}</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={setting.value}
                 onValueChange={(value) => {
@@ -115,18 +114,15 @@ function ChatSettingMenus({
                 {safe.map((choice) => (
                   <Choice key={choice.value} choice={choice} />
                 ))}
-                {danger.length > 0 && <DropdownMenuSeparator className={RULE} />}
+                {danger.length > 0 && <DropdownMenuSeparator />}
                 {danger.map((choice) => (
                   <Choice key={choice.value} choice={choice} />
                 ))}
               </DropdownMenuRadioGroup>
               {setting.more && onMore && !busy && (
                 <>
-                  <DropdownMenuSeparator className={RULE} />
-                  <DropdownMenuItem
-                    onSelect={() => setting.more && onMore(setting.more.command)}
-                    className="h-8 px-2 text-body font-normal text-fg"
-                  >
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setting.more && onMore(setting.more.command)}>
                     <span className="flex-1">{setting.more.name}</span>
                     <ArrowUpRight aria-hidden="true" className="size-3 text-fg-subtle" />
                   </DropdownMenuItem>
@@ -134,9 +130,11 @@ function ChatSettingMenus({
               )}
               {(busy || setting.note) && (
                 <>
-                  <DropdownMenuSeparator className={RULE} />
-                  {busy && <p className={NOTE}>Switches when {agentName} is idle</p>}
-                  {setting.note && <p className={NOTE}>{setting.note}</p>}
+                  <DropdownMenuSeparator />
+                  {busy && (
+                    <DropdownMenuFooter>Switches when {agentName} is idle</DropdownMenuFooter>
+                  )}
+                  {setting.note && <DropdownMenuFooter>{setting.note}</DropdownMenuFooter>}
                 </>
               )}
             </DropdownMenuContent>
@@ -147,18 +145,15 @@ function ChatSettingMenus({
   );
 }
 
-const RULE = "mx-2 my-1 h-[0.5px] bg-line-hair";
-const NOTE = "m-0 px-2 pt-1 pb-1.5 text-caption text-fg-subtle";
-
 /** One choice: its name, and under it the agent's description of it; the current one carries the check. */
 function Choice({ choice }: { choice: ChatSetting["choices"][number] }): React.ReactNode {
   return (
     <DropdownMenuRadioItem
       value={choice.value}
-      className="items-start px-2 py-1.5 font-normal text-fg data-[state=checked]:bg-fill-selected data-[state=checked]:font-normal data-[state=checked]:text-fg"
+      className={choice.description ? "py-1.25" : undefined}
     >
       <span className="flex min-w-0 flex-col">
-        <span className={cn("text-body", choice.danger && "text-danger")}>{choice.name}</span>
+        <span>{choice.name}</span>
         {choice.description && (
           <span className="text-label text-fg-subtle">{choice.description}</span>
         )}

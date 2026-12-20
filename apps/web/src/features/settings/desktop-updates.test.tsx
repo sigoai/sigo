@@ -104,7 +104,7 @@ describe("DesktopUpdatesSection", () => {
     renderWithHost(<DesktopUpdatesSection />, host);
 
     const section = await screen.findByRole("region", { name: "Updates" });
-    expect(await within(section).findByText("Version 0.1.0")).toBeVisible();
+    expect(await within(section).findByText("Sigo 0.1.0")).toBeVisible();
 
     await user.click(within(section).getByRole("button", { name: "Check for updates" }));
     expect(bridge.check).toHaveBeenCalledTimes(1);
@@ -121,7 +121,7 @@ describe("DesktopUpdatesSection", () => {
       downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     });
 
-    expect(await within(section).findByText("Version 0.2.0 is available")).toBeVisible();
+    expect(await within(section).findByText("Sigo 0.2.0 is available")).toBeVisible();
     await user.click(within(section).getByRole("button", { name: "Release notes" }));
     expect(bridge.openReleaseNotes).toHaveBeenCalledTimes(1);
     await user.click(within(section).getByRole("button", { name: "Download update" }));
@@ -170,7 +170,7 @@ describe("DesktopUpdatesSection", () => {
     renderWithHost(<DesktopUpdatesSection />, host);
 
     const section = await screen.findByRole("region", { name: "Updates" });
-    expect(await within(section).findByText("Version 0.2.0 is available")).toBeVisible();
+    expect(await within(section).findByText("Sigo 0.2.0 is available")).toBeVisible();
 
     // When canAutoUpdate is true, Download update triggers in-app download instead of opening browser.
     await user.click(within(section).getByRole("button", { name: "Download update" }));
@@ -190,7 +190,7 @@ describe("DesktopUpdatesSection", () => {
       progress: { percent: 42.4, transferredBytes: 4240, totalBytes: 10000 },
     });
 
-    expect(await within(section).findByText("Downloading update (42%)...")).toBeVisible();
+    expect(await within(section).findByText("Downloading update (42%)…")).toBeVisible();
     const progressBar = within(section).getByRole("progressbar", {
       name: "Update download progress",
     });
@@ -228,7 +228,7 @@ describe("DesktopUpdatesSection", () => {
       downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     });
 
-    expect(await within(section).findByText("Restarting to update...")).toBeVisible();
+    expect(await within(section).findByText("Restarting to update…")).toBeVisible();
     expect(within(section).getByRole("button", { name: "Restart to update" })).toBeDisabled();
     expect(
       within(section).getByRole("switch", { name: "Download updates automatically" }),
@@ -256,10 +256,8 @@ describe("DesktopUpdatesSection", () => {
     renderWithHost(<DesktopUpdatesSection />, host);
 
     const section = await screen.findByRole("region", { name: "Updates" });
-    expect(await within(section).findByText("Version 0.2.0 is ready")).toBeVisible();
-    expect(
-      within(section).getByText("You have 0.1.0. Running terminals stay untouched."),
-    ).toBeVisible();
+    expect(await within(section).findByText("Sigo 0.2.0 is ready")).toBeVisible();
+    expect(within(section).getByText("You have 0.1.0. Your terminals keep running")).toBeVisible();
     expect(
       within(section).getByText("Could not check for updates. Please try again."),
     ).toBeVisible();
@@ -272,6 +270,35 @@ describe("DesktopUpdatesSection", () => {
 });
 
 describe("DesktopGeneral", () => {
+  test("puts This computer first, with Start at login inside it and no Startup section", async () => {
+    const user = userEvent.setup();
+    const set = vi.fn(async (openAtLogin: boolean) => ({ openAtLogin }));
+    const host = {
+      titleBar: "native" as const,
+      onHostDaemonChange: () => () => undefined,
+      onLoginItemChange: () => () => undefined,
+      loginItem: { state: async () => ({ openAtLogin: true }), set },
+      computerService: {
+        state: async () => ({ status: "running", serving: true, busy: false }),
+        change: vi.fn(async () => true),
+      },
+    } as unknown as DesktopWorkbench;
+
+    renderWithHost(<DesktopGeneral />, host);
+
+    expect(await screen.findByText("Online")).toBeVisible();
+    const computer = screen.getByRole("region", { name: "This computer" });
+    expect(screen.getAllByRole("region")[0]).toBe(computer);
+    expect(screen.queryByRole("region", { name: "Startup" })).toBeNull();
+    const startAtLogin = await within(computer).findByRole("switch", { name: "Start at login" });
+    expect(startAtLogin).toHaveAccessibleDescription(
+      "Starts in the background when you log in, with no window",
+    );
+    expect(startAtLogin).toBeChecked();
+    await user.click(startAtLogin);
+    expect(set).toHaveBeenCalledWith(false);
+  });
+
   test("keeps This computer to the status and moves Remove Sigo to Advanced, where it confirms", async () => {
     const user = userEvent.setup();
     const change = vi.fn(async () => true);
@@ -287,14 +314,14 @@ describe("DesktopGeneral", () => {
 
     renderWithHost(<DesktopGeneral />, host);
 
-    expect(await screen.findByText("Computer service needs attention")).toBeVisible();
+    expect(await screen.findByText("Can't go online")).toBeVisible();
     const computer = screen.getByRole("region", { name: "This computer" });
     // Going online is the fix after attention, so it is the accent action.
     expect(within(computer).getByRole("button", { name: "Go online" })).toHaveClass("bg-accent");
-    expect(within(computer).queryByRole("button", { name: "Remove Sigo..." })).toBeNull();
+    expect(within(computer).queryByRole("button", { name: "Remove…" })).toBeNull();
 
     const advanced = await screen.findByRole("region", { name: "Advanced" });
-    await user.click(within(advanced).getByRole("button", { name: "Remove Sigo..." }));
+    await user.click(within(advanced).getByRole("button", { name: "Remove…" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Remove Sigo from this computer?",
     });

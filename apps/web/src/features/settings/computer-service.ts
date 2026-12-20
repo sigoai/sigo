@@ -78,7 +78,7 @@ export function computerServiceState(
 const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
   ["bots_store", "Bots"],
   ["core", "Local core"],
-  ["daemon_store", "Computer service data"],
+  ["daemon_store", "Sigo data on this computer"],
   ["environment_store", "Account link"],
   ["inbox_marks", "Inbox"],
   ["relay", "Access from other devices"],

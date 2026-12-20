@@ -6,10 +6,14 @@ import * as React from "react";
 
 import {
   OVERLAY_ANIMATION_CLASS,
+  OVERLAY_CHECK_ICON_CLASS,
   OVERLAY_INDICATOR_ITEM_CLASS,
+  OVERLAY_INDICATOR_SLOT_CLASS,
   OVERLAY_ITEM_CLASS,
   OVERLAY_LABEL_CLASS,
   OVERLAY_SEPARATOR_CLASS,
+  OVERLAY_SHORTCUT_CLASS,
+  OVERLAY_SUB_CHEVRON_CLASS,
   OVERLAY_SUB_TRIGGER_CLASS,
   overlayContentVariants,
 } from "./lib/overlay-shell.ts";
@@ -88,7 +92,7 @@ function MenubarContent({
         className={cn(
           overlayContentVariants(),
           OVERLAY_ANIMATION_CLASS,
-          "min-w-[12rem] origin-(--radix-menubar-content-transform-origin) overflow-hidden",
+          "min-w-50 origin-(--radix-menubar-content-transform-origin) overflow-hidden",
           className,
         )}
         {...props}
@@ -111,11 +115,7 @@ function MenubarItem({
       data-slot="menubar-item"
       data-inset={inset}
       data-variant={variant}
-      className={cn(
-        OVERLAY_ITEM_CLASS,
-        "data-[inset]:pl-8 data-[variant=destructive]:text-danger data-[variant=destructive]:focus:bg-danger/10 data-[variant=destructive]:focus:text-danger [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-danger!",
-        className,
-      )}
+      className={cn(OVERLAY_ITEM_CLASS, className)}
       {...props}
     />
   );
@@ -134,9 +134,9 @@ function MenubarCheckboxItem({
       {...(checked !== undefined && { checked })}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span className={OVERLAY_INDICATOR_SLOT_CLASS}>
         <MenubarPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
+          <CheckIcon className={OVERLAY_CHECK_ICON_CLASS} />
         </MenubarPrimitive.ItemIndicator>
       </span>
       {children}
@@ -155,7 +155,7 @@ function MenubarRadioItem({
       className={cn(OVERLAY_INDICATOR_ITEM_CLASS, className)}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span className={OVERLAY_INDICATOR_SLOT_CLASS}>
         <MenubarPrimitive.ItemIndicator>
           <CircleIcon className="size-2 fill-current" />
         </MenubarPrimitive.ItemIndicator>
@@ -176,7 +176,7 @@ function MenubarLabel({
     <MenubarPrimitive.Label
       data-slot="menubar-label"
       data-inset={inset}
-      className={cn(OVERLAY_LABEL_CLASS, "text-body font-medium", className)}
+      className={cn(OVERLAY_LABEL_CLASS, className)}
       {...props}
     />
   );
@@ -199,7 +199,7 @@ function MenubarShortcut({ className, ...props }: React.ComponentProps<"span">) 
   return (
     <span
       data-slot="menubar-shortcut"
-      className={cn("ml-auto text-label tracking-widest text-fg-muted", className)}
+      className={cn(OVERLAY_SHORTCUT_CLASS, className)}
       {...props}
     />
   );
@@ -221,11 +221,11 @@ function MenubarSubTrigger({
     <MenubarPrimitive.SubTrigger
       data-slot="menubar-sub-trigger"
       data-inset={inset}
-      className={cn(OVERLAY_SUB_TRIGGER_CLASS, "data-[inset]:pl-8", className)}
+      className={cn(OVERLAY_SUB_TRIGGER_CLASS, className)}
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto h-4 w-4" />
+      <ChevronRightIcon className={OVERLAY_SUB_CHEVRON_CLASS} />
     </MenubarPrimitive.SubTrigger>
   );
 }
@@ -240,7 +240,7 @@ function MenubarSubContent({
       className={cn(
         overlayContentVariants(),
         OVERLAY_ANIMATION_CLASS,
-        "min-w-[8rem] origin-(--radix-menubar-content-transform-origin) overflow-hidden",
+        "min-w-50 origin-(--radix-menubar-content-transform-origin) overflow-hidden",
         className,
       )}
       {...props}

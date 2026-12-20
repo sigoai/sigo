@@ -9,12 +9,12 @@
 <body>
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
-<!-- Settings form pattern (decision 0143): section label 13/18 600 fg, surface-group group, 12px inset, 44px rows. Remove Sigo lives in General > Advanced (DeskSettingsGeneral). Decision 0152: the first row is always the status and its one action; what explains it (the last failed start, or each degraded module) follows as plain rows in the same group, never as an alert card -->
-<section class="{{themeClass}}" aria-labelledby="computer-title" style="box-sizing:border-box;width:100%;height:100%;padding:12px 0 0;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);display:flex;flex-direction:column;gap:8px">
-  <h2 id="computer-title" style="margin:0;padding:0 12px;font-size:13px;line-height:18px;font-weight:600;color:var(--fg)">This computer</h2>
-  <div style="border-radius:var(--radius-card);background:var(--surface-group);box-shadow:var(--elevation-rest);overflow:hidden">
+<!-- Settings open list (decisions 0143, 0158): heading 14/20 600 fg, then rows on the dialog surface with a 0.5px hairline above each, at least 52px. Remove Sigo lives in General > Advanced (DeskSettingsGeneral). Decision 0152: the first row is always the status and its one action; what explains it (the last failed start, or each degraded module) follows as plain rows, never as an alert card. Start at login closes the section (0158): it is the same idea as staying online -->
+<section class="{{themeClass}}" aria-labelledby="computer-title" style="box-sizing:border-box;width:100%;height:100%;background:var(--surface-pane);color:var(--fg);font:13px/18px var(--font-sans);display:flex;flex-direction:column;gap:10px">
+  <h2 id="computer-title" style="margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)">This computer</h2>
+  <div style="display:flex;flex-direction:column">
     <div role="status" style="{{row}}">
-      <div style="{{text}}"><div style="{{titleStyle}}">{{label}}</div><div style="{{detail}}">{{description}}</div></div>
+      <div style="{{text}}"><div style="{{titleStyle}};display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="{{statusDot}}"></span>{{label}}</div><div style="{{detail}}">{{description}}</div></div>
       <sc-if value="{{hasAction}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{button}}">{{action}}</button></sc-if>
     </div>
     <!-- Last failed start (daemon-health.json, ADR-0068): version and count, message, stable code and time. Copy details gives one line for a bug report -->
@@ -46,25 +46,30 @@
         </sc-for>
       </div>
     </sc-if>
+    <div style="{{nextRow}}">
+      <div style="{{text}}"><label for="login-item" style="{{rowTitle}}">Start at login</label><div style="{{detail}}">Starts in the background when you log in, with no window</div></div>
+      <button id="login-item" type="button" role="switch" aria-checked="{{loginOn}}" style="{{switchStyle}}"><span style="{{thumbStyle}}"></span></button>
+    </div>
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","degraded","offline","starting","updating","attention","startFailed","updateDesktop","updateComputer","removed"],"default":"running"},"$preview":{"width":615,"height":280}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","degraded","offline","starting","updating","attention","startFailed","updateDesktop","updateComputer","removed"],"default":"running"},"$preview":{"width":615,"height":340}}'>
 class Component extends DCLogic {
   renderVals() {
     const { theme, state } = this.props;
+    // The title is the Computer's state, never the service (GLOSSARY: Host daemon); one-line descriptions carry no full stop (decision 0158)
     const [label, description, action] = {
-      running: ["Computer service is running", "Sigo stays running on this computer after you quit the app.", "Go offline"],
-      degraded: ["Computer service is running", "Some features need attention. Everything else keeps working.", "Go offline"],
-      offline: ["Computer offline", "Other devices cannot connect until you go online.", "Go online"],
-      starting: ["Starting computer service", "Other devices can connect once the service is ready.", ""],
-      updating: ["Updating this computer", "Installing the computer service that matches this version of Desktop.", ""],
-      attention: ["Computer service needs attention", "Try again to restore access from your other devices.", "Go online"],
-      startFailed: ["Computer service needs attention", "Sigo could not start on this computer. Go online to try again.", "Go online"],
+      running: ["Online", "Your other devices can reach it, even after you quit Sigo", "Go offline"],
+      degraded: ["Online, with problems", "Some features need attention. Everything else keeps working", "Go offline"],
+      offline: ["Offline", "Your other devices can't reach it until you go online", "Go online"],
+      starting: ["Going online", "Your other devices can connect once it's ready", ""],
+      updating: ["Updating", "Bringing it up to date with this Desktop", ""],
+      attention: ["Can't go online", "Your other devices can't reach it. Go online to try again", "Go online"],
+      startFailed: ["Can't start", "Sigo couldn't start on this computer. Go online to try again", "Go online"],
       // Protocol mismatch (ADR-0083): say which side is behind and offer that update, never a plain offline state
-      updateDesktop: ["Desktop needs an update", "The computer service is version 0.5.0 and needs a newer Desktop. Update Desktop to connect.", "Update Desktop"],
-      updateComputer: ["This computer needs an update", "The computer service is version 0.1.0 and is too old for this Desktop.", "Update this computer"],
-      removed: ["Computer service removed", "The background service and its system registration were removed.", "Go online"],
+      updateDesktop: ["Desktop needs an update", "This computer runs Sigo 0.5.0, which needs a newer Desktop", "Update Desktop"],
+      updateComputer: ["Needs an update", "This computer runs Sigo 0.1.0, which is too old for this Desktop", "Update this computer"],
+      removed: ["Removed", "It no longer runs in the background. Go online to set it up again", "Go online"],
     }[state];
     const attention = ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(state);
     const quiet = ["running", "degraded", "offline"].includes(state);
@@ -77,8 +82,10 @@ class Component extends DCLogic {
         { name: "Connected service", message: "Connector 'Linear' (linear) credential could not be decrypted and needs re-authorization.", code: "credential_unavailable", command: "", step: "Reconnect Linear in Connected services (sigo open)" },
       ],
       label, description, action, hasAction: action !== "",
-      row: "box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;margin:0 12px;padding:8px 0",
-      nextRow: "box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;margin:0 12px;padding:8px 0;border-top:.5px solid var(--line-hair)",
+      // Pass 2: the state as a dot before a short title (the section heading already says "This computer"): green online, amber attention or degraded, hollow when off or in progress
+      statusDot: "width:7px;height:7px;flex:none;box-sizing:border-box;border-radius:var(--radius-capsule);" + (state === "running" ? "background:var(--status-done)" : attention || state === "degraded" ? "background:var(--status-attention)" : "border:1.5px solid var(--fg-subtle)"),
+      row: "box-sizing:border-box;display:flex;align-items:center;gap:16px;min-height:52px;padding:10px 0;border-top:.5px solid var(--line-hair)",
+      nextRow: "box-sizing:border-box;display:flex;align-items:center;gap:16px;min-height:52px;padding:10px 0;border-top:.5px solid var(--line-hair)",
       text: "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px",
       rowTitle: "font-size:13px;line-height:18px;color:var(--fg);",
       meta: "margin-top:2px;display:flex;flex-wrap:wrap;column-gap:8px;font-size:12px;line-height:16px;color:var(--fg-muted)",
@@ -88,7 +95,11 @@ class Component extends DCLogic {
       titleStyle: "font-size:13px;line-height:18px;color:" + (attention ? "var(--status-attention)" : "var(--fg)"),
       detail: "font-size:12px;line-height:16px;color:var(--fg-muted)",
       // The fix (Go online after attention or removal) is the accent action; Go offline stays secondary
-      button: capsule + (quiet ? ";background:var(--fill-regular);color:var(--fg)" : ";font-weight:600;background:var(--accent);color:var(--fg-on-accent)"),
+      button: capsule + (quiet ? ";background:var(--fill-faint);box-shadow:inset 0 0 0 .5px var(--line);color:var(--fg)" : ";font-weight:600;background:var(--accent);color:var(--fg-on-accent)"),
+      // Removing Sigo turns launch at login off
+      loginOn: state === "removed" ? "false" : "true",
+      switchStyle: "position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:var(--radius-capsule);background:" + (state === "removed" ? "var(--fill-switch-off)" : "var(--fill-switch-on)"),
+      thumbStyle: "position:absolute;top:2px;" + (state === "removed" ? "left:2px" : "right:2px") + ";width:16px;height:16px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)",
     };
   }
 }

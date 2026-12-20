@@ -200,7 +200,7 @@ test("桌面试按焦点内不缩放，离开后同一组合只缩放一次 @des
     await nativeKey(desktop, "=", ["meta"]);
     await expect(settings.getByRole("status").filter({ hasText: "Handled by host" })).toBeVisible();
     expect(await zoom()).toBe(before);
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     await search.focus();
     await expect(search).toBeFocused();
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);

@@ -9,7 +9,6 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-  InitialTile,
 } from "../../ui/index.ts";
 import { m, SlidingThumbGroup } from "../../ui/motion/index.ts";
 import type { AgentCreateMenuTarget } from "./agent-create-menu.tsx";
@@ -18,6 +17,7 @@ import { TabBarReveal, useSidebarPhase } from "./desk-shell.tsx";
 import { returnFocus } from "./focus-return.ts";
 import { usePendingTabId } from "./pending-choice.ts";
 import { useShortcut } from "./shortcuts.ts";
+import { SpaceFolder } from "./sidebar-space-row.tsx";
 import { TabCreateMenu } from "./tab-create-menu.tsx";
 import { useStripEdges } from "./tab-strip.ts";
 import { RenameField } from "./workbench-rename-field.tsx";
@@ -182,7 +182,7 @@ export function WorkbenchTabBar({
                 data-slot="space-breadcrumb"
                 className="flex flex-none items-center gap-2 pr-2 pl-1 text-body-lg font-semibold text-fg"
               >
-                <InitialTile name={space.name} size="sm" />
+                <SpaceFolder />
                 {activeEditing?.kind === "space" ? (
                   <RenameField
                     label="Space name"

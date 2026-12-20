@@ -537,12 +537,13 @@ test("备用屏恢复主屏的第一下回看留在查看端，不改变输入�
     await page.goto(url.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings
-      .getByRole("searchbox", { name: "Search by action, key, or scope" })
+      .getByRole("searchbox", { name: "Search shortcuts by name or key" })
       .fill("Page up");
-    await settings.getByRole("button", { name: "Edit the Page up shortcut" }).click();
+    await settings.getByRole("button", { name: "Change the Page up shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Page up shortcut" });
+    // The key click opens the editor already recording.
     const capture = editor.getByRole("button", { name: "Record combination" });
-    await capture.press("Enter");
+    await expect(capture).toHaveAttribute("aria-pressed", "true");
     await capture.press("Control+Shift+F8");
     await editor.getByRole("button", { name: "Save binding" }).click();
     await settings.getByRole("button", { name: "Close settings" }).click();

@@ -555,18 +555,18 @@ test.describe("Web repository projection through the Host daemon", () => {
     await linked.confirmDevices(page);
     const evidence = process.env.SIGO_EVIDENCE_DIR ?? root;
 
-    // Both Spaces sit in the main checkout: each shows ↓N and leaves out its default branch (decision 0149); worktrees on
+    // Both Spaces sit in the main checkout: each tooltip carries the behind count (decision 0157) and the row leaves out its default branch (decision 0149); worktrees on
     // disk without a Space no longer render child rows (SIGO-198).
     const spaces = page.locator('[data-slot="sidebar-spaces"]');
     const current = spaceRow(spaces, "beta").first();
     await expect(current).toHaveAttribute("data-branch", "main", { timeout: 30_000 });
     await expect(current.locator('[data-slot="space-branch"]')).toHaveCount(0);
-    await expect(current.locator('[data-slot="space-behind"]')).toHaveText("↓1");
+    await expect(current).toHaveAttribute("title", /· 1 commit behind remote$/);
     await expect(spaces.locator('[data-slot="worktree-row"]')).toHaveCount(0);
     const two = spaceRow(spaces, "beta-two");
     await expect(two).toHaveAttribute("data-branch", "main");
     await expect(two.locator('[data-slot="space-branch"]')).toHaveCount(0);
-    await expect(two.locator('[data-slot="space-behind"]')).toHaveText("↓1");
+    await expect(two).toHaveAttribute("title", "beta-two · 1 commit behind remote");
     // Web opens one computer per page: no "Filter by computer" control.
     await expect(
       page.getByRole("button", {

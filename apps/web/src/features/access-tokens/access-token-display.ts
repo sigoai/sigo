@@ -1,12 +1,12 @@
 import type { PersonalAccessTokenSummary } from "@sigo/accounts/contract";
 
-// Display labels for the Personal access tokens section (board DeskAccessTokens, decision 0100). Pure functions of the
-// token metadata and the current time so the list, Gallery fixtures, and tests read the same copy.
+// Display labels for the Personal access tokens section (board DeskAccessTokens, decisions 0100 and 0159). Pure functions
+// of the token metadata and the current time so the list, Gallery fixtures, and tests read the same copy.
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-/** A token expiring within this window says `Expires in N days` in status-attention (decision 0100). */
+/** A token expiring within this window leads its second line with `Expires in N days` in status-attention (decision 0100). */
 const EXPIRES_SOON_MS = 7 * DAY_MS;
 
 export type TokenExpiry =
@@ -18,6 +18,7 @@ export type TokenExpiry =
 export interface TokenRowDisplay {
   /** Masked prefix, for example `sigo_pat_Ab3x…`; the full token is never available after creation. */
   readonly prefix: string;
+  /** Creation date, shown in the row's tooltip (decision 0159). */
   readonly created: string;
   readonly used: string;
   readonly expiry: TokenExpiry;
@@ -59,9 +60,10 @@ function lastUsedLabel(lastUsedAt: number | null, now: number): string {
 }
 
 function tokenExpiry(expiresAt: number | null, now: number): TokenExpiry {
-  if (expiresAt === null) return { kind: "none", label: "No expiry" };
+  // The list says "Never expires"; the expiry picker keeps the choice "No expiry" (decision 0159).
+  if (expiresAt === null) return { kind: "none", label: "Never expires" };
   const remaining = expiresAt - now;
-  if (remaining <= 0) return { kind: "expired", label: shortDate(expiresAt, now) };
+  if (remaining <= 0) return { kind: "expired", label: `Expired ${shortDate(expiresAt, now)}` };
   if (remaining <= EXPIRES_SOON_MS)
     return { kind: "soon", label: `Expires in ${plural(Math.ceil(remaining / DAY_MS), "day")}` };
   return { kind: "date", label: `Expires ${fullDate(expiresAt)}` };
@@ -75,6 +77,19 @@ export function tokenRowDisplay(token: TokenTimes, now: number): TokenRowDisplay
     used: lastUsedLabel(token.lastUsedAt, now),
     expiry: tokenExpiry(token.expiresAt, now),
   };
+}
+
+/**
+ * A token row's second line (decision 0159): last use, then expiry; a token close to expiry or expired leads with its
+ * expiry instead, so what needs you comes first.
+ */
+export function tokenSecondLine({ used, expiry }: TokenRowDisplay): {
+  readonly lead: string;
+  readonly rest: string;
+} {
+  return expiry.kind === "soon" || expiry.kind === "expired"
+    ? { lead: expiry.label, rest: used }
+    : { lead: used, rest: expiry.label };
 }
 
 /** Whether a listed token has expired (its row offers Delete instead of Revoke). */

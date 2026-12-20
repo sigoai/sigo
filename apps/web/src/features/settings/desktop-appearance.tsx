@@ -19,7 +19,7 @@ import {
 } from "./appearance.ts";
 import { TerminalAppearance } from "./desktop-terminal-appearance.tsx";
 
-// Desktop "Appearance" settings page (DeskAppearance board): theme (Follow system / Dark / Light), terminal
+// "Appearance" settings page (DeskAppearance board, open list of decision 0158): theme (Follow system / Dark / Light), terminal
 // (font, font size, color scheme; see desktop-terminal-appearance.tsx), and layout density.
 
 const THEMES: { value: ThemePreference; label: string }[] = [
@@ -67,7 +67,7 @@ export function DesktopAppearance() {
   return (
     <>
       <SettingsSection title="Theme">
-        <SettingsGroup className="p-3">
+        <SettingsGroup>
           <SettingsChoiceGroup
             aria-label="Theme"
             value={appearance.theme}

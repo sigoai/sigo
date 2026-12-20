@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:2fe69e21d121469d`
+- Source hash: `sha256:375befb975b9c194`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -62,7 +62,7 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
 
 ## Structure
 

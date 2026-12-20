@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ListFilter } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
 } from "../../ui/index.ts";
 import type { Computer } from "./computers.ts";
 
+/** Icon button on the Spaces header (decision 0157); its tooltip names the current scope. */
 export function ComputerFilter({
   computers,
   filter,
@@ -26,13 +27,13 @@ export function ComputerFilter({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Filter by computer"
+        title={
+          chosen ? (labelLocal && chosen.local ? "This computer" : chosen.name) : "All computers"
+        }
         data-slot="computer-filter"
-        className="flex h-5.5 max-w-32 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1.5 text-caption text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="grid h-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent px-2 text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
-        <span className="min-w-0 truncate">
-          {chosen ? (labelLocal && chosen.local ? "This computer" : chosen.name) : "All computers"}
-        </span>
-        <ChevronDown aria-hidden="true" className="size-2.5 flex-none" />
+        <ListFilter aria-hidden="true" className="size-3.25" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuRadioGroup value={chosen ? filter : "all"} onValueChange={onChange}>

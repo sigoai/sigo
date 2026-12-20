@@ -1,6 +1,13 @@
 import type { Editor } from "@tiptap/core";
 
-import { cn } from "../../ui/index.ts";
+import {
+  cn,
+  OVERLAY_FOOTER_CLASS,
+  OVERLAY_ITEM_CLASS,
+  OVERLAY_LABEL_CLASS,
+  OVERLAY_SHORTCUT_CLASS,
+  overlayContentVariants,
+} from "../../ui/index.ts";
 
 // Full `/` command menu matching DeskWorkspaceDocuments (`slash` state; Decision 0077, ADR-0069).
 // Grouped into Text, Lists, and Blocks with Markdown shortcut badges and one-line descriptions.
@@ -275,6 +282,8 @@ export interface DocumentSlashMenuProps {
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: DocumentSlashItem) => void;
   readonly position?: { readonly top: number; readonly left: number } | undefined;
+  /** Each item's description under its name (Task detail, decision 0160) instead of one footer for the pointed item. */
+  readonly describeItems?: boolean | undefined;
 }
 
 export function DocumentSlashMenu({
@@ -283,6 +292,7 @@ export function DocumentSlashMenu({
   onSelectIndex,
   onSelectItem,
   position,
+  describeItems = false,
 }: DocumentSlashMenuProps) {
   if (items.length === 0) return null;
 
@@ -297,16 +307,17 @@ export function DocumentSlashMenu({
       aria-label="Insert block"
       data-slot="document-slash-menu"
       style={position ? { top: position.top, left: position.left } : undefined}
-      className="thin-scroll sigo-doc-slash-menu absolute z-20 w-70 overflow-y-auto rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className={cn(
+        overlayContentVariants(),
+        "thin-scroll sigo-doc-slash-menu absolute z-20 box-border w-70 overflow-y-auto",
+      )}
     >
       {DOCUMENT_SLASH_GROUPS.map((group) => {
         const groupItems = items.filter((item) => item.group === group);
         if (groupItems.length === 0) return null;
         return (
           <div key={group} role="group" aria-label={group}>
-            <div className="px-2 pt-1.5 pb-0.5 text-caption font-semibold text-fg-subtle">
-              {group}
-            </div>
+            <div className={OVERLAY_LABEL_CLASS}>{group}</div>
             {groupItems.map((item) => {
               const index = indexById.get(item.id) ?? 0;
               const active = index === clampedIndex;
@@ -325,9 +336,12 @@ export function DocumentSlashMenu({
                     event.preventDefault();
                     onSelectItem(item);
                   }}
+                  // The pointed row follows the editor's keyboard cursor and the pointer (onMouseEnter), so only it is filled.
                   className={cn(
-                    "flex h-7 w-full cursor-pointer items-center gap-2.5 rounded-inner border-0 px-2 text-left text-body text-fg-on-popover outline-none",
-                    active ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover",
+                    OVERLAY_ITEM_CLASS,
+                    "w-full border-0 text-left",
+                    describeItems && "items-start py-1.25",
+                    active ? "bg-fill-strong" : "bg-transparent",
                   )}
                 >
                   <svg
@@ -340,13 +354,20 @@ export function DocumentSlashMenu({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     aria-hidden="true"
-                    className="flex-none text-fg-muted"
+                    className={cn("flex-none", describeItems && "mt-0.5")}
                   >
                     <path d={item.iconPath} />
                   </svg>
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {describeItems ? (
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{item.name}</span>
+                      <span className="truncate text-label text-fg-subtle">{item.description}</span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  )}
                   {item.shortcut.length > 0 && (
-                    <span className="flex-none font-mono text-caption text-fg-subtle">
+                    <span className={cn(OVERLAY_SHORTCUT_CLASS, "flex-none font-mono")}>
                       {item.shortcut}
                     </span>
                   )}
@@ -356,10 +377,10 @@ export function DocumentSlashMenu({
           </div>
         );
       })}
-      {activeItem && (
+      {activeItem && !describeItems && (
         <div
           data-slot="document-slash-description"
-          className="mt-1 truncate border-t border-line-overlay px-2 pt-1.5 pb-0.5 text-caption text-fg-subtle"
+          className={cn(OVERLAY_FOOTER_CLASS, "-mx-1 mt-1 truncate border-t border-line px-3")}
         >
           {activeItem.description}
         </div>

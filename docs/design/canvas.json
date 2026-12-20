@@ -24,7 +24,7 @@
       "y": 4020
     },
     "DeskComputerService.dc.html": {
-      "h": 280,
+      "h": 340,
       "title": "Desktop · This computer",
       "w": 615,
       "x": 11720,
@@ -458,7 +458,7 @@
     },
     "DeskKeyboardSettings.dc.html": {
       "expand": "fill",
-      "h": 680,
+      "h": 780,
       "title": "Desktop · Shortcut editor",
       "w": 720,
       "x": 1440,
@@ -1047,6 +1047,13 @@
       "w": 400,
       "h": 720,
       "title": "Component · StatusPicker status picker"
+    },
+    "DeskSidebarMenus.dc.html": {
+      "x": 14320,
+      "y": -3600,
+      "w": 1440,
+      "h": 800,
+      "title": "Component · Sidebar context menus"
     }
   },
   "createdOnFiles": {

@@ -3,7 +3,7 @@
 # Desktop · Terminal Option settings (TerminalOptionSettings)
 
 - Source: [TerminalOptionSettings.dc.html](../TerminalOptionSettings.dc.html)
-- Source hash: `sha256:2e14339bfb8c183e`
+- Source hash: `sha256:b3c3d9fbe4eb3eb9`
 - Page title: Terminal Option settings
 - Group: Desktop / Web
 - Preview size: 720 × 340
@@ -48,7 +48,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--fill-selected`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-group`, `--surface-popover`
+`--elevation-rest`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--surface-pane`
 
 ## Structure
 
@@ -56,38 +56,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - h2 “Terminal input”
 - section
-  - “Option key”
-  - “{{rowLine}}”
-  - button aria-expanded=“{{menuOpen}}” type=“button”
-    - “{{selectedLabel}}”
-    - svg
-  - if `{{showMenu}}`
-    - div role=“menu”
-      - each `{{choices}}` as `choice`
-        - button role=“menuitemradio” aria-checked=“{{choice.checked}}” type=“button”
-          - if `{{choice.selected}}`
-            - svg
-          - “{{choice.label}}”
-      - if `{{limited}}`
-        - p “One side only needs left and right Option told apart. Press each Option key once in a terminal.”
+  - each `{{rows}}` as `r`
+    - “{{r.title}}”
+    - if `{{r.hasSub}}` “{{r.sub}}”
+    - div role=“radiogroup”
+      - button role=“radio” aria-checked=“{{r.chars}}” type=“button” “Types characters”
+      - button role=“radio” aria-checked=“{{r.alt}}” type=“button” “Acts as Alt”
+  - if `{{limited}}`
+    - p “{{note}}”
 
 ## Copy
 
 ### Template
 
 - “Terminal input”
-- “Option key”
-- “One side only needs left and right Option told apart. Press each Option key once in a terminal.”
+- “Types characters”
+- “Acts as Alt”
 
 ### Script (default data and state-switched copy)
 
-- “Both sides native”
-- “Left side only as Alt”
-- “Right side only as Alt”
-- “Both sides as Alt”
-- “Option types characters and accents from your keyboard layout”
-- “Left Option sends terminal Alt combinations; right types accents”
-- “Right Option sends terminal Alt combinations; left types accents”
-- “Both Option keys send terminal Alt combinations”
-- “Left and right Option are not told apart yet”
-- “Saved "Right side only as Alt"; native until left and right are told apart”
+- “Alt is what terminal programs read for shortcuts like Alt+B”
+- “Option keys”
+- “Left Option key”
+- “Right Option key”
+- “Saved: right Option acts as Alt. It takes effect once Sigo tells left and right apart: press each Option key once in a terminal”
+- “To set each side on its own, press each Option key once in a terminal so Sigo can tell them apart”

@@ -24,7 +24,7 @@ import { scanQrCode } from "./qr-scan.ts";
 // SIGO-166: A local browser (the local workbench page from `sigo start`) manages devices on this
 // computer as the local owner. After signing in to an Account and linking this computer in-page:
 // "Add phone" shows a QR code, and a Node-side "phone" scans it to sign in and become trusted;
-// the "New-device approval" toggle, verification-code approval, revoke, and restore all go through
+// the "Ask before a new device connects" toggle, verification-code approval, revoke, and restore all go through
 // Host daemon's `/api/access/*`, verified independently against `sigo devices` on the Environment host.
 // The account service and Relay run as a local Worker, with GitHub mocked by fakeGitHub.
 
@@ -95,7 +95,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     });
 
     const devices = page.getByRole("region", { name: "Devices that can access this computer" });
-    const toggle = devices.getByRole("switch", { name: "New-device approval" });
+    const toggle = devices.getByRole("switch", { name: "Ask before a new device connects" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
 
     // 2. Add phone: scan QR to sign in and trust in one step; single use.
@@ -132,7 +132,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     ).rejects.toThrow(AddDeviceRefused);
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(devices.getByRole("listitem", { name: "iPhone 17 Pro" })).toContainText(
-      "QR code added",
+      "added with a QR code",
     );
 
     // 3. Approval: an Account-signed grant for a new device enters pending approval, and the page's verification code matches the one computed independently by the device.
@@ -188,7 +188,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
 
     // 4. Revoke and restore.
     const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
-    await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
+    await ipadRow.getByRole("button", { name: "Revoke iPad Air" }).click();
     await page
       .getByRole("alertdialog", { name: "Revoke iPad Air?" })
       .getByRole("button", { name: "Revoke device" })

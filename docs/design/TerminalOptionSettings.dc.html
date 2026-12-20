@@ -11,48 +11,37 @@
 <helmet>
 <style>
 body{margin:0}
-/* Decision 0143: the Option key is one row in the Shortcuts page's "Terminal input" group (DeskKeyboardSettings): label, one line that says what the current choice does, and a quiet value menu (decision 0137).
-   The paragraphs that used to sit above a radio list become that line; the capability limit shows as the row's line and as disabled menu items */
-.option-preview{box-sizing:border-box;min-height:100vh;padding:16px 32px;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+/* Pass 2 (proposal): the Option key is two rows in the Shortcuts page's "Terminal input" group (DeskKeyboardSettings), one per side, each a two-way segmented choice:
+   Types characters (macOS native) or Acts as Alt. The old four-item menu (both native, left only, right only, both as Alt) is exactly these two choices.
+   Until left and right Option are told apart, the sides cannot differ: one row sets both, and a note says how to unlock each side */
+.option-preview{box-sizing:border-box;min-height:100vh;padding:16px 32px;background:var(--surface-pane);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
 .option-preview h2,.option-preview p{margin:0}
-.head{padding:0 12px 8px;font-size:13px;line-height:18px;font-weight:600}
-.group{position:relative;border-radius:var(--radius-card);background:var(--surface-group);box-shadow:var(--elevation-rest)}
-.row{min-height:44px;box-sizing:border-box;display:flex;align-items:center;gap:12px;margin:0 12px;padding:8px 0}
+.head{padding:0 0 10px;font-size:14px;line-height:20px;font-weight:600}
+.row{min-height:52px;box-sizing:border-box;display:flex;align-items:center;gap:16px;padding:10px 0;border-top:.5px solid var(--line-hair)}
 .text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .sub{font-size:12px;line-height:16px;color:var(--fg-muted)}
-.sub.muted{color:var(--fg-muted)}
-.value{height:28px;flex:none;margin-right:-6px;display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:var(--fg);font:inherit;white-space:nowrap}
-.value[aria-expanded=true]{background:var(--fill-hover)}
-.value svg{color:var(--fg-subtle)}
-.menu{position:absolute;right:6px;top:calc(100% - 6px);z-index:1;width:248px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 .5px var(--line-hair)}
-.choice{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:var(--fg);font:inherit;text-align:left}
-.choice .check{width:14px;flex:none;color:var(--fg)}
-.choice[aria-disabled=true]{color:var(--fg-disabled)}
-.choice.focused{background:var(--fill-selected);box-shadow:inset 0 0 0 2px var(--line-focus)}
-.menu-note{margin:4px 2px 2px;padding:6px 6px 0;border-top:.5px solid var(--line-hair);font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.note{padding-top:10px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.seg{width:232px;height:30px;flex:none;box-sizing:border-box;display:flex;gap:2px;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-segment)}
+.seg button{flex:1;height:26px;padding:0 10px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font:inherit;font-size:12px;font-weight:500;white-space:nowrap}
+.seg button[aria-checked=true]{background:var(--fill-segment-on);color:var(--fg);font-weight:600;box-shadow:var(--elevation-rest)}
 </style>
 </helmet>
 <div class="option-preview {{themeClass}}">
   <h2 class="head" id="terminal-title">Terminal input</h2>
-  <section class="group" aria-labelledby="terminal-title">
-    <div class="row">
-      <div class="text">
-        <span id="option-title">Option key</span>
-        <span id="option-help" class="sub {{subClass}}">{{rowLine}}</span>
+  <section aria-labelledby="terminal-title">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="2">
+      <div class="row">
+        <div class="text">
+          <span id="{{r.id}}">{{r.title}}</span>
+          <sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ true }}"><span class="sub">{{r.sub}}</span></sc-if>
+        </div>
+        <div class="seg" role="radiogroup" aria-labelledby="{{r.id}}">
+          <button type="button" role="radio" aria-checked="{{r.chars}}">Types characters</button>
+          <button type="button" role="radio" aria-checked="{{r.alt}}">Acts as Alt</button>
+        </div>
       </div>
-      <button type="button" class="value" aria-haspopup="menu" aria-expanded="{{menuOpen}}" aria-labelledby="option-title" aria-describedby="option-help">{{selectedLabel}}<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
-    </div>
-    <sc-if value="{{showMenu}}">
-      <div class="menu" role="menu" aria-labelledby="option-title">
-        <sc-for list="{{choices}}" as="choice" hint-placeholder-count="4">
-          <button type="button" role="menuitemradio" class="choice {{choice.focusClass}}" aria-checked="{{choice.checked}}" aria-disabled="{{choice.disabled}}">
-            <span class="check" aria-hidden="true"><sc-if value="{{choice.selected}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></sc-if></span>
-            <span>{{choice.label}}</span>
-          </button>
-        </sc-for>
-        <sc-if value="{{limited}}"><p class="menu-note">One side only needs left and right Option told apart. Press each Option key once in a terminal.</p></sc-if>
-      </div>
-    </sc-if>
+    </sc-for>
+    <sc-if value="{{limited}}"><p class="note">{{note}}</p></sc-if>
   </section>
 </div>
 </x-dc>
@@ -61,35 +50,20 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'native';
-    const storedSide = state === 'limitedWithSavedSide';
-    const limited = state === 'limited' || storedSide;
-    const selected = limited ? 'native' : state;
-    const labels = { native: 'Both sides native', leftAlt: 'Left side only as Alt', rightAlt: 'Right side only as Alt', bothAlt: 'Both sides as Alt' };
-    const choices = Object.entries(labels).map(([id, label]) => ({
-      label,
-      selected: id === selected,
-      checked: String(id === selected),
-      disabled: String(limited && (id === 'leftAlt' || id === 'rightAlt')),
-      // leftAlt shows the open menu with keyboard focus on the checked item: the 2px line-focus ring sits inside the item
-      focusClass: state === 'leftAlt' && id === selected ? 'focused' : '',
-    }));
-    // The row's second line says what the current choice does, or why a saved choice is not in effect
-    const lines = {
-      native: 'Option types characters and accents from your keyboard layout',
-      leftAlt: 'Left Option sends terminal Alt combinations; right types accents',
-      rightAlt: 'Right Option sends terminal Alt combinations; left types accents',
-      bothAlt: 'Both Option keys send terminal Alt combinations',
-      limited: 'Left and right Option are not told apart yet',
-      limitedWithSavedSide: 'Saved "Right side only as Alt"; native until left and right are told apart'
-    };
+    const limited = state === 'limited' || state === 'limitedWithSavedSide';
+    const explain = 'Alt is what terminal programs read for shortcuts like Alt+B';
+    const row = (id, title, sub, alt) => ({ id, title, sub, hasSub: !!sub, chars: String(!alt), alt: String(alt) });
+    // Limited: left and right are not told apart yet, so one row sets both sides (in effect: native)
+    const rows = limited
+      ? [row('option-both', 'Option keys', explain, false)]
+      : [row('option-left', 'Left Option key', explain, state === 'leftAlt' || state === 'bothAlt'),
+         row('option-right', 'Right Option key', '', state === 'rightAlt' || state === 'bothAlt')];
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      choices, limited,
-      selectedLabel: labels[selected],
-      rowLine: lines[state],
-      subClass: storedSide ? 'muted' : '',
-      showMenu: state === 'leftAlt' || limited,
-      menuOpen: state === 'leftAlt' || limited ? 'true' : 'false',
+      rows, limited,
+      note: state === 'limitedWithSavedSide'
+        ? 'Saved: right Option acts as Alt. It takes effect once Sigo tells left and right apart: press each Option key once in a terminal'
+        : 'To set each side on its own, press each Option key once in a terminal so Sigo can tell them apart'
     };
   }
 }

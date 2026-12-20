@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:cb8f03e28ce01d35`
+- Source hash: `sha256:a11dbb562c41af83`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, plan=proYearly / canceling / pastDue / appStore | desktop | not-started | 0 |
-| platform=desktop, plan=free / pro / max | desktop | implemented | 3 |
+| platform=desktop, plan=free / pro / max | desktop | implemented | 6 |
 | platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
-| platform=web, plan=free / pro / max | web | implemented | 3 |
+| platform=web, plan=free / pro / max | web | implemented | 6 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 
@@ -68,7 +68,7 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -84,30 +84,36 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close settings” type=“button”
       - svg
   - main
-    - section
-      - h2 “Current plan”
+    - section aria-label=“Current plan”
       - “{{planName}}”
       - “{{planTag}}”
       - “{{planDesc}}”
-      - a → DeskPlans “Compare plans”
+      - if `{{compareInPlan}}`
+        - a → DeskPlans “Compare plans”
       - button type=“button” “{{mainBtn}}”
       - if `{{showNote}}`
         - svg
         - “{{noteText}}”
     - section
       - h2 “Usage”
-      - p “Workspaces you own and join count here. Inviting people is free; guests never count.”
+      - if `{{hasUnlimited}}`
+        - p “No limit on {{planShort}}: {{unlimitedLine}}”
       - each `{{limits}}` as `l`
         - “{{l.name}}”
-        - “{{l.sub}}”
-        - span role=“meter” aria-label=“{{l.name}}”
         - “{{l.value}}”
-    - section
-      - h2 “AI models”
-      - a → DeskModels
-        - “Not included in a plan”
-        - “You're on {{modelSource}}. Change it in Models.”
-        - svg
+        - span role=“meter” aria-label=“{{l.name}}”
+    - if `{{hasExcluded}}`
+      - section
+        - h2 “Not included on {{planShort}}”
+        - a → DeskPlans “Compare plans”
+        - each `{{excluded}}` as `x`
+          - “{{x.name}}”
+          - “{{x.sub}}”
+          - “{{x.where}}”
+    - p “Guests never count toward a limit, and inviting people is free”
+    - p
+      - “{{modelNote}}”
+      - a → DeskModels “Open Models”
 
 ## Copy
 
@@ -119,47 +125,46 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Current plan”
 - “Compare plans”
 - “Usage”
-- “Workspaces you own and join count here. Inviting people is free; guests never count.”
-- “AI models”
-- “Not included in a plan”
-- “You're on {{modelSource}}. Change it in Models.”
+- “No limit on {{planShort}}: {{unlimitedLine}}”
+- “Not included on {{planShort}}”
+- “Guests never count toward a limit, and inviting people is free”
+- “Open Models”
 
 ### Script (default data and state-switched copy)
 
 - “Workspaces you own”
 - “Payments”
 - “Workspaces you joined”
-- “Platform · as a Member”
+- “Platform”
 - “Active Tasks”
-- “Across Workspaces you own”
+- “In Workspaces you own”
 - “Bots”
 - “Iris”
 - “Routines”
-- “Need your own model · connect one in Models”
+- “None yet”
 - “Custom MCP servers”
-- “None added”
 - “Storage”
 - “Docs, Designs and attachments”
 - “GB”
 - “Cloud computer”
-- “Run Bots while this Mac sleeps”
+- “Keeps Bots working while this computer sleeps”
 - “Ops, Payments, Side project and 4 more”
 - “Platform, Design guild and Infra”
 - “Iris, PR acceptance, Sentry on-call”
-- “Running on your Anthropic key”
+- “Across your Bots”
 - “Linear, Postgres (staging)”
-- “Cloud computer today”
-- “Resets at 8:00 · fair use, not sold separately”
+- “Cloud computer time”
+- “Today · resets at 8:00”
 - “Ops, Payments, Platform and 9 more”
 - “Design guild, Infra and 3 more”
 - “Iris, PR acceptance and 5 more”
 - “Linear, Postgres and 4 more”
 - “en-US”
-- “Not on Free”
-- “· Unlimited”
+- “Pro 1 h a day, Max 4 h”
+- “active Tasks”
 - “Visa ending 4242”
 - “Free”
-- “For one person getting started. Own one Workspace and join one more.”
+- “For one person getting started”
 - “Upgrade to Pro”
 - “Pro”
 - “$10 per month · renews Jan 9, 2027 ·”
@@ -170,7 +175,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ends Jan 9”
 - “$10 per month · canceled, no further charges”
 - “Keep Pro”
-- “Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over Free limits turns read-only, and you choose what stays active.”
+- “Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over the Free limits is frozen, and you choose what stays active.”
 - “Payment failed”
 - “$10 per month ·”
 - “was declined on Dec 9”
@@ -179,5 +184,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Billed through the App Store · renews Jan 9, 2027”
 - “Manage in App Store”
 - “You subscribed on iPhone, so change or cancel it in your Apple Account. Web billing stays off, so you’re never charged twice.”
-- “Sigo's free model”
-- “your own Anthropic key”
+- “AI models aren't part of any plan. Bots use Sigo's free model; Routines need your own”
+- “AI models aren't part of any plan. Bots use your own Anthropic key”

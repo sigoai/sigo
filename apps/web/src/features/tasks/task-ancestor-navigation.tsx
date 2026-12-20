@@ -118,7 +118,7 @@ export function TaskParentLine({
                 key={sibling.id}
                 onSelect={() => onOpenTask(sibling)}
                 aria-current={sibling.id === taskId ? "page" : undefined}
-                className="aria-[current=page]:bg-fill-selected"
+                selected={sibling.id === taskId}
               >
                 <TaskStatusGlyph
                   status={resolveTaskStatus(sibling.statusId, statusById)}

@@ -398,14 +398,13 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       await page.goto(url.href);
       const settings = page.getByRole("dialog", { name: "Settings" });
       await settings
-        .getByRole("searchbox", { name: "Search by action, key, or scope" })
+        .getByRole("searchbox", { name: "Search shortcuts by name or key" })
         .fill("Settings");
-      await settings
-        .getByRole("button", { name: "Edit the Settings shortcut", exact: true })
-        .click();
+      await settings.getByRole("button", { name: /^Change the Settings shortcut(,|$)/ }).click();
       const editor = settings.getByRole("region", { name: "Edit the Settings shortcut" });
       await editor.getByLabel("Scope").selectOption("workbench");
-      await editor.getByRole("button", { name: "Record combination" }).press("Enter");
+      // The key click opened the editor recording; choosing a scope keeps the recorder focused.
+      await expect(editor.getByRole("button", { name: "Record combination" })).toBeFocused();
       await nativeKey(desktop, "PageUp", ["meta"]);
       await editor.getByRole("button", { name: "Save binding" }).click();
       await expect(editor).toBeHidden();

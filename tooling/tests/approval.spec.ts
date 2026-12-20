@@ -164,7 +164,7 @@ test("trusted Web enables new-device approval; cloud-signed grant only yields pe
     .getByRole("link", { name: /^Settings/ })
     .click();
   await trusted.locator('[data-slot="settings-account-card"]').click();
-  const toggle = trusted.getByRole("switch", { name: "New-device approval" });
+  const toggle = trusted.getByRole("switch", { name: "Ask before a new device connects" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -185,10 +185,9 @@ test("trusted Web enables new-device approval; cloud-signed grant only yields pe
   expect(await readTestDeviceTrust(target, intruder)).toBe("untrusted");
   expect(runDevices(env).output).toContain("New-device approval: on");
   await trusted.reload();
-  await expect(trusted.getByRole("switch", { name: "New-device approval" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  await expect(
+    trusted.getByRole("switch", { name: "Ask before a new device connects" }),
+  ).toHaveAttribute("aria-checked", "true");
   // Clear this request so later tests match by device name.
   const denied = await runDevicesAsync(env, "deny", shortId(runDevices(env).output, "Intruder"));
   expect(denied.code, denied.output).toBe(0);

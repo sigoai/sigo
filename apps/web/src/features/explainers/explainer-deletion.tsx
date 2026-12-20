@@ -103,8 +103,8 @@ export function ExplainerCardMenu({ title, onDelete }: { title: string; onDelete
 
 export function ExplainerDeleteItem({ onSelect }: { onSelect: () => void }) {
   return (
-    <DropdownMenuItem variant="destructive" onSelect={onSelect}>
-      <Trash2 className="size-4" aria-hidden="true" />
+    <DropdownMenuItem onSelect={onSelect}>
+      <Trash2 aria-hidden="true" />
       Delete…
     </DropdownMenuItem>
   );

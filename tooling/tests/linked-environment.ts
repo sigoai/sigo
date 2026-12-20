@@ -237,7 +237,7 @@ export async function startLinkedEnvironment(
         }
         for (const page of pages)
           await expect(
-            page.getByText("just connected to this computer through your account."),
+            page.getByText("just connected to this computer through your account"),
           ).toHaveCount(0, {
             timeout: 15_000,
           });

@@ -100,31 +100,31 @@ body{margin:0}
       <section aria-label="Spaces" style="flex: none; max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: 6px">
         <div style="{{secHeadRow}}">
           <button type="button" aria-expanded="{{spacesSec.expanded}}" onClick="{{spacesSec.toggle}}" style="{{secHead}}">Spaces</button>
-          <button type="button" aria-label="Filter by computer" style="height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 11px">All computers<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button>
+          <button type="button" aria-label="Filter by computer" style="height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 11px" title="All computers"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"></path></svg></button>
         </div>
         <sc-if value="{{spacesSec.open}}" hint-placeholder-val="{{ true }}">
         <sc-for list="{{machines}}" as="m" hint-placeholder-count="2">
           <section aria-label="{{m.name}}" style="display: flex; flex-direction: column; gap: 2px">
-            <div style="height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 8px; font-size: 11px; font-weight: 500; color: var(--fg-subtle)">
-              <span style="flex: 1">{{m.name}}</span>
+            <div role="button" aria-expanded="true" style="height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; font-weight: 500; color: var(--fg)">
+              <span aria-hidden="true" style="width: 18px; flex: none; display: grid; place-items: center; color: var(--fg-muted)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg></span>
+              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.name}}</span>
               <sc-if value="{{m.offline}}" hint-placeholder-val="{{ false }}">
-                <span style="font-weight: 400">{{m.offlineFor}}</span>
+                <span style="font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{m.offlineFor}}</span>
               </sc-if>
-              <button type="button" aria-label="New Space on this computer" style="{{secBtn}}">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-              </button>
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+              <!-- New Space on this computer: a + that appears on hover only -->
             </div>
             <sc-for list="{{m.spaces}}" as="s" hint-placeholder-count="2">
-              <a href="#" aria-current="{{s.current}}" style="{{s.rowStyle}}">
-                <span style="{{s.tileStyle}}">{{s.letter}}</span>
-                <span style="flex: none; font-size: 13px">{{s.name}}</span>
+              <a href="#" aria-current="{{s.current}}" title="{{s.tip}}" style="{{s.rowStyle}}">
+                <span aria-hidden="true" style="{{s.guideStyle}}"></span>
+                <span aria-hidden="true" style="{{s.elbowStyle}}"></span>
+                <span aria-hidden="true" style="width: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span>
+                <span style="flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px">{{s.name}}</span>
                 <span style="{{s.branchStyle}}">{{s.branch}}</span>
-                <sc-if value="{{s.hasSync}}" hint-placeholder-val="{{ false }}">
-                  <span title="Behind remote" style="flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">{{s.sync}}</span>
-                </sc-if>
               </a>
               <sc-for list="{{s.worktrees}}" as="w" hint-placeholder-count="0">
                 <a href="#" title="{{w.branch}}" style="{{w.rowStyle}}">
+                  <span aria-hidden="true" style="{{w.rootGuideStyle}}"></span>
                   <span aria-hidden="true" style="{{w.guideStyle}}"></span>
                   <span aria-hidden="true" style="{{w.elbowStyle}}"></span>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg>
@@ -141,7 +141,7 @@ body{margin:0}
       <section aria-label="Inbox" style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px">
         <div style="{{secHeadRow}}">
           <button type="button" aria-expanded="{{inboxSec.expanded}}" onClick="{{inboxSec.toggle}}" style="{{secHead}}">Inbox<sc-if value="{{inboxBadgeShown}}" hint-placeholder-val="{{ false }}"><span aria-label="{{inboxBadgeLabel}}" style="{{badgeStyle}}">{{inboxBadge}}</span></sc-if></button>
-          <button type="button" title="Next needs you" style="height: 18px; flex: none; display: inline-flex; align-items: center; margin-right: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; font-weight: 500; color: var(--fg-muted)">Next</button>
+          <button type="button" title="Next needs you" style="height: 18px; flex: none; display: inline-flex; align-items: center; margin-right: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; font-family: var(--font-sans); font-size: 11px; font-weight: 500; color: var(--fg-subtle)">Next</button>
         </div>
         <sc-if value="{{inboxSec.open}}" hint-placeholder-val="{{ true }}">
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
@@ -202,11 +202,19 @@ body{margin:0}
                 </sc-if>
               </a>
               <sc-if value="{{a.hasMenu}}" hint-placeholder-val="{{ false }}">
-                <div role="menu" aria-label="{{a.title}} actions" style="position: relative; z-index: 3; margin: 2px 8px 4px 32px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+                <div role="menu" aria-label="{{a.title}} actions" style="position: relative; z-index: 3; margin: 2px 8px 4px 24px; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
                   <sc-for list="{{rowMenu}}" as="rm" hint-placeholder-count="4">
-                    <button type="button" role="menuitem" disabled="{{rm.disabled}}" style="{{rm.style}}">
+                    <sc-if value="{{rm.sepBefore}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
+                    <button type="button" role="menuitem" style="{{rm.style}}">
+                      <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted)">
+                        <sc-if value="{{rm.isPin}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg></sc-if>
+                        <sc-if value="{{rm.isRead}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
+                        <sc-if value="{{rm.isUnread}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="1"></circle></svg></sc-if>
+                        <sc-if value="{{rm.isSnooze}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></sc-if>
+                        <sc-if value="{{rm.isMute}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"></path></svg></sc-if>
+                      </span>
                       <span style="flex: 1">{{rm.label}}</span>
-                      <span style="font-size: 11px; color: var(--fg-subtle)">{{rm.note}}</span>
+                      <span style="font-size: 12px; color: var(--fg-subtle)">{{rm.note}}</span>
                     </button>
                   </sc-for>
                 </div>
@@ -300,7 +308,7 @@ body{margin:0}
       <sc-if value="{{sidebarCollapsed}}" hint-placeholder-val="{{ false }}">
         <div style="{{collapsedTitlebarSpacer}}" aria-hidden="true"></div>
         <span style="display: flex; align-items: center; gap: 8px; flex: none; padding: 0 8px 0 4px; font-size: 14px; font-weight: 600; color: var(--fg)">
-          <span style="width: 20px; height: 20px; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-1); color: var(--fg-on-tile-1)">H</span>
+          <span aria-hidden="true" style="width: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span>
           sigo
         </span>
       </sc-if>
@@ -332,51 +340,51 @@ body{margin:0}
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
         </button>
         <sc-if value="{{tabCreateOpen}}" hint-placeholder-val="{{ true }}">
-          <div role="menu" aria-label="Create" style="position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; box-sizing: border-box; width: 270px; padding: 5.625px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
-            <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}; background: var(--fill-strong); color: var(--fg)">
-              <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
+          <div role="menu" aria-label="Create" style="position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; box-sizing: border-box; width: 248px; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+            <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}; background: var(--fill-strong)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
               Terminal
               <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-                <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">⌘T</span>
+                <span aria-hidden="true" style="margin-left: auto; color: var(--fg-subtle); font-size: 12px">⌘T</span>
               </sc-if>
             </button>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
               <span style="position: relative; display: grid; place-items: center">
-                <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
                 <sc-if value="{{scratchRunning}}" hint-placeholder-val="{{ false }}">
                   <span aria-label="Foreground process active" style="position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-popover)"></span>
                 </sc-if>
               </span>
               New Scratch Terminal
-              <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">{{scratchShortcut}}</span>
+              <span aria-hidden="true" style="margin-left: auto; color: var(--fg-subtle); font-size: 12px">{{scratchShortcut}}</span>
             </button>
-            <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
+            <div role="separator" style="margin: 4px -4px; height: 1px; background: var(--line-overlay-divider)"></div>
             <div role="group" aria-label="Start an agent">
-              <div style="padding: 5.625px 9.375px; font-size: 13.125px; color: var(--fg-muted)">Start an agent</div>
+              <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Start an agent</div>
               <sc-for list="{{tabCreateAgents}}" as="agent" hint-placeholder-count="4">
                 <button type="button" role="menuitem" aria-disabled="{{agent.disabled}}" onClick="{{agent.onClick}}" style="{{tabCreateItem}}; opacity: {{agent.opacity}}">
                   <sc-if value="{{agent.img}}" hint-placeholder-val="{{ true }}">
-                    <img src="{{agent.img}}" alt="" aria-hidden="true" style="width: 18.75px; height: 18.75px; display: block; flex: none">
+                    <img src="{{agent.img}}" alt="" aria-hidden="true" style="width: 16px; height: 16px; display: block; flex: none">
                   </sc-if>
                   <sc-if value="{{agent.isOpenCode}}" hint-placeholder-val="{{ true }}">
-                    <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true" style="flex: none"><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></svg>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></svg>
                   </sc-if>
                   {{agent.name}}
-                  <sc-if value="{{agent.disabled}}" hint-placeholder-val="{{ true }}"><span style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">Not installed</span></sc-if>
+                  <sc-if value="{{agent.disabled}}" hint-placeholder-val="{{ true }}"><span style="margin-left: auto; color: var(--fg-subtle); font-size: 12px">Not installed</span></sc-if>
                 </button>
               </sc-for>
             </div>
-            <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
+            <div role="separator" style="margin: 4px -4px; height: 1px; background: var(--line-overlay-divider)"></div>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
-              <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"></path></svg>
-              New space
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"></path></svg>
+              New Space
             </button>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
-              <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><path d="M6 8v8m0-4h6m5-5v10m-5-5h10"></path></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><circle cx="6" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><path d="M6 8v8m0-4h6m5-5v10m-5-5h10"></path></svg>
               New worktree...
             </button>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
-              <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-9l-2-3H3a1 1 0 0 0-1 1v4"></path><path d="m10 14 2-2 2 2-2 2z"></path></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><path d="M8 8H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-9l-2-3H3a1 1 0 0 0-1 1v4"></path><path d="m10 14 2-2 2 2-2 2z"></path></svg>
               Open worktree...
             </button>
           </div>
@@ -520,7 +528,7 @@ class Component extends DCLogic {
         current: sel ? 'page' : 'false',
         dots: botDots(seed, 9), dotFill: botFill(tone),
         avatarStyle: 'flex: none;' + (grey ? ' filter: saturate(0); opacity: .55;' : ''),
-        nameStyle: 'flex: none; max-width: 100%; min-width: 0; font-size: 13px; line-height: 18px; font-weight: ' + (o.count ? '600' : '500') + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (grey ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+        nameStyle: 'flex: none; max-width: 100%; min-width: 0; font-size: 13px; line-height: 18px; font-weight: ' + (o.count ? '500' : '400') + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (grey ? 'var(--fg-muted)' : 'var(--fg)') + ';',
         timeStyle: meta('flex: none;', sel),
         rowStyle: 'height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '')
       };
@@ -613,7 +621,7 @@ class Component extends DCLogic {
         helpers: tree(o.helpers || []), rowStyle: row(o.sel), spaceStyle: meta('flex: none; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', o.sel),
         timeStyle: meta('display: flex; align-items: center; gap: 4px; line-height: 18px;', o.sel), tip: o.ask ? title + ': ' + o.ask : title,
         pinned: pinSet.has(title), hasMenu: inbox.menu === title,
-        titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.unread ? ' font-weight: 600; color: var(--fg);' : ' font-weight: 400; color: var(--fg-muted);')
+        titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.unread ? ' font-weight: 500; color: var(--fg);' : ' font-weight: 400; color: var(--fg-muted);')
       };
     };
     const baseGroups = [
@@ -662,50 +670,55 @@ class Component extends DCLogic {
         chevron: expanded ? '' : 'transform: rotate(-90deg)',
         toggle: () => this.setState({ closedInboxGroups: { ...closed, [group.label]: expanded } }) };
     });
-    // Row menu: pin / mark as unread / snooze / mute, none affecting the others; mark as unread is only available for items already viewed
+    // Row menu (decision 0160; SIGO-278 items): pin, read state, snooze, then mute after a separator; none affects the others.
+    // The read item says the opposite of the row's state; Mute is undone by Unmute, so it is a normal row, not a danger row.
     const menuTarget = baseGroups.flatMap((g) => g.items).find((a) => a.hasMenu);
-    const rmItem = (key, label, note, disabled) => ({ label, note: note || '', disabled: !!disabled,
-      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (disabled ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (inbox.menuOn === key ? 'var(--fill-selected)' : 'transparent') + ';' });
+    const rmItem = (key, label, note, sepBefore) => ({ label, note: note || '', sepBefore: !!sepBefore,
+      isPin: key === 'pin', isRead: key === 'read', isUnread: key === 'unread', isSnooze: key === 'snooze', isMute: key === 'mute',
+      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap; color: inherit; background: ' + (inbox.menuOn === key ? 'var(--fill-strong)' : 'transparent') + ';' });
     const rowMenu = menuTarget ? [
       rmItem('pin', menuTarget.pinned ? 'Unpin' : 'Pin'),
-      rmItem('unread', 'Mark as unread', menuTarget.unread ? 'Not yet viewed' : '', menuTarget.unread),
+      menuTarget.unread ? rmItem('read', 'Mark as read') : rmItem('unread', 'Mark as unread'),
       rmItem('snooze', 'Remind in 1 hour'),
-      rmItem('mute', 'Mute', 'Turn off push only')
+      rmItem('mute', 'Mute', 'Push only', true)
     ] : [];
-    // Space tile (decision 0055, quieted by 0149): an 18px neutral rounded square with the Space's letter; color stays for status, not identity
-    const tile = () => 'width: 18px; height: 18px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 600; background: var(--fill-regular); color: var(--fg-muted);';
-    const spaceRow = (sel) => 'height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '');
-    const wtRow = 'position: relative; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 34px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg-muted); font-size: 13px;';
+    const spaceRow = (sel) => 'height: 30px; display: flex; align-items: center; gap: 8px; position: relative; padding: 0 8px 0 20px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '');
+    const wtRow = 'position: relative; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 46px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg-muted); font-size: 13px;';
     // Worktree rows show one name only: if the name matches the last segment of the branch, show the branch; otherwise show the name; the other goes into the hover tooltip
     const wt = (name, branch, c) => ({ name, branch, label: branch.split('/').pop() === name ? branch : name, rowStyle: wtRow, dotStyle: c ? dot(c) : 'display: none;' });
-    // A Space row leaves out its default branch; worktrees hang off the Space with the helpers' elbow guide (decision 0149)
-    const space = (k, letter, name, branch, sync, sel, worktrees) => ({
-      letter, name, branch: branch === 'main' ? '' : branch, branchStyle: meta('flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', sel),
-      sync: sync || '', hasSync: !!sync, tileStyle: tile(k), rowStyle: spaceRow(sel), current: sel ? 'page' : 'false',
-      worktrees: (worktrees || []).map((w, i, all) => ({ ...w, guideStyle: i < all.length - 1 ? line(17, '-1px', 'solid') : none, elbowStyle: elbow(17) }))
+    // A Space row is an outline folder and its name (decision 0157); it leaves out its default branch, and the behind-remote count lives in the row tooltip.
+    // Worktrees hang off the Space with the helpers' elbow guide (decision 0149)
+    const space = (name, branch, behind, sel, worktrees) => ({
+      name, branch: branch === 'main' ? '' : branch, branchStyle: branch === 'main' ? 'display: none;' : meta('flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', sel),
+      tip: behind ? `${name} · ${behind} commits behind remote` : name, rowStyle: spaceRow(sel), current: sel ? 'page' : 'false',
+      worktrees: (worktrees || []).map((w, i, all) => ({ ...w, guideStyle: i < all.length - 1 ? line(29, '-1px', 'solid') : none, elbowStyle: elbow(29) }))
     });
     const offlineMachine = this.props.offlineMachine ?? (botsMode === 'localOffline' ? 'MacBook Pro' : '');
     const offlineFor = this.props.offlineFor ?? (botsMode === 'localOffline' ? 'Offline 12 min' : '');
     const ring = 'width: 6px; height: 6px; border-radius: var(--radius-capsule); flex: none; border: 1.5px solid var(--fg-subtle); box-sizing: border-box;';
-    const offTile = 'width: 18px; height: 18px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 600; background: var(--fill-faint); color: var(--fg-subtle);';
     const machineDefs = [
       { name: 'MacBook Pro', dotStyle: dot('var(--status-done)'), spaces: [
-        space('h', 'H', 'sigo', 'main', '', true, [
+        space('sigo', 'main', 0, true, [
           wt('sigo-13', 'feat/sigo-13-component-library', 'var(--status-attention)'),
           wt('desktop-fix', 'fix/desktop-white-screen', 'var(--status-attention)')
         ]),
-        space('e', 'E', 'edgex-web', 'main', '↓4', false, []),
-        space('b', 'B', 'acme-app', 'develop', '↓3', false, [])
+        space('edgex-web', 'main', 4, false, []),
+        space('acme-app', 'develop', 3, false, [])
       ]},
       { name: 'vps-tokyo', dotStyle: dot('var(--status-done)'), spaces: [
-        space('s', 'S', 'service-api', 'main', '', false, [])
+        space('service-api', 'main', 0, false, [])
       ]}
     ];
     // Unreachable computers: hollow dot, show unreachable duration, Space row uses secondary color (Web only)
-    const machines = machineDefs.map((m) => m.name !== offlineMachine ? { ...m, offline: false, offlineFor: '' } : {
+    const machines0 = machineDefs.map((m) => m.name !== offlineMachine ? { ...m, offline: false, offlineFor: '' } : {
       ...m, offline: true, offlineFor, dotStyle: ring,
-      spaces: m.spaces.map((s) => ({ ...s, tileStyle: offTile, rowStyle: s.rowStyle + ' color: var(--fg-subtle);' }))
+      spaces: m.spaces.map((s) => ({ ...s, rowStyle: s.rowStyle + ' color: var(--fg-subtle);' }))
     });
+    // Spaces hang off their computer
+    const machines = machines0.map((m) => ({ ...m, spaces: m.spaces.map((sp, i, all) => ({ ...sp,
+      guideStyle: none, elbowStyle: none,
+      worktrees: sp.worktrees.map((w) => ({ ...w, rootGuideStyle: none }))
+    })) }));
     // Title-bar tabs (decision 0084): free-standing, no track. Every tab uses weight 500 so switching never reflows the strip; selection is a raised surface-float capsule (elevation-rest + hairline, same material as the cards) plus primary text: in light it reads white, in dark one step lighter than the ground. Tabs, Create and Close are fixed-height controls, so they are capsules (decision 0056 rule 3). The leading agent mark carries the status as a badge; the close button shows on the selected tab only, in space that tab already reserves, so hovering never changes a tab width. Tabs size to content up to 220px; when the strip is full they shrink evenly to 120px, then the strip scrolls with edge fades and keeps the selected tab in view.
     const tab = (name, agent, c, sel, tip) => ({
       name, tip, selected: sel ? 'true' : 'false', closable: sel,
@@ -836,15 +849,16 @@ class Component extends DCLogic {
       ],
       toggleTabCreate: () => this.setState({ tabCreateOpen: !tabCreateOpen }),
       closeTabCreate: () => this.setState({ tabCreateOpen: false }),
-      tabCreateItem: 'width: 100%; display: flex; align-items: center; gap: 5.625px; padding: 5.625px 9.375px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13.125px; font-weight: 500; text-align: left',
+      // Menu row (decision 0160): 28px, 13/18 regular in the popover text colour, a 14px icon in fg-muted, notes in fg-subtle
+      tabCreateItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap',
       newTabBtn: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
       hasFilesToggle: this.props.filesToggle === true, viewer: this.props.viewer ?? 'iPhone is observing', hasViewer: !!(this.props.viewer ?? 'iPhone is observing'),
       inboxSec: sec('inboxOpen'), spacesSec: sec('spacesOpen'), botsSec: sec('botsOpen'),
       hasBots, bots, botsEmpty, hasPausedBots, pausedBotsLabel, pausedBotsExpanded, togglePausedBots, signedOutBots, newBotHref: signedOutBots ? 'DeskDevices.dc.html' : 'DeskBotNew.dc.html', navLabel: 'Bots, Spaces and Inbox',
-      countStyle: 'flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--fg-on-accent); font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;',
+      countStyle: 'flex: none; min-width: 18px; height: 18px; box-sizing: border-box; color: var(--status-attention); font-size: 11px; line-height: 18px; font-weight: 600; text-align: right;',
       // Sidebar small controls: group titles 12 / 600 gray bold; the always-visible collapse arrow is removed (appears on hover only); icon buttons fully round
       secHeadRow: 'height: 24px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 0;',
-      secHead: 'flex: 1; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px; font-weight: 600; text-align: left;',
+      secHead: 'flex: 1; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 600; text-align: left;',
       secBtn: 'width: 22px; height: 22px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',
       iconBtn: 'position: relative; width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
       toolBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg-muted);',

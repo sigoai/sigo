@@ -387,7 +387,7 @@ test("Desktop updates handle silent background failure, manual error, manual dow
   // Open Settings -> General: background failure must remain silent (no error alert).
   await window.goto(`${workbench}?settings=general`);
   const updates = window.getByRole("region", { name: "Updates" });
-  await expect(updates.getByText("Version 0.1.0")).toBeVisible();
+  await expect(updates.getByText("Sigo 0.1.0")).toBeVisible();
   await expect(updates.getByRole("alert")).toHaveCount(0);
 
   // Inspect Sigo menu: update item sits immediately below About Sigo.
@@ -421,7 +421,7 @@ test("Desktop updates handle silent background failure, manual error, manual dow
   // Switch server to serve a valid manual-mode 0.2.0 manifest and check again.
   mode = "available";
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText("Version 0.2.0 is available")).toBeVisible();
+  await expect(updates.getByText("Sigo 0.2.0 is available")).toBeVisible();
   await expect(updates.getByRole("alert")).toHaveCount(0);
 
   // Release notes and Download update open the validated GitHub Release URL.
@@ -556,7 +556,7 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
   const updates = window.getByRole("region", { name: "Updates" });
   await updates.getByRole("button", { name: "Check for updates" }).click();
 
-  await expect(updates.getByText("Downloading update (45%)...")).toBeVisible();
+  await expect(updates.getByText("Downloading update (45%)…")).toBeVisible();
   await expect(
     updates.getByRole("progressbar", { name: "Update download progress" }),
   ).toHaveAttribute("aria-valuenow", "45");
@@ -609,7 +609,7 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
 
   // Manual check with autoDownload=false stops in available_manual without calling downloadUpdate.
   await secondUpdates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(secondUpdates.getByText("Version 0.2.0 is available")).toBeVisible();
+  await expect(secondUpdates.getByText("Sigo 0.2.0 is available")).toBeVisible();
   await expect(secondUpdates.getByRole("button", { name: "Download update" })).toBeVisible();
   const callsBeforeClick = await app.evaluate(
     () =>
@@ -619,7 +619,7 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
 
   // Clicking Download update starts in-app download, syncs progress, then finishes to downloaded.
   await secondUpdates.getByRole("button", { name: "Download update" }).click();
-  await expect(secondUpdates.getByText("Downloading update (72%)...")).toBeVisible();
+  await expect(secondUpdates.getByText("Downloading update (72%)…")).toBeVisible();
   await app.evaluate(() => {
     const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
       finishDownload: (() => void) | null;
@@ -699,7 +699,7 @@ test("Desktop update restart hides connection notices through exit and restores 
     settingsUrl.searchParams.set("settings", "general");
     await window.goto(settingsUrl.href);
     await updates.getByRole("button", { name: "Check for updates" }).dispatchEvent("click");
-    await expect(updates.getByText("Downloading update (45%)...")).toBeVisible();
+    await expect(updates.getByText("Downloading update (45%)…")).toBeVisible();
     await desktop.evaluate(() => {
       const harness = Reflect.get(globalThis, "__sigoUpdaterHarness") as {
         failInstall: boolean;
@@ -840,7 +840,7 @@ test("SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network r
   await window.goto(`${workbench}?settings=general`);
 
   const updates = window.getByRole("region", { name: "Updates" });
-  await expect(updates.getByText("Automatic updates are disabled in this build.")).toBeVisible();
+  await expect(updates.getByText("Automatic updates are off in this build")).toBeVisible();
   await expect(updates.getByRole("button", { name: "Check for updates" })).toBeDisabled();
 
   const menuItem = await electron.evaluate(({ Menu }) => {

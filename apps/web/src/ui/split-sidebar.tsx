@@ -66,7 +66,7 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
   } = section;
   const header = (
     <div className="group/split-head flex h-6 flex-none items-center gap-1.5 pr-0.5">
-      <CollapsibleTrigger className="group/split-trigger flex h-6 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-2 text-left text-label font-semibold text-fg-subtle outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus">
+      <CollapsibleTrigger className="group/split-trigger flex h-6 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-2 text-left text-label font-semibold text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus">
         {title}
         {adornment}
         <SectionChevron />

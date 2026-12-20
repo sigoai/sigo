@@ -122,8 +122,8 @@ test("desktop Account and devices: account and computers, new device notice, app
   await expect(window.getByRole("heading", { name: "My computers" })).toBeVisible();
   const account = window.getByRole("region", { name: "Account" });
   await expect(account).toContainText("Ada Lovelace");
-  await expect(account).toContainText("GitHub sign-in");
-  await expect(account).toContainText("terminals and conversations end-to-end encrypted");
+  await expect(account).toContainText("GitHub · ");
+  await expect(account).toContainText(" · end-to-end encrypted");
   const computers = window.getByRole("region", { name: "My computers" });
   await expect(computers).toContainText(
     `1 of ${environments.quota} · phones and browsers don't use a slot`,
@@ -138,15 +138,15 @@ test("desktop Account and devices: account and computers, new device notice, app
   const devices = window.getByRole("region", { name: "Devices that can access this computer" });
   const notice = devices
     .getByRole("status")
-    .filter({ hasText: "Pixel 8 just connected to this computer through your account." });
+    .filter({ hasText: "Pixel 8 just connected to this computer through your account" });
   await expect(notice).toBeVisible({ timeout: 10_000 });
   await notice.getByRole("button", { name: "That's me", exact: true }).click();
   await expect(notice).toHaveCount(0);
-  await expect(devices.getByRole("listitem", { name: "Pixel 8" })).toContainText("Account sign-in");
+  await expect(devices.getByRole("listitem", { name: "Pixel 8" })).toContainText("signed in");
   expect(runDevices(env).output).not.toContain("New device, unconfirmed");
 
   // Toggle writes locally only.
-  const toggle = devices.getByRole("switch", { name: "New-device approval" });
+  const toggle = devices.getByRole("switch", { name: "Ask before a new device connects" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -190,7 +190,7 @@ test("desktop Account and devices: account and computers, new device notice, app
 
   // Revoke device.
   const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
-  await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
+  await ipadRow.getByRole("button", { name: "Revoke iPad Air" }).click();
   await window
     .getByRole("alertdialog", { name: "Revoke iPad Air?" })
     .getByRole("button", { name: "Revoke device" })

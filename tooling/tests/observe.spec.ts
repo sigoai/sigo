@@ -103,12 +103,12 @@ test("撤销设备关闭已打开的终端流，其他设备和 core 继续工�
     await footer.getByRole("link", { name: /^Settings/ }).click();
     await page.locator('[data-slot="settings-account-card"]').click();
     await expect(page.getByText("This browser", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Revoke", exact: true }).click();
+    await page.getByRole("button", { name: /^Revoke / }).click();
     await page
       .getByRole("alertdialog", { name: /^Revoke / })
       .getByRole("button", { name: "Revoke device" })
       .click();
-    await expect(page.getByRole("button", { name: "Revoke", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Revoke / })).toHaveCount(0);
     await expect(
       revoked.getByRole("heading", { name: "Could not open this computer" }),
     ).toBeVisible();

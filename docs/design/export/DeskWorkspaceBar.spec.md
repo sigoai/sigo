@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:386f3e5ce1ed6053`
+- Source hash: `sha256:f7c01d589031a610`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -418,7 +418,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -476,8 +476,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{d.left}}”
             - button aria-label=“{{d.restoreLabel}}” type=“button” “Restore”
     - div role=“separator”
-    - button role=“menuitem” type=“button” “New Workspace…”
-    - button role=“menuitem” type=“button” “Workspace settings”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “New Workspace…”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Workspace settings”
 - if `{{membersOpen}}`
   - div role=“menu” aria-label=“Workspace members”
     - “{{membersHeading}}”
@@ -487,8 +491,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{m.name}}”
         - “{{m.role}}”
     - div role=“separator”
-    - button role=“menuitem” type=“button” “Invite people…”
-    - button role=“menuitem” type=“button” “Workspace settings”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Invite people…”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Workspace settings”
 
 ## Copy
 

@@ -690,9 +690,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         .click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
       await expect(planPanel).toHaveAttribute("data-plan-state", "pro");
-      await expect(planPanel).toContainText("Local environments are free forever");
-      await expect(planPanel).toContainText("Cloud computer today");
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.4 hours");
+      const cloudTime = planPanel.getByRole("meter", { name: "Cloud computer time" });
+      await expect(cloudTime).toHaveAttribute("aria-valuetext", "0.4 h of 1 h");
       await expect(planPanel).not.toContainText(/free trial|this month|buy more hours/i);
 
       async function recordUsageSeconds(totalSeconds: number, prefix: string) {
@@ -716,7 +715,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // 4. Record additional 1476s (total 2916s = 81% of 3600s Pro daily quota) so 80% warning triggers cleanly!
       await recordUsageSeconds(1476, "settle-pro-81pct");
       await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.8 hours");
+      await expect(cloudTime).toHaveAttribute("aria-valuetext", "0.8 h of 1 h");
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--pro.png") });
       }
@@ -839,7 +838,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "data-plan-state",
         "max",
       );
-      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 hours");
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 h");
       await expect(
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Max");

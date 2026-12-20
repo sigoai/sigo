@@ -60,7 +60,7 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
         heading: await heading.isVisible(),
       }))
       .toEqual({ route: "keyboard", heading: true });
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     await search.fill(
       process.platform === "darwin" ? "⌘D Terminal input" : "Ctrl+Shift+O Terminal input",
     );

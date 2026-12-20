@@ -362,17 +362,17 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     );
     expect(await tokenColor(page, "status-active")).not.toBe(await tokenColor(page, "accent"));
 
-    // Unread titles are bold; once opened they become read and use the secondary color.
+    // Unread titles are 500 (decision 0157); once opened they become read, 400 in the secondary color.
     const titleOf = (address: string) =>
       sidebar.locator(`[data-inbox-entry*='"${address}"'] [data-slot=inbox-title]`);
     for (const address of [askA, askB, build, helper!, shipped])
-      expect(await style(titleOf(address), "fontWeight"), address).toBe("600");
+      expect(await style(titleOf(address), "fontWeight"), address).toBe("500");
     expect(await style(titleOf(resting), "fontWeight")).toBe("400");
     await sidebar.locator(`[data-inbox-entry*='"${askA}"']`).click();
     await expect(page).toHaveURL(/space=ask-a/);
     await expect.poll(() => style(titleOf(askA), "fontWeight")).toBe("400");
     expect(await style(titleOf(askA), "color")).toBe(await tokenColor(page, "fg-muted"));
-    expect(await style(titleOf(askB), "fontWeight")).toBe("600");
+    expect(await style(titleOf(askB), "fontWeight")).toBe("500");
 
     // The sidebar Next button starts from the focused pane and leaves focus in each destination (next-attention has no default chord).
     await expect(terminalInput(page, askA)).toBeFocused();
@@ -527,7 +527,7 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
       await toggle.click();
     };
     for (const address of [ask, later, quiet])
-      await expect.poll(() => weight(sidebarB, address), { timeout: 20_000 }).toBe("600");
+      await expect.poll(() => weight(sidebarB, address), { timeout: 20_000 }).toBe("500");
     await expectCollapsedBadge(3);
 
     // Device A marks read via menu; device B updates without reload.
@@ -543,7 +543,7 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
     await report(ask, "w", "working");
     await report(ask, "b", "blocked");
     expect(get(ask).turn).toBeGreaterThan(turn);
-    await expect.poll(() => weight(sidebarB, ask), { timeout: 10_000 }).toBe("600");
+    await expect.poll(() => weight(sidebarB, ask), { timeout: 10_000 }).toBe("500");
 
     // Remind in 1 hour (shortened to 8s here): moves into collapsed Snoozed group, returns unread when due.
     await menu(later, "later", "Remind in 1 hour");
@@ -552,10 +552,10 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
     await expect(sidebarB.getByRole("button", { name: "Snoozed 1" })).toBeVisible();
     await expectCollapsedBadge(2);
     await expect(row(attentionB, later)).toHaveCount(1, { timeout: 20_000 });
-    expect(await weight(sidebarB, later)).toBe("600");
+    expect(await weight(sidebarB, later)).toBe("500");
 
     // Mute: stays in Inbox marked Muted, excluded from badge count.
-    await menu(quiet, "quiet", "Mute this terminal");
+    await menu(quiet, "quiet", "Mute");
     await expect(row(sidebarB, quiet).getByText("Muted")).toHaveCount(1, { timeout: 5000 });
     await expectCollapsedBadge(2);
     // Mute clears when terminal ends; new terminal with same name counts normally.
@@ -642,7 +642,7 @@ test("Desktop loads Inbox through the local Host daemon and the Next button open
       await tokenColor(page, "status-active"),
     );
     expect(await style(attention.locator("[data-slot=inbox-title]").first(), "fontWeight")).toBe(
-      "600",
+      "500",
     );
 
     const readInput = () => [readFileSync(askLog, "hex"), readFileSync(busyLog, "hex")];

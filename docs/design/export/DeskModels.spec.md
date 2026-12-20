@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:27c47adf909a9eda`
+- Source hash: `sha256:d0bb76600e207fdd`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / connected / attention | desktop | implemented | 1 |
-| platform=web, view=empty / connected / attention | web | implemented | 1 |
+| platform=desktop, view=empty / connected / attention | desktop | implemented | 3 |
+| platform=web, view=empty / connected / attention | web | implemented | 3 |
 | platform=desktop, view=loading / error | desktop | implemented | 1 |
 | platform=web, view=loading / error | web | implemented | 1 |
 
@@ -60,7 +60,7 @@ State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -76,15 +76,25 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close settings” type=“button”
       - svg
   - main
-    - p “Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their computer.”
+    - p “Keys and sign-ins stay on the computer you add them on”
+    - if `{{hasAttention}}`
+      - section aria-label=“Needs attention”
+        - h2 “Needs attention”
+        - each `{{attentionRows}}` as `a`
+          - svg role=“img” aria-label=“{{a.name}}”
+          - “{{a.name}}”
+          - “on {{a.where}}”
+          - “{{a.state}}”
+          - “· {{a.impact}}”
+          - button type=“button” “{{a.action}}”
     - if `{{isLoading}}`
       - div role=“status”
         - svg
-        - “Checking connected models...”
+        - “Checking connected models…”
     - if `{{isError}}`
       - div role=“alert”
-        - “Couldn't load models for this computer.”
-        - “Check that it is online, then try again.”
+        - “Couldn't load models for this computer”
+        - “Check that it's online, then try again”
         - button type=“button” “Try again”
     - if `{{isEmpty}}`
       - section aria-label=“Get started”
@@ -94,10 +104,15 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button”
             - svg
             - “{{q.name}}”
-        - button type=“button” “Add provider”
+        - button type=“button” “Add provider…”
     - each `{{computers}}` as `c`
       - section aria-label=“{{c.name}}”
+        - if `{{c.isCloud}}`
+          - svg
+        - if `{{c.isLocal}}`
+          - svg
         - h2 “{{c.name}}”
+        - “{{c.tag}}”
         - if `{{c.online}}`
           - button type=“button”
             - svg
@@ -105,15 +120,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{c.rows}}` as `r`
           - svg role=“img” aria-label=“{{r.name}}”
           - “{{r.name}}”
-          - “{{r.kind}} ·”
-          - “{{r.status}}”
-          - “{{r.meta}}”
+          - if `{{r.problem}}`
+          - “{{r.state}}”
+          - “{{r.detail}}”
+          - if `{{r.showMeta}}` “{{r.meta}}”
           - if `{{r.hasAction}}`
             - button type=“button” “{{r.action}}”
           - svg
         - if `{{c.isBare}}` “{{c.bare}}”
-    - if `{{hasComputers}}`
-      - p “Each Bot picks its model in its own settings. Routines use their Bot's model.”
 
 ## Copy
 
@@ -122,17 +136,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “Models”
 - “Close settings”
-- “Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their computer.”
-- “Checking connected models...”
-- “Couldn't load models for this computer.”
-- “Check that it is online, then try again.”
+- “Keys and sign-ins stay on the computer you add them on”
+- “Needs attention”
+- “on {{a.where}}”
+- “· {{a.impact}}”
+- “Checking connected models…”
+- “Couldn't load models for this computer”
+- “Check that it's online, then try again”
 - “Try again”
 - “Get started”
 - “Connect a model so your Bots can answer”
 - “Sign in to Claude Code or Codex if you have a plan, or paste an API key. It takes under a minute.”
+- “Add provider…”
 - “Add provider”
-- “{{r.kind}} ·”
-- “Each Bot picks its model in its own settings. Routines use their Bot's model.”
 
 ### Script (default data and state-switched copy)
 
@@ -145,31 +161,35 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z”
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
 - “Codex”
-- “Coding plan”
-- “Ready · signed in as ChatGPT Plus”
+- “Coding plan · ChatGPT Plus”
 - “Used by Juno”
 - “Claude Code”
-- “Sign in required”
+- “Signed out”
+- “no Bot uses it yet”
 - “Sign in”
 - “Anthropic”
-- “API key”
-- “Key rejected 5 min ago · ••••4f2a”
 - “Used by Iris, Atlas”
+- “Key rejected 5 min ago”
+- “Key rejected”
+- “Iris and Atlas can't answer”
 - “Replace key”
-- “Working · ••••4f2a · checked 2 min ago”
+- “API key · ••••4f2a”
 - “OpenRouter”
-- “Out of credit · ••••91d0”
 - “Used by Nova”
+- “Out of credit”
+- “Nova can't answer”
 - “Add credit”
-- “Working · ••••91d0 · $12.40 left”
+- “API key · ••••91d0 · $12.40 left”
 - “DeepSeek”
-- “Working · ••••7c31 · ¥86.20 left”
+- “API key · ••••7c31 · ¥86.20 left”
 - “Used by Scout”
-- “This computer · leendeMacBook-Pro”
-- “Nothing connected yet. Coding plans appear here once their agent is installed.”
+- “leendeMacBook-Pro”
+- “This computer”
+- “Nothing connected yet. Coding plans show up here once their agent is installed”
 - “Cloud computer”
-- “Nothing connected yet. Bots on the cloud computer need their own key here.”
-- “ziyideMacBook-Pro · offline”
-- “Offline. Its providers show when it reconnects.”
+- “Nothing connected yet. Bots on the cloud computer need a key added here”
+- “ziyideMacBook-Pro”
+- “Offline”
+- “Its providers show up when it's back online”
 - “Anthropic key”
 - “OpenRouter key”

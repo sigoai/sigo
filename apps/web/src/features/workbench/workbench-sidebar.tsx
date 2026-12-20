@@ -190,6 +190,15 @@ export function WorkbenchSidebar({
   const spaceNames = useTerminalSpaceNames(visible);
   const [botsOpen, setBotsOpen] = useState(true);
   const [inboxOpen, setInboxOpen] = useState(true);
+  // Collapsed computer rows in Spaces (decision 0157), kept here like the section toggles so they outlive a collapsed Spaces section.
+  const [closedComputers, setClosedComputers] = useState<ReadonlySet<string>>(() => new Set());
+  function toggleComputer(environmentId: string) {
+    setClosedComputers((closed) => {
+      const next = new Set(closed);
+      if (!next.delete(environmentId)) next.add(environmentId);
+      return next;
+    });
+  }
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const { hidden: botsHidden, hide: hideBots, show: showBots } = useBotsSidebarHidden();
@@ -271,6 +280,16 @@ export function WorkbenchSidebar({
                   key={computer.environmentId}
                   computer={computer}
                   inboxEntries={inboxes[index]?.inbox?.entries ?? []}
+                  open={!closedComputers.has(computer.environmentId)}
+                  filter={
+                    signedIn
+                      ? {
+                          only: activeFilter === computer.environmentId,
+                          onChange: setFilter,
+                        }
+                      : undefined
+                  }
+                  onToggle={() => toggleComputer(computer.environmentId)}
                   selected={
                     computer.environmentId === selectedSpace?.environmentId
                       ? selectedSpace
@@ -314,7 +333,7 @@ export function WorkbenchSidebar({
                   onClick={() => {
                     runShortcut("next-attention");
                   }}
-                  className="mr-1.5 inline-flex h-4.5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+                  className="mr-1.5 inline-flex h-4.5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-caption font-medium text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
                 >
                   Next
                   {nextHint && <span className="font-normal text-fg-subtle">{nextHint}</span>}

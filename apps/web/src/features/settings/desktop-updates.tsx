@@ -21,38 +21,37 @@ import {
   useSetDesktopAutoDownload,
 } from "../desktop/use-desktop-updates.ts";
 
-// Desktop-only "Updates" section inside Settings -> General (ADR-0051, DeskSettingsGeneral, decision 0143).
+// Desktop-only "Updates" section inside Settings -> General (ADR-0051, DeskSettingsGeneral, decisions 0143 and 0158).
 // One status row says where this copy stands and holds its action; once a newer version is known that row
 // becomes the update, with its primary action (Download update, Restart to update). Then the auto-download switch.
 
-function statusDescription(snapshot: DesktopUpdateSnapshot): string {
+/** Second line of the version row; none when its button already says it (Check for updates, Checking…; decision 0158). */
+function statusDescription(snapshot: DesktopUpdateSnapshot): string | undefined {
   switch (snapshot.status) {
     case "disabled":
-      return "Automatic updates are disabled in this build.";
-    case "checking":
-      return "Checking for updates...";
+      return "Automatic updates are off in this build";
     case "up_to_date":
-      return "Sigo is up to date.";
+      return "Up to date";
     case "error":
-      return "Update check failed.";
+      return "Couldn't check for updates";
     default:
-      return "Check for the latest Sigo desktop release.";
+      return undefined;
   }
 }
 
 /** Title of the status row once a newer version is known. */
 function updateTitle(snapshot: DesktopUpdateSnapshot, target: string): string {
   if (snapshot.status === "downloaded" || snapshot.status === "installing")
-    return `Version ${target} is ready`;
-  return snapshot.required ? `Version ${target} is required` : `Version ${target} is available`;
+    return `Sigo ${target} is ready`;
+  return snapshot.required ? `Sigo ${target} is required` : `Sigo ${target} is available`;
 }
 
 function updateDescription(snapshot: DesktopUpdateSnapshot): string {
-  if (snapshot.status === "installing") return "Restarting to update...";
+  if (snapshot.status === "installing") return "Restarting to update…";
   const current = `You have ${snapshot.currentVersion}.`;
-  if (snapshot.status === "downloaded") return `${current} Running terminals stay untouched.`;
-  if (snapshot.canAutoUpdate) return `${current} Download it in Sigo when you are ready.`;
-  return `${current} Download the installer from GitHub Releases.`;
+  if (snapshot.status === "downloaded") return `${current} Your terminals keep running`;
+  if (snapshot.canAutoUpdate) return `${current} Download it when you're ready`;
+  return `${current} Download the installer from GitHub Releases`;
 }
 
 export function DesktopUpdatesSection() {
@@ -66,16 +65,13 @@ export function DesktopUpdatesSection() {
       {updates.isPending && <Skeleton className="h-15.5 w-full" />}
       {updates.isError && (
         <Alert variant="destructive">
-          <AlertDescription>Could not read update status.</AlertDescription>
+          <AlertDescription>Couldn't read update status.</AlertDescription>
         </Alert>
       )}
       {snapshot && (
         <SettingsGroup>
           <UpdateStatusRow snapshot={snapshot} />
-          <SettingsRow
-            label="Download updates automatically"
-            description="Verified updates download in the background"
-          >
+          <SettingsRow label="Download updates automatically">
             <Switch
               size="md"
               aria-label="Download updates automatically"
@@ -93,7 +89,7 @@ export function DesktopUpdatesSection() {
       )}
       {setAutoDownload.isError && (
         <Alert variant="destructive">
-          <AlertDescription>Failed to update setting. Please try again.</AlertDescription>
+          <AlertDescription>Couldn't change this setting. Try again.</AlertDescription>
         </Alert>
       )}
     </SettingsSection>
@@ -114,11 +110,11 @@ function UpdateStatusRow({ snapshot }: { snapshot: DesktopUpdateSnapshot }) {
     return (
       <SettingsRow
         layout="stacked"
-        label={`Downloading update (${percent}%)...`}
+        label={`Downloading update (${percent}%)…`}
         description={
           target
-            ? `Downloading version ${target} in the background.`
-            : "Downloading verified update in the background."
+            ? `Downloading Sigo ${target} in the background`
+            : "Downloading the update in the background"
         }
       >
         <Progress
@@ -137,11 +133,9 @@ function UpdateStatusRow({ snapshot }: { snapshot: DesktopUpdateSnapshot }) {
       snapshot.status === "installing");
   if (!known) {
     const checking = snapshot.status === "checking" || check.isPending;
+    const description = statusDescription(snapshot);
     return (
-      <SettingsRow
-        label={`Version ${snapshot.currentVersion}`}
-        description={statusDescription(snapshot)}
-      >
+      <SettingsRow label={`Sigo ${snapshot.currentVersion}`} {...(description && { description })}>
         <Button
           type="button"
           variant="secondary"
@@ -150,7 +144,7 @@ function UpdateStatusRow({ snapshot }: { snapshot: DesktopUpdateSnapshot }) {
           disabled={snapshot.status === "disabled" || snapshot.status === "installing" || checking}
           onClick={() => check.mutate()}
         >
-          {checking ? "Checking..." : "Check for updates"}
+          {checking ? "Checking…" : "Check for updates"}
         </Button>
       </SettingsRow>
     );

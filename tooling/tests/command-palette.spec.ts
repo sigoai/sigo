@@ -207,7 +207,7 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
       timeout: 20_000,
     });
     await createdSpace.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Rename Space" }).click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
     const name = page.getByLabel("Space name");
     await name.fill("Palette Made");
     await name.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
@@ -371,7 +371,7 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     await expect(
       keyboardSettings.getByRole("heading", { name: "Shortcuts", exact: true }).first(),
     ).toBeVisible();
-    await expect(keyboardSettings).toContainText("managed by the desktop app");
+    await expect(keyboardSettings).toContainText("stay with the desktop app");
     await keyboardSettings.getByRole("button", { name: "Close settings" }).click();
     await expect(keyboardSettings).toBeHidden();
 
@@ -499,7 +499,7 @@ test("desktop: opens command palette with platform shortcut and restores focus t
 
     palette = await searchPalette(page, "Settings");
     await palette.getByRole("option", { name: /^Settings/ }).click();
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ", {
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected", {
       timeout: 20_000,
     });
     console.log("桌面命令面板", { agent, shell, url: page.url() });

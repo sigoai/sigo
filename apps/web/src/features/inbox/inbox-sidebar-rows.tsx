@@ -3,7 +3,6 @@ import {
   sameTerminalReference,
   type InboxEntry,
   type InboxHelper,
-  type InboxMarkAction,
   type InboxSection,
   type TerminalReference,
 } from "@sigo/terminals/contract";
@@ -28,8 +27,13 @@ import { useInboxRowSelected } from "../workbench/pending-choice.ts";
 import { terminalSpaceKey } from "../workbench/terminal-spaces.ts";
 import { useTerminalChosen } from "../workbench/use-workbench-selection.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
-import { applyMark } from "./inbox-entry-menu.tsx";
-import { InboxEntryMenu, MutedBadge } from "./inbox-entry-menu.tsx";
+import {
+  applyMark,
+  InboxEntryContextMenu,
+  InboxEntryMenu,
+  MutedBadge,
+  type MarkEntry,
+} from "./inbox-entry-menu.tsx";
 import { inboxTerminalKey } from "./inbox-visible-order.ts";
 
 // Sidebar Inbox rows (DeskShell board, decision 0149): 30px rows with the mark in an 18px slot, 11px metadata
@@ -38,6 +42,8 @@ import { inboxTerminalKey } from "./inbox-visible-order.ts";
 
 /** Metadata color: fg-subtle, fg-muted on the selected fill. */
 const META = "text-caption text-fg-subtle group-data-selected/row:text-fg-muted";
+/** While the row's right-click or ⋯ menu is open (decision 0160). */
+const MENU_OPEN = "group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:opacity-0";
 
 export function entryKey({ reference }: { reference: TerminalReference }) {
   return inboxTerminalKey(reference);
@@ -100,7 +106,7 @@ interface RowProps {
   entry: InboxEntry;
   current: CurrentInboxItem | undefined;
   now: number;
-  onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
+  onMark: MarkEntry;
   onOpen: OpenEntry;
   /** Name of the Space containing this terminal (F4); undefined if not in any Pane, falling back to directory name. */
   spaceNames: ReadonlyMap<string, string>;
@@ -120,57 +126,66 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
   const selection = useRowCurrent(current, entry.reference);
   const tip = message ? `${entry.title}: ${message}` : entry.title;
   return (
-    <div className="group relative flex items-center">
-      <Link
-        {...terminalLink(entry.reference)}
-        data-slot="inbox-row"
-        data-inbox-entry={entryKey(entry)}
-        data-group={entry.group}
-        data-unread={unread}
-        title={tip}
-        aria-description={message ?? undefined}
-        {...selection}
-        onClick={(event) => onOpen(event, entry)}
-        className="group/row flex h-7.5 min-w-0 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg no-underline hover:bg-fill-hover data-selected:bg-fill-selected"
-      >
-        <span className="grid w-4.5 flex-none place-items-center">
-          <AgentMark agent={agentLabel(entry.agent)} fallback="agent" />
-        </span>
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span data-slot="inbox-space" className={cn("max-w-2/5 flex-none truncate", META)}>
-            {spaceName ?? folderName(entry.cwd)}
-          </span>
-          <UnreadTitle
-            data-slot="inbox-title"
-            unread={unread}
-            className={unread ? "text-fg" : "text-fg-muted"}
-          >
-            {entry.title}
-          </UnreadTitle>
-          {entry.mark.muted && <MutedBadge />}
-        </span>
-        <span
-          className={cn(
-            "flex-none",
-            META,
-            "leading-4.5",
-            entry.group === "idle" &&
-              "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
-          )}
+    <InboxEntryContextMenu entry={entry} onMark={onMark}>
+      <div className="group relative flex items-center">
+        <Link
+          {...terminalLink(entry.reference)}
+          data-slot="inbox-row"
+          data-inbox-entry={entryKey(entry)}
+          data-group={entry.group}
+          data-unread={unread}
+          title={tip}
+          aria-description={message ?? undefined}
+          {...selection}
+          onClick={(event) => onOpen(event, entry)}
+          // The row keeps the hover fill while its menu is open (decision 0160).
+          className="group/row flex h-7.5 min-w-0 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg no-underline group-has-[[data-state=open]]:bg-fill-hover group-data-[state=open]:bg-fill-hover hover:bg-fill-hover data-selected:bg-fill-selected"
         >
-          {elapsed(entry.since, now)}
-        </span>
-        <StatusDot
-          status={entry.group}
-          pingKey={entryKey(entry)}
-          spin
-          className="ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
-        />
-      </Link>
-      <div className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
-        <InboxEntryMenu entry={entry} onMark={onMark} />
+          <span className="grid w-4.5 flex-none place-items-center">
+            <AgentMark agent={agentLabel(entry.agent)} fallback="agent" />
+          </span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span data-slot="inbox-space" className={cn("max-w-2/5 flex-none truncate", META)}>
+              {spaceName ?? folderName(entry.cwd)}
+            </span>
+            <UnreadTitle
+              data-slot="inbox-title"
+              unread={unread}
+              className={unread ? "text-fg" : "text-fg-muted"}
+            >
+              {entry.title}
+            </UnreadTitle>
+            {entry.mark.muted && <MutedBadge />}
+          </span>
+          <span
+            className={cn(
+              "flex-none",
+              META,
+              "leading-4.5",
+              entry.group === "idle" &&
+                cn(
+                  "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+                  MENU_OPEN,
+                ),
+            )}
+          >
+            {elapsed(entry.since, now)}
+          </span>
+          <StatusDot
+            status={entry.group}
+            pingKey={entryKey(entry)}
+            spin
+            className={cn(
+              "ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+              MENU_OPEN,
+            )}
+          />
+        </Link>
+        <div className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
+          <InboxEntryMenu entry={entry} onMark={onMark} />
+        </div>
       </div>
-    </div>
+    </InboxEntryContextMenu>
   );
 }
 
@@ -286,7 +301,7 @@ export function GroupList({
   onToggle: () => void;
   current: CurrentInboxItem | undefined;
   now: number;
-  onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
+  onMark: MarkEntry;
   onOpen: OpenEntry;
   onOpenBotTask?: (entry: BotTaskInboxEntry) => void;
   spaceNames: ReadonlyMap<string, string>;

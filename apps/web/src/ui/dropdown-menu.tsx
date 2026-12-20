@@ -9,10 +9,14 @@ import {
   OVERLAY_CHECK_ICON_CLASS,
   OVERLAY_CHECK_ITEM_CLASS,
   OVERLAY_CHECK_SLOT_CLASS,
+  OVERLAY_FOOTER_CLASS,
   OVERLAY_INDICATOR_ITEM_CLASS,
+  OVERLAY_INDICATOR_SLOT_CLASS,
   OVERLAY_ITEM_CLASS,
   OVERLAY_LABEL_CLASS,
   OVERLAY_SEPARATOR_CLASS,
+  OVERLAY_SHORTCUT_CLASS,
+  OVERLAY_SUB_CHEVRON_CLASS,
   OVERLAY_SUB_TRIGGER_CLASS,
   overlayContentVariants,
 } from "./lib/overlay-shell.ts";
@@ -60,7 +64,7 @@ function DropdownMenuContent({
         className={cn(
           overlayContentVariants(),
           OVERLAY_ANIMATION_CLASS,
-          "max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto",
+          "max-h-(--radix-dropdown-menu-content-available-height) min-w-50 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto",
           className,
         )}
         {...props}
@@ -93,12 +97,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       data-selected={selected || undefined}
-      className={cn(
-        OVERLAY_ITEM_CLASS,
-        selectable && OVERLAY_CHECK_ITEM_CLASS,
-        "data-[inset]:pl-8 data-[variant=destructive]:text-danger data-[variant=destructive]:focus:bg-danger/10 data-[variant=destructive]:focus:text-danger [&_svg:not([class*='size-'])]:size-5 data-[selected]:[&_svg:not([class*='text-'])]:text-fg data-[variant=destructive]:*:[svg]:text-danger!",
-        className,
-      )}
+      className={cn(OVERLAY_ITEM_CLASS, selectable && OVERLAY_CHECK_ITEM_CLASS, className)}
       {...props}
     >
       {selectable
@@ -142,9 +141,9 @@ function DropdownMenuCheckboxItem({
           {indicator({ checked })}
         </span>
       ) : (
-        <span className="pointer-events-none absolute left-2 flex size-4 items-center justify-center">
+        <span className={OVERLAY_INDICATOR_SLOT_CLASS}>
           <DropdownMenuPrimitive.ItemIndicator>
-            <CheckIcon className="size-4 text-fg" />
+            <CheckIcon className={OVERLAY_CHECK_ICON_CLASS} />
           </DropdownMenuPrimitive.ItemIndicator>
         </span>
       )}
@@ -191,7 +190,7 @@ function DropdownMenuLabel({
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
       data-inset={inset}
-      className={cn(OVERLAY_LABEL_CLASS, "text-body text-fg-muted", className)}
+      className={cn(OVERLAY_LABEL_CLASS, className)}
       {...props}
     />
   );
@@ -210,11 +209,21 @@ function DropdownMenuSeparator({
   );
 }
 
+function DropdownMenuFooter({ className, ...props }: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="dropdown-menu-footer"
+      className={cn(OVERLAY_FOOTER_CLASS, className)}
+      {...props}
+    />
+  );
+}
+
 function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      className={cn("ml-auto text-label tracking-widest text-fg-muted", className)}
+      className={cn(OVERLAY_SHORTCUT_CLASS, className)}
       {...props}
     />
   );
@@ -236,15 +245,11 @@ function DropdownMenuSubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
-      className={cn(
-        OVERLAY_SUB_TRIGGER_CLASS,
-        "data-[inset]:pl-8 [&_svg:not([class*='size-'])]:size-5 data-[state=open]:[&_svg:not([class*='text-'])]:text-fg",
-        className,
-      )}
+      className={cn(OVERLAY_SUB_TRIGGER_CLASS, className)}
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-4" />
+      <ChevronRightIcon className={OVERLAY_SUB_CHEVRON_CLASS} />
     </DropdownMenuPrimitive.SubTrigger>
   );
 }
@@ -259,7 +264,7 @@ function DropdownMenuSubContent({
       className={cn(
         overlayContentVariants(),
         OVERLAY_ANIMATION_CLASS,
-        "min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden",
+        "min-w-50 origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden",
         className,
       )}
       {...props}
@@ -279,6 +284,7 @@ export {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuFooter,
   DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubTrigger,

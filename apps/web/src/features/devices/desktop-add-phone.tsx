@@ -339,7 +339,14 @@ export function AddPhoneButton() {
   if (account.kind !== "ready") return null;
   return (
     <>
-      <Button type="button" variant="accent" size="small" onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        variant="accent"
+        size="small"
+        aria-haspopup="dialog"
+        className="px-3 font-semibold"
+        onClick={() => setOpen(true)}
+      >
         <svg
           width="12"
           height="12"
@@ -352,7 +359,7 @@ export function AddPhoneButton() {
         >
           <path d="M8 3v10M3 8h10" />
         </svg>
-        Add phone
+        Add phone…
       </Button>
       <AddPhoneDialog open={open} onOpenChange={setOpen} />
     </>

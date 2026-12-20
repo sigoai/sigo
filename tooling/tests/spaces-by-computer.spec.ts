@@ -218,7 +218,7 @@ test("Spaces 按本机电脑分组：多 core 合并、同名附 core 名、+ �
   await expect(tabBar.getByRole("tab", { name: "Main" })).toHaveCount(0);
   // Rename later via sidebar Space context menu, and sidebar updates accordingly.
   await group.getByRole("button", { name: autoName, exact: true }).click({ button: "right" });
-  await window.getByRole("menuitem", { name: "Rename Space" }).click();
+  await window.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await window.getByLabel("Space name").fill("本机新建");
   await window.getByLabel("Space name").press("Enter");
   await expect(spaceRows(group).filter({ hasText: "本机新建" })).toHaveAttribute(
@@ -252,7 +252,7 @@ test("Spaces 按本机电脑分组：多 core 合并、同名附 core 名、+ �
     "true",
   );
   await webGroup.getByRole("button", { name: autoName, exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Rename Space" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await page.getByLabel("Space name").fill("网页新建");
   await page.getByLabel("Space name").press("Enter");
   await expect(spaceRows(webGroup).filter({ hasText: "网页新建" })).toHaveAttribute(

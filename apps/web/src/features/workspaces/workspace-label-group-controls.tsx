@@ -71,9 +71,7 @@ export function WorkspaceLabelGroupHeading({
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onDelete} className="text-danger">
-            Delete group
-          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onDelete}>Delete group</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

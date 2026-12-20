@@ -5,6 +5,7 @@ import {
   createdExpiryLabel,
   expiresOnLabel,
   tokenRowDisplay,
+  tokenSecondLine,
 } from "./access-token-display.ts";
 
 // Labels for the Personal access tokens list and create dialog, checked against the copy on board DeskAccessTokens
@@ -36,9 +37,9 @@ describe("tokenRowDisplay", () => {
     });
   });
 
-  test("No expiry and Never used", () => {
+  test("Never expires and Never used", () => {
     const row = tokenRowDisplay(summary({ expiresAt: null, lastUsedAt: null }), NOW);
-    expect(row.expiry).toEqual({ kind: "none", label: "No expiry" });
+    expect(row.expiry).toEqual({ kind: "none", label: "Never expires" });
     expect(row.used).toBe("Never used");
   });
 
@@ -66,7 +67,7 @@ describe("tokenRowDisplay", () => {
     expect(row).toMatchObject({
       created: "Aug 30",
       used: "Last used Nov 28",
-      expiry: { kind: "expired", label: "Nov 28" },
+      expiry: { kind: "expired", label: "Expired Nov 28" },
     });
   });
 
@@ -83,6 +84,37 @@ describe("tokenRowDisplay", () => {
     expect(tokenRowDisplay(summary({ createdAt: Date.UTC(2025, 11, 1, 12) }), NOW).created).toBe(
       "Dec 1, 2025",
     );
+  });
+});
+
+describe("tokenSecondLine", () => {
+  test("a token in good standing leads with last use, then expiry", () => {
+    expect(tokenSecondLine(tokenRowDisplay(summary(), NOW))).toEqual({
+      lead: "Last used 2 hours ago",
+      rest: "Expires Feb 10, 2027",
+    });
+    expect(
+      tokenSecondLine(tokenRowDisplay(summary({ expiresAt: null, lastUsedAt: null }), NOW)),
+    ).toEqual({ lead: "Never used", rest: "Never expires" });
+  });
+
+  test("a token close to expiry or expired leads with its expiry", () => {
+    expect(
+      tokenSecondLine(
+        tokenRowDisplay(summary({ expiresAt: NOW + 3 * DAY, lastUsedAt: NOW - 30 * HOUR }), NOW),
+      ),
+    ).toEqual({ lead: "Expires in 3 days", rest: "Last used yesterday" });
+    expect(
+      tokenSecondLine(
+        tokenRowDisplay(
+          summary({
+            lastUsedAt: Date.UTC(2026, 10, 28, 12),
+            expiresAt: Date.UTC(2026, 10, 28, 12),
+          }),
+          NOW,
+        ),
+      ),
+    ).toEqual({ lead: "Expired Nov 28", rest: "Last used Nov 28" });
   });
 });
 

@@ -89,7 +89,7 @@ export function WorkspaceSwitcher({
         // Board DeskWorkspaceBar names the menu "Workspaces" instead of Radix's default label from the trigger.
         aria-labelledby={undefined}
         aria-label="Workspaces"
-        className="w-66 p-1.5"
+        className="w-66"
         onCloseAutoFocus={(event) => {
           if (handingOff.current) event.preventDefault();
           handingOff.current = false;
@@ -105,7 +105,6 @@ export function WorkspaceSwitcher({
                     key={workspace.id}
                     value={workspace.id}
                     aria-label={`${workspace.name}${only ? ", private" : ""}`}
-                    className="h-8 gap-2.5 rounded-inner pl-2 text-body data-[state=checked]:bg-fill-selected data-[state=checked]:font-normal data-[state=checked]:text-fg-on-popover [&_[data-slot=dropdown-menu-radio-item-indicator]_svg]:text-accent"
                   >
                     <span
                       aria-hidden="true"
@@ -135,7 +134,6 @@ export function WorkspaceSwitcher({
           </>
         )}
         <DropdownMenuItem
-          className="h-7.5 rounded-inner px-2 text-body"
           onSelect={() => {
             handingOff.current = true;
             onNewWorkspace();
@@ -144,7 +142,6 @@ export function WorkspaceSwitcher({
           New Workspace…
         </DropdownMenuItem>
         <DropdownMenuItem
-          className="h-7.5 rounded-inner px-2 text-body"
           disabled={!current}
           onSelect={() => {
             handingOff.current = true;
@@ -169,12 +166,7 @@ function RecentlyDeleted({
 }) {
   return (
     <DropdownMenuGroup aria-labelledby="recently-deleted-heading">
-      <DropdownMenuLabel
-        id="recently-deleted-heading"
-        className="px-2 pt-1 pb-0.5 text-label font-semibold text-fg-subtle"
-      >
-        Recently deleted
-      </DropdownMenuLabel>
+      <DropdownMenuLabel id="recently-deleted-heading">Recently deleted</DropdownMenuLabel>
       {deleted.map((workspace) => {
         const left = restoreTimeLeft(workspace.restoreUntil, now);
         return (

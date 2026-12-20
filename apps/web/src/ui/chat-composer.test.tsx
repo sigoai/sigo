@@ -481,11 +481,11 @@ describe("ChatComposer agent settings (decision 0109)", () => {
     await user.click(screen.getByRole("menuitem", { name: "More models in terminal" }));
     expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
     expect(onTerminal).toHaveBeenCalledOnce();
-    // A dangerous choice comes last, in danger.
+    // A dangerous choice comes last, after a rule, but is a choice, not an action: no danger colour (decision 0160).
     await user.click(screen.getByRole("button", { name: "Permissions: Default" }));
     const names = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
     expect(names).toEqual(["Default", "Full Access"]);
-    expect(screen.getByText("Full Access")).toHaveClass("text-danger");
+    expect(screen.getByText("Full Access")).not.toHaveClass("text-danger");
   });
 
   test("takes a choice while the agent works and says it switches once the agent is idle (decision 0120)", async () => {

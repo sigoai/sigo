@@ -8,7 +8,12 @@ import { useState } from "react";
 import { Button, StatusDot, toast } from "../../ui/index.ts";
 import { environmentKey, reconnectRemoteEnvironment } from "../environment/environment-api.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
-import { computerSpaces, machineStatusText, spaceOrder } from "./computer-spaces.ts";
+import {
+  computerSpaces,
+  machineStatusText,
+  spaceOrder,
+  type ComputerSpace,
+} from "./computer-spaces.ts";
 import type { Computer, ComputerStatus } from "./computers.ts";
 import { useCreateSpaceAction } from "./create-space.ts";
 import { useFocusReturn } from "./focus-return.ts";
@@ -16,6 +21,7 @@ import { useFocusedTerminal, useFocusedTerminalCwd } from "./focused-terminal.ts
 import { editLayout, layoutQuery, mergeLayoutView, type LayoutView } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { ComputerSpacesHeader } from "./sidebar-computer-header.tsx";
+import { computerStatusNote, type ComputerRowFilter } from "./sidebar-computer-menu.tsx";
 import { SpaceRow } from "./sidebar-space-row.tsx";
 import { useSpaceOrdering } from "./space-order.ts";
 import { spaceTargetCore } from "./space-target.ts";
@@ -24,7 +30,7 @@ import { useOpenScene } from "./use-open-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
 import { WorktreeDialog } from "./worktree-entry.tsx";
 
-// Computer group in the sidebar Spaces section (DeskShell board): header shows the Computer name, worktree entry, and `+`; below is the merged list of Spaces across cores on this Computer.
+// Computer group in the sidebar Spaces section (DeskShell board, decision 0157): a collapsible computer parent row with the worktree entry and `+`; below, one level in, is the merged list of Spaces across cores on this Computer.
 // After signing in to an Account, one group per Computer (SIGO-112): when remote goes offline, the header says so ("Offline 12 min") while already-loaded Spaces remain listed.
 // SIGO-198: only list real Spaces from the shared layout; linked worktree Spaces indent under the repository's first main checkout Space.
 
@@ -44,8 +50,16 @@ export function ComputerSpaces({
   computer,
   inboxEntries = EMPTY_INBOX,
   selected,
+  open,
+  filter,
+  onToggle,
 }: {
   computer: Computer;
+  /** The computer row is expanded; collapsed computers list no Spaces (state kept by the sidebar). */
+  open: boolean;
+  /** The sidebar's Spaces filter, for the computer row menu; absent while it doesn't apply. */
+  filter?: ComputerRowFilter | undefined;
+  onToggle: () => void;
   /** Inbox entries for this computer, used to show aggregated status dots on nested worktree Space rows (DeskShell board). */
   inboxEntries?: readonly InboxEntry[];
   /** Default Space computed once by the outer shell and fed to both sidebar and main area so they never pick differently (SIGO-195 review A7). */
@@ -66,7 +80,12 @@ export function ComputerSpaces({
   });
   const queryClient = useQueryClient();
   const createSpace = useCreateSpaceAction();
-  const [worktreeOpen, setWorktreeOpen] = useState(false);
+  // Space the worktree dialog lists checkouts for; `startNew` opens straight to the new-worktree fields.
+  const [worktree, setWorktree] = useState<{
+    coreId: string;
+    spaceId: string;
+    startNew: boolean;
+  }>();
   // Focus before opening the worktree dialog: restore on Esc/cancel, matching the new-terminal dialog (SIGO-195 review A3).
   const worktreeFocus = useFocusReturn();
   // After refusal, the group header stops polling on its own; retrying here clears the refused pending approval, reloads this Computer's directory, and reconnects.
@@ -189,31 +208,39 @@ export function ComputerSpaces({
   const targetCwd = useFocusedTerminalCwd(environmentId, targetCoreId ?? "");
   // Worktree entry (SIGO-199) also lists checkouts from a Space on the target core; when focused on a remote machine terminal, never use the local repo by mistake.
   const entrySpace = spaces.find(({ coreId }) => coreId === targetCoreId) ?? shown ?? spaces[0];
-  const entryIndex = entrySpace
-    ? cores.findIndex(({ coreId }) => coreId === entrySpace.coreId)
-    : -1;
-  const entryLayout = entryIndex === -1 ? undefined : layouts[entryIndex]?.data;
-  const entryPending = Boolean(
-    entrySpace && entryLayout?.pendingRepositories?.includes(entrySpace.spaceId),
-  );
+  // Read live, so the dialog follows layout updates while it is open.
+  const worktreeSpace =
+    worktree &&
+    spaces.find(
+      ({ coreId, spaceId }) => coreId === worktree.coreId && spaceId === worktree.spaceId,
+    );
+  const worktreeLayout = worktreeSpace
+    ? layouts[cores.findIndex(({ coreId }) => coreId === worktreeSpace.coreId)]?.data
+    : undefined;
   // Creating a Space uses a layout intent (F6b): for remote Computers it goes through Web's Relay client and is verified by that Computer's Access for this Trusted device;
   // when waiting for approval, refused, or offline, that Computer will not accept it, so hide `+` in the header.
   const canCreate = computer.local || status === "online";
+  const renameNote = canCreate
+    ? renameSpace.isPending
+      ? "Renaming…"
+      : undefined
+    : computerStatusNote(status);
 
   /** Capture focus before opening the worktree entry; restore on Esc/cancel so focus never falls back to body (SIGO-195 review A3). */
-  function openWorktrees() {
+  function openWorktrees(space: ComputerSpace | undefined, startNew = false) {
+    if (!space) return;
     worktreeFocus.capture();
-    setWorktreeOpen(true);
+    setWorktree({ coreId: space.coreId, spaceId: space.spaceId, startNew });
   }
 
   function cancelWorktrees() {
-    setWorktreeOpen(false);
+    setWorktree(undefined);
     worktreeFocus.restore();
   }
 
   /** Entered an existing or new Space: focus follows the new page instead of returning to the group header button. */
   function enteredWorktrees() {
-    setWorktreeOpen(false);
+    setWorktree(undefined);
     worktreeFocus.forget();
   }
 
@@ -260,113 +287,131 @@ export function ComputerSpaces({
         targetReachable={targetReachable}
         createPending={createSpace.isPending}
         coresReady={cores.length > 0}
-        onOpenWorktrees={openWorktrees}
+        open={open}
+        filter={filter}
+        onToggle={onToggle}
+        onOpenWorktrees={() => openWorktrees(entrySpace)}
         onAddSpace={() => addSpace(targetCoreId, targetCwd)}
       />
-      {status === "approval" && (
-        <p data-slot="computer-approval" className="m-0 px-2 text-body-sm text-fg-subtle">
-          {computer.approvalCode
-            ? `Approve this computer on that computer. Verification code ${computer.approvalCode}`
-            : "Approve this computer on that computer"}
-        </p>
-      )}
-      {status === "refused" && (
-        <p data-slot="computer-refused" className="m-0 px-2 text-body-sm text-fg-subtle">
-          This computer refused access or is no longer in your account.
-          {!computer.local && client.target.via === "relay" && (
-            <Button type="button" variant="link" size="small" onClick={() => void retry()}>
-              Retry
-            </Button>
+      {open && (
+        <>
+          {status === "approval" && (
+            <p data-slot="computer-approval" className="m-0 px-2 text-body-sm text-fg-subtle">
+              {computer.approvalCode
+                ? `Approve this computer on that computer. Verification code ${computer.approvalCode}`
+                : "Approve this computer on that computer"}
+            </p>
           )}
-        </p>
-      )}
-      {!directory && status === "offline" && (
-        <p className="m-0 px-2 text-body-sm text-fg-subtle">
-          {computer.isCloud
-            ? computer.quotaExhausted
-              ? "Paused; today's cloud time used up."
-              : computer.cloudState === "waking"
-                ? "Waking up…"
-                : "Hibernated; wakes automatically when needed."
-            : "Offline; Spaces not loaded yet."}
-        </p>
-      )}
-      {offlineMachines.map((machine) => (
-        <p
-          key={`${machine.id}:${machine.state}`}
-          data-slot="space-machine-status"
-          data-target={machine.name}
-          data-state={machine.state}
-          className="m-0 flex items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
-        >
-          <StatusDot status="idle" variant="dot" title={machineStatusText(machine)} />
-          <span className="truncate">{machine.name}</span>
-          <span className="truncate">{machineStatusText(machine)}</span>
-        </p>
-      ))}
-      {emptyMachines.map((core) => (
-        <div
-          key={core.coreId}
-          data-slot="space-machine-empty"
-          data-target={core.machine?.name}
-          className="flex h-row-dense items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
-        >
-          <StatusDot status="done" variant="dot" title="Online" />
-          <span className="min-w-0 flex-1 truncate">{core.machine?.name}</span>
-          <span className="flex-none">Online · No Spaces yet</span>
-          {canCreate && (
-            <button
-              type="button"
-              aria-label={`New Space on ${core.machine?.name ?? "this remote machine"}`}
-              disabled={createSpace.isPending || !coreLayoutReadable(status, core)}
-              onClick={() => addSpace(core.coreId, undefined)}
-              className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
+          {status === "refused" && (
+            <p data-slot="computer-refused" className="m-0 px-2 text-body-sm text-fg-subtle">
+              This computer refused access or is no longer in your account.
+              {!computer.local && client.target.via === "relay" && (
+                <Button type="button" variant="link" size="small" onClick={() => void retry()}>
+                  Retry
+                </Button>
+              )}
+            </p>
+          )}
+          {!directory && status === "offline" && (
+            <p className="m-0 px-2 text-body-sm text-fg-subtle">
+              {computer.isCloud
+                ? computer.quotaExhausted
+                  ? "Paused; today's cloud time used up."
+                  : computer.cloudState === "waking"
+                    ? "Waking up…"
+                    : "Hibernated; wakes automatically when needed."
+                : "Offline; Spaces not loaded yet."}
+            </p>
+          )}
+          {offlineMachines.map((machine) => (
+            <p
+              key={`${machine.id}:${machine.state}`}
+              data-slot="space-machine-status"
+              data-target={machine.name}
+              data-state={machine.state}
+              className="m-0 flex items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
             >
-              <Plus aria-hidden="true" className="size-3" />
-            </button>
+              <StatusDot status="idle" variant="dot" title={machineStatusText(machine)} />
+              <span className="truncate">{machine.name}</span>
+              <span className="truncate">{machineStatusText(machine)}</span>
+            </p>
+          ))}
+          {emptyMachines.map((core) => (
+            <div
+              key={core.coreId}
+              data-slot="space-machine-empty"
+              data-target={core.machine?.name}
+              className="flex h-row-dense items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
+            >
+              <StatusDot status="done" variant="dot" title="Online" />
+              <span className="min-w-0 flex-1 truncate">{core.machine?.name}</span>
+              <span className="flex-none">Online · No Spaces yet</span>
+              {canCreate && (
+                <button
+                  type="button"
+                  aria-label={`New Space on ${core.machine?.name ?? "this remote machine"}`}
+                  disabled={createSpace.isPending || !coreLayoutReadable(status, core)}
+                  onClick={() => addSpace(core.coreId, undefined)}
+                  className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
+                >
+                  <Plus aria-hidden="true" className="size-3" />
+                </button>
+              )}
+            </div>
+          ))}
+          {loaded && spaces.length === 0 && emptyMachines.length === 0 && (
+            <p className="m-0 px-2 text-body-sm text-fg-subtle">No Spaces yet</p>
           )}
-        </div>
-      ))}
-      {loaded && spaces.length === 0 && emptyMachines.length === 0 && (
-        <p className="m-0 px-2 text-body-sm text-fg-subtle">No Spaces yet</p>
+          {spaces.map((space, index) => (
+            <SpaceRow
+              key={`${space.coreId}/${space.spaceId}`}
+              environmentId={environmentId}
+              local={client.target.via === "local"}
+              space={space}
+              // Linked worktrees follow their main checkout, so the guide runs on while the next row is nested too.
+              moreNested={spaces[index + 1]?.nested === true}
+              status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
+              offline={status === "offline" || status === "refused"}
+              current={space === shown}
+              menu={{
+                renameNote,
+                worktreeNote: !space.repository
+                  ? "Not a Git repository"
+                  : coreLayoutReadable(status, space)
+                    ? undefined
+                    : "Offline",
+                // Linked worktrees follow their main checkout Space in this list.
+                parentName: spaces.slice(0, index).findLast(({ nested }) => !nested)?.name,
+                onWorktrees: (startNew) => openWorktrees(space, startNew),
+              }}
+              onRename={(nextName) =>
+                renameSpace.mutate({
+                  coreId: space.coreId,
+                  spaceId: space.spaceId,
+                  name: nextName,
+                })
+              }
+              onOpen={() =>
+                openWorkbench({
+                  kind: "workbench",
+                  environmentId,
+                  coreId: space.coreId,
+                  spaceId: space.spaceId,
+                })
+              }
+            />
+          ))}
+        </>
       )}
-      {spaces.map((space, index) => (
-        <SpaceRow
-          key={`${space.coreId}/${space.spaceId}`}
-          environmentId={environmentId}
-          local={client.target.via === "local"}
-          space={space}
-          // Linked worktrees follow their main checkout, so the guide runs on while the next row is nested too.
-          moreNested={spaces[index + 1]?.nested === true}
-          status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
-          offline={status === "offline" || status === "refused"}
-          current={space === shown}
-          canRename={canCreate && !renameSpace.isPending}
-          onRename={(nextName) =>
-            renameSpace.mutate({
-              coreId: space.coreId,
-              spaceId: space.spaceId,
-              name: nextName,
-            })
-          }
-          onOpen={() =>
-            openWorkbench({
-              kind: "workbench",
-              environmentId,
-              coreId: space.coreId,
-              spaceId: space.spaceId,
-            })
-          }
-        />
-      ))}
-      {worktreeOpen && entrySpace && (
+      {worktree && worktreeSpace && (
         <WorktreeDialog
           computer={name}
           client={client}
           spaces={spaces}
-          space={entrySpace}
-          layout={entryLayout}
-          pending={entryPending}
+          space={worktreeSpace}
+          startNew={worktree.startNew}
+          layout={worktreeLayout}
+          pending={Boolean(worktreeLayout?.pendingRepositories?.includes(worktreeSpace.spaceId))}
           onClose={cancelWorktrees}
           onEntered={enteredWorktrees}
         />

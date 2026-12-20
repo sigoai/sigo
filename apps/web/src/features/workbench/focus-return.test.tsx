@@ -36,3 +36,20 @@ test("进入新页面时忘记打开方，不再把焦点还回去", async () =>
   expect(document.activeElement).toBe(document.body);
   opener.remove();
 });
+
+test("an opener inside a closed menu trigger still gets focus back (decision 0160)", async () => {
+  const row = document.createElement("div");
+  row.dataset.state = "closed";
+  const opener = document.createElement("button");
+  row.append(opener);
+  document.body.append(row);
+  opener.focus();
+  const { result } = renderHook(() => useFocusReturn());
+
+  act(() => result.current.capture());
+  opener.blur();
+  act(() => result.current.restore());
+  await act(async () => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  expect(document.activeElement).toBe(opener);
+  row.remove();
+});

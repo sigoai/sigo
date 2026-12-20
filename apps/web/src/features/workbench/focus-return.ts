@@ -9,6 +9,9 @@ export function captureFocus(): HTMLElement | null {
   return active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
+const CLOSING_OVERLAY =
+  ':is([role="dialog"], [role="alertdialog"], [role="menu"])[data-state="closed"]';
+
 /**
  * Return focus to `target` after the dialog closes; if it was unmounted by navigation or panel closure or cannot receive focus, call `fallback` (e.g. return to the focused pane's terminal).
  * Waits one frame so the dialog's focus trap has been torn down.
@@ -16,7 +19,8 @@ export function captureFocus(): HTMLElement | null {
 export function returnFocus(target: HTMLElement | null, fallback?: () => void): void {
   requestAnimationFrame(() => {
     // Fall back if unmounted, inside a closing overlay still animating out (e.g. Cmd+K stays mounted briefly after closing), or unable to focus.
-    if (target?.isConnected && !target.closest('[data-state="closed"]'))
+    // Only overlay surfaces count: menu triggers (a sidebar row with a right-click menu) also carry `data-state="closed"`.
+    if (target?.isConnected && !target.closest(CLOSING_OVERLAY))
       target.focus({ preventScroll: true });
     if (!target || document.activeElement !== target) fallback?.();
   });

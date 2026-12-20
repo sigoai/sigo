@@ -198,19 +198,17 @@ test("That's me dismisses notice; device list shows name, type, added method, an
   await trusted.locator('[data-slot="settings-account-card"]').click();
   const list = trusted.getByRole("region", { name: "Devices that can access this computer" });
   const row = list.getByRole("listitem", { name: "iPad Air" });
-  await expect(row).toContainText("Tablet");
-  await expect(row).toContainText("Account sign-in · ");
-  await expect(row).toContainText("Online");
+  // State leads the second line, then how it was added (decision 0159).
+  await expect(row).toContainText("Online · signed in ");
   joined.session.close();
   await joined.session.closed;
   await trusted.reload();
-  await expect(row).toContainText("just now");
-  await expect(row.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
+  await expect(row).toContainText("Last seen just now");
+  await expect(row.getByRole("button", { name: "Revoke iPad Air" })).toBeVisible();
   await expect(list.getByRole("listitem", { name: "Pixel 8" })).toHaveCount(0);
   // Current browser is labeled "This browser" and cannot revoke itself.
   const self = list.getByRole("listitem").filter({ hasText: "This browser" });
-  await expect(self).toContainText("Browser");
-  await expect(self.getByRole("button", { name: "Revoke", exact: true })).toHaveCount(0);
+  await expect(self.getByRole("button", { name: /^Revoke / })).toHaveCount(0);
   await trusted.getByRole("button", { name: "Close settings" }).click();
 });
 

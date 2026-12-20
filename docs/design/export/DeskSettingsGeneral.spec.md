@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:2420511524616e77`
+- Source hash: `sha256:576f61ba71aab1b0`
 - Page title: Sigo general settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -51,7 +51,7 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -67,51 +67,50 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close settings” type=“button”
       - svg
   - main
-    - if `{{isDesktop}}`
-      - section
-        - h2 “Startup”
-        - label “Start in the background at login”
-        - “Keeps this computer online for your phone, with no window open”
-        - button role=“switch” aria-checked=“true” type=“button”
-      - section
-        - h2 “Updates”
-        - if `{{upToDate}}`
-          - “Version 0.2.0”
-          - “Sigo is up to date.”
-          - button type=“button” “Check for updates”
-        - if `{{updateReady}}`
-          - “Version 0.3.0 is ready”
-          - “You have 0.2.0. Running terminals stay untouched.”
-          - button type=“button” “Release notes”
-          - button type=“button” “Restart to update”
-        - label “Download updates automatically”
-        - “Verified updates download in the background”
-        - button role=“switch” aria-checked=“true” type=“button”
     - if `{{degraded}}`
       - component **DeskComputerService**
     - if `{{plainService}}`
       - section
         - h2 “This computer”
-        - “{{serviceLabel}}”
-        - “{{serviceBody}}”
-        - button type=“button” “{{serviceAction}}”
+        - div role=“status”
+          - “{{serviceLabel}}”
+          - “{{serviceBody}}”
+          - button type=“button” “{{serviceAction}}”
+        - if `{{isDesktop}}`
+          - label “Start at login”
+          - “Starts in the background when you log in, with no window”
+          - button role=“switch” aria-checked=“true” type=“button”
+    - if `{{isDesktop}}`
+      - section
+        - h2 “Updates”
+        - if `{{upToDate}}`
+          - “Sigo 0.2.0”
+          - “Up to date”
+          - button type=“button” “Check for updates”
+        - if `{{updateReady}}`
+          - “Sigo 0.3.0 is ready”
+          - “You have 0.2.0. Your terminals keep running”
+          - button type=“button” “Release notes”
+          - button type=“button” “Restart to update”
+        - label “Download updates automatically”
+        - button role=“switch” aria-checked=“true” type=“button”
     - section
       - h2 “Advanced”
       - “Local core”
       - “{{coreBody}}”
       - if `{{coreOk}}`
-        - button type=“button” “Change...”
+        - button type=“button” “Change…”
       - if `{{coreDown}}`
-        - button type=“button” “Choose core”
+        - button type=“button” “Choose core…”
         - button type=“button” “Find again”
       - if `{{isDesktop}}`
         - “Remove Sigo from this computer”
-        - “Stops the computer service and removes its system registration”
-        - button type=“button” “Remove Sigo...”
+        - “Stops it running in the background and disconnects your other devices”
+        - button type=“button” “Remove…”
 - if `{{removing}}`
   - div role=“alertdialog” aria-modal=“true”
     - h2 “Remove Sigo from this computer?”
-    - p “This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.”
+    - p “Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.”
     - button type=“button” “Cancel”
     - button type=“button” “Remove Sigo”
 
@@ -122,40 +121,38 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “General”
 - “Close settings”
-- “Startup”
-- “Start in the background at login”
-- “Keeps this computer online for your phone, with no window open”
+- “This computer”
+- “Start at login”
+- “Starts in the background when you log in, with no window”
 - “Updates”
-- “Version 0.2.0”
-- “Sigo is up to date.”
+- “Sigo 0.2.0”
+- “Up to date”
 - “Check for updates”
-- “Version 0.3.0 is ready”
-- “You have 0.2.0. Running terminals stay untouched.”
+- “Sigo 0.3.0 is ready”
+- “You have 0.2.0. Your terminals keep running”
 - “Release notes”
 - “Restart to update”
 - “Download updates automatically”
-- “Verified updates download in the background”
-- “This computer”
 - “Advanced”
 - “Local core”
-- “Change...”
-- “Choose core”
+- “Change…”
+- “Choose core…”
 - “Find again”
 - “Remove Sigo from this computer”
-- “Stops the computer service and removes its system registration”
-- “Remove Sigo...”
+- “Stops it running in the background and disconnects your other devices”
+- “Remove…”
 - “Remove Sigo from this computer?”
-- “This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.”
+- “Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.”
 - “Cancel”
 - “Remove Sigo”
 
 ### Script (default data and state-switched copy)
 
-- “Computer service needs attention”
-- “Computer service is running”
-- “Try again to restore access from your other devices.”
-- “Sigo stays running on this computer after you quit the app.”
+- “Can't go online”
+- “Online”
+- “Your other devices can't reach it. Go online to try again”
+- “Your other devices can reach it, even after you quit Sigo”
 - “Go online”
 - “Go offline”
-- “herdr-core not responding · start it, or choose another core”
-- “Connected to herdr-core · 14 terminals”
+- “Not responding · start it or choose another core”
+- “Connected · 14 terminals”

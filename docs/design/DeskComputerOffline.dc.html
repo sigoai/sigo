@@ -10,20 +10,20 @@
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decision 0152: the window Desktop shows instead of a blank one when the computer service does not answer within 10 seconds (ADR-0068, ADR-0083). It is the General page without the workbench behind it: This computer first because it explains the window, then Updates because an update may be the fix, then Advanced. It reloads by itself once the service answers -->
-<main class="{{themeClass}}" style="box-sizing:border-box;width:100%;min-height:100vh;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased">
+<main class="{{themeClass}}" style="box-sizing:border-box;width:100%;min-height:100vh;background:var(--surface-pane);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased">
   <div aria-hidden="true" style="height:44px"></div>
-  <div style="box-sizing:border-box;max-width:720px;margin:0 auto;padding:16px 16px 32px;display:flex;flex-direction:column;gap:24px">
-    <h1 style="margin:0;font-size:14px;line-height:20px;font-weight:600">Settings</h1>
-    <div style="height:{{serviceHeight}};display:grid;margin-top:-12px"><dc-import name="DeskComputerService" theme="{{theme}}" state="{{state}}" hint-size="100%,100%"></dc-import></div>
+  <div style="box-sizing:border-box;max-width:640px;margin:0 auto;padding:16px 32px 32px;display:flex;flex-direction:column;gap:36px">
+    <h1 style="margin:0 0 -16px;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-0.01em">Settings</h1>
+    <div style="height:{{serviceHeight}};display:grid"><dc-import name="DeskComputerService" theme="{{theme}}" state="{{state}}" hint-size="100%,100%"></dc-import></div>
     <section aria-labelledby="updates" style="{{section}}">
       <h2 id="updates" style="{{head}}">Updates</h2>
       <div style="{{group}}">
         <div style="{{row}}">
-          <span style="{{text}}"><span>Version 0.4.0</span><span style="{{sub}}">Check for the latest Sigo desktop release.</span></span>
+          <span style="{{text}}"><span>Sigo 0.4.0</span></span>
           <button type="button" style="{{btn}}">Check for updates</button>
         </div>
-        <div style="{{row}} border-top:.5px solid var(--line-hair)">
-          <span style="{{text}}"><label for="auto-update">Download updates automatically</label><span style="{{sub}}">Verified updates download in the background</span></span>
+        <div style="{{row}}">
+          <span style="{{text}}"><label for="auto-update">Download updates automatically</label></span>
           <button id="auto-update" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
         </div>
       </div>
@@ -32,8 +32,8 @@
       <h2 id="advanced" style="{{head}}">Advanced</h2>
       <div style="{{group}}">
         <div style="{{row}}">
-          <span style="{{text}}"><span>Remove Sigo from this computer</span><span style="{{sub}}">Stops the computer service and removes its system registration</span></span>
-          <button type="button" aria-haspopup="dialog" style="{{btn}} color:var(--danger)">Remove Sigo...</button>
+          <span style="{{text}}"><span>Remove Sigo from this computer</span><span style="{{sub}}">Stops it running in the background and disconnects your other devices</span></span>
+          <button type="button" aria-haspopup="dialog" style="{{btn}} color:var(--danger)">Remove…</button>
         </div>
       </div>
     </section>
@@ -47,14 +47,15 @@ class Component extends DCLogic {
     const capsule = "height:26px;flex:none;border:0;border-radius:var(--radius-capsule);padding:0 12px;font:500 12px/16px var(--font-sans);";
     return {
       theme, state, themeClass: theme === "light" ? "sd-light" : "sd-dark",
-      serviceHeight: state === "startFailed" ? "163px" : "88px",
-      section: "display:flex;flex-direction:column;gap:8px",
-      head: "margin:0;padding:0 12px;font-size:13px;line-height:18px;font-weight:600",
-      group: "border-radius:var(--radius-card);background:var(--surface-group);box-shadow:var(--elevation-rest);overflow:hidden",
-      row: "box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;margin:0 12px;padding:8px 0;",
+      serviceHeight: state === "startFailed" ? "218px" : "143px",
+      // Settings open list (decision 0158): heading 14/20 600, rows on the page with a hairline above each
+      section: "display:flex;flex-direction:column;gap:10px",
+      head: "margin:0;font-size:14px;line-height:20px;font-weight:600",
+      group: "display:flex;flex-direction:column",
+      row: "box-sizing:border-box;display:flex;align-items:center;gap:16px;min-height:52px;padding:10px 0;border-top:.5px solid var(--line-hair);",
       text: "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px",
       sub: "font-size:12px;line-height:16px;color:var(--fg-muted)",
-      btn: capsule + "background:var(--fill-regular);color:var(--fg);",
+      btn: capsule + "background:var(--fill-faint);box-shadow:inset 0 0 0 .5px var(--line);color:var(--fg);",
       switchOn: "position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--fill-switch-on)",
       thumbOn: "position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)",
     };

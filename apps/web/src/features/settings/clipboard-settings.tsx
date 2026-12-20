@@ -20,11 +20,11 @@ export function ClipboardSettings({ desktop }: { desktop: boolean }) {
       setError(undefined);
     } else if (result === "invalid") {
       setError(
-        "Existing keyboard settings are corrupted or use an unsupported version, so copy-on-select could not be saved.",
+        "Saved keyboard settings are corrupted or use an unsupported version, so copy on select couldn't be saved",
       );
     } else {
       setError(
-        "Could not write local settings. Confirm the app can save local data and try again.",
+        "Couldn't save copy on select. Check that the app can save local data, then try again",
       );
     }
   }
@@ -38,7 +38,7 @@ export function ClipboardSettings({ desktop }: { desktop: boolean }) {
             {error}
           </span>
         ) : (
-          `Selecting text in a terminal copies it. Applies to this ${desktop ? "app" : "browser"} only.`
+          `Selecting text in a terminal copies it, in this ${desktop ? "app" : "browser"} only`
         )
       }
       htmlFor={switchId}

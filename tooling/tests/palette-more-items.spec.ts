@@ -164,7 +164,8 @@ test.describe("Command palette: remaining item kinds (SIGO-739)", () => {
 
       // This computer is a computer item; Enter narrows the sidebar to it (the computer filter).
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-      await expect(sidebar.getByText("All computers")).toBeVisible();
+      const filter = sidebar.getByRole("button", { name: "Filter by computer" });
+      await expect(filter).toHaveAttribute("title", "All computers");
       await page.keyboard.press(OPEN_PALETTE);
       await search.fill("this computer");
       const computer = paletteOf(page).locator('[data-kind="computer"]', {
@@ -177,7 +178,7 @@ test.describe("Command palette: remaining item kinds (SIGO-739)", () => {
       expect(computerName).not.toBe("");
       await computer.click();
       await expect(palette).toBeHidden();
-      await expect(sidebar.getByText("All computers")).toHaveCount(0);
+      await expect(filter).not.toHaveAttribute("title", "All computers");
       await expect(sidebar.getByText(computerName, { exact: true }).first()).toBeVisible();
 
       await page.keyboard.press(OPEN_PALETTE);

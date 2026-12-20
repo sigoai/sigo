@@ -32,25 +32,27 @@ test("Web 编辑器可用键盘录制、拒绝退出键并确认重叠绑定", a
       .press("Enter");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(settings).toBeVisible();
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     const apple = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
     await search.fill("Search terminal");
     const searchAction = settings.getByRole("listitem").filter({ hasText: "Search terminal" });
     await expect(searchAction).toContainText(apple ? "⌘F" : "Ctrl+Shift+F");
     await expect(
-      searchAction.getByRole("button", { name: "Edit the Search terminal shortcut" }),
+      searchAction.getByRole("button", { name: "Change the Search terminal shortcut" }),
     ).toBeVisible();
     await search.fill("Collapse sidebar");
     await settings
-      .getByRole("button", { name: "Edit the Collapse sidebar shortcut" })
+      .getByRole("button", { name: "Change the Collapse sidebar shortcut" })
       .press("Enter");
     const editor = settings.getByRole("region", { name: "Edit the Collapse sidebar shortcut" });
     await expect(editor.getByLabel("Scope")).toHaveValue("terminal");
     const capture = editor.getByRole("button", { name: "Record combination" });
-    await capture.press("Enter");
+    // Clicking the key opens the editor already recording, with the recorder focused.
+    await expect(capture).toBeFocused();
+    await expect(capture).toHaveAttribute("aria-pressed", "true");
     await capture.press("Escape");
     await expect(settings).toBeVisible();
-    await expect(editor.getByRole("status")).toHaveText("Recording canceled.");
+    await expect(editor.getByRole("status")).toHaveText("Recording canceled");
     await capture.press("Enter");
     await capture.press("Control+Shift+F9");
     await expect(
@@ -92,7 +94,11 @@ test("Web 编辑器可用键盘录制、拒绝退出键并确认重叠绑定", a
     await search.fill("Return to terminal output");
     const exit = settings.getByRole("listitem").filter({ hasText: "Return to terminal output" });
     await expect(exit).toContainText("Ctrl + Shift + F12");
-    await expect(exit.getByRole("button", { name: /Edit/ })).toHaveCount(0);
+    // The exit key changes only through calibration, never the binding editor.
+    await expect(exit.getByRole("button", { name: /^Change the exit key/ })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
     await page.reload();
     await search.fill("Split right");
     await expect(settings.getByRole("listitem").filter({ hasText: "Split right" })).toContainText(
@@ -134,9 +140,9 @@ test("另一页改变冲突动作后，编辑器要求重新确认", async ({ pa
     await second.goto(local.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings
-      .getByRole("searchbox", { name: "Search by action, key, or scope" })
+      .getByRole("searchbox", { name: "Search shortcuts by name or key" })
       .fill("Collapse sidebar");
-    await settings.getByRole("button", { name: "Edit the Collapse sidebar shortcut" }).click();
+    await settings.getByRole("button", { name: "Change the Collapse sidebar shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Collapse sidebar shortcut" });
     await editor.getByRole("radio", { name: "Physical position" }).check();
     const apple = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
@@ -212,7 +218,7 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
     const page = await app.firstWindow();
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     const output = page.getByRole("region", { name: "Terminal screen" }).first();
     const collapse = page.getByRole("button", { name: "Collapse sidebar" });
     const expand = page.getByRole("button", { name: "Expand sidebar" });
@@ -225,7 +231,7 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
         .getByRole("button", { name: "Keyboard shortcuts" })
         .click();
       await search.fill("Collapse sidebar");
-      const edit = row.getByRole("button", { name: "Edit the Collapse sidebar shortcut" });
+      const edit = row.getByRole("button", { name: "Change the Collapse sidebar shortcut" });
       await edit.press("Enter");
       return {
         edit,
@@ -251,8 +257,8 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
     await expect(output.locator("canvas")).toBeVisible();
     const { edit, editor } = await editSidebar();
     await editor.getByLabel("Scope").selectOption("terminal");
+    // Choosing a scope leaves the recorder focused and recording, as the key click opened it.
     const capture = editor.getByRole("button", { name: "Record combination" });
-    await capture.press("Enter");
     await expect(capture).toBeFocused();
     await expect(capture).toHaveAttribute("aria-pressed", "true");
     await page.screenshot({ path: join(evidence, "desktop-recording.png") });
@@ -357,9 +363,9 @@ test("交给终端影响另一个作用域中的绑定时须先确认 @desktop",
     url.searchParams.set("settings", "keyboard");
     await page.goto(url.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     await search.fill("Collapse sidebar");
-    await settings.getByRole("button", { name: "Edit the Collapse sidebar shortcut" }).click();
+    await settings.getByRole("button", { name: "Change the Collapse sidebar shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Collapse sidebar shortcut" });
     await editor.getByRole("button", { name: "Other options" }).click();
     await page.getByRole("menuitem", { name: "Pass to terminal" }).click();

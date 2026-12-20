@@ -228,7 +228,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     await window.goto(new URL("/", window.url()).href);
     const localPath = await localWorkbench(window);
     const filter = window.getByRole("button", { name: "Filter by computer" });
-    await expect(filter).toHaveText("This computer");
+    // The filter is an icon button whose tooltip names the scope (decision 0157).
+    await expect(filter).toHaveAttribute("title", "This computer");
     await expect(spaceRow(spaces, "alpha")).toBeVisible();
     await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(1);
     const palette = window.getByRole("dialog", { name: "Command palette" });
@@ -298,14 +299,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     });
 
     // Filter to vps-tokyo: Inbox and Spaces show only that computer, and Cmd+K starts in the same scope.
-    await expect(filter).toHaveText("All computers");
+    await expect(filter).toHaveAttribute("title", "All computers");
     await filter.click();
     await window
       .getByRole("menuitemradio", {
         name: "vps-tokyo",
       })
       .click();
-    await expect(filter).toHaveText("vps-tokyo");
+    await expect(filter).toHaveAttribute("title", "vps-tokyo");
     await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(1);
     await expect(spaceRow(spaces, "beta")).toBeVisible();
     await expect(spaceRow(spaces, "alpha")).toHaveCount(0);
@@ -367,7 +368,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       window.getByRole("button", {
         name: "Filter by computer",
       }),
-    ).toHaveText("vps-tokyo", {
+    ).toHaveAttribute("title", "vps-tokyo", {
       timeout: 20_000,
     });
     await window

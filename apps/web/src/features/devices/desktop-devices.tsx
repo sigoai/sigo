@@ -2,24 +2,22 @@ import {
   Alert,
   AlertDescription,
   Button,
+  cn,
   SettingsGroup,
+  SettingsRow,
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
 import { ApprovalBanner, ApprovalPolicyRow } from "./approval-views.tsx";
 import { AddPhoneButton } from "./desktop-add-phone.tsx";
-import { DeviceRow, NewDeviceBanner } from "./device-views.tsx";
+import { DeviceRow, NewDeviceBanner, NOTICES_BLEED_CLASS } from "./device-views.tsx";
 import { useOwnerDeviceAction, useOwnerDevices } from "./owner-devices.ts";
 import { RevokedDevices } from "./revoked-devices.tsx";
 
 // Local owner's "Devices that can access this computer": devices section from DeskDevices, shared between
-// Desktop and local browser. Data and actions write locally to the environment through `OwnerAccessService`;
-// banners, device rows and revoked devices share one group; "New-device approval" is a setting, so it gets its own
-// group under the list and does not read as one more device (decision 0143).
-
-/** The first device row after a notice row draws the 12px-inset divider that SettingsRow only draws between siblings. */
-const LIST_AFTER_NOTICES =
-  "not-first:[&>[data-slot=settings-row]:first-child]:mx-3 not-first:[&>[data-slot=settings-row]:first-child]:border-t not-first:[&>[data-slot=settings-row]:first-child]:border-line-hair not-first:[&>[data-slot=settings-row]:first-child]:px-0";
+// Desktop and local browser. Data and actions write locally to the environment through `OwnerAccessService`.
+// Notices sit above the rows and bleed by their padding; device rows and revoked devices share one group; "Ask before
+// a new device connects" is a setting, so it gets its own group under the list (decisions 0143, 0159).
 
 /** Devices section in settings. */
 export function DesktopDevices() {
@@ -27,31 +25,37 @@ export function DesktopDevices() {
   const act = useOwnerDeviceAction();
   const data = devices.data;
   const unconfirmed = data?.devices.filter(({ confirmed }) => !confirmed) ?? [];
+  const notices = unconfirmed.length + (data?.approvals.length ?? 0) > 0;
   return (
     <SettingsSection title="Devices that can access this computer" actions={<AddPhoneButton />}>
       {act.isError && (
         <Alert variant="destructive">
           <AlertDescription>
-            Action did not complete. The device or request may have changed—check the updated list
-            and try again.
+            That didn't go through. The device or request may have changed, so check the list and
+            try again
           </AlertDescription>
         </Alert>
       )}
       {devices.isPending && <Skeleton className="h-15.5 w-full" />}
       {!data && devices.isError && (
-        <div className="flex flex-col items-start gap-2">
-          <Alert variant="destructive">
-            <AlertDescription>
-              Could not read local devices: Sigo's background service did not respond.
-            </AlertDescription>
-          </Alert>
-          <Button type="button" variant="secondary" onClick={() => void devices.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <SettingsGroup role="alert">
+          <SettingsRow
+            label={<span className="text-danger">Couldn't read this computer's devices</span>}
+            description="Sigo's background service didn't respond"
+          >
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={() => void devices.refetch()}
+            >
+              Try again
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
       )}
-      {data && (
-        <SettingsGroup className="text-body">
+      {data && notices && (
+        <div className={cn("flex flex-col gap-2", NOTICES_BLEED_CLASS)}>
           {unconfirmed.map((device) => (
             <NewDeviceBanner
               key={device.id}
@@ -71,13 +75,21 @@ export function DesktopDevices() {
               onDeny={(deviceId) => act.mutate({ action: "deny", deviceId })}
             />
           ))}
+        </div>
+      )}
+      {data && (
+        <SettingsGroup className="text-body">
           {data.devices.length === 0 ? (
-            <p className="m-0 px-3 py-3 text-label text-fg-subtle not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0">
-              No devices can access this computer yet. Phones or browsers signed in to the same
-              account will appear here after opening this computer.
-            </p>
+            <SettingsRow
+              label={
+                <span className="text-label text-fg-subtle">
+                  No devices can access this computer yet. Phones and browsers signed in to your
+                  account show up here once they open it
+                </span>
+              }
+            />
           ) : (
-            <div role="list" className={LIST_AFTER_NOTICES}>
+            <div role="list" aria-label="Devices" className="flex flex-col">
               {data.devices.map((device) => (
                 <DeviceRow
                   key={device.id}
@@ -98,7 +110,7 @@ export function DesktopDevices() {
         </SettingsGroup>
       )}
       {data && (
-        <SettingsGroup>
+        <SettingsGroup className="mt-3.5">
           <ApprovalPolicyRow
             policy={data.policy}
             pending={act.isPending}

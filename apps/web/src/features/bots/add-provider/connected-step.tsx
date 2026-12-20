@@ -103,13 +103,13 @@ export function AddProviderConnectedStep({
                   onValueChange={onChangeModel}
                 >
                   {provider.models.map((model) => (
-                    <DropdownMenuRadioItem key={model.id} value={model.id}>
+                    <DropdownMenuRadioItem key={model.id} value={model.id} className="py-1.25">
                       <span className="flex flex-col">
-                        <span className="font-medium">
+                        <span>
                           {model.displayName}
                           {model.recommended ? " · Recommended" : ""}
                         </span>
-                        <span className="text-caption text-fg-muted">
+                        <span className="text-label text-fg-subtle">
                           {Math.round(model.contextWindow / 1000)}k context
                           {model.priceSummary ? ` · ${model.priceSummary}` : ""}
                         </span>

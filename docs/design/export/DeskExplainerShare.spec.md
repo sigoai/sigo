@@ -3,7 +3,7 @@
 # Desktop · Explainer share panel (DeskExplainerShare)
 
 - Source: [DeskExplainerShare.dc.html](../DeskExplainerShare.dc.html)
-- Source hash: `sha256:f4d5bf141a9a023a`
+- Source hash: `sha256:4a20d407759c4945`
 - Page title: Desktop / Web - Explainer share panel
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -133,6 +133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “P”
       - “Payments”
       - “5 people can read and comment”
+      - svg
     - button role=“option” aria-selected=“false” type=“button”
       - “M”
       - “Mobile”

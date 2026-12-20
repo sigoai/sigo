@@ -65,7 +65,7 @@ export function TargetPicker({
                     {index > 0 && <DropdownMenuSeparator />}
                     <DropdownMenuLabel
                       data-slot="target-computer"
-                      className="flex items-center gap-2 text-caption text-fg-subtle"
+                      className="flex items-center gap-2"
                     >
                       <Monitor aria-hidden="true" className="size-3" />
                       {own[0]?.computer}
@@ -97,7 +97,7 @@ function SpaceGroups({ items }: { items: readonly TerminalTarget[] }) {
         </DropdownMenuLabel>
         {own.map((item) => (
           <DropdownMenuRadioItem key={item.key} value={item.key}>
-            <span className="font-medium">{item.worktreeName ?? "Home directory"}</span>
+            <span>{item.worktreeName ?? "Home directory"}</span>
             {item.branch && <span className="text-fg-subtle">{item.branch}</span>}
           </DropdownMenuRadioItem>
         ))}

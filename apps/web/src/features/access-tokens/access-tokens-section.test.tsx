@@ -61,19 +61,46 @@ describe("TokensBody", () => {
     );
   });
 
-  test("a load error shows one row with Retry, which reloads the list", async () => {
+  test("a load error shows one row with Try again, which reloads the list", async () => {
     let fail = true;
     const api = renderBody(async () => {
       if (fail) throw new Error("offline");
       return [token("a1", "GitHub Actions deploy", Date.now() + 30 * DAY)];
     });
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load Personal access tokens");
+    expect(alert).toHaveTextContent("Couldn't load Personal access tokens");
     fail = false;
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("list", { name: "Personal access tokens" })).toBeVisible();
     expect(screen.getByText("1 of 50 active")).toBeVisible();
     expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  test("expired tokens leave the active list for their own group", async () => {
+    renderBody(async () => [
+      token("a1", "GitHub Actions deploy", null),
+      token("b2", "old laptop CI", Date.now() - DAY),
+    ]);
+    const active = await screen.findByRole("list", { name: "Personal access tokens" });
+    const expired = screen.getByRole("list", { name: "Expired tokens" });
+    expect(active).toHaveTextContent("GitHub Actions deploy");
+    expect(active).toHaveTextContent("Never used · Never expires");
+    expect(active).not.toHaveTextContent("old laptop CI");
+    expect(expired).toHaveTextContent("old laptop CI");
+    expect(expired).toHaveTextContent(/^old laptop CIsigo_pat_b2…Expired /);
+    expect(screen.getByRole("region", { name: "Expired" })).toContainElement(expired);
+    // The creation date moved to the tooltip; the row has no expiry column.
+    expect(screen.getAllByRole("listitem")[0]).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^Created /),
+    );
+    expect(screen.getByRole("button", { name: "Revoke GitHub Actions deploy" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
+    expect(screen.getByRole("button", { name: "Delete old laptop CI" })).not.toHaveAttribute(
+      "aria-haspopup",
+    );
   });
 
   test("deleting an expired token does not confirm; revoking a working one does", async () => {

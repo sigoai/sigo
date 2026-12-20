@@ -52,12 +52,12 @@ export function ExplainerReaderActions({
         >
           {onCompare && (
             <DropdownMenuItem onSelect={onCompare}>
-              <Columns2 className="size-4" aria-hidden="true" />
+              <Columns2 aria-hidden="true" />
               Compare versions
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => setNoteOpen(true)}>
-            <FileText className="size-4" aria-hidden="true" />
+            <FileText aria-hidden="true" />
             Source note
           </DropdownMenuItem>
           {onDelete && <ExplainerDeleteItem onSelect={onDelete} />}

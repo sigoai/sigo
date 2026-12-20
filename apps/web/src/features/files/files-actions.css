@@ -74,10 +74,10 @@
   user-select: none;
 }
 
-/* Shared Files row context menu & Peek More actions menu (DeskFiles `menu` board). */
+/* Shared Files row context menu & Peek More actions menu (DeskFiles `menu` board), on the one menu row of decision 0160. */
 .files-action-menu {
   width: 236px;
-  padding: 6px;
+  padding: 4px;
   border-radius: var(--radius-card);
   background: var(--surface-popover);
   box-shadow:
@@ -100,7 +100,7 @@
   height: 28px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-inner);
@@ -115,12 +115,12 @@
 .files-action-menu-item:hover:not(:disabled),
 .files-action-menu-item:focus-visible:not(:disabled),
 .files-action-menu-item[data-highlighted]:not([data-disabled]) {
-  background: var(--fill-selected);
+  background: var(--fill-strong);
 }
 
 .files-action-menu-item:disabled,
 .files-action-menu-item[data-disabled] {
-  color: var(--fg-subtle);
+  color: var(--fg-disabled);
   cursor: default;
 }
 
@@ -135,7 +135,8 @@
 .files-action-menu-note {
   flex: none;
   max-width: 108px;
-  font-size: 11px;
+  margin-left: 16px;
+  font-size: 12px;
   color: var(--fg-subtle);
   white-space: nowrap;
   overflow: hidden;
@@ -144,7 +145,7 @@
 
 .files-action-menu-sep {
   height: 1px;
-  margin: 5px 8px;
+  margin: 4px -4px;
   background: var(--line-overlay-divider);
 }
 

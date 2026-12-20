@@ -161,7 +161,7 @@ export function TaskDetailHeader({
             </DropdownMenuItem>
           )}
           {canMutate && (
-            <DropdownMenuItem variant="destructive" onSelect={onDeleteTask}>
+            <DropdownMenuItem onSelect={onDeleteTask}>
               <span>Delete Task</span>
               <DropdownMenuShortcut>{deleteHint}</DropdownMenuShortcut>
             </DropdownMenuItem>

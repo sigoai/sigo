@@ -88,7 +88,6 @@ export function AgentCreateMenu({
           <DropdownMenuItem
             key={preset}
             aria-disabled={missing || undefined}
-            className={missing ? "cursor-default opacity-50" : undefined}
             textValue={names[preset]}
             onFocus={(event) => {
               lastFocused.current = event.currentTarget;
@@ -98,7 +97,7 @@ export function AgentCreateMenu({
               else select(() => launch(preset));
             }}
           >
-            <AgentMark agent={preset} className="size-5" aria-hidden="true" />
+            <AgentMark agent={preset} className="size-4" aria-hidden="true" />
             {names[preset]}
             {detail && <DropdownMenuShortcut>{detail}</DropdownMenuShortcut>}
           </DropdownMenuItem>

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Sidebar context menus</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet><style>body{margin:0}</style></helmet>
+<!-- Decision 0160: every sidebar level has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right -->
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 100%; display: grid; grid-template-columns: repeat(3, 416px); grid-template-rows: repeat(2, 330px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+
+  <!-- 1. Computer parent row, this computer -->
+  <section aria-label="Computer row menu, this computer" style="position: relative">
+    <h2 style="{{caption}}">Computer row</h2>
+    <p style="{{captionSub}}">This computer · the menu opens where you click</p>
+    <div style="{{crop}}">
+      <div role="button" aria-expanded="true" style="{{computerRow}}; {{target}}">
+        <span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-muted)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg></span>
+        <span style="{{name}}">MacBook Pro</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+      </div>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">sigo</span></a>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">docs-site</span></a>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">infra</span></a>
+    </div>
+    <div role="menu" aria-label="MacBook Pro" style="{{menu}}; left: 112px; top: 74px">
+      <!-- Keyboard cursor or hover: fill only, the text keeps its weight -->
+      <button type="button" role="menuitem" style="{{item}}; {{itemOn}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M5 12h14M12 5v14"></path></svg></span><span style="{{label}}">New Space</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M3 6h18M7 12h10M10 18h4"></path></svg></span><span style="{{label}}">Show only this computer</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="m17 11-5-5-5 5M17 18l-5-5-5 5"></path></svg></span><span style="{{label}}">Collapse</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M20 7h-9M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg></span><span style="{{label}}">Computer settings…</span></button>
+    </div>
+  </section>
+
+  <!-- 2. Computer parent row, another computer that is offline -->
+  <section aria-label="Computer row menu, another computer offline" style="position: relative">
+    <h2 style="{{caption}}">Computer row · offline</h2>
+    <p style="{{captionSub}}">Another computer · what it can't do stays, with the reason</p>
+    <div style="{{crop}}">
+      <div role="button" aria-expanded="true" style="{{computerRow}}; {{target}}">
+        <span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-muted)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg></span>
+        <span style="{{name}}">vps-tokyo</span>
+        <span style="font-size: 11px; font-weight: 400; color: var(--fg-subtle)">Offline 12 min</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+      </div>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">api</span></a>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">billing-worker</span></a>
+    </div>
+    <div role="menu" aria-label="vps-tokyo" style="{{menu}}; left: 92px; top: 74px">
+      <button type="button" role="menuitem" aria-disabled="true" style="{{item}}; {{itemOff}}"><span aria-hidden="true" style="{{ico}}; color: var(--fg-disabled)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M5 12h14M12 5v14"></path></svg></span><span style="{{label}}">New Space</span><span style="{{note}}">Offline</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M3 6h18M7 12h10M10 18h4"></path></svg></span><span style="{{label}}">Show only this computer</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="m17 11-5-5-5 5M17 18l-5-5-5 5"></path></svg></span><span style="{{label}}">Collapse</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M2 20h20"></path></svg></span><span style="{{label}}">Show in My computers</span></button>
+    </div>
+  </section>
+
+  <!-- 3. Space row -->
+  <section aria-label="Space row menu" style="position: relative">
+    <h2 style="{{caption}}">Space row</h2>
+    <p style="{{captionSub}}">Folder actions, then worktrees, then what the row leaves out</p>
+    <div style="{{crop}}">
+      <div role="button" aria-expanded="true" style="{{computerRow}}">
+        <span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-muted)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg></span>
+        <span style="{{name}}">MacBook Pro</span>
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
+      </div>
+      <a href="#" title="sigo · 3 commits behind remote" style="{{spaceRow}}; {{target}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">sigo</span></a>
+      <a href="#" style="{{wtRow}}"><span aria-hidden="true" style="{{elbow}}"></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg><span style="{{name}}">design/calm-light</span></a>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">docs-site</span></a>
+    </div>
+    <div role="menu" aria-label="sigo" style="{{menu}}; left: 84px; top: 104px">
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></span><span style="{{label}}">Rename</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg></span><span style="{{label}}">Open in Finder</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg></span><span style="{{label}}">Copy path</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6"></path></svg></span><span style="{{label}}">New worktree…</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M6 3v12"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg></span><span style="{{label}}">Open worktree…</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <!-- Footer: a fact, not an action; the row leaves out the default branch and the behind count, the menu says them -->
+      <p style="{{foot}}">main · 3 commits behind remote</p>
+    </div>
+  </section>
+
+  <!-- 4. Worktree row -->
+  <section aria-label="Worktree row menu" style="position: relative">
+    <h2 style="{{caption}}">Worktree row</h2>
+    <p style="{{captionSub}}">The same folder actions; the footer gives the full branch</p>
+    <div style="{{crop}}">
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">sigo</span></a>
+      <a href="#" title="design/calm-light-sidebar-settings" style="{{wtRow}}; {{target}}"><span aria-hidden="true" style="{{elbowMid}}"></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg><span style="{{name}}">design/calm-light-sidebar-settings</span></a>
+      <a href="#" style="{{wtRow}}"><span aria-hidden="true" style="{{elbow}}"></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg><span style="{{name}}">fix/login-redirect</span></a>
+      <a href="#" style="{{spaceRow}}"><span aria-hidden="true" style="{{glyphSlot}}; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5H13c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z"></path></svg></span><span style="{{name}}">docs-site</span></a>
+    </div>
+    <div role="menu" aria-label="design/calm-light-sidebar-settings" style="{{menu}}; left: 120px; top: 104px">
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg></span><span style="{{label}}">Rename</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg></span><span style="{{label}}">Open in Finder</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg></span><span style="{{label}}">Copy path</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <p style="{{foot}}">Worktree of sigo on design/calm-light-sidebar-settings</p>
+    </div>
+  </section>
+
+  <!-- 5. Inbox row: right-click and the ⋯ button open the same menu -->
+  <section aria-label="Inbox row menu" style="position: relative">
+    <h2 style="{{caption}}">Inbox row</h2>
+    <p style="{{captionSub}}">Right-click and the ⋯ button open the same menu</p>
+    <div style="{{crop}}">
+      <div style="{{groupHead}}">Needs you</div>
+      <a href="#" style="{{inboxRow}}; {{target}}"><span aria-hidden="true" style="{{avatar}}">C</span><span style="{{name}}">Fix the login redirect</span><span aria-hidden="true" style="{{more}}">⋯</span></a>
+      <a href="#" style="{{inboxRow}}"><span aria-hidden="true" style="{{avatar}}">X</span><span style="{{name}}">Review the billing PR</span><span style="{{time}}">4m</span><span aria-hidden="true" style="{{dotAttention}}"></span></a>
+      <div style="{{groupHead}}">Working</div>
+      <a href="#" style="{{inboxRow}}"><span aria-hidden="true" style="{{avatar}}">C</span><span style="{{name}}">Migrate the docs site</span><span style="{{time}}">12m</span></a>
+    </div>
+    <div role="menu" aria-label="Fix the login redirect" style="{{menu}}; left: 104px; top: 98px">
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg></span><span style="{{label}}">Pin</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M20 6 9 17l-5-5"></path></svg></span><span style="{{label}}">Mark as read</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg></span><span style="{{label}}">Remind in 1 hour</span></button>
+      <div role="separator" style="{{sep}}"></div>
+      <!-- Mute is undone with Unmute, so it is a normal row, not a danger row -->
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"></path></svg></span><span style="{{label}}">Mute</span><span style="{{note}}">Push only</span></button>
+    </div>
+  </section>
+
+  <!-- 6. Bots section header -->
+  <section aria-label="Bots header menu" style="position: relative">
+    <h2 style="{{caption}}">Section header</h2>
+    <p style="{{captionSub}}">Bots · the header menu holds the section's own actions</p>
+    <div style="{{crop}}">
+      <div style="{{secHead}}; {{target}}">Bots</div>
+      <a href="#" style="{{inboxRow}}"><span aria-hidden="true" style="{{avatar}}">I</span><span style="{{name}}">Iris</span><span style="{{count}}">2</span></a>
+      <a href="#" style="{{inboxRow}}"><span aria-hidden="true" style="{{avatar}}">S</span><span style="{{name}}">Sentry on-call</span></a>
+      <a href="#" style="{{inboxRow}}"><span aria-hidden="true" style="{{avatar}}">D</span><span style="{{name}}">Dependency check</span></a>
+    </div>
+    <div role="menu" aria-label="Bots" style="{{menu}}; left: 64px; top: 70px">
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M5 12h14M12 5v14"></path></svg></span><span style="{{label}}">New Bot</span></button>
+      <button type="button" role="menuitem" style="{{item}}"><span aria-hidden="true" style="{{ico}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20"></path></svg></span><span style="{{label}}">Hide from sidebar</span></button>
+    </div>
+  </section>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      caption: 'margin: 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--fg)',
+      captionSub: 'margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)',
+      // A piece of the 264px sidebar: 244px of row inside the nav padding (decision 0157)
+      crop: 'width: 244px; display: flex; flex-direction: column; gap: 2px',
+      glyphSlot: 'width: 18px; flex: none; display: grid; place-items: center',
+      name: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis',
+      computerRow: 'height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); font-size: 13px; font-weight: 500; color: var(--fg)',
+      spaceRow: 'height: 30px; display: flex; align-items: center; gap: 8px; position: relative; padding: 0 8px 0 20px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg)',
+      wtRow: 'position: relative; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 46px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg-muted)',
+      elbow: 'position: absolute; box-sizing: border-box; left: 29px; top: -1px; width: 12px; height: 15px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: var(--radius-inner)',
+      elbowMid: 'position: absolute; box-sizing: border-box; left: 29px; top: -1px; bottom: -3px; width: 12px; border-left: 1px solid var(--line)',
+      inboxRow: 'height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg)',
+      groupHead: 'height: 24px; display: flex; align-items: center; padding: 0 8px; font-size: 11px; font-weight: 500; color: var(--fg-subtle)',
+      secHead: 'height: 24px; display: flex; align-items: center; padding: 0 8px; border-radius: var(--radius-row); font-size: 12px; font-weight: 600; color: var(--fg-muted)',
+      avatar: 'width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted); font-size: 9px; font-weight: 600',
+      time: 'margin-left: auto; flex: none; font-size: 11px; color: var(--fg-subtle)',
+      more: 'margin-left: auto; flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: var(--radius-capsule); color: var(--fg-muted)',
+      count: 'margin-left: auto; flex: none; min-width: 18px; text-align: right; font-size: 11px; font-weight: 600; color: var(--status-attention)',
+      dotAttention: 'width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)',
+      // The row a menu belongs to keeps the hover fill while its menu is open
+      target: 'background: var(--fill-hover)',
+      // Menu panel (decision 0160): the overlay surface, 4px inside, at least 200px wide
+      menu: 'position: absolute; z-index: 2; box-sizing: border-box; min-width: 200px; max-width: 280px; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)',
+      item: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap',
+      itemOn: 'background: var(--fill-strong)',
+      itemOff: 'color: var(--fg-disabled)',
+      ico: 'width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted)',
+      label: 'flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis',
+      note: 'flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)',
+      sep: 'height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)',
+      foot: 'margin: 0; max-width: 232px; padding: 4px 8px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle); overflow-wrap: anywhere'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@ import { isShortcutId, type ShortcutId } from "@sigo/keymap";
 import { Search } from "lucide-react";
 import { Fragment, useId, useRef, useState, type RefObject } from "react";
 
-import { Button, Input, Kbd, SettingsGroup, SettingsSection } from "../../ui/index.ts";
+import { cn, Input, Kbd, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
 import { filterPaletteRows } from "../workbench/command-palette.ts";
 import { useShortcutConfiguration } from "../workbench/shortcuts.ts";
 import {
@@ -20,14 +20,26 @@ import { ShortcutDiagnostic } from "./shortcut-diagnostic.tsx";
 import { TerminalExitCalibration } from "./terminal-exit-calibration.tsx";
 import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.ts";
 
-// Shortcuts page (DeskKeyboardSettings, decision 0143), in order of use: search and the Shortcuts list, then
-// Terminal input (Copy on select, Option key), then Advanced (Test a shortcut, Backup and restore).
+// Shortcuts page (DeskKeyboardSettings, decisions 0143 and 0159), in order of use: search and the Shortcuts list, whose keys
+// are the buttons that change them, then Terminal input (Copy on select, Option keys), then Advanced (Test a shortcut,
+// Back up shortcuts, Restore defaults).
+
+/** Where a key works, said plainly (decision 0159), keyed by the binding scope labels of `@sigo/commands`. */
+const PLAIN_SCOPE: Readonly<Record<string, string>> = {
+  Workbench: "Anywhere in the workbench",
+  Space: "In the current Space",
+  Tab: "In the current tab",
+  Pane: "In the focused pane",
+  "Terminal input": "While typing in a terminal",
+  "Terminal search": "While searching a terminal",
+  "Terminal output": "In the focused terminal",
+};
 
 export function KeyboardSettings() {
   const { host } = useWorkbench();
   const keyboardHost = host ? "desktop" : "web";
   return (
-    <section aria-label="Shortcuts overview" className="flex flex-col gap-6">
+    <section aria-label="Shortcuts overview" className="flex flex-col gap-9">
       <KeyboardActionList desktop={host} />
       <SettingsSection title="Terminal input">
         <SettingsGroup>
@@ -59,12 +71,21 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
     environment,
     isDesktopMacBrowser(environment, navigator.platform, navigator.maxTouchPoints),
   );
+  const note = [
+    rows.length > 0 && "Click a key to change it",
+    !query.trim() &&
+      (desktop
+        ? "Hide, quit, edit, and window menu actions stay with the desktop app"
+        : "Tabs, windows, address bar, printing, and browser zoom stay with the browser"),
+  ]
+    .filter(Boolean)
+    .join(". ");
 
   return (
     <>
       <div className="flex flex-col gap-2">
         <SettingsField
-          label="Search by action, key, or scope"
+          label="Search shortcuts by name or key"
           htmlFor="keyboard-action-search"
           helper={!desktop && browserKeys.length > 0 && <BrowserKeysLine impacts={browserKeys} />}
         >
@@ -113,17 +134,11 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
             </ul>
           </SettingsGroup>
         ) : (
-          <p role="status" className="m-0 px-3 text-label text-fg-muted">
-            No matching actions found
+          <p role="status" className="m-0 text-label text-fg-muted">
+            No matching shortcuts
           </p>
         )}
-        {!query.trim() && (
-          <p className="m-0 px-3 text-label text-fg-subtle">
-            {desktop
-              ? "Hide, quit, edit, and window menu actions are managed by the desktop app."
-              : "Tabs, windows, address bar, printing, and browser zoom are managed by the browser."}
-          </p>
-        )}
+        {note && <p className="m-0 text-label text-fg-subtle">{note}</p>}
       </SettingsSection>
       {calibrating && (
         <TerminalExitCalibration
@@ -159,7 +174,8 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
       </button>
       {open && (
         <span id={listId} className="mt-3 flex flex-col gap-2">
-          <span className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 rounded-card bg-fill-faint px-3 py-2.5 text-fg-muted">
+          {/* A tinted block bleeds outward by its padding, so its keys sit on the column edge (decision 0159). */}
+          <span className="-mx-3 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 rounded-card bg-fill-faint px-3 py-2.5 text-fg-muted">
             {impacts.map(({ action, chord, browserAction }) => (
               <Fragment key={action}>
                 <Kbd className={SHORTCUT_KEY_CLASS}>{chord}</Kbd>
@@ -170,7 +186,7 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
               </Fragment>
             ))}
           </span>
-          <span className="px-3">
+          <span>
             Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom,
             DevTools, and printing always stay with the browser.
           </span>
@@ -179,6 +195,33 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
     </>
   );
 }
+
+/** The keys of a row: bound keys, or what happens instead ("Unbound", "Passed to terminal"); a layout problem in attention. */
+function keyStatus(action: PresentedAction) {
+  return action.bindingStatus ?? (action.bindings.length === 0 ? "Unbound" : undefined);
+}
+
+function RowKeys({ action, problem }: { action: PresentedAction; problem: boolean }) {
+  const status = keyStatus(action);
+  return (
+    <>
+      {action.bindings.map((binding, index) => (
+        <Fragment key={binding}>
+          {index > 0 && <span>or</span>}
+          <Kbd className={cn(SHORTCUT_KEY_CLASS, "ring-hairline ring-line ring-inset")}>
+            {binding}
+          </Kbd>
+        </Fragment>
+      ))}
+      {action.mode === "Physical key" && <span>{action.mode}</span>}
+      {status && <span className={problem ? "text-status-attention" : undefined}>{status}</span>}
+    </>
+  );
+}
+
+/** A key that opens its editor or the exit-key calibration: a quiet button around the keycaps (decision 0159). */
+const KEY_BUTTON_CLASS =
+  "inline-flex min-h-6.5 max-w-60 flex-none cursor-pointer flex-wrap items-center justify-end gap-1.5 rounded-inner border-0 bg-transparent px-0.75 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-expanded:ring-2 aria-expanded:ring-line-focus";
 
 function KeyboardActionRow({
   action,
@@ -201,68 +244,53 @@ function KeyboardActionRow({
   const id = isShortcutId(action.id) ? action.id : undefined;
   const scopes = action.editableScopes;
   const editable = id !== undefined && scopes && scopes.length > 0;
-  const status = action.bindingStatus ?? (action.bindings.length === 0 ? "Unbound" : undefined);
-  const detail = [
-    action.scope,
-    action.target,
-    action.unavailable ? `Unavailable · ${action.unavailable}` : action.condition,
-  ]
+  const keys = action.bindings.join(" or ");
+  // Everything the key button shows, so its name contains its visible text (WCAG 2.5.3).
+  const shown = [keys, action.mode === "Physical key" ? action.mode : "", keyStatus(action)]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
+  const problem = id !== undefined && configuration.effective.issues.has(id);
+  const content = <RowKeys action={action} problem={problem} />;
   return (
-    <li className="mx-3 flex min-h-row-comfy flex-col justify-center gap-2 py-2 not-first:border-t not-first:border-line-hair">
-      <div className="flex items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-body text-fg">{action.label}</span>
-          <span className="text-label text-fg-muted">{detail}</span>
-        </div>
-        {/* fg-muted, not fg-subtle: 12px text on surface-group needs 4.5:1 in dark mode. */}
-        <div className="flex max-w-60 flex-none flex-wrap items-center justify-end gap-1.5 text-label text-fg-muted">
-          {action.bindings.map((binding, index) => (
-            <Fragment key={binding}>
-              {index > 0 && <span>or</span>}
-              <Kbd className={SHORTCUT_KEY_CLASS}>{binding}</Kbd>
-            </Fragment>
-          ))}
-          {action.mode === "Physical key" && <span>{action.mode}</span>}
-          {status && <span>{status}</span>}
-        </div>
-        {editable && (
-          <Button
+    <li>
+      <SettingsRow
+        className="min-h-row-comfy py-2"
+        label={action.label}
+        description={PLAIN_SCOPE[action.scope] ?? action.scope}
+      >
+        {onCalibrate ? (
+          // The exit key changes only through calibration, which keeps the old key until a new one is tested.
+          <button
+            ref={calibrationButton}
+            type="button"
+            className={KEY_BUTTON_CLASS}
+            aria-haspopup="dialog"
+            aria-label={keys ? `Change the exit key, ${keys}` : `Set a key for ${action.label}`}
+            onClick={onCalibrate}
+          >
+            {keys ? content : "Set a key"}
+          </button>
+        ) : editable ? (
+          <button
             ref={button}
             type="button"
-            size="small"
-            variant="ghost"
-            className="text-fg-muted"
-            aria-label={
-              expanded
-                ? `Close the ${action.label} shortcut editor`
-                : `Edit the ${action.label} shortcut`
-            }
+            className={KEY_BUTTON_CLASS}
+            aria-label={`Change the ${action.label} shortcut${shown ? `, ${shown}` : ""}`}
             aria-expanded={expanded}
             aria-controls={expanded ? editorId : undefined}
             onClick={() => onEdit(id)}
           >
-            {expanded ? "Close" : "Edit"}
-          </Button>
+            {content}
+          </button>
+        ) : (
+          // fg-muted, not fg-subtle: 12px text needs 4.5:1 in dark mode.
+          <span className="flex max-w-60 flex-none flex-wrap items-center justify-end gap-1.5 text-label text-fg-muted">
+            {content}
+          </span>
         )}
-        {onCalibrate && (
-          <Button
-            ref={calibrationButton}
-            type="button"
-            size="small"
-            variant="ghost"
-            className="text-fg-muted"
-            aria-haspopup="dialog"
-            aria-label="Recalibrate exit key"
-            onClick={onCalibrate}
-          >
-            Recalibrate
-          </Button>
-        )}
-      </div>
+      </SettingsRow>
       {editable && expanded && (
-        <div id={editorId} className="pb-1">
+        <div id={editorId} className="pt-1 pb-3">
           <ShortcutBindingEditor
             action={id}
             label={action.label}
