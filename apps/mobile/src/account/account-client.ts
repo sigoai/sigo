@@ -1,4 +1,4 @@
-import { expoClient } from "@better-auth/expo/client";
+import { expoClient, getCookie, storageAdapter } from "@better-auth/expo/client";
 import { accountDeletionError } from "@sigo/accounts/client";
 import {
   ACCOUNT_AUTH_PATH,
@@ -21,7 +21,7 @@ import { sessionBearer } from "./session-bearer.ts";
 // authorization, and the Service returns the session Set-Cookie via the `sigo://` deep link; expoClient saves
 // the cookie in system secure storage. Other endpoints read the session token from it as a Bearer token.
 
-function createClient(service: URL) {
+function createClient(service: URL, storage: Parameters<typeof storageAdapter>[0] = SecureStore) {
   return createAuthClient({
     baseURL: new URL(ACCOUNT_AUTH_PATH, service).href,
     plugins: [
@@ -29,7 +29,7 @@ function createClient(service: URL) {
         scheme: MOBILE_SCHEME,
         // Store each Service's session separately so switching Services and switching back preserves sign-in.
         storagePrefix: sessionStoragePrefix(service, officialService),
-        storage: SecureStore,
+        storage,
         // Used only as cookie storage; the app reads session state directly via Bearer token.
         disableCache: true,
       }),
@@ -47,6 +47,17 @@ function client(service: URL) {
     clients.set(service.origin, existing);
   }
   return existing;
+}
+
+const accountStorage = storageAdapter(SecureStore);
+
+function sessionCookieKey(service: URL): string {
+  return `${sessionStoragePrefix(service, officialService)}_cookie`;
+}
+
+/** Recheck the active cookie inside a synchronous account switch. */
+export function readStoredBearer(service: URL): string | undefined {
+  return sessionBearer(getCookie(accountStorage.getItem(sessionCookieKey(service))));
 }
 
 /** Locally stored session token, or undefined when signed out. */
@@ -97,16 +108,51 @@ export async function signInWithApple(service: URL): Promise<boolean> {
   return !!(await readBearer(service));
 }
 
-/**
- * QR sign-in: redeems the one-time login handoff token from the "Add phone" QR code to obtain a new session
- * for the same Account; expoClient persists the response Set-Cookie. Returns false if invalid, used, or expired.
- */
-export async function signInWithAddDeviceLogin(service: URL, token: string): Promise<boolean> {
-  const { error } = await client(service).$fetch(`${ADD_DEVICE_LOGIN_PATH}/redeem`, {
+/** Redeem into isolated memory; the active Service cookie changes only when promoted. */
+export async function redeemAddDeviceLogin(service: URL, token: string) {
+  const values = new Map<string, string>();
+  const getItem = (key: string) => values.get(key) ?? null;
+  const setItem = (key: string, value: string) => {
+    values.set(key, value);
+  };
+  const storage = {
+    getItem,
+    getItemAsync: async (key: string) => getItem(key),
+    setItem,
+    setItemAsync: async (key: string, value: string) => setItem(key, value),
+  };
+  const candidate = createClient(service, storage);
+  // Let an in-flight redemption finish so an abandoned attempt can revoke a late session.
+  const { error } = await candidate.$fetch(`${ADD_DEVICE_LOGIN_PATH}/redeem`, {
     method: "POST",
     body: { token },
   });
-  return !error && !!(await readBearer(service));
+  if (error && error.status !== 401) throw new Error("Account Service unavailable.");
+  const bearer = sessionBearer(await candidate.getCookie());
+  const key = sessionCookieKey(service);
+  const cookie = storageAdapter(storage).getItem(key);
+  if (!bearer || !cookie) return;
+
+  function writeVerified(value: string) {
+    accountStorage.setItem(key, value);
+    // Expo's synchronous adapter reports failed writes internally, so verify persistence here.
+    if (accountStorage.getItem(key) !== value)
+      throw new Error("Could not save the Account session.");
+  }
+
+  return {
+    bearer,
+    activate(selectService: () => boolean) {
+      const previous = accountStorage.getItem(key) ?? "{}";
+      try {
+        writeVerified(cookie);
+        if (!selectService()) throw new Error("Could not save the Service selection.");
+      } catch (error) {
+        writeVerified(previous);
+        throw error;
+      }
+    },
+  };
 }
 
 export { AppleRevokeError, StaleSessionError } from "@sigo/accounts/client";

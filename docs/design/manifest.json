@@ -2469,7 +2469,7 @@
     },
     {
       "board": "IOSPair",
-      "state": {},
+      "state": { "state": "scan|signedOut|reuse|switch|waiting|retry|expired" },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/pair-screen.tsx#PairScreen"

@@ -174,8 +174,8 @@ export function restoreMobileAccessFences(): void {
   mobileLifecycle.restore()();
 }
 
-export function authorizeMobileService(origin: string): Promise<void> {
-  return mobileLifecycle.authorizeService(origin);
+export function authorizeMobileService(origin: string, commit?: () => void): Promise<void> {
+  return mobileLifecycle.authorizeService(origin, commit);
 }
 
 export function authorizeMobileEnvironment(scope: RemoteAccessScope): Promise<void> {

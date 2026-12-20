@@ -63,6 +63,13 @@ export const ADD_DEVICE_LOGIN_LIFETIME_MS: number = 5 * 60 * 1000;
 /** Sign-in handoff token: base64url of 32 random bytes. */
 export const addDeviceLoginTokenSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
+/** Account identity returned by the non-consuming Add phone preview. */
+export const addDeviceLoginAccountSchema: z.ZodObject<{
+  id: z.ZodString;
+  name: z.ZodString;
+}> = z.object({ id: z.string().min(1), name: z.string() });
+export type AddDeviceLoginAccount = z.infer<typeof addDeviceLoginAccountSchema>;
+
 /** Response from `issue`: token and expiration timestamp in milliseconds. */
 export const addDeviceLoginSchema: z.ZodObject<{
   token: z.ZodString;

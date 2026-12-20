@@ -14,6 +14,7 @@ import type { z } from "zod";
 import {
   ACCOUNT_AUTH_PATH,
   ADD_DEVICE_LOGIN_PATH,
+  addDeviceLoginAccountSchema,
   addDeviceLoginSchema,
   accountSessionSchema,
   accountTokenSchema,
@@ -32,6 +33,7 @@ import {
   type AccountDeletionBlockingWorkspace,
   type AccountSession,
   type AddDeviceLogin,
+  type AddDeviceLoginAccount,
   type DeviceReview,
   type EnvironmentRemovalResult,
   type ServiceCheck,
@@ -323,6 +325,23 @@ export class AccountApi {
     const body = addDeviceLoginSchema.safeParse(await response.json().catch(() => undefined));
     if (!response.ok || !body.success) throw new Error("Add-device login unavailable.");
     return body.data;
+  }
+
+  /** Reads the issuing Account without redeeming the handoff or sending an active session. */
+  async previewAddDeviceLogin(
+    token: string,
+    signal?: AbortSignal,
+  ): Promise<AddDeviceLoginAccount | undefined> {
+    const response = await this.#fetch(this.#auth(ADD_DEVICE_LOGIN_PATH + "/preview"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      signal,
+    });
+    if (response.status === 400 || response.status === 401) return undefined;
+    if (!response.ok)
+      throw new AccountRequestError("Add-device login preview unavailable.", response.status);
+    return addDeviceLoginAccountSchema.parse(await response.json());
   }
 
   /** Cancels an unused sign-in handoff token. */

@@ -47,8 +47,8 @@ export interface AccessLifecycle {
   closeService(origin: string): Promise<void>;
   /** Marks the Environment closed, then erases its data. No-op for an aborted lease. Never rejects. */
   closeEnvironment(lease: AccessScopeLease, reason?: unknown): Promise<void>;
-  /** Replays a pending close, waits for its erasure, then clears the marker. */
-  authorizeService(origin: string): Promise<void>;
+  /** Replays a pending close, then commits the new owner before making the scope readable. */
+  authorizeService(origin: string, commit?: () => void): Promise<void>;
   /** Replays a pending close, waits for its erasure, then clears the marker. */
   authorizeEnvironment(scope: RemoteAccessScope): Promise<void>;
   /**
@@ -135,24 +135,33 @@ export function createAccessFenceLifecycle(
     return clear(scope, reason);
   }
 
-  async function authorize(scope: AccessScopeCleanup): Promise<void> {
+  async function authorize(scope: AccessScopeCleanup, commit?: () => void): Promise<void> {
     const started = sequence(scope);
     const pending = pendingClose(scope);
     if (pending) void clear(pending.scope, pending.reason);
+    let committed = false;
     const open = () => {
       // A close that landed while this authorization waited owns the marker now. Throwing keeps
       // the coordinator's closed entry, so the scope never becomes readable in memory.
       if (sequence(scope) !== started) throw superseded;
       fences.markOpen(scope);
+      try {
+        commit?.();
+        committed = true;
+      } catch (error) {
+        if (started !== 0 || pending) markClosed(scope, pending?.reason);
+        throw error;
+      }
       closes.delete(fenceKey(scope));
     };
     try {
       await (scope.kind === "service"
         ? coordinator.authorizeService(scope.origin, open)
         : coordinator.authorizeEnvironment(scope, open));
+      if (commit && !committed) throw superseded;
     } catch (error) {
       // The newer close won; the scope stays closed until an authorization started after it.
-      if (error !== superseded) throw error;
+      if (error !== superseded || commit) throw error;
     }
   }
 
@@ -181,7 +190,7 @@ export function createAccessFenceLifecycle(
         return Promise.resolve();
       }
     },
-    authorizeService: (origin) => authorize({ kind: "service", origin }),
+    authorizeService: (origin, commit) => authorize({ kind: "service", origin }, commit),
     authorizeEnvironment: (scope) => authorize({ kind: "environment", ...scope }),
     restore() {
       if (stopRestore) return stopRestore;
