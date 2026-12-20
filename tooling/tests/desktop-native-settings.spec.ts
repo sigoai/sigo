@@ -64,6 +64,36 @@ test("native Settings window is reused, remembers selection and has independent 
     );
     expect((await client.windowPlacement()).visible).toBe(true);
 
+    // Shortcuts is the longest page. It grows within the same window and keeps the width stable.
+    await client.call("shortcuts.setSettingsState", { open: true, section: "shortcuts" });
+    await expect
+      .poll(async () => (await client.settingsWindowSnapshot())?.contentBounds.height ?? 0)
+      .toBeGreaterThan(first?.contentBounds.height ?? 0);
+    const long = await client.settingsWindowSnapshot();
+    expect(long?.windowNumber).toBe(first?.windowNumber);
+    expect(long?.contentBounds.width).toBe(780);
+    expect(long?.contentBounds.height).toBeLessThanOrEqual(632);
+    // The initial growth may need to move into the work area. Shrinking must keep that top edge.
+    await client.call("shortcuts.setSettingsState", { open: true, section: "general" });
+    await expect
+      .poll(async () => (await client.settingsWindowSnapshot())?.contentBounds.height ?? 0)
+      .toBeLessThan(long?.contentBounds.height ?? 0);
+    const short = await client.settingsWindowSnapshot();
+    expect((short?.bounds.y ?? 0) + (short?.bounds.height ?? 0)).toBeCloseTo(
+      (long?.bounds.y ?? 0) + (long?.bounds.height ?? 0),
+      0,
+    );
+
+    for (const section of ["computer", "updates"] as const) {
+      await client.call("shortcuts.setSettingsState", { open: true, section });
+      await expect
+        .poll(
+          async () => settingsState.parse(await client.call("shortcuts.snapshot")).settingsSection,
+        )
+        .toBe(section);
+      expect((await client.settingsWindowSnapshot())?.windowNumber).toBe(first?.windowNumber);
+    }
+
     await client.call("shortcuts.setSettingsState", { open: true, section: "terminal" });
     await expect
       .poll(

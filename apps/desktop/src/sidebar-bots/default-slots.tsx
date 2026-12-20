@@ -16,6 +16,8 @@ export function createDefaultSidebarBotsSlots(options: {
   readonly slice: Accessor<SidebarBotsSliceVm>;
   readonly activeWebRoute: Accessor<string>;
   readonly onOpenSettings: () => void;
+  readonly computerNotice?: Accessor<boolean>;
+  readonly onOpenComputer?: () => void;
   readonly onOpenAddPhone?: () => void;
   readonly onOpenAccountAndDevices?: () => void;
 }): Pick<DeskShellSidebarSlots, "bots" | "explainers" | "footer"> {
@@ -56,6 +58,8 @@ export function createDefaultSidebarBotsSlots(options: {
         onOpenAddPhone={openAddPhone}
         onOpenAccountAndDevices={openAccount}
         onOpenSettings={options.onOpenSettings}
+        {...(options.computerNotice ? { computerNotice: options.computerNotice } : {})}
+        {...(options.onOpenComputer ? { onOpenComputer: options.onOpenComputer } : {})}
       />
     ),
   };
