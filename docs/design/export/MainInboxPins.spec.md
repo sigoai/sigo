@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| pins=pinned / menu | desktop | partial | 1 |
+| pins=pinned / menu | desktop | partial | 2 |
 | pins=pinned / menu | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render MainInboxPins` into `docs/design/export/MainInboxPins/`, 2×, not committed):

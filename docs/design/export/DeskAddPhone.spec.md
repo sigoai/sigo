@@ -3,7 +3,7 @@
 # Desktop · Add phone (DeskAddPhone)
 
 - Source: [DeskAddPhone.dc.html](../DeskAddPhone.dc.html)
-- Source hash: `sha256:5128990f426ed554`
+- Source hash: `sha256:b9fac121ded9e3a8`
 - Page title: Sigo add phone
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | waiting / connected | "waiting" |
+| `state` | enum | waiting / approval / connected | "waiting" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / connected | desktop | partial | 3 |
+| state=waiting / approval / connected | desktop | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/export/DeskAddPhone/`, 2×, not committed):
 
@@ -30,6 +30,8 @@ State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/expor
 | --- | --- | --- |
 | state=waiting | dark | `DeskAddPhone/state-waiting.dark.png` |
 | state=waiting | light | `DeskAddPhone/state-waiting.light.png` |
+| state=approval | dark | `DeskAddPhone/state-approval.dark.png` |
+| state=approval | light | `DeskAddPhone/state-approval.light.png` |
 | state=connected | dark | `DeskAddPhone/state-connected.dark.png` |
 | state=connected | light | `DeskAddPhone/state-connected.light.png` |
 
@@ -55,24 +57,32 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“img” aria-label=“QR code for adding a phone”
       - each `{{cells}}` as `c`
     - “Refreshes in 4:52 · single use”
+  - if `{{isApproval}}`
+    - “iPhone 17 Pro”
+    - “Verification code”
+    - “ABCD-EFGH”
   - if `{{isDone}}`
     - svg
     - “iPhone 17 Pro connected”
-  - ol
-    - li
-      - “1”
-      - “Scan with your phone camera”
-      - “If Sigo is not installed, the App Store or Google Play opens first; setup continues automatically after install.”
-    - li
-      - “2”
-      - “Phone signs in to your account automatically”
-      - “No password needed on the phone. This computer and your other computers on the account will appear.”
+  - if `{{isApproval}}` “Match this code on your phone before approving. You can also approve this request from Inbox.”
+  - if `{{isWaiting}}`
+    - ol
+      - li
+        - “1”
+        - “Scan from Add computer in Sigo”
+        - “Install Sigo from the App Store on iPhone or Google Play on Android. Then open Sigo and scan a valid QR code.”
+      - li
+        - “2”
+        - “Confirm the account and computer”
+        - “Review the account, service and computer on your phone, then connect. If the computer requires approval, verify the matching code.”
   - “A”
   - “alex-chen”
   - “GitHub account · official server”
   - if `{{isWaiting}}`
     - svg
     - “Waiting for phone scan…”
+  - if `{{isApproval}}`
+    - button type=“button” “Approve phone”
   - if `{{isDone}}`
     - button type=“button” “Add another”
     - button type=“button” “Done”
@@ -86,17 +96,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close”
 - “QR code for adding a phone”
 - “Refreshes in 4:52 · single use”
+- “iPhone 17 Pro”
+- “Verification code”
+- “ABCD-EFGH”
 - “iPhone 17 Pro connected”
+- “Match this code on your phone before approving. You can also approve this request from Inbox.”
 - “1”
-- “Scan with your phone camera”
-- “If Sigo is not installed, the App Store or Google Play opens first; setup continues automatically after install.”
+- “Scan from Add computer in Sigo”
+- “Install Sigo from the App Store on iPhone or Google Play on Android. Then open Sigo and scan a valid QR code.”
 - “2”
-- “Phone signs in to your account automatically”
-- “No password needed on the phone. This computer and your other computers on the account will appear.”
+- “Confirm the account and computer”
+- “Review the account, service and computer on your phone, then connect. If the computer requires approval, verify the matching code.”
 - “A”
 - “alex-chen”
 - “GitHub account · official server”
 - “Waiting for phone scan…”
+- “Approve phone”
 - “Add another”
 - “Done”
 - “Can't scan? Open Sigo on your phone and sign in with the same GitHub account.”

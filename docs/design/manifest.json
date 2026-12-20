@@ -3078,6 +3078,7 @@
       "status": "partial",
       "exceptions": [
         {
+          "state": { "pins": "pinned|menu" },
           "what": "Pending new-device approvals appear above the local Inbox roster until decided or expired",
           "reason": "Decision 0161 preserves the same Access request in Inbox after Add phone closes",
           "ticket": "SIGO-1129"
@@ -8982,6 +8983,7 @@
       "status": "partial",
       "exceptions": [
         {
+          "state": { "state": "needsYou|overQuota|done" },
           "what": "The sidebar can show a pending new-device approval above the existing Inbox groups",
           "reason": "Decision 0161 places the same Access request in Inbox after Add phone closes",
           "ticket": "SIGO-1129"

@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / overQuota / done | desktop | partial | 0 |
+| state=needsYou / overQuota / done | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskInboxWorkspaceItems` into `docs/design/export/DeskInboxWorkspaceItems/`, 2×, not committed):
 

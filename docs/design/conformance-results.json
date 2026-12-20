@@ -1863,18 +1863,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "MainInboxPins",
-      "file": "pins-pinned.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "MainInboxPins",
-      "file": "pins-pinned.light.png",
-      "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
       "board": "MainUndoClose",
       "file": "undo-offer.dark.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/UndoCloseToast.fixture.tsx",
