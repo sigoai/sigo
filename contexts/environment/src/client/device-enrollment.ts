@@ -16,6 +16,7 @@ import {
   type DeviceLabel,
 } from "@sigo/access/contract";
 import {
+  AddDeviceCodeState,
   createDaemonRpcClient,
   DeviceAccessService,
   DOMAIN_CODES,
@@ -28,6 +29,7 @@ import type { ChannelEnrollment } from "@sigo/relay/channel-client";
 import type { Session } from "@sigo/secure-channel";
 
 import { ACCESS_DEADLINE_MS, getApprovalStatus, logOutDevice } from "./device-access.ts";
+import { EnvironmentUpdateRequired } from "./protocol-session.ts";
 
 // How a device joins a computer on a Secure channel that does not trust it yet: with an
 // Account-signed BootstrapGrant, or with the AddDeviceTicket from an "Add phone" QR code.
@@ -42,6 +44,25 @@ export interface GrantEnrollmentOptions {
   readonly label?: DeviceLabel;
   pending?(review: WaitingApproval, cancel: (signal: AbortSignal) => Promise<void>): void;
   readonly approvalChanged?: (status: ApprovalStatus) => void;
+}
+
+export type EnrollmentApproval = Pick<GrantEnrollmentOptions, "pending" | "approvalChanged">;
+
+function observeApproval(
+  session: Session,
+  review: WaitingApproval,
+  signal: AbortSignal,
+  options: EnrollmentApproval,
+  refusal: (state: "denied" | "expired" | "revoked") => Error,
+): { approval: Promise<void> } {
+  options.pending?.(review, (cancelSignal) =>
+    withRpc(session, (rpc) => logOutDevice(rpc, AbortSignal.any([signal, cancelSignal]))),
+  );
+  return {
+    approval: withRpc(session, (rpc) =>
+      awaitApproval(rpc, signal, options.approvalChanged, refusal),
+    ),
+  };
 }
 
 /** Run Access calls on a session that the caller keeps open. */
@@ -100,29 +121,28 @@ export async function beginGrantEnrollment(
         nonce,
         options.sha256,
       );
-      options.pending?.({ code, expiresAt }, (cancelSignal) =>
-        withRpc(session, (rpc) => logOutDevice(rpc, AbortSignal.any([active, cancelSignal]))),
+      return observeApproval(
+        session,
+        { code, expiresAt },
+        active,
+        options,
+        () => new AccessRefused("grant_rejected"),
       );
-      return {
-        approval: withRpc(session, (rpc) =>
-          awaitApproval(rpc, expiresAt, active, options.approvalChanged),
-        ),
-      };
     },
   };
 }
 
 async function awaitApproval(
   rpc: DaemonRpcClient,
-  expiresAt: number,
   signal: AbortSignal,
   onStatus: GrantEnrollmentOptions["approvalChanged"],
+  refusal: (state: "denied" | "expired" | "revoked") => Error,
 ): Promise<void> {
-  while (Date.now() < expiresAt) {
+  for (;;) {
     const approval = await getApprovalStatus(rpc, signal);
     onStatus?.(approval);
     if (approval.state === "approved") return;
-    if (approval.state !== "pending") throw new AccessRefused("grant_rejected");
+    if (approval.state !== "pending") throw refusal(approval.state);
     await new Promise<void>((resolve) => {
       const stop = () => {
         clearTimeout(timer);
@@ -135,26 +155,61 @@ async function awaitApproval(
     });
     signal.throwIfAborted();
   }
-  onStatus?.({ state: "expired" });
-  throw new AccessRefused("grant_rejected");
 }
 
-/** Redeem the Add-device code from an "Add phone" QR code; refusals throw `AddDeviceRefused`. */
+/** Redeem only after the authenticated Host advertises policy-aware enrollment. */
 export async function redeemAddDeviceCode(
   session: Session,
   { code, device }: AddDeviceCodeRedemption,
   signal: AbortSignal,
-): Promise<void> {
-  const { trusted } = await withRpc(session, (rpc) =>
-    rpc.unary(
+  options: EnrollmentApproval = {},
+): Promise<{ approval?: Promise<void> }> {
+  const callOptions = { deadlineMs: ACCESS_DEADLINE_MS, signal };
+  const reply = await withRpc(session, async (rpc) => {
+    const capability = await rpc.unary(
+      DeviceAccessService.method.getApprovalStatus,
+      {},
+      callOptions,
+    );
+    if (!capability.supportsAddDeviceApproval) throw new EnvironmentUpdateRequired("update_daemon");
+    return rpc.unary(
       DeviceAccessService.method.redeemAddDeviceCode,
-      { code, ...(device && { device }) },
-      { deadlineMs: ACCESS_DEADLINE_MS, signal },
-    ),
-  ).catch((error: unknown) => {
+      { code, ...(device && { device }), supportsApproval: true },
+      callOptions,
+    );
+  }).catch((error: unknown) => {
     if (!isDenied(error)) throw error;
     const revoked = isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.DEVICE_REVOKED;
     throw new AddDeviceRefused(revoked ? "device_revoked" : "invalid_ticket");
   });
-  if (!trusted) throw new Error("The computer did not trust this device.");
+
+  if (reply.trusted) return {};
+  switch (reply.terminalState) {
+    case AddDeviceCodeState.DENIED:
+      throw new AddDeviceRefused("approval_denied");
+    case AddDeviceCodeState.CANCELLED:
+      throw new AddDeviceRefused("approval_cancelled");
+    case AddDeviceCodeState.EXPIRED:
+      throw new AddDeviceRefused("approval_expired");
+    case AddDeviceCodeState.REVOKED:
+      throw new AddDeviceRefused("device_revoked");
+  }
+  const approval = reply.approval;
+  if (!approval || !/^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(approval.code) || approval.expiresAtMs <= 0)
+    throw new AddDeviceRefused("invalid_ticket");
+
+  return observeApproval(
+    session,
+    { code: approval.code, expiresAt: approval.expiresAtMs },
+    signal,
+    options,
+    (state) =>
+      new AddDeviceRefused(
+        state === "revoked"
+          ? "device_revoked"
+          : state === "denied"
+            ? "approval_denied"
+            : "approval_expired",
+      ),
+  );
 }

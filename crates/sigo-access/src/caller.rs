@@ -262,16 +262,16 @@ impl RelayDeviceContext {
         true
     }
 
-    pub fn finish_ticket_redemption(&self) {
-        let mut guard = self.state.lock_unpoisoned();
-        guard.enrollment_running = false;
-    }
-
     pub fn poll_approval_status(&self, access: &AccessManager) -> ApprovalPollStatus {
         let receipt = {
             let guard = self.state.lock_unpoisoned();
             if guard.approval_granted {
-                return ApprovalPollStatus::Approved;
+                drop(guard);
+                return if self.is_active_trusted(access) {
+                    ApprovalPollStatus::Approved
+                } else {
+                    ApprovalPollStatus::Expired
+                };
             }
             let Some(ref receipt) = guard.pending_receipt else {
                 return ApprovalPollStatus::Expired;
@@ -288,9 +288,12 @@ impl RelayDeviceContext {
                     guard.pending_receipt.take()
                 };
                 if let Some(token) = consumed {
-                    access.store().clear_approval_receipt(token.expose_secret());
+                    let _ = access.store().clear_approval_receipt(token.expose_secret());
                 }
             }
+        }
+        if status == ApprovalPollStatus::Approved && !self.is_active_trusted(access) {
+            return ApprovalPollStatus::Expired;
         }
         status
     }
@@ -316,10 +319,14 @@ impl RelayDeviceContext {
             }
         };
         if let Some(receipt) = pending {
-            access
+            if access
                 .store()
-                .clear_approval_receipt(receipt.expose_secret());
-            return true;
+                .clear_approval_receipt(receipt.expose_secret())
+                .is_ok()
+            {
+                return true;
+            }
+            self.state.lock_unpoisoned().pending_receipt = Some(receipt);
         }
         false
     }

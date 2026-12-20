@@ -37,10 +37,26 @@ pub enum PhonePairingSnapshot {
     AccountMismatch,
     HostUnavailable,
     ServiceUnavailable,
-    ApprovalRequired,
+    UpdateRequired,
     Failed,
     Expired {
         target: PhonePairingTarget,
+    },
+    Denied {
+        target: PhonePairingTarget,
+    },
+    Cancelled {
+        target: PhonePairingTarget,
+    },
+    Revoked {
+        target: PhonePairingTarget,
+    },
+    Pending {
+        target: PhonePairingTarget,
+        device_id: String,
+        device_name: String,
+        code: String,
+        expires_at_ms: i64,
     },
     Ready {
         target: PhonePairingTarget,
@@ -84,8 +100,22 @@ struct PairingContext {
 }
 
 // This flow owns its socket. Even a cancelled prerequisite check must retire the session.
-struct PairingHost {
-    client: LocalDaemonClient,
+pub(crate) struct PairingHost {
+    pub client: LocalDaemonClient,
+}
+
+impl PairingHost {
+    pub async fn connect(
+        state_dir: &std::path::Path,
+    ) -> Result<Self, sigo_host_core::LocalClientError> {
+        let host = Self {
+            client: LocalDaemonClient::connect(state_dir, HOST_TIMEOUT).await?,
+        };
+        host.client
+            .hello(env!("CARGO_PKG_VERSION"), Vec::new(), HOST_TIMEOUT)
+            .await?;
+        Ok(host)
+    }
 }
 
 impl Drop for PairingHost {
@@ -167,6 +197,44 @@ impl PhonePairing {
         self.start(runtime, Intent::Create);
     }
 
+    pub async fn approve(&self, device_id: String, code: String, expires_at_ms: i64) -> bool {
+        let (scope, stop) = {
+            let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            let Some(scope) = active.ready.clone() else {
+                return false;
+            };
+            let snapshot = self.updates.borrow();
+            let PhonePairingSnapshot::Pending {
+                device_id: current_id,
+                code: current_code,
+                expires_at_ms: current_expiry,
+                ..
+            } = &*snapshot
+            else {
+                return false;
+            };
+            if current_id != &device_id || current_code != &code || *current_expiry != expires_at_ms
+            {
+                return false;
+            }
+            (scope, active.stop.clone())
+        };
+        let context = tokio::select! {
+            _ = stop.cancelled() => return false,
+            context = self.context(false) => context,
+        };
+        let Ok(context) = context else { return false };
+        if context.scope != scope || stop.is_cancelled() {
+            return false;
+        }
+        context
+            .host
+            .client
+            .approve_reviewed_device(device_id, code, expires_at_ms, HOST_TIMEOUT)
+            .await
+            .is_ok_and(|response| response.done)
+    }
+
     fn start(&self, runtime: &ShellRuntime, intent: Intent) {
         let (generation, stop, confirmed) = {
             let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
@@ -177,7 +245,10 @@ impl PhonePairing {
                 (
                     Intent::Create,
                     PhonePairingSnapshot::Ready { target }
-                    | PhonePairingSnapshot::Expired { target },
+                    | PhonePairingSnapshot::Expired { target }
+                    | PhonePairingSnapshot::Denied { target }
+                    | PhonePairingSnapshot::Cancelled { target }
+                    | PhonePairingSnapshot::Revoked { target },
                 ) => {
                     let Some(scope) = active.ready.take() else {
                         return;
@@ -274,13 +345,7 @@ impl PhonePairing {
         use PhonePairingSnapshot as View;
         let session = self.session().await?;
         let state_dir = self.workbench.state_dir();
-        let host = PairingHost {
-            client: LocalDaemonClient::connect(&state_dir, HOST_TIMEOUT)
-                .await
-                .map_err(|_| View::HostUnavailable)?,
-        };
-        host.client
-            .hello(env!("CARGO_PKG_VERSION"), Vec::new(), HOST_TIMEOUT)
+        let host = PairingHost::connect(&state_dir)
             .await
             .map_err(|_| View::HostUnavailable)?;
         let local = host
@@ -312,15 +377,6 @@ impl PhonePairing {
         })?;
         if linked.service != session.origin.as_str() || linked.account_id != session.id {
             return Err(View::AccountMismatch);
-        }
-        // SIGO-1129 applies this policy transactionally at redemption and enables approval here.
-        if !host
-            .client
-            .allows_immediate_device_trust(HOST_TIMEOUT)
-            .await
-            .map_err(|_| View::HostUnavailable)?
-        {
-            return Err(View::ApprovalRequired);
         }
         let scope = Scope {
             account_id: session.id.clone(),
@@ -406,8 +462,14 @@ impl PhonePairing {
                         .await;
                     let added = matches!(result, Some(View::Added { .. }));
                     if let Some(result) = result {
-                        let scope =
-                            matches!(result, View::Expired { .. }).then(|| context.scope.clone());
+                        let scope = matches!(
+                            result,
+                            View::Expired { .. }
+                                | View::Denied { .. }
+                                | View::Cancelled { .. }
+                                | View::Revoked { .. }
+                        )
+                        .then(|| context.scope.clone());
                         self.publish(generation, result, scope);
                     }
                     if !added {
@@ -445,6 +507,9 @@ impl PhonePairing {
         if !self.is_current(&context.scope) {
             return Some(View::Failed);
         }
+        if !ticket.policy_enforced {
+            return Some(View::UpdateRequired);
+        }
         if expires <= SystemClock.now() {
             return Some(View::Expired {
                 target: context.target.clone(),
@@ -469,11 +534,18 @@ impl PhonePairing {
             None,
         );
 
+        let mut awaiting_review = false;
         loop {
-            let remaining = expires.saturating_duration_since(SystemClock.now());
+            let next_poll = if awaiting_review {
+                Duration::from_secs(1)
+            } else {
+                expires
+                    .saturating_duration_since(SystemClock.now())
+                    .min(Duration::from_secs(1))
+            };
             tokio::select! {
                 _ = stop.cancelled() => return None,
-                _ = tokio::time::sleep(remaining.min(Duration::from_secs(1))) => {}
+                _ = tokio::time::sleep(next_poll) => {}
             }
             if !self.is_current(&context.scope) {
                 return Some(View::Failed);
@@ -493,6 +565,35 @@ impl PhonePairing {
                     return Some(View::Added {
                         target: context.target.clone(),
                         device_name,
+                    });
+                }
+                OwnerAddDeviceStatus::Pending(approval) => {
+                    awaiting_review = true;
+                    self.publish(
+                        generation,
+                        View::Pending {
+                            target: context.target.clone(),
+                            device_id: approval.device_id,
+                            device_name: display_label(&approval.name, "Your phone"),
+                            code: approval.code,
+                            expires_at_ms: approval.expires_at_ms,
+                        },
+                        Some(context.scope.clone()),
+                    );
+                }
+                OwnerAddDeviceStatus::Denied => {
+                    return Some(View::Denied {
+                        target: context.target.clone(),
+                    });
+                }
+                OwnerAddDeviceStatus::Cancelled => {
+                    return Some(View::Cancelled {
+                        target: context.target.clone(),
+                    });
+                }
+                OwnerAddDeviceStatus::Revoked => {
+                    return Some(View::Revoked {
+                        target: context.target.clone(),
                     });
                 }
                 OwnerAddDeviceStatus::Waiting if SystemClock.now() < expires => continue,
@@ -618,6 +719,7 @@ mod tests {
         let mut ticket = IssuedAddDeviceCode {
             code: "a".repeat(43),
             fingerprint: "b".repeat(43),
+            policy_enforced: true,
             expires_at_ms: 300_000,
             environment_id: scope.environment_id.clone(),
         };

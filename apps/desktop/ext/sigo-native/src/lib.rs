@@ -708,6 +708,20 @@ impl SigoAddPhone {
         }
     }
 
+    /// Approves the exact request displayed by Add phone.
+    pub async fn approve_phone(
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        let active = root()?;
+        let pairing = active.add_phone.clone();
+        active
+            .runtime
+            .run_tracked(async move { pairing.approve(device_id, code, expires_at_ms).await })
+            .await
+    }
+
     /// Create a code for the confirmed Account and Computer.
     pub fn create_code(_cx: &mut ModuleCx) {
         if let Ok(active) = root() {
@@ -1923,6 +1937,33 @@ pub struct SigoInbox;
 
 #[module]
 impl SigoInbox {
+    pub async fn device_approvals() -> Result<Vec<inbox::InboxDeviceApproval>, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.read_device_approvals().await })
+            .await?
+    }
+
+    pub async fn approve_device(
+        environment_id: String,
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                inbox
+                    .approve_device(environment_id, device_id, code, expires_at_ms)
+                    .await
+            })
+            .await?
+    }
+
     /// Triggers an asynchronous Inbox snapshot refresh from the local Host daemon.
     ///
     /// UI components read unified multi-computer Inbox state from `SigoProjection.sidebarInbox()`

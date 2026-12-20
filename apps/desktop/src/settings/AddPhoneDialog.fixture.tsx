@@ -13,7 +13,11 @@ export const FIXTURE_BOARD = "DeskAddPhone";
 export const FIXTURE_WINDOW_ID = "fixture";
 export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
-export const FIXTURE_STATES = [{ state: "waiting" }, { state: "connected" }] as const;
+export const FIXTURE_STATES = [
+  { state: "waiting" },
+  { state: "connected" },
+  { state: "approval" },
+] as const;
 
 const target = { account: "alex-chen", service: "api.sigo.sh", computer: "Studio Mac" };
 const phase = JSON.parse((await Storage.getItem("sigo_fixture_state")) ?? "{}") as {
@@ -34,14 +38,35 @@ const waiting: PhonePairingSnapshot = {
 const snapshot = signal<PhonePairingSnapshot>(
   phase.state === "connected"
     ? { phase: "added", target, deviceName: "iPhone 17 Pro" }
-    : phase.state === "ready"
-      ? { phase: "ready", target }
-      : phase.state === "expired"
-        ? { phase: "expired", target }
-        : waiting,
+    : phase.state === "approval"
+      ? {
+          phase: "pending",
+          target,
+          deviceId: "fixture-device",
+          deviceName: "iPhone 17 Pro",
+          code: "ABCD-EFGH",
+          expiresAtMs: Date.now() + 292_000,
+        }
+      : phase.state === "ready"
+        ? { phase: "ready", target }
+        : phase.state === "expired"
+          ? { phase: "expired", target }
+          : waiting,
 );
 const pairing = {
   snapshot,
+  approvePhone: async (id: string, code: string, expires: number) => {
+    const current = snapshot();
+    if (
+      current.phase !== "pending" ||
+      id !== current.deviceId ||
+      code !== current.code ||
+      expires !== current.expiresAtMs
+    )
+      return false;
+    snapshot.set({ phase: "added", target, deviceName: current.deviceName });
+    return true;
+  },
   refresh: () => snapshot.set({ phase: "ready", target }),
   createCode: () => snapshot.set(waiting),
   linkComputer: () => snapshot.set({ phase: "ready", target }),

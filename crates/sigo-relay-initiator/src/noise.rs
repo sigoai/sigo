@@ -566,7 +566,7 @@ pub async fn poll_approval_status(
             expires_at_ms: resp.expires_at_ms,
         }),
         Ok(ApprovalState::Approved) => Ok(ApprovalPollOutcome::Approved),
-        Ok(ApprovalState::Denied) => Ok(ApprovalPollOutcome::Denied),
+        Ok(ApprovalState::Denied | ApprovalState::Revoked) => Ok(ApprovalPollOutcome::Denied),
         Ok(ApprovalState::Expired) => Ok(ApprovalPollOutcome::Expired),
         _ => Err(RelayInitiatorError::Failed(
             "unexpected GetApprovalStatus state".to_owned(),
@@ -774,6 +774,7 @@ mod tests {
             Ok(GetApprovalStatusResponse {
                 state: state as i32,
                 expires_at_ms: self.pending_expires_at_ms,
+                ..Default::default()
             })
         }
 

@@ -336,7 +336,22 @@ export interface SigoScratchModule {
   setSearchOpen(open: boolean): Promise<ScratchSnapshot>;
 }
 
+export interface InboxDeviceApproval {
+  readonly environmentId: string;
+  readonly deviceId: string;
+  readonly name: string;
+  readonly code: string;
+  readonly expiresAtMs: number;
+}
+
 export interface SigoInboxModule {
+  deviceApprovals(): Promise<readonly InboxDeviceApproval[]>;
+  approveDevice(
+    environmentId: string,
+    deviceId: string,
+    code: string,
+    expiresAtMs: number,
+  ): Promise<boolean>;
   refresh(): Promise<InboxSnapshotVm>;
   nextNeedsYou(): Promise<InboxJumpResultVm>;
   openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;

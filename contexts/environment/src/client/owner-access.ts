@@ -12,6 +12,7 @@ import {
   mapPendingApproval,
   mapTrustedDevice,
 } from "./proto-access-mappers.ts";
+import { EnvironmentUpdateRequired } from "./protocol-session.ts";
 
 // Client for `OwnerAccessService`: device management for the Local owner (ADR-0014). Trusted devices
 // get `owner_only` and use `device-access.ts`.
@@ -74,6 +75,10 @@ export async function issueAddDeviceCode(
 ): Promise<IssuedAddDeviceCode> {
   const reply = await rpc.unary(method.issueAddDeviceCode, {}, callOptions(signal));
   const { code, expiresAtMs, environmentId, fingerprint, environmentName } = reply;
+  if (!reply.policyEnforced) {
+    await cancelAddDeviceCode(rpc, code, signal).catch(() => undefined);
+    throw new EnvironmentUpdateRequired("update_daemon");
+  }
   return { code, expiresAt: expiresAtMs, environmentId, fingerprint, environmentName };
 }
 

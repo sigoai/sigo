@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { AccountApi } from "@sigo/accounts/client";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
@@ -19,7 +20,7 @@ import { EnvironmentError } from "./connection.ts";
 import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
-import { AccessRefused } from "./join.ts";
+import { AccessRefused, type WaitingApproval } from "./join.ts";
 import type { PendingApproval, Target } from "./relay-target.ts";
 import { countRelayTraffic } from "./relay-traffic.ts";
 const TOKEN_REFRESH_MS = 10 * 60 * 1000;
@@ -37,18 +38,31 @@ const openSocket = countRelayTraffic((url, protocols) => {
   return new Socket(url.href, protocols, { headers: { Origin: MOBILE_APP_ORIGIN } });
 });
 
-function revoked(target: Target): never {
+export interface PhoneConnectionOptions {
+  readonly bearer: string;
+  readonly pending?: (
+    waiting: WaitingApproval,
+    cancel: (signal: AbortSignal) => Promise<void>,
+  ) => void;
+}
+
+export type RelayTarget = Omit<Target, "connection"> & {
+  connection?: Target["connection"];
+  attempt?: PhoneConnectionOptions;
+};
+
+function revoked(target: RelayTarget): never {
   const error = new AccessRefused("device_revoked");
-  const access = target.connection.access;
+  const access = target.connection?.access;
   if (access?.scope.environmentId)
     void clearMobileEnvironment(access, error).catch(() => undefined);
   throw error;
 }
 
 export function createMobileConnector(
-  targets: ReadonlyMap<string, Target>,
+  targets: ReadonlyMap<string, RelayTarget>,
   speculative: ReadonlySet<string>,
-  readManager: () => ChannelManager,
+  readManager?: () => ChannelManager,
 ): ChannelManagerOptions["connect"] {
   return async (key, early, signal) => {
     const target = targets.get(key);
@@ -59,12 +73,14 @@ export function createMobileConnector(
     const active = AbortSignal.any([signal, target.lifetime]);
     const prepare = AbortSignal.any([active, AbortSignal.timeout(ADMISSION_TIMEOUT_MS)]);
     prepare.throwIfAborted();
-    const session = await readBearer(service);
+    const session = target.attempt?.bearer ?? (await readBearer(service));
     prepare.throwIfAborted();
     if (!session || (target.session && target.session !== session))
       throw new AccountSessionExpired();
     target.session = session;
-    const account = accountApi(service);
+    const account = target.attempt
+      ? new AccountApi(service, { bearer: async () => session })
+      : accountApi(service);
     const [relay, entry, token, device] = await Promise.all([
       readServiceRelay(service, prepare),
       target.pin && target.certificate && target.certificate.notAfter > Date.now()
@@ -116,7 +132,9 @@ export function createMobileConnector(
       ...(addDeviceCode && {
         async redeemAddDeviceCode(transport, attemptSignal) {
           const { redeemAddDeviceCode } = await import("@sigo/environment/device-enrollment");
-          await redeemAddDeviceCode(transport, addDeviceCode, attemptSignal);
+          return redeemAddDeviceCode(transport, addDeviceCode, attemptSignal, {
+            ...(target.attempt?.pending && { pending: target.attempt.pending }),
+          });
         },
       }),
       ...(target.enroll &&
@@ -162,11 +180,16 @@ export function createMobileConnector(
     try {
       delete target.updateRequired;
       connected = await connector(early, active);
+      if (target.attempt) {
+        await connected.approval;
+        await negotiateMobileDaemonHello(connected.session, active);
+        return { session: connected.session, earlyAccepted: false };
+      }
       await negotiateMobileDaemonHello(connected.session, active);
     } catch (error) {
+      connected?.session.close();
       if (error instanceof EnvironmentUpdateRequired) {
         target.updateRequired = error;
-        connected?.session.close(error);
         throw error;
       }
       if (error instanceof ChannelRevoked) return revoked(target);
@@ -192,7 +215,7 @@ export function createMobileConnector(
       },
     );
     // A waiting screen can release its subscription without retiring the channel that owns its code.
-    void readManager()
+    void readManager?.()
       .ping(key, active)
       .catch(() => undefined);
     return { ...connected, earlyAccepted: false, approval };

@@ -64,13 +64,15 @@ export function nodePhone(options: NodePhoneOptions) {
       const { session, status } = await openTestChannel(target, device, undefined, signal);
       try {
         if (status.status === "revoked") throw new AddDeviceRefused("device_revoked");
-        await redeemAddDeviceCode(session, redemption, signal).catch((error: unknown) => {
-          // Playwright loads @sigo/access twice, so specs match this copy of the class.
-          if (!(error instanceof Error && error.name === "AddDeviceRefused" && "reason" in error))
-            throw error;
-          const revoked = error.reason === "device_revoked";
-          throw new AddDeviceRefused(revoked ? "device_revoked" : "invalid_ticket");
-        });
+        await redeemAddDeviceCode(session, redemption, signal)
+          .then(({ approval }) => approval)
+          .catch((error: unknown) => {
+            // Playwright loads @sigo/access twice, so specs match this copy of the class.
+            if (!(error instanceof Error && error.name === "AddDeviceRefused" && "reason" in error))
+              throw error;
+            const revoked = error.reason === "device_revoked";
+            throw new AddDeviceRefused(revoked ? "device_revoked" : "invalid_ticket");
+          });
       } finally {
         session.close();
       }

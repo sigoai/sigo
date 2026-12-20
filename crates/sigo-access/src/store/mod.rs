@@ -34,10 +34,11 @@ const TICKET_RETENTION_MS: i64 = 60 * 60 * 1000;
 const ACTIVITY_RESOLUTION_MS: i64 = 60 * 1000;
 const LEGACY_ADDITION: &str = "invite";
 
-const ACCESS_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_access_schema",
-    sql: "
+const ACCESS_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_access_schema",
+        sql: "
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sessions (
     digest TEXT PRIMARY KEY,
@@ -79,7 +80,19 @@ CREATE TABLE IF NOT EXISTS add_device_tickets (
     device_id TEXT
 );
 ",
-}];
+    },
+    Migration {
+        version: 2,
+        name: "add_device_enrollment_outcomes",
+        sql: "
+ALTER TABLE add_device_tickets ADD COLUMN outcome TEXT
+    CHECK (outcome IN ('pending', 'approved', 'denied', 'cancelled', 'revoked'));
+ALTER TABLE add_device_tickets ADD COLUMN service TEXT;
+ALTER TABLE add_device_tickets ADD COLUMN account_id TEXT;
+CREATE INDEX add_device_tickets_by_device ON add_device_tickets (device_id);
+",
+    },
+];
 
 const ACCESS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "access",
@@ -109,6 +122,7 @@ fn open_rw(state_dir: &Path) -> Result<Connection, AccessError> {
     let db_path = state_dir.join(ACCESS_DB_FILE);
     let mut conn = Connection::open(&db_path)?;
     conn.busy_timeout(Duration::from_secs(5))?;
+    conn.pragma_update(None, "foreign_keys", true)?;
     rehearse_and_apply(&db_path, &mut conn, &ACCESS_SCHEMA_PLAN)?;
 
     // Migrate legacy `devices` columns if needed (matching TS `access-database.ts`).
@@ -167,33 +181,38 @@ fn with_immediate_tx<T>(
     }
 }
 
-fn policy_on_conn(conn: &Connection) -> AccessPolicy {
-    conn.query_row(
-        "SELECT policy FROM access_policy WHERE singleton = 1",
-        [],
-        |r| r.get::<_, String>(0),
-    )
-    .ok()
-    .and_then(|p| AccessPolicy::parse(&p))
-    .unwrap_or(AccessPolicy::Trust)
+fn enrollment_policy_on_conn(conn: &Connection) -> Result<AccessPolicy, AccessError> {
+    let stored = conn
+        .query_row(
+            "SELECT policy FROM access_policy WHERE singleton = 1",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    match stored {
+        None => Ok(AccessPolicy::Trust),
+        Some(policy) => AccessPolicy::parse(&policy).ok_or(AccessError::InvalidPolicy),
+    }
 }
 
-fn is_revoked_on_conn(conn: &Connection, device_id: &str) -> bool {
+fn is_revoked_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT 1 FROM revoked_devices WHERE id = ?1",
         params![device_id],
         |_| Ok(true),
     )
-    .unwrap_or(false)
+    .optional()
+    .map(|row| row.is_some())
 }
 
-fn is_trusted_on_conn(conn: &Connection, device_id: &str) -> bool {
+fn is_trusted_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT 1 FROM devices WHERE id = ?1",
         params![device_id],
         |_| Ok(true),
     )
-    .unwrap_or(false)
+    .optional()
+    .map(|row| row.is_some())
 }
 
 fn touch_device_on_conn(
@@ -220,6 +239,58 @@ fn touch_device_on_conn(
 
 fn parse_device_id(id: String) -> Option<DeviceId> {
     DeviceId::try_from(id).ok()
+}
+
+/// Both enrollment entry points use the same request identity, lifetime, and owner queue.
+fn record_pending_approval(
+    conn: &Connection,
+    device_id: &DeviceId,
+    receipt_digest: &str,
+    label: Option<&ValidatedDeviceLabel>,
+    code: &str,
+    now: UnixMs,
+    link: Option<&GrantLink>,
+) -> Result<PendingApproval, AccessError> {
+    let expires_at = UnixMs(now.0 + APPROVAL_LIFETIME_MS);
+    let name = label.map(|label| label.name.clone());
+    let kind = label.map(|label| label.kind.clone());
+    conn.execute(
+        "DELETE FROM pending_approvals WHERE expires_at <= ?1",
+        params![now.0 - APPROVAL_RETENTION_MS],
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO pending_approvals
+         (device_id, session_digest, name, kind, code, requested_at, expires_at, denied_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
+        params![
+            device_id.as_str(),
+            receipt_digest,
+            name,
+            kind,
+            code,
+            now.0,
+            expires_at.0
+        ],
+    )?;
+    if let Some(link) = link {
+        conn.execute(
+            "INSERT INTO pending_approval_links (session_digest, service, account_id, generation)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                receipt_digest,
+                link.service,
+                link.account_id,
+                link.generation
+            ],
+        )?;
+    }
+    Ok(PendingApproval {
+        device_id: device_id.clone(),
+        name,
+        kind,
+        code: code.to_owned(),
+        expires_at,
+    })
 }
 
 /// Read/write store façade over `<state_dir>/access.sqlite`.
@@ -287,10 +358,10 @@ impl AccessStore {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
             return DeviceTrust::Untrusted;
         };
-        if is_revoked_on_conn(&conn, device_id.as_str()) {
+        if is_revoked_on_conn(&conn, device_id.as_str()).unwrap_or(true) {
             return DeviceTrust::Revoked;
         }
-        if is_trusted_on_conn(&conn, device_id.as_str()) {
+        if is_trusted_on_conn(&conn, device_id.as_str()).unwrap_or(false) {
             DeviceTrust::Trusted
         } else {
             DeviceTrust::Untrusted
@@ -326,7 +397,7 @@ impl AccessStore {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
             return AccessPolicy::Trust;
         };
-        policy_on_conn(&conn)
+        enrollment_policy_on_conn(&conn).unwrap_or(AccessPolicy::Approve)
     }
 
     pub(crate) fn set_policy(&self, policy: AccessPolicy) -> Result<(), AccessError> {
@@ -423,9 +494,11 @@ impl AccessStore {
         let conn = open_ro_existing(&self.state_dir)?;
         let now = self.now().0;
         conn.query_row(
-            "SELECT p.session_digest, p.code, p.expires_at, l.service, l.account_id, l.generation
+            "SELECT p.session_digest, p.code, p.expires_at, l.service, l.account_id, l.generation,
+                    t.digest IS NOT NULL
              FROM pending_approvals p
              LEFT JOIN pending_approval_links l USING (session_digest)
+             LEFT JOIN add_device_tickets t ON t.digest = p.session_digest
              WHERE p.device_id = ?1 AND p.denied_at IS NULL AND p.expires_at > ?2
                AND p.device_id NOT IN (SELECT id FROM devices)",
             params![device_id.as_str(), now],
@@ -446,6 +519,7 @@ impl AccessStore {
                     code: row.get(1)?,
                     expires_at: UnixMs(row.get(2)?),
                     link,
+                    from_ticket: row.get(6)?,
                 })
             },
         )
@@ -496,7 +570,7 @@ impl AccessStore {
                 params![now.0],
             );
 
-            if is_revoked_on_conn(conn, device_id.as_str()) {
+            if is_revoked_on_conn(conn, device_id.as_str())? {
                 return Ok(GrantRedemptionOutcome::Revoked);
             }
             let used = conn.execute(
@@ -507,48 +581,20 @@ impl AccessStore {
                 return Ok(GrantRedemptionOutcome::Replayed);
             }
 
-            let already_trusted = is_trusted_on_conn(conn, device_id.as_str());
-            if !already_trusted && policy_on_conn(conn) == AccessPolicy::Approve {
-                let expires_at = now.0 + APPROVAL_LIFETIME_MS;
-                let name = label.map(|l| l.name.clone());
-                let kind = label.map(|l| l.kind.clone());
-                let _ = conn.execute(
-                    "DELETE FROM pending_approvals WHERE expires_at <= ?1",
-                    params![now.0 - APPROVAL_RETENTION_MS],
-                );
-                conn.execute(
-                    "INSERT OR REPLACE INTO pending_approvals
-                     (device_id, session_digest, name, kind, code, requested_at, expires_at, denied_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
-                    params![
-                        device_id.as_str(),
-                        receipt_digest,
-                        name,
-                        kind,
-                        code,
-                        now.0,
-                        expires_at
-                    ],
-                )?;
-                conn.execute(
-                    "INSERT INTO pending_approval_links (session_digest, service, account_id, generation)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![
-                        receipt_digest,
-                        link.service,
-                        link.account_id,
-                        link.generation
-                    ],
+            let already_trusted = is_trusted_on_conn(conn, device_id.as_str())?;
+            if !already_trusted && enrollment_policy_on_conn(conn)? == AccessPolicy::Approve {
+                let request = record_pending_approval(
+                    conn,
+                    device_id,
+                    &receipt_digest,
+                    label,
+                    code,
+                    now,
+                    Some(link),
                 )?;
                 Ok(GrantRedemptionOutcome::Pending {
                     receipt: receipt_token,
-                    request: PendingApproval {
-                        device_id: device_id.clone(),
-                        name,
-                        kind,
-                        code: code.to_owned(),
-                        expires_at: UnixMs(expires_at),
-                    },
+                    request,
                 })
             } else {
                 let inserted = conn.execute(
@@ -573,42 +619,60 @@ impl AccessStore {
             return ApprovalPollStatus::Expired;
         };
         let digest = sha256_hex(receipt);
-        let row: Option<(i64, Option<i64>, Option<String>)> = conn
+        let row: Option<(Option<i64>, bool, bool, Option<String>)> = conn
             .query_row(
-                "SELECT p.expires_at, p.denied_at, d.id
-                 FROM pending_approvals p
-                 LEFT JOIN devices d ON p.device_id = d.id
-                 WHERE p.session_digest = ?1",
+                "WITH receipt(digest) AS (VALUES (?1))
+                 SELECT p.expires_at, p.denied_at IS NOT NULL, d.id IS NOT NULL, t.outcome
+                 FROM receipt
+                 LEFT JOIN pending_approvals p ON p.session_digest = receipt.digest
+                 LEFT JOIN add_device_tickets t ON t.digest = receipt.digest
+                 LEFT JOIN devices d ON d.id = COALESCE(p.device_id, t.device_id)",
                 params![digest],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
             .ok()
             .flatten();
-        let Some((expires_at_ms, denied_at, trusted)) = row else {
+        let Some((expires_at_ms, denied_at, trusted, ticket_outcome)) = row else {
             return ApprovalPollStatus::Expired;
         };
-        if denied_at.is_some() {
-            return ApprovalPollStatus::Denied;
-        }
-        if expires_at_ms > self.now().0 {
-            if trusted.is_some() {
+        match ticket_outcome.as_deref() {
+            Some("denied") => return ApprovalPollStatus::Denied,
+            Some("revoked") => return ApprovalPollStatus::Revoked,
+            Some("approved") if trusted => return ApprovalPollStatus::Approved,
+            Some("pending") if !trusted => {}
+            Some(_) => return ApprovalPollStatus::Expired,
+            None if denied_at => return ApprovalPollStatus::Denied,
+            None if trusted && expires_at_ms.is_some_and(|expires| expires > self.now().0) => {
                 return ApprovalPollStatus::Approved;
             }
-            return ApprovalPollStatus::Pending {
-                expires_at: UnixMs(expires_at_ms),
-            };
+            None => {}
         }
-        ApprovalPollStatus::Expired
+        expires_at_ms
+            .filter(|expires| *expires > self.now().0)
+            .map(|expires| ApprovalPollStatus::Pending {
+                expires_at: UnixMs(expires),
+            })
+            .unwrap_or(ApprovalPollStatus::Expired)
     }
 
-    pub(crate) fn clear_approval_receipt(&self, receipt: &str) {
-        if let Ok(conn) = open_rw(&self.state_dir) {
-            let _ = conn.execute(
+    pub(crate) fn clear_approval_receipt(&self, receipt: &str) -> Result<(), AccessError> {
+        let conn = open_rw(&self.state_dir)?;
+        let digest = sha256_hex(receipt);
+        with_immediate_tx(&conn, |conn| {
+            conn.execute(
+                "UPDATE add_device_tickets SET outcome = 'cancelled'
+                 WHERE digest = ?1 AND outcome = 'pending'
+                   AND EXISTS (SELECT 1 FROM pending_approvals
+                               WHERE session_digest = ?1 AND expires_at > ?2)",
+                params![digest, self.now().0],
+            )?;
+            conn.execute(
                 "DELETE FROM pending_approvals WHERE session_digest = ?1 AND denied_at IS NULL",
-                params![sha256_hex(receipt)],
-            );
-        }
+                params![digest],
+            )?;
+            Ok(())
+        })
     }
 
     pub(crate) fn approve(
@@ -636,10 +700,19 @@ impl AccessStore {
             {
                 return Ok(false);
             }
+            if is_revoked_on_conn(conn, device_id.as_str())? {
+                return Ok(false);
+            }
+            let ticket = conn.execute(
+                "UPDATE add_device_tickets SET outcome = 'approved'
+                 WHERE digest = ?1 AND outcome = 'pending'",
+                params![session_digest],
+            )?;
+            let added_via = if ticket == 1 { "ticket" } else { "account" };
             conn.execute(
                 "INSERT INTO devices (id, name, kind, added_via, added_at, confirmed)
-                 VALUES (?1, ?2, ?3, 'account', ?4, 1)",
-                params![device_id.as_str(), name, kind, now.0],
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+                params![device_id.as_str(), name, kind, added_via, now.0],
             )?;
             touch_device_on_conn(conn, device_id.as_str(), None, now);
             Ok(true)
@@ -657,6 +730,12 @@ impl AccessStore {
                 params![now.0, device_id.as_str()],
             )?;
             if changes == 1 {
+                conn.execute(
+                    "UPDATE add_device_tickets SET outcome = 'denied'
+                     WHERE outcome = 'pending' AND digest IN
+                       (SELECT session_digest FROM pending_approvals WHERE device_id = ?1)",
+                    params![device_id.as_str()],
+                )?;
                 conn.execute(
                     "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
                     params![device_id.as_str(), now.0],
@@ -684,6 +763,15 @@ impl AccessStore {
         let conn = open_rw(&self.state_dir)?;
         let now = self.now();
         with_immediate_tx(&conn, |conn| {
+            conn.execute(
+                "UPDATE add_device_tickets SET outcome = 'revoked'
+                 WHERE device_id = ?1 AND (outcome = 'approved' OR outcome IS NULL
+                    OR (outcome = 'pending' AND EXISTS (
+                        SELECT 1 FROM pending_approvals
+                        WHERE session_digest = add_device_tickets.digest AND expires_at > ?2
+                    )))",
+                params![device_id.as_str(), now.0],
+            )?;
             conn.execute(
                 "DELETE FROM sessions WHERE device_id = ?1",
                 params![device_id.as_str()],

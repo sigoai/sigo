@@ -114,10 +114,14 @@ message RedeemGrantResponse {
 message RedeemAddDeviceCodeRequest {
   string code = 1;
   DeviceLabel device = 2;
+  // Set only after GetApprovalStatus confirms Host support.
+  bool supports_approval = 3;
 }
 
 message RedeemAddDeviceCodeResponse {
   bool trusted = 1;
+  PendingApproval approval = 2;
+  AddDeviceCodeState terminal_state = 3;
 }
 
 message GetApprovalStatusRequest {}
@@ -128,11 +132,13 @@ enum ApprovalState {
   APPROVAL_STATE_APPROVED = 2;
   APPROVAL_STATE_DENIED = 3;
   APPROVAL_STATE_EXPIRED = 4;
+  APPROVAL_STATE_REVOKED = 5;
 }
 
 message GetApprovalStatusResponse {
   ApprovalState state = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+  bool supports_add_device_approval = 3;
 }
 
 message ListDevicesRequest {}
@@ -263,6 +269,7 @@ message IssueAddDeviceCodeResponse {
   string environment_id = 3;
   string fingerprint = 4;
   string environment_name = 5;
+  bool policy_enforced = 6;
 }
 
 message GetAddDeviceCodeStatusRequest {
@@ -274,6 +281,10 @@ enum AddDeviceCodeState {
   ADD_DEVICE_CODE_STATE_WAITING = 1;
   ADD_DEVICE_CODE_STATE_REDEEMED = 2;
   ADD_DEVICE_CODE_STATE_EXPIRED = 3;
+  ADD_DEVICE_CODE_STATE_PENDING = 4;
+  ADD_DEVICE_CODE_STATE_DENIED = 5;
+  ADD_DEVICE_CODE_STATE_CANCELLED = 6;
+  ADD_DEVICE_CODE_STATE_REVOKED = 7;
 }
 
 message GetAddDeviceCodeStatusResponse {
@@ -283,6 +294,7 @@ message GetAddDeviceCodeStatusResponse {
   bool has_device_name = 4;
   string device_kind = 5;
   bool has_device_kind = 6;
+  PendingApproval approval = 7;
 }
 
 message CancelAddDeviceCodeRequest {

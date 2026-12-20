@@ -9,37 +9,54 @@ import { deviceKindSchema, deviceLabelSchema, token } from "./device.ts";
 /** QR code is valid for 5 minutes. */
 export const ADD_DEVICE_CODE_LIFETIME_MS: number = 5 * 60 * 1000;
 
-/** Redeem a one-time Add-device code over the Secure channel. The new device becomes Trusted immediately. */
+/** Redeem a one-time Add-device code over the Secure channel. The Host applies its current policy. */
 export const addDeviceCodeRedemptionSchema: z.ZodObject<
   { code: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
   z.core.$strict
 > = z.strictObject({ code: token, device: deviceLabelSchema.optional() });
 export type AddDeviceCodeRedemption = z.infer<typeof addDeviceCodeRedemptionSchema>;
-export type AddDeviceCodeRejection = "invalid_ticket" | "device_revoked";
+export type AddDeviceCodeRejection = "invalid_ticket" | "device_revoked" | "update_client";
 
-/** Environment checks an Add-device code it issued locally: waiting to be scanned, redeemed by a device, or expired (including cancelled). */
-export const addDeviceCodeStatusSchema: z.ZodDiscriminatedUnion<
+/** Authoritative Host enrollment outcomes for the owner who issued the code. */
+export type AddDeviceCodeStatus =
+  | { state: "waiting"; expiresAt: number }
+  | {
+      state: "redeemed";
+      device: { name: string | null; kind: z.infer<typeof deviceKindSchema> | null };
+    }
+  | {
+      state: "pending";
+      approval: {
+        deviceId: string;
+        name: string | null;
+        kind: z.infer<typeof deviceKindSchema> | null;
+        code: string;
+        expiresAt: number;
+      };
+    }
+  | { state: "expired" | "denied" | "cancelled" | "revoked" };
+
+export const addDeviceCodeStatusSchema: z.ZodType<AddDeviceCodeStatus> = z.discriminatedUnion(
+  "state",
   [
-    z.ZodObject<{ state: z.ZodLiteral<"waiting">; expiresAt: z.ZodNumber }>,
-    z.ZodObject<{
-      state: z.ZodLiteral<"redeemed">;
-      device: z.ZodObject<{
-        name: z.ZodNullable<z.ZodString>;
-        kind: z.ZodNullable<typeof deviceKindSchema>;
-      }>;
-    }>,
-    z.ZodObject<{ state: z.ZodLiteral<"expired"> }>,
+    z.object({ state: z.literal("waiting"), expiresAt: z.number().int() }),
+    z.object({
+      state: z.literal("redeemed"),
+      device: z.object({ name: z.string().nullable(), kind: deviceKindSchema.nullable() }),
+    }),
+    z.object({
+      state: z.literal("pending"),
+      approval: z.object({
+        deviceId: z.string(),
+        name: z.string().nullable(),
+        kind: deviceKindSchema.nullable(),
+        code: z.string(),
+        expiresAt: z.number().int(),
+      }),
+    }),
+    z.object({ state: z.enum(["expired", "denied", "cancelled", "revoked"]) }),
   ],
-  "state"
-> = z.discriminatedUnion("state", [
-  z.object({ state: z.literal("waiting"), expiresAt: z.number().int() }),
-  z.object({
-    state: z.literal("redeemed"),
-    device: z.object({ name: z.string().nullable(), kind: deviceKindSchema.nullable() }),
-  }),
-  z.object({ state: z.literal("expired") }),
-]);
-export type AddDeviceCodeStatus = z.infer<typeof addDeviceCodeStatusSchema>;
+);
 
 /**
  * Contents of the AddDevice QR code: Service, Environment, Environment public key fingerprint

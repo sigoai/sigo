@@ -19,6 +19,7 @@ use sigo_environment_client::{
 use sigo_layout_client::AgentState as LayoutAgentState;
 use tokio::sync::watch;
 
+use crate::add_phone::PairingHost;
 use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
@@ -129,6 +130,15 @@ struct InboxControllerInner {
     revision: AtomicU64,
 }
 
+#[derive(Clone, JsObject)]
+pub struct InboxDeviceApproval {
+    pub environment_id: String,
+    pub device_id: String,
+    pub name: String,
+    pub code: String,
+    pub expires_at_ms: i64,
+}
+
 /// Process-wide Inbox controller driving live `InboxService/StreamInbox` updates and one-click
 /// `Next` jump & focus navigation (`DP-058`, SIGO-1056).
 #[derive(Clone)]
@@ -150,6 +160,68 @@ impl InboxController {
                 revision: AtomicU64::new(0),
             }),
         }
+    }
+
+    /// Reads the local Access queue for the sidebar without retaining another copy.
+    pub async fn read_device_approvals(&self) -> Result<Vec<InboxDeviceApproval>, ShellError> {
+        let state_dir = self.inner.workbench.state_dir();
+        let host = PairingHost::connect(&state_dir)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        let timeout = Duration::from_secs(3);
+        let environment = host
+            .client
+            .local_computer_identity(timeout)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        let devices = host
+            .client
+            .list_owner_devices(timeout)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        if self.inner.workbench.state_dir() != state_dir {
+            return Ok(Vec::new());
+        }
+        Ok(devices
+            .approvals
+            .into_iter()
+            .map(|approval| InboxDeviceApproval {
+                environment_id: environment.id.clone(),
+                device_id: approval.device_id,
+                name: approval.name,
+                code: approval.code,
+                expires_at_ms: approval.expires_at_ms,
+            })
+            .collect())
+    }
+
+    /// Binds the local owner action to the Computer and request shown in Inbox.
+    pub async fn approve_device(
+        &self,
+        environment_id: String,
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        let state_dir = self.inner.workbench.state_dir();
+        let host = PairingHost::connect(&state_dir)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        let timeout = Duration::from_secs(3);
+        let environment = host
+            .client
+            .local_computer_identity(timeout)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
+            return Ok(false);
+        }
+        let approved = host
+            .client
+            .approve_reviewed_device(device_id, code, expires_at_ms, timeout)
+            .await
+            .map_err(|error| ShellError::Workbench(error.to_string()))?;
+        Ok(approved.done)
     }
 
     /// Starts observing `WorkbenchManager::subscribe_connected_core()` and streams live Inbox
