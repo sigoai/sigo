@@ -152,6 +152,11 @@ const availabilityState = signal<AgentAvailabilityVm>({
   opencode: "available",
   antigravity: "missing",
 });
+let finishAgentDiscovery: (() => void) | undefined;
+const availabilityGate = new Promise<void>((resolve) => {
+  if (boot.interactive) finishAgentDiscovery = resolve;
+  else resolve();
+});
 
 const scratchState = signal<ScratchSnapshot>({
   open: false,
@@ -292,7 +297,10 @@ mount(() => (
                     onCreateSpace: () => lastActionLog.set("create:space"),
                     onNewWorktree: () => lastActionLog.set("create:new-worktree"),
                     onOpenWorktree: () => lastActionLog.set("create:open-worktree"),
-                    getAgentAvailability: async () => availabilityState(),
+                    getAgentAvailability: async () => {
+                      await availabilityGate;
+                      return availabilityState();
+                    },
                   }}
                 />
               ),
@@ -330,6 +338,22 @@ mount(() => (
               {() => lastMenuSummary()}
             </Text>
             <View class="flex-row flex-wrap gap-1">
+              <Button
+                testID="btn-finish-agent-discovery"
+                size="sm"
+                variant="secondary"
+                label="Finish discovery"
+                onPress={() => finishAgentDiscovery?.()}
+              />
+              <Button
+                testID="btn-select-menu-terminal"
+                size="sm"
+                variant="secondary"
+                label="Pick Terminal"
+                onPress={() => {
+                  selectLastPopupMenuItem("create-terminal");
+                }}
+              />
               <Button
                 testID="btn-read-menu-probe"
                 size="sm"

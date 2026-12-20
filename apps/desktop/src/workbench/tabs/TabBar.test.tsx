@@ -145,7 +145,13 @@ test("TabBar renders canonical tabs, selective close button, native Create menu 
   expect(switchDelta).toBeLessThan(60);
   expect(switchDelta).toBeLessThan(baselineMounts / 5);
 
-  // 4. Native `+` Create menu records model in menu probe, disables missing agents, and does not alter pane size.
+  // 4. The first Create menu is usable while the agent query is still pending.
+  await app.press("id:workbench-create-menu-button");
+  await app.press("id:btn-select-menu-terminal");
+  expect(app.shows("text:create:terminal")).toBe(true);
+  await app.press("id:btn-finish-agent-discovery");
+
+  // Subsequent openings use the resolved agent availability.
   await app.press("id:workbench-create-menu-button");
   await app.press("id:btn-read-menu-probe");
   expect(app.shows("id:tabbar-last-menu")).toBe(true);

@@ -10,6 +10,7 @@ import {
 
 import { IconButton, popupMenu, Scroll, Tabs, toast } from "../../ui/index.ts";
 import { type PaneDragPayload, registerTabBarDropMeasurer } from "../drag/index.ts";
+import { createAgentAvailabilityCache } from "./agent-availability-cache.ts";
 import {
   adaptLayoutToTabBarSlice,
   type AgentPresetId,
@@ -17,7 +18,6 @@ import {
   buildTabContextMenuEntries,
   computeTabDropIndex,
   computeTabStripLayout,
-  DEFAULT_AGENT_AVAILABILITY,
   isRemoteVersionConflict,
   TAB_FADING_EDGE_LENGTH,
 } from "./tab-bar-model.ts";
@@ -76,7 +76,6 @@ const CREATE_BUTTON_RESERVED_WIDTH = 36;
 export function TabBar(props: TabBarProps) {
   const measuredWidth = signal(0);
   const renamingTabId = signal<string | null>(null);
-  const cachedAvailability = signal<AgentAvailabilityVm>(DEFAULT_AGENT_AVAILABILITY);
   const createBtnRef = signal<ViewRef | null>(null);
   const barRootRef = signal<ViewRef | null>(null);
   const tabCapsuleRefs = new Map<string, ViewRef>();
@@ -104,6 +103,16 @@ export function TabBar(props: TabBarProps) {
   const spaceId = computed(() => slice().spaceId);
   const spaceName = computed(() => slice().spaceName || "Space");
   const scratchRunning = computed(() => Boolean(props.scratch?.().terminalId));
+
+  const availabilityCore = computed(() => {
+    if (props.actions?.getAgentAvailability || !props.layout) return slice().environmentId;
+    const layout = props.layout();
+    return layout.connected ? layout.coreId : null;
+  });
+  const agentAvailability = createAgentAvailabilityCache(
+    availabilityCore,
+    () => props.actions?.getAgentAvailability?.() ?? SigoLayout.agentAvailability(),
+  );
 
   const availableStripWidth = computed(() => {
     const raw = props.stripWidthOverride ? props.stripWidthOverride() : measuredWidth();
@@ -261,16 +270,7 @@ export function TabBar(props: TabBarProps) {
   };
 
   const handleOpenCreateMenu = async () => {
-    let availability = cachedAvailability();
-    try {
-      const next = props.actions?.getAgentAvailability
-        ? await props.actions.getAgentAvailability()
-        : await SigoLayout.agentAvailability();
-      cachedAvailability.set(next);
-      availability = next;
-    } catch {
-      // Keep cached or default availability when core probe is unavailable.
-    }
+    agentAvailability.refresh();
 
     let anchorPoint: { x: number; y: number } | undefined;
     try {
@@ -286,7 +286,7 @@ export function TabBar(props: TabBarProps) {
     }
 
     const entries = buildCreateMenuEntries({
-      availability,
+      availability: agentAvailability.snapshot(),
       scratchRunning: scratchRunning(),
       onCreateTerminal: () => {
         if (props.actions?.onCreateTerminal) {
