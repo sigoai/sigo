@@ -2,6 +2,18 @@
 
 Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from the desktop app or mobile app ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md), [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)). External contributors use standard **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](./CONTRIBUTING.md)) and do not need maintainer-only Multica workflows.
 
+## Principles
+
+Design and review against these; cite them by id. Rationale: [ADR-0091](./docs/adr/0091-engineering-principles.md).
+
+1. **P1 Experience first, measured**: does the user wait, lose work, make a decision we could make, or meet a non-native feel? Recovery from network loss, sleep and core restart is a normal path; every error names the next action.
+2. **P2 Model before code**: who owns this state, and can the types reject illegal combinations? One owning context per state; parse once at boundaries.
+3. **P3 Simple and deep**: fewest concepts, narrowest interface, abstraction only at the third real use; React, Rust and nsh best practice.
+4. **P4 No legacy in code; strict contracts**: rewrite code freely with no compat shims. Persisted data, protocols and trust boundaries are contracts: ship a migration or a version bump ([ADR-0090](./docs/adr/0090-versioned-workspace-sync-contract.md)).
+5. **P5 Mechanisms and evidence**: encode rules as types, lint or gates; done means reproducible evidence.
+
+On conflict: contract safety (P4) > P1 > P2 > P3 > P5. Every recommendation (interview, plan, review) names the principle that decides it; when two conflict, state the trade-off and apply this order.
+
 ## Language & Terminology
 
 - Write all new or modified code, comments, tests, commit messages, pull requests, and docs in **English** with ASCII punctuation, even when conversing in another language. `sigo/english-comments` enforces English-only comments in `pnpm lint` / `pnpm check` (use `// oxlint-disable-next-line sigo/english-comments -- <English reason>` only when an explicit CJK example is required).
