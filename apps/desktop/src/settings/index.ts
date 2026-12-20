@@ -56,8 +56,7 @@ export type {
   CloudUsageSummaryData,
   PlanAndUsageSettingsPageProps,
 } from "./PlanAndUsageSettingsPage.tsx";
-export { SettingsDialog } from "./SettingsDialog.tsx";
-export type { DesktopSettingsPageSlots, SettingsDialogProps } from "./SettingsDialog.tsx";
+export { SettingsContent } from "./SettingsContent.tsx";
 export { openSettings, SettingsWindow, SETTINGS_WINDOW_ID } from "./SettingsWindow.tsx";
 export {
   buildDesktopSettingsPaletteItems,

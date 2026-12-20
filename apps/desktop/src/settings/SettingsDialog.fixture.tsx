@@ -20,17 +20,17 @@ import {
 import {
   type DesktopSettingsSection,
   normalizeDesktopSettingsSection,
-  SettingsDialog,
+  SettingsContent,
   type ThemeChoice,
 } from "./index.ts";
 
 /**
- * Interactive & screenshot fixture for native 960x680 `SettingsDialog`
+ * Interactive and screenshot fixture for native Settings
  * (`DeskSettingsGeneral.dc.html`, Decisions 0039 & 0158, `DU-014`, SIGO-1119).
  */
 export const FIXTURE_BOARD = "DeskSettingsGeneral";
 export const FIXTURE_WINDOW_ID = "fixture";
-export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
+export const FIXTURE_SIZE = { width: 740, height: 570 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { platform: "desktop", view: "default" },
@@ -71,6 +71,7 @@ async function readBoot() {
 
 const boot = await readBoot();
 const open = signal(true);
+const activeSection = signal(boot.section);
 const theme = signal<"dark" | "light">(boot.theme);
 const lastThemeChoice = signal<ThemeChoice>(boot.theme);
 const webViewCount = signal(1);
@@ -219,37 +220,52 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
 });
 
 mount(() => (
-  <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="SettingsDialog Fixture">
-    {() => (
-      <View class="relative flex-1 bg-surface-ground">
-        <View class="p-4 flex-row gap-4">
-          <Text testID="fixture-theme-readout">{() => `theme:${lastThemeChoice()}`}</Text>
-          <Text testID="fixture-webview-count">{() => `webviews:${webViewCount()}`}</Text>
-          <View testID="fixture-open-settings" role="button" onPress={() => open.set(true)}>
-            <Text>Open Settings</Text>
-          </View>
-          <View
-            testID="fixture-toggle-signed-in"
-            role="button"
-            onPress={() => {
-              const cur = accountSnap();
-              const nextSignedIn = cur.phase !== "signedIn";
-              accountSnap.set({
-                ...cur,
-                phase: nextSignedIn ? "signedIn" : "signedOut",
-                accountName: nextSignedIn ? "zio-314" : "",
-                canManagePersonalAccessTokens: nextSignedIn,
-                revision: cur.revision + 1,
-              });
-            }}
-          >
-            <Text>Toggle Auth</Text>
+  <>
+    <Window
+      id="fixture-controls"
+      defaultSize={{ width: 420, height: 160 }}
+      title="Settings Fixture Controls"
+    >
+      {() => (
+        <View class="relative flex-1 bg-surface-ground">
+          <View class="p-4 flex-row gap-4">
+            <Text testID="fixture-theme-readout">{() => `theme:${lastThemeChoice()}`}</Text>
+            <Text testID="fixture-webview-count">{() => `webviews:${webViewCount()}`}</Text>
+            <View testID="fixture-open-settings" role="button" onPress={() => open.set(true)}>
+              <Text>Open Settings</Text>
+            </View>
+            <View
+              testID="fixture-toggle-signed-in"
+              role="button"
+              onPress={() => {
+                const cur = accountSnap();
+                const nextSignedIn = cur.phase !== "signedIn";
+                accountSnap.set({
+                  ...cur,
+                  phase: nextSignedIn ? "signedIn" : "signedOut",
+                  accountName: nextSignedIn ? "zio-314" : "",
+                  canManagePersonalAccessTokens: nextSignedIn,
+                  revision: cur.revision + 1,
+                });
+              }}
+            >
+              <Text>Toggle Auth</Text>
+            </View>
           </View>
         </View>
-        <SettingsDialog
-          open={open}
-          onOpenChange={(next) => open.set(next)}
-          initialSection={boot.section}
+      )}
+    </Window>
+    <Window
+      id={FIXTURE_WINDOW_ID}
+      defaultSize={FIXTURE_SIZE}
+      title="Settings"
+      open={open()}
+      onOpenChange={({ open: next }) => open.set(next)}
+    >
+      {() => (
+        <SettingsContent
+          activeSection={activeSection}
+          onSelectSection={(section) => activeSection.set(section)}
           theme={theme}
           onThemeChange={(choice) => {
             lastThemeChoice.set(choice);
@@ -267,7 +283,7 @@ mount(() => (
           webSurface={webSurfaceSnap}
           planTag={() => "Pro"}
         />
-      </View>
-    )}
-  </Window>
+      )}
+    </Window>
+  </>
 ));

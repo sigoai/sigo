@@ -1317,7 +1317,15 @@
         "component": "apps/desktop/src/settings/AddPhoneDialog.tsx#AddPhoneDialog"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "connected" },
+          "what": "Completion actions occupy a persistent row below the scrollable body",
+          "reason": "Decision 0161 keeps primary actions visible in short windows while pairing content scrolls",
+          "ticket": "SIGO-1127"
+        }
+      ]
     },
     {
       "board": "DeskDevices",

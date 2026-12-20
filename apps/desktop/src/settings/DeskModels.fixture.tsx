@@ -6,7 +6,7 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../shell/fixture-snapshots.ts";
-import { ModelsSettingsPage, SettingsDialog } from "./index.ts";
+import { ModelsSettingsPage, SettingsContent } from "./index.ts";
 import {
   makeModelsFixtureEntries,
   makeSettingsAccountSnap,
@@ -39,7 +39,6 @@ async function readBoot() {
 }
 
 const boot = await readBoot();
-const open = signal(true);
 const theme = signal<"dark" | "light">(boot.theme);
 const shellSnap = signal(makeFixtureShellSnapshot(true));
 const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, false, true));
@@ -57,11 +56,10 @@ const entries =
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskModels Fixture">
     {() => (
-      <View class="relative flex-1 bg-surface-ground">
-        <SettingsDialog
-          open={open}
-          onOpenChange={(next) => open.set(next)}
-          initialSection="models"
+      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+        <SettingsContent
+          activeSection={() => "models"}
+          onSelectSection={() => {}}
           theme={theme}
           snapshot={shellSnap}
           layout={layoutSnap}

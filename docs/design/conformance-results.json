@@ -723,30 +723,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskAddPhone",
-      "file": "state-connected.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddPhone",
-      "file": "state-connected.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddPhone",
-      "file": "state-waiting.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddPhone",
-      "file": "state-waiting.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/AddPhoneDialog.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
       "board": "DeskAddProvider",
       "file": "platform-desktop__step-connect__error-invalidKey.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",

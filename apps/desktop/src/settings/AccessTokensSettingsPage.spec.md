@@ -10,7 +10,7 @@ Native Settings `Personal access tokens` section (`DeskAccessTokens.dc.html`, De
 
 ## Structure
 
-- Renders inside the 720px right-column body of `SettingsDialog` with zero `sigo.webview` usage.
+- Renders inside the scrollable right column of the Settings window with zero `sigo.webview` usage.
 - Lists token metadata (name, `displayPrefix`, created date, last used, expiry status/warning, `Revoke` / `Delete`).
 - All secondary flows expand inline in the right column (no stacked modals):
   - `create` / `noExpiry` / `limit`: Name field (1..=64), Expiration radiogroup (`7 days`, `30 days`, `90 days`, `1 year`, `No expiry`), no-expiry warning note, password-like security note, 50-token limit alert, and `Create token` (routed through native confirmation broker, SESSION_ONLY).
@@ -30,10 +30,10 @@ Native Settings `Personal access tokens` section (`DeskAccessTokens.dc.html`, De
 
 ## Props mapping
 
-| Board prop | Component prop                                                                              | Notes                                      |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `platform` | native desktop                                                                              | Rendered natively inside `SettingsDialog`  |
-| `view`     | `initialTokens`, `initialInlineView`, `initialExpiryDays`, `initialLoading`, `initialError` | Drives all 9 board views deterministically |
+| Board prop | Component prop                                                                              | Notes                                        |
+| ---------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `platform` | native desktop                                                                              | Rendered natively inside the Settings window |
+| `view`     | `initialTokens`, `initialInlineView`, `initialExpiryDays`, `initialLoading`, `initialError` | Drives all 9 board views deterministically   |
 
 ## Tokens
 
