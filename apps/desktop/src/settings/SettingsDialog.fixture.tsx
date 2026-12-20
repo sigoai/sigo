@@ -83,6 +83,16 @@ const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",
+  degradedModules: boot.degraded
+    ? [
+        {
+          module: "relay",
+          code: "unavailable",
+          message: "Relay bridge degraded",
+          recoveryAction: "sigo doctor",
+        },
+      ]
+    : [],
 });
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 const accountSnap = signal<AccountSnapshot>({

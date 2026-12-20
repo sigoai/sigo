@@ -25,6 +25,15 @@ pub enum EnvironmentClientError {
     #[error("protocol mismatch: {0}")]
     ProtocolMismatch(String),
 
+    /// Local version negotiation identified which peer needs an update.
+    #[error(
+        "local protocol mismatch (update Desktop: {update_desktop}, daemon version: {daemon_version:?})"
+    )]
+    LocalProtocolMismatch {
+        update_desktop: bool,
+        daemon_version: Option<String>,
+    },
+
     /// Remote computer is currently offline or unreachable through the Relay.
     #[error("computer offline: {0}")]
     ComputerOffline(String),
@@ -70,7 +79,9 @@ impl EnvironmentClientError {
             Self::PermissionDenied(_) | Self::DeviceRevoked | Self::SignInRequired => {
                 Some(DisconnectReason::PermissionDenied)
             }
-            Self::ProtocolMismatch(_) => Some(DisconnectReason::ProtocolMismatch),
+            Self::ProtocolMismatch(_) | Self::LocalProtocolMismatch { .. } => {
+                Some(DisconnectReason::ProtocolMismatch)
+            }
             Self::ComputerOffline(_) | Self::ApprovalPending { .. } | Self::Transport(_) => {
                 Some(DisconnectReason::TransportClosed)
             }

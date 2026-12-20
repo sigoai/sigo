@@ -42,6 +42,16 @@ use crate::workbench::WorkbenchManager;
 
 /// Test-mode environment variable controlling managed daemon respawn backoff delay (`DP-024`).
 const TEST_RESTART_MS_ENV: &str = "SIGO_TEST_HOST_DAEMON_RESTART_MS";
+const STARTUP_RECOVERY_DELAY: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct DegradedModuleSnapshot {
+    pub module: String,
+    pub code: String,
+    pub message: String,
+    pub recovery_action: String,
+}
 
 /// Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -50,6 +60,11 @@ pub struct ComputerSnapshot {
     /// `DeskComputerService` state (`running`, `degraded`, `offline`, `starting`, `restarting`,
     /// `updating`, `attention`, `startFailed`, `updateDesktop`, `updateComputer`, `removed`).
     pub service_phase: String,
+    pub startup_recovery: bool,
+    pub can_update_computer: bool,
+    pub incompatible_daemon_version: String,
+    pub action_error: String,
+    pub action_in_flight: bool,
     /// Who currently hosts the local daemon (`none`, `cli`, `desktop`, `service`).
     pub daemon_holder: String,
     /// Active Host daemon PID (`0` when none).
@@ -86,6 +101,7 @@ pub struct ComputerSnapshot {
     pub degraded_count: u32,
     /// Summary of degraded modules for quick display.
     pub degraded_summary: String,
+    pub degraded_modules: Vec<DegradedModuleSnapshot>,
     /// Whether launch-at-login is currently enabled (`DP-020`).
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
@@ -106,6 +122,11 @@ impl Default for ComputerSnapshot {
     fn default() -> Self {
         Self {
             service_phase: String::from("starting"),
+            startup_recovery: false,
+            can_update_computer: false,
+            incompatible_daemon_version: String::new(),
+            action_error: String::new(),
+            action_in_flight: false,
             daemon_holder: String::from("none"),
             daemon_pid: 0,
             transport_banner_visible: false,
@@ -124,6 +145,7 @@ impl Default for ComputerSnapshot {
             startup_failure_at_ms: 0,
             degraded_count: 0,
             degraded_summary: String::new(),
+            degraded_modules: Vec::new(),
             open_at_login: false,
             login_item_policy: String::from("autoFollow"),
             started_hidden: false,
@@ -314,6 +336,7 @@ struct ControllerState {
 /// Top-level `This computer` controller wired into `sigo-native`'s composition root.
 #[derive(Clone)]
 pub struct ComputerController {
+    started_at: Instant,
     workbench: WorkbenchManager,
     account: AccountController,
     shell_store: ShellStore,
@@ -362,6 +385,7 @@ impl ComputerController {
         };
         let (snapshot_tx, _) = watch::channel(initial.clone());
         let controller = Self {
+            started_at: Instant::now(),
             workbench,
             account,
             shell_store,
@@ -470,6 +494,15 @@ impl ComputerController {
     pub async fn sync_from_environment(&self) -> Result<ComputerSnapshot, ShellError> {
         let Some(env) = self.workbench.active_environment() else {
             let _ = self.coordinator.refresh_startup_health();
+            if !matches!(
+                self.coordinator.snapshot().phase.label(),
+                "offline" | "removed"
+            ) && let Some((update_desktop, _)) = self.workbench.local_protocol_mismatch()
+            {
+                let _ = self
+                    .coordinator
+                    .handle_event(DaemonEvent::ProtocolMismatch { update_desktop });
+            }
             return Ok(self.refresh_projection());
         };
         if let Ok(status) = env.status().await {
@@ -621,6 +654,9 @@ impl ComputerController {
 
     /// Manually triggers an immediate local core/daemon retry (`DP-011`).
     pub async fn retry_connection(&self) -> Result<ComputerSnapshot, ShellError> {
+        if !self.begin_action() {
+            return Ok(self.snapshot());
+        }
         if let Some(env) = self.workbench.active_environment() {
             env.apply_core_health_event(CoreHealthEvent::RetryRequested)
                 .await;
@@ -628,11 +664,14 @@ impl ComputerController {
             let _ = env.get_core_state().await;
             let _ = self.workbench.reconnect_terminal_session().await;
         } else {
-            let _ = self
+            let result = self
                 .workbench
                 .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
                 .await;
+            self.finish_action(result.as_ref().err());
+            return self.sync_from_environment().await;
         }
+        self.finish_action(None);
         self.sync_from_environment().await
     }
 
@@ -647,15 +686,57 @@ impl ComputerController {
 
     /// Starts/reconnects the local Host daemon and transitions `This computer` back online (`DP-007`).
     pub async fn go_online(&self) -> Result<ComputerSnapshot, ShellError> {
-        let can_manage = should_manage_daemon() && resolve_bundled_daemon_bin().is_some();
+        if !self.begin_action() {
+            return Ok(self.snapshot());
+        }
+        // Workbench owns the initial connection and managed child startup.
         let _ = self
             .coordinator
-            .handle_event(DaemonEvent::GoOnlineRequested { can_manage });
-        let _ = self
+            .handle_event(DaemonEvent::GoOnlineRequested { can_manage: false });
+        let result = self
             .workbench
             .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
             .await;
+        self.finish_action(result.as_ref().err());
         self.sync_from_environment().await
+    }
+
+    /// Restarts a Desktop-owned incompatible service using the bundled executable.
+    pub async fn update_computer(&self) -> Result<ComputerSnapshot, ShellError> {
+        if self.snapshot().service_phase != "updateComputer" || !self.snapshot().can_update_computer
+        {
+            return Err(ShellError::Workbench(String::from(
+                "Desktop does not manage this computer service",
+            )));
+        }
+        if !self.begin_action() {
+            return Ok(self.snapshot());
+        }
+        self.workbench.stop_managed_daemon_only().await;
+        let result = self
+            .workbench
+            .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
+            .await;
+        self.finish_action(result.as_ref().err());
+        self.sync_from_environment().await
+    }
+
+    fn begin_action(&self) -> bool {
+        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        if guard.snapshot.action_in_flight {
+            return false;
+        }
+        guard.snapshot.action_error.clear();
+        guard.snapshot.action_in_flight = true;
+        drop(guard);
+        self.refresh_projection();
+        true
+    }
+
+    fn finish_action(&self, error: Option<&ShellError>) {
+        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        guard.snapshot.action_error = error.map(ToString::to_string).unwrap_or_default();
+        guard.snapshot.action_in_flight = false;
     }
 
     /// Stops service, removes OS service registration, and disables login item (`DP-007`).
@@ -848,6 +929,31 @@ impl ComputerController {
 
         let snap = &mut guard.snapshot;
         snap.service_phase = coord.phase.label().to_owned();
+        let mismatch = self.workbench.local_protocol_mismatch();
+        snap.incompatible_daemon_version = mismatch
+            .as_ref()
+            .and_then(|(_, version)| version.clone())
+            .unwrap_or_default();
+        snap.can_update_computer = should_manage_daemon()
+            && resolve_bundled_daemon_bin().is_some()
+            && self.workbench.managed_daemon_pid().is_some();
+        let service_connected = env_snap.as_ref().is_some_and(|env| env.connected);
+        if !service_connected && !planned {
+            if matches!(
+                snap.service_phase.as_str(),
+                "updateDesktop" | "updateComputer" | "offline" | "removed"
+            ) {
+                snap.startup_recovery = true;
+            } else if self.started_at.elapsed() >= STARTUP_RECOVERY_DELAY && env_snap.is_none() {
+                snap.startup_recovery = true;
+                if snap.service_phase == "starting" && !snap.action_in_flight {
+                    snap.service_phase = String::from("attention");
+                }
+            }
+        } else if service_connected {
+            snap.startup_recovery = false;
+            snap.action_error.clear();
+        }
         snap.daemon_holder = coord.holder.host_label().to_owned();
         snap.daemon_pid = env_snap
             .as_ref()
@@ -866,6 +972,16 @@ impl ComputerController {
             snap.tray_status = tray_snap.status;
         }
         snap.degraded_count = u32::try_from(coord.degraded.len()).unwrap_or(u32::MAX);
+        snap.degraded_modules = coord
+            .degraded
+            .iter()
+            .map(|module| DegradedModuleSnapshot {
+                module: module.module.clone(),
+                code: sigo_host_core::degraded_code_str(module.code).to_owned(),
+                message: module.message.clone(),
+                recovery_action: module.recovery_action.clone(),
+            })
+            .collect();
         snap.degraded_summary = coord
             .degraded
             .iter()
@@ -943,6 +1059,9 @@ impl ComputerController {
         runtime.spawn_tracked(async move {
             let stream_tracker = tokio_util::task::TaskTracker::new();
             let mut stream_task_active = false;
+            let mut last_probe = Instant::now();
+            let mut last_degraded_refresh = Instant::now();
+            let mut probe_task: Option<tokio::task::JoinHandle<()>> = None;
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -986,8 +1105,16 @@ impl ComputerController {
                                 shutdown.clone(),
                             );
                         }
-                        if controller.coordinator.snapshot().holder == DaemonHolder::None {
+                        if controller.coordinator.snapshot().holder == DaemonHolder::None
+                            || matches!(
+                                controller.coordinator.snapshot().phase.label(),
+                                "updateDesktop" | "updateComputer"
+                            )
+                            || (!controller.coordinator.snapshot().degraded.is_empty()
+                                && last_degraded_refresh.elapsed() >= Duration::from_secs(5))
+                        {
                             let _ = controller.sync_from_environment().await;
+                            last_degraded_refresh = Instant::now();
                         }
                     } else if env_snap.state_label == "reconnecting"
                         && !env_snap.suppress_interruption_notice
@@ -995,7 +1122,25 @@ impl ComputerController {
                         controller.workbench.set_all_pane_input_gated(true);
                     }
                 } else {
-                    let _ = controller.coordinator.refresh_startup_health();
+                    let _ = controller.sync_from_environment().await;
+                    let phase = controller.coordinator.snapshot().phase.label();
+                    if !matches!(phase, "offline" | "removed")
+                        && !controller.snapshot().action_in_flight
+                        && last_probe.elapsed() >= Duration::from_secs(1)
+                        && probe_task
+                            .as_ref()
+                            .is_none_or(tokio::task::JoinHandle::is_finished)
+                    {
+                        last_probe = Instant::now();
+                        let workbench = controller.workbench.clone();
+                        let cancellation = shutdown.clone();
+                        probe_task = Some(stream_tracker.spawn(async move {
+                            tokio::select! {
+                                () = cancellation.cancelled() => {}
+                                _ = workbench.connect_available_local() => {}
+                            }
+                        }));
+                    }
                 }
 
                 let _ = controller.refresh_projection();

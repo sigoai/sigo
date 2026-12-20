@@ -1,16 +1,25 @@
-import type { ComputerSnapshot } from "sigo-native";
+import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
 
 export interface ServiceCopy {
   readonly label: string;
   readonly description: string;
   readonly actionLabel?: string;
-  readonly actionKind?: "goOffline" | "goOnline" | "retry";
+  readonly actionKind?:
+    | "goOffline"
+    | "goOnline"
+    | "retry"
+    | "updateComputer"
+    | "updateDesktop"
+    | "restartDesktop";
 }
 
 /**
  * Resolves canonical `DeskComputerService.dc.html` copy for each `servicePhase`.
  */
-export function describeComputerService(snap: ComputerSnapshot): ServiceCopy {
+export function describeComputerService(
+  snap: ComputerSnapshot,
+  updater?: UpdaterSnapshot,
+): ServiceCopy {
   if (snap.daemonHolder === "cli" && snap.servicePhase === "running") {
     return {
       label: "Computer service running via CLI",
@@ -66,12 +75,24 @@ export function describeComputerService(snap: ComputerSnapshot): ServiceCopy {
     case "updateDesktop":
       return {
         label: "Desktop needs an update",
-        description: "The computer service requires a newer Desktop to connect.",
+        description:
+          updater?.disabled || !updater
+            ? "Install the latest Desktop to connect to this computer."
+            : "The computer service requires a newer Desktop to connect.",
+        ...(!updater || updater.disabled
+          ? {}
+          : updater.state === "readyToRestart"
+            ? { actionLabel: "Restart to update", actionKind: "restartDesktop" as const }
+            : { actionLabel: "Update Desktop", actionKind: "updateDesktop" as const }),
       };
     case "updateComputer":
       return {
         label: "This computer needs an update",
-        description: "The computer service is too old for this Desktop.",
+        description: snap.canUpdateComputer
+          ? "The computer service is too old for this Desktop."
+          : "Run sigo update on this computer, then try again.",
+        actionLabel: snap.canUpdateComputer ? "Update this computer" : "Try again",
+        actionKind: snap.canUpdateComputer ? "updateComputer" : "retry",
       };
     case "removed":
       return {

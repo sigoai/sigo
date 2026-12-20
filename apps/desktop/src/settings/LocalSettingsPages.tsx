@@ -363,6 +363,11 @@ export interface ThisComputerSettingsPageProps {
 
 /** Native This computer settings page embedding `ComputerServiceCard` (`DP-006`..`DP-020`). */
 export function ThisComputerSettingsPage(props: ThisComputerSettingsPageProps) {
+  if (props.computerSnapshot) {
+    void SigoComputer.refresh().catch(() => {
+      // The existing snapshot remains visible while diagnostics are unavailable.
+    });
+  }
   return (
     <View testID="desk-settings-page-computer" class="flex-col gap-4">
       {props.computerSnapshot ? (

@@ -75,6 +75,7 @@ export interface UpdaterSnapshot {
 export interface SigoUpdaterModule {
   snapshot(): Promise<Accessor<UpdaterSnapshot>>;
   checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
+  checkAndDownload(): Promise<UpdaterSnapshot>;
   downloadUpdate(): Promise<UpdaterSnapshot>;
   installAndRestart(): Promise<UpdaterSnapshot>;
   dismissUpdatePrompt(): Promise<UpdaterSnapshot>;
@@ -86,6 +87,11 @@ export interface SigoUpdaterModule {
 
 export interface ComputerSnapshot {
   readonly servicePhase: string;
+  readonly startupRecovery: boolean;
+  readonly canUpdateComputer: boolean;
+  readonly incompatibleDaemonVersion: string;
+  readonly actionError: string;
+  readonly actionInFlight: boolean;
   readonly daemonHolder: string;
   readonly daemonPid: number;
   readonly transportBannerVisible: boolean;
@@ -104,6 +110,12 @@ export interface ComputerSnapshot {
   readonly startupFailureAtMs: number;
   readonly degradedCount: number;
   readonly degradedSummary: string;
+  readonly degradedModules: readonly {
+    readonly module: string;
+    readonly code: string;
+    readonly message: string;
+    readonly recoveryAction: string;
+  }[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
   readonly startedHidden: boolean;
@@ -115,9 +127,11 @@ export interface ComputerSnapshot {
 
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
+  refresh(): Promise<ComputerSnapshot>;
   retry(): Promise<ComputerSnapshot>;
   goOffline(): Promise<ComputerSnapshot>;
   goOnline(): Promise<ComputerSnapshot>;
+  updateComputer(): Promise<ComputerSnapshot>;
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;

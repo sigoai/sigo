@@ -58,14 +58,16 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
             EnvironmentClientError::PermissionDenied(String::from("permission denied by daemon"))
         }
         LocalClientError::UpdateClient { daemon_version } => {
-            EnvironmentClientError::ProtocolMismatch(format!(
-                "client update required (daemon version: {daemon_version:?})"
-            ))
+            EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop: true,
+                daemon_version,
+            }
         }
         LocalClientError::UpdateDaemon { daemon_version } => {
-            EnvironmentClientError::ProtocolMismatch(format!(
-                "daemon update required (daemon version: {daemon_version:?})"
-            ))
+            EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop: false,
+                daemon_version,
+            }
         }
         LocalClientError::Domain { code, message, .. } => {
             EnvironmentClientError::Domain { code, message }
@@ -114,6 +116,31 @@ pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
         }
         other => EnvironmentClientError::Transport(other.to_string()),
     }
+}
+
+/// Local Hello preserves the version negotiation direction and the reported daemon version.
+pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
+    if let RpcError::Status {
+        domain_code,
+        status,
+        details,
+        ..
+    } = &err
+    {
+        if domain_code == codes::UPDATE_CLIENT
+            || domain_code == codes::UPDATE_DAEMON
+            || *status == StatusCode::Unimplemented as i32
+        {
+            return EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop: domain_code == codes::UPDATE_CLIENT,
+                daemon_version: details
+                    .get("daemon_version")
+                    .filter(|version| !version.is_empty())
+                    .cloned(),
+            };
+        }
+    }
+    map_rpc_error(err)
 }
 
 fn map_descriptor(desc: DaemonDescriptor) -> DaemonDescriptorInfo {
