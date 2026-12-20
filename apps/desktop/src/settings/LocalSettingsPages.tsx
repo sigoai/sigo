@@ -15,7 +15,7 @@ import { ComputerServiceCard } from "../computer/index.ts";
 import { KeyboardSettingsView } from "../shortcuts/index.ts";
 import { TerminalSettingsControls } from "../terminal/index.ts";
 import { Button, confirmAlert } from "../ui/index.ts";
-import { UpdatePrompts } from "../updater/UpdatePrompts.tsx";
+import { UpdatesSettingsControls } from "../updater/UpdatePrompts.tsx";
 
 export interface GeneralSettingsPageProps {
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
@@ -331,7 +331,7 @@ export function ShortcutsSettingsPage(props: ShortcutsSettingsPageProps) {
   return (
     <View testID="desk-settings-page-shortcuts" class="flex-col gap-4">
       {props.shortcuts ? (
-        <KeyboardSettingsView shortcuts={props.shortcuts} theme={props.theme()} embedded />
+        <KeyboardSettingsView shortcuts={props.shortcuts} />
       ) : (
         <Text class="text-(--text-body) text-fg-muted select-none">
           Keyboard shortcuts are unavailable in this session.
@@ -357,6 +357,7 @@ export function TerminalSettingsPage(props: TerminalSettingsPageProps) {
 
 export interface ThisComputerSettingsPageProps {
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
+  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly theme: Accessor<"dark" | "light">;
 }
 
@@ -365,7 +366,11 @@ export function ThisComputerSettingsPage(props: ThisComputerSettingsPageProps) {
   return (
     <View testID="desk-settings-page-computer" class="flex-col gap-4">
       {props.computerSnapshot ? (
-        <ComputerServiceCard snapshot={props.computerSnapshot} theme={props.theme} />
+        <ComputerServiceCard
+          snapshot={props.computerSnapshot}
+          theme={props.theme}
+          {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+        />
       ) : (
         <Text class="text-(--text-body) text-fg-muted select-none">
           Local computer service status is unavailable.
@@ -385,11 +390,7 @@ export function UpdatesSettingsPage(props: UpdatesSettingsPageProps) {
   return (
     <View testID="desk-settings-page-updates" class="flex-col gap-4">
       {props.updaterSnapshot ? (
-        <UpdatePrompts
-          snapshot={props.updaterSnapshot}
-          theme={props.theme}
-          showSettings={() => true}
-        />
+        <UpdatesSettingsControls snapshot={props.updaterSnapshot} />
       ) : (
         <Text class="text-(--text-body) text-fg-muted select-none">
           Update status is unavailable in this session.

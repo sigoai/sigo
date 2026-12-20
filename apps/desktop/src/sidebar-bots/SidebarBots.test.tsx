@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("SidebarBots, Explainers, and Footer render signed-in & signed-out states and keep chrome visible on Web surface navigation", async () => {
-  const app = await open("./DeskSidebarBots.fixture.tsx");
+  const app = await open("./DeskSidebarBots.fixture.tsx", { platform: "macos" });
 
   // 1. Startup (SPA not ready yet): Bots and Workspaces are immediately visible, Explainers hidden.
   expect(app.shows("id:workbench-bots-section")).toBe(true);
@@ -59,7 +59,13 @@ test("SidebarBots, Explainers, and Footer render signed-in & signed-out states a
   expect(app.shows("id:sidebar-footer-account-dot")).toBe(true);
   expect(app.shows("id:sidebar-footer-add-phone")).toBe(true);
 
-  // 8. Footer Settings placeholder opens SIGO-1104 placeholder dialog.
+  // 8. Footer opens the independent Settings window. A computer notice directs that window.
   await app.press("id:desk-sidebar-settings-button");
-  await app.waitFor("id:desk-settings-dialog");
+  await app.waitFor("id:desk-settings-content");
+  expect(app.windowIds()).toEqual(["fixture", "settings"]);
+  await app.window("settings").pressClose();
+  await app.press("id:fixture-computer-notice");
+  await app.press("id:desk-sidebar-settings-button");
+  await app.waitFor("id:desk-settings-page-computer");
+  expect(app.windowIds()).toEqual(["fixture", "settings"]);
 });

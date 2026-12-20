@@ -91,6 +91,8 @@ export interface ResolveSidebarSlotsInput {
   readonly activeWebRoute: Accessor<string>;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly onOpenSettings: () => void;
+  readonly computerNotice?: Accessor<boolean>;
+  readonly onOpenComputer?: () => void;
   readonly onOpenAddPhone: () => void;
   readonly onOpenAccountAndDevices: () => void;
 }
@@ -101,6 +103,8 @@ export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellS
         slice: input.sidebarBots,
         activeWebRoute: input.activeWebRoute,
         onOpenSettings: input.onOpenSettings,
+        ...(input.computerNotice ? { computerNotice: input.computerNotice } : {}),
+        ...(input.onOpenComputer ? { onOpenComputer: input.onOpenComputer } : {}),
         onOpenAddPhone: input.onOpenAddPhone,
         onOpenAccountAndDevices: input.onOpenAccountAndDevices,
       })
@@ -294,11 +298,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       />
 
       {props.updaterSnapshot ? (
-        <UpdatePrompts
-          snapshot={props.updaterSnapshot}
-          theme={props.resolvedTheme}
-          showSettings={() => false}
-        />
+        <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />
       ) : null}
     </View>
   );
