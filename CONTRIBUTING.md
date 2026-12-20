@@ -1,6 +1,6 @@
 # Contributing to Sigo
 
-Thank you for your interest in contributing to Sigo! Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from a browser, desktop app, or mobile app.
+Thank you for your interest in contributing to Sigo! Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from the desktop app or mobile app.
 
 External contributors use standard **GitHub Issues and Pull Requests**. You do **not** need access to or knowledge of any maintainer-only Multica ticket tooling (`tooling/ticket/`).
 
@@ -20,17 +20,15 @@ pnpm install --frozen-lockfile
 
 ## Repository layout
 
-- `apps/` — runnable applications (`web`, `desktop`, `mobile`, `host-daemon`, `relay`)
-- `contexts/` — domain contexts holding domain rules, contracts, and projections (`access`, `accounts`, `connectivity`, `environment`, `layout`, `notifications`, `relay`, `terminals`)
-- `packages/` — React-free shared libraries (`design-tokens`, `brand`, `terminal-vt`, `terminal-renderer`, `terminal-view`, etc.)
-- `tooling/` — quality gates, custom lint rules, design harness, dev server CLI, benchmarks, and Playwright/Vitest test suites
-- `docs/` — architecture and design documentation ([domain model](./docs/domain-model.md), [ADRs](./docs/adr/0029-english-only-product-and-terminology.md), [design boards](./docs/design/README.md), [design system](./docs/design-system/README.md), [self-hosting](./docs/self-host.md))
+The top-level zones are `apps/`, `crates/`, `contexts/`, `packages/`, and `tooling/`. Their contents and layering rules are maintained in one place: [Layering & React-Free Code](./.agents/skills/coding-standards/SKILL.md#layering--react-free-code) in the coding standards.
+
+`docs/` holds architecture and design documentation ([domain model](./docs/domain-model.md), [ADRs](./docs/adr/0029-english-only-product-and-terminology.md), [design boards](./docs/design/README.md), [design system](./docs/design-system/README.md), [self-hosting](./docs/self-host.md))
 
 Before changing domain state ownership or adding cross-context APIs, read [GLOSSARY.md](./GLOSSARY.md) and [docs/domain-model.md](./docs/domain-model.md). `herdr-core` owns terminal lifecycle; `Access` owns device trust and sessions.
 
 ## Local development
 
-Start the everyday development stack (Host daemon + Vite HMR in your browser):
+Start the everyday development stack (this worktree's Host daemon plus Vite HMR for the Web surfaces):
 
 ```sh
 pnpm dev
@@ -40,13 +38,13 @@ Useful variants:
 
 - `pnpm dev --dev-core` — connect to a shared development `herdr-core` instead of your daily core (`pnpm dev:core status` / `pnpm dev:core stop` manages it)
 - `pnpm dev --isolated` — start against a temporary isolated `herdr-core`
-- `pnpm dev:desktop` — launch the Electron desktop shell against the local dev Host daemon and Vite server (needed when changing native menus, titlebar, tray, or preload bridges)
+- `pnpm dev:desktop` — also build and launch the native NSH Desktop app (macOS) against the same Host daemon, loading Web surfaces from Vite (needed when changing `apps/desktop`, native menus, titlebar, or the menu bar)
 
 See [README.md](./README.md) for platform-specific setup (iOS/Android simulators, relay worker, and desktop packaging).
 
 ## Quality gates
 
-Run the standard fast local gate before opening or updating a pull request:
+Run the standard local gate before opening or updating a pull request:
 
 ```sh
 pnpm check
@@ -76,7 +74,7 @@ SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test --con
 pnpm check:full
 ```
 
-For day-to-day work, run `pnpm check` plus the Playwright specs relevant to your change. The required tier runs `static`, `types`, `rust`, `test`, and Linux Gallery in parallel on PRs and pushes to `main`. For documentation-only changes, `static` runs formatting and docs tests. Maintainers can add `ci:full` to run fixture Web E2E, Desktop E2E, the renderer GPU gate, and real-core Web E2E on a PR. The full tier also runs nightly and on manual dispatch. Run the perf lane (`@perf`) locally on an idle machine when your change touches rendering, switching, or input latency. Hosted runners cannot hold its per-frame and latency budgets.
+For day-to-day work, run `pnpm check:affected` while iterating, then `pnpm check` plus the Playwright specs relevant to your change. CI tiers are described in [Quality Gates](./docs/agents/acceptance.md#quality-gates): the required tier runs on PRs and pushes to `main`, and a documentation-only diff runs only `static`. Maintainers can add `ci:full` to run browser tests, Linux Gallery, fixture Web E2E, real-core E2E, and NSH Desktop E2E on a PR. The full tier also runs nightly and on manual dispatch. Run the perf lane (`@perf`) locally on an idle machine when your change touches rendering, switching, or input latency. Hosted runners cannot hold its per-frame and latency budgets.
 
 ## Coding standards
 
@@ -95,7 +93,7 @@ External contributors submit changes through PRs. Maintainers can also push dire
 1. **Discuss larger changes first**: For new features or architectural changes, open a GitHub Issue describing the problem and proposed direction before writing code.
 2. **Branch from `main`**: Create a focused branch for one logical change.
 3. **Write tests alongside your change**: Verify behavior through public interfaces and cover both success and failure/conflict paths.
-4. **Use Conventional Commits**: Format commit messages as `<type>(<scope>): <summary>` (for example, `feat(web): support terminal search wrap-around` or `fix(host-daemon): handle empty layout snapshot`).
+4. **Use Conventional Commits**: Format commit messages as `<type>(<scope>): <summary>` (for example, `feat(desktop): support terminal search wrap-around` or `fix(daemon): handle empty layout snapshot`).
 5. **Verify locally**: Run `pnpm check` and any affected Playwright specs. Note in your PR description which checks ran and whether any platform-specific checks (such as real iOS/Android hardware or isolated `herdr-core`) were not run.
 6. **Keep PRs focused**: Avoid bundling unrelated refactors or formatting churn with functional changes.
 

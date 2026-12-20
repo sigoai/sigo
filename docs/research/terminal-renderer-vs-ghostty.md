@@ -1,5 +1,7 @@
 # Sigo terminal rendering vs Ghostty on the same machine, current architecture (SIGO-318)
 
+> Status 2026-12-20: historical. The WASM `libghostty-vt` + WebGPU renderer, the Electron shell, and every benchmark tool and spec cited below (`tooling/bench/terminal-compare`, `tooling/bench/space-switch`, `space-switch-window.spec.ts`, `packages/terminal-renderer`, `apps/host-daemon`) were removed with the native NSH Desktop cutover ([ADR-0087](../adr/0087-native-desktop-workbench-on-nsh.md)). Candidates C1 to C3 no longer apply; keep this file only as the measurement record.
+
 Measured: 2026-12-03. Goal: on the current architecture after [ADR-0028](../adr/0028-local-terminal-presentation.md) landed (a parse worker running wasm `libghostty-vt` + a screen SharedArrayBuffer + a main-thread single-canvas WebGPU submit), quantify on the same machine "how far Sigo terminal rendering is from Ghostty", locate the bottleneck by segment for the shortfalls, and grade follow-up optimization candidates. This round does not change the production implementation.
 
 - Rerun tool and method: historical `tooling/bench/terminal-compare/README.md` (deleted at ADR-0087 cutover)
