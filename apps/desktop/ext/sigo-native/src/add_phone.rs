@@ -532,20 +532,19 @@ impl PhonePairing {
                         .then(|| context.scope.clone());
                         self.publish(generation, result, scope);
                     }
-                    if !added {
-                        if context
+                    if !added
+                        && context
                             .host
                             .client
                             .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
                             .await
                             .is_err()
-                            && let Some(host) = reconnect_host(&context.scope).await
-                        {
-                            let _ = host
-                                .client
-                                .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
-                                .await;
-                        }
+                        && let Some(host) = reconnect_host(&context.scope).await
+                    {
+                        let _ = host
+                            .client
+                            .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
+                            .await;
                     }
                 }
                 Err(_) => self.publish(generation, View::HostUnavailable, None),
