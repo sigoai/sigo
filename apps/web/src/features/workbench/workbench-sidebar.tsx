@@ -281,6 +281,14 @@ export function WorkbenchSidebar({
                   computer={computer}
                   inboxEntries={inboxes[index]?.inbox?.entries ?? []}
                   open={!closedComputers.has(computer.environmentId)}
+                  filter={
+                    signedIn
+                      ? {
+                          only: activeFilter === computer.environmentId,
+                          onChange: setFilter,
+                        }
+                      : undefined
+                  }
                   onToggle={() => toggleComputer(computer.environmentId)}
                   selected={
                     computer.environmentId === selectedSpace?.environmentId

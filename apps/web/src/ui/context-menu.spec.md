@@ -5,14 +5,15 @@ component: apps/web/src/ui/context-menu.tsx#ContextMenuContent
 
 # ContextMenu
 
-The menu that opens at the pointer on right-click (or Shift+F10 and the context-menu key). Board [DeskSidebarMenus](../../../../docs/design/DeskSidebarMenus.dc.html) draws the sidebar's menus; design decision [0160](../../../../docs/design/decisions/0160-sidebar-context-menus-and-one-menu-row.md). `DropdownMenu` and `Select` share the same row through `lib/overlay-shell.ts`, so a menu opened from a button looks the same as one opened by right-click.
+The menu that opens at the pointer on right-click (or Shift+F10 and the context-menu key). Board [DeskSidebarMenus](../../../../docs/design/DeskSidebarMenus.dc.html) draws the sidebar's menus; design decision [0160](../../../../docs/design/decisions/0160-sidebar-context-menus-and-one-menu-row.md). `DropdownMenu`, `Menubar` and `Select` share the same panel and row through `lib/overlay-shell.ts`, so a menu opened from a button looks the same as one opened by right-click; the hand-rolled Documents and Files menus reuse the same classes or values.
 
 ## Structure
 
 - Panel (`ContextMenuContent`): popover surface, 1px `line-overlay` border, `elevation-overlay`, `radius-card`, 4px inside, 200–280px wide.
-- Row (`ContextMenuItem`): 28px, 8px either side, 8px gaps, `radius-inner`; 13/18 regular text in the popover text colour; a 14px icon in a 16px slot in `fg-muted`; an optional note on the right (`ContextMenuShortcut`) in 12px `fg-subtle`.
+- Row (`ContextMenuItem`): 28px, 8px either side, 8px gaps, `radius-inner`; 13/18 regular text in the popover text colour; a 14px icon in a 16px slot in `fg-muted`; an optional note on the right (`ContextMenuShortcut`) in 12px `fg-subtle`, at least 24px after the label. A row whose content has a second line (a choice's description) grows past 28px.
+- Checkbox and radio items (`ContextMenuCheckboxItem`, `ContextMenuRadioItem`) put their indicator in the leading 16px slot; a sub-menu trigger ends in a 12px `fg-subtle` chevron and keeps its fill while the sub-menu is open.
 - Group label (`ContextMenuLabel`): 11/16, weight 500, `fg-subtle`.
-- Footer: a fact under a separator in 12/16 `fg-subtle` that wraps and can't be focused (the Space row's branch and behind count).
+- Footer (`ContextMenuFooter`, `DropdownMenuFooter`): a fact under a separator in 12/16 `fg-subtle` that wraps and can't be focused (the Space row's branch and behind count).
 - Separator (`ContextMenuSeparator`): 1px `line-overlay-divider`, edge to edge.
 
 ## Variants
@@ -54,5 +55,6 @@ Radix gives the panel `role="menu"` and rows `role="menuitem"`; the panel is lab
 
 ## Deviations
 
-- Code still draws the pre-0160 row until the 0160 code change lands: 14px weight 500 in `fg-muted`, selected rows weight 700 in the primary colour, 16px context-menu icons and 20px dropdown icons.
+- The panel has no maximum width in code; a few menus are wider than 280px because their rows carry descriptions (the Chat settings menus at 320px, the tab `+` menu at 288px).
+- `DropdownMenuRadioItem` keeps its check after the label (like `Select`), not in the leading slot; context-menu and menubar radio items show a dot in the leading slot instead of a check.
 - The computer row, Inbox rows and worktree rows have no menu of their own yet; worktree rows reuse the Space menu ("Rename Space").

@@ -82,7 +82,7 @@ test("This computer shows why the service failed to start, and the workbench ope
   const page = await app.firstWindow();
   await expect(page).toHaveURL("sigo-local://workbench/?settings=general", { timeout: 30_000 });
   const computer = page.getByRole("region", { name: "This computer" });
-  await expect(computer).toContainText("Computer service needs attention", { timeout: 30_000 });
+  await expect(computer).toContainText("Can't start", { timeout: 30_000 });
   await expect(computer).toContainText(/Sigo \S+ failed to start [2-9]\d* times/);
   await expect(computer).toContainText("store_corrupt");
   await expect(computer.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
@@ -105,10 +105,9 @@ test("This computer shows why the service failed to start, and the workbench ope
   await daemon.origin;
   // The window reloads by itself: no click. This computer stays open, now on top of the workbench.
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog.getByRole("region", { name: "This computer" })).toContainText(
-    "Computer service is running",
-    { timeout: 30_000 },
-  );
+  await expect(dialog.getByRole("region", { name: "This computer" })).toContainText("Online", {
+    timeout: 30_000,
+  });
   await dialog.press("Escape");
   await expect(page.getByLabel("Footer").getByRole("link", { name: /^Settings/ })).toBeVisible();
 });
@@ -160,7 +159,7 @@ test("a degraded module is listed in Settings while terminals keep working @desk
     dialog.getByRole("link", { name: "General, this computer needs attention" }),
   ).toBeVisible();
   const computer = dialog.getByRole("region", { name: "This computer" });
-  await expect(computer).toContainText("Computer service is running");
+  await expect(computer).toContainText("Online, with problems");
   const bots = computer.getByRole("listitem", { name: "Bots" });
   await expect(bots).toBeVisible();
   // Settings and `sigo doctor` read the same diagnosis.

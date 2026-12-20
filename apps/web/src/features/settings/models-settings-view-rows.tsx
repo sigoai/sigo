@@ -109,7 +109,8 @@ export function AttentionRow({
       label={
         <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
           <span className="truncate">{row.name}</span>
-          <span className="text-label text-fg-subtle">on {computer.name}</span>
+          {/* fg-muted, not fg-subtle: 12px text on a Settings block needs 4.5:1 in dark mode. */}
+          <span className="text-label text-fg-muted">on {computer.name}</span>
         </span>
       }
       description={

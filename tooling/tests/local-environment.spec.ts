@@ -177,8 +177,8 @@ test("local browser opens workbench directly, switches core in Settings, inspect
     await expect(
       page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "General" }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("status").filter({ hasText: "Computer service" })).toContainText(
-      "Computer service is running from the CLI",
+    await expect(page.getByRole("region", { name: "This computer" })).toContainText(
+      "Kept online by the CLI",
     );
     await expect(page.getByRole("region", { name: "Local core" })).toContainText("alpha");
   } finally {
@@ -217,7 +217,7 @@ test("local browser without core opens workbench directly with herdr-core not fo
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible();
     const coreCard = dialog.getByRole("region", { name: "Local core" });
-    await expect(coreCard).toContainText("herdr-core not found");
+    await expect(coreCard).toContainText("Not found");
     await expect(coreCard.getByRole("button", { name: "Find again" })).toBeVisible();
     await expect(coreCard.getByRole("button", { name: "Choose core" })).toBeVisible();
   } finally {

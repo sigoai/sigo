@@ -197,8 +197,12 @@ function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutIm
 }
 
 /** The keys of a row: bound keys, or what happens instead ("Unbound", "Passed to terminal"); a layout problem in attention. */
+function keyStatus(action: PresentedAction) {
+  return action.bindingStatus ?? (action.bindings.length === 0 ? "Unbound" : undefined);
+}
+
 function RowKeys({ action, problem }: { action: PresentedAction; problem: boolean }) {
-  const status = action.bindingStatus ?? (action.bindings.length === 0 ? "Unbound" : undefined);
+  const status = keyStatus(action);
   return (
     <>
       {action.bindings.map((binding, index) => (
@@ -241,6 +245,10 @@ function KeyboardActionRow({
   const scopes = action.editableScopes;
   const editable = id !== undefined && scopes && scopes.length > 0;
   const keys = action.bindings.join(" or ");
+  // Everything the key button shows, so its name contains its visible text (WCAG 2.5.3).
+  const shown = [keys, action.mode === "Physical key" ? action.mode : "", keyStatus(action)]
+    .filter(Boolean)
+    .join(", ");
   const problem = id !== undefined && configuration.effective.issues.has(id);
   const content = <RowKeys action={action} problem={problem} />;
   return (
@@ -267,8 +275,7 @@ function KeyboardActionRow({
             ref={button}
             type="button"
             className={KEY_BUTTON_CLASS}
-            // The keys stay in the name, as they are the button's visible text (WCAG 2.5.3).
-            aria-label={`Change the ${action.label} shortcut${keys ? `, ${keys}` : ""}`}
+            aria-label={`Change the ${action.label} shortcut${shown ? `, ${shown}` : ""}`}
             aria-expanded={expanded}
             aria-controls={expanded ? editorId : undefined}
             onClick={() => onEdit(id)}

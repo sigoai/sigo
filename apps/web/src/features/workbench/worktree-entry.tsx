@@ -28,7 +28,7 @@ import {
   type CreationGesture,
 } from "./worktree-entry.ts";
 
-// Worktree entry (SIGO-199): dialog opened from the sidebar computer group header, listing checkouts in the current Space's actual repository.
+// Worktree entry (SIGO-199): dialog opened from the sidebar computer group header or a Space's right-click menu (decision 0160), listing checkouts in that Space's actual repository.
 // Checkouts with an existing Space open that Space and its original terminal directly without spawning a shell; checkouts without one create a new Space in one step in that directory.
 // Creating a new Worktree reuses Environment's existing addWorktree path: create the Worktree first, then create a Space in its directory; retries after failure reuse the same Worktree.
 
@@ -37,6 +37,7 @@ export function WorktreeDialog({
   client,
   spaces,
   space,
+  startNew = false,
   layout,
   pending,
   onClose,
@@ -49,6 +50,8 @@ export function WorktreeDialog({
   spaces: readonly ComputerSpace[];
   /** Current Space; its repository determines which checkouts are listed. */
   space: ComputerSpace;
+  /** Open with the new-worktree fields shown (the Space menu's New worktree…). */
+  startNew?: boolean;
   /** Layout for the current Space's core; focuses its first terminal when opening an existing Space. */
   layout: LayoutView | undefined;
   /** Location of this Space cannot be determined yet (terminal exited and folder is unavailable): reason is not "not in a Git repository". */
@@ -65,7 +68,9 @@ export function WorktreeDialog({
   const choices = worktreeChoices(repository, spaces, coreId);
   const base = worktreeBase(repository, choices);
   const createSpace = useCreateSpace();
-  const [draft, setDraft] = useState<WorktreeDraft>();
+  const [draft, setDraft] = useState<WorktreeDraft | undefined>(
+    startNew ? { name: "", branch: "" } : undefined,
+  );
   const [problem, setProblem] = useState("");
   // Retries of the same gesture reuse the same id: Environment deduplicates by id so a second Space or duplicate initial terminal is not created;
   // changing checkout or Worktree name/branch issues a new id so switching checkouts after a lost response does not navigate back to the old Space (review K5).

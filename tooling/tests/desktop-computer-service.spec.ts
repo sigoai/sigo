@@ -211,13 +211,13 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     await offlinePage.waitForURL("sigo-local://workbench/**");
     await offlinePage.goto("sigo-local://workbench/?settings=general");
     const offlineSettings = offlinePage.getByRole("region", { name: "This computer" });
-    await expect(offlineSettings).toContainText("Computer offline");
+    await expect(offlineSettings).toContainText("Offline");
     expect((await requestWorkbenchApi(offlinePage, "/api/layout")).status).toBe(404);
-    await offlinePage.getByRole("button", { name: "Remove Sigo..." }).click();
+    await offlinePage.getByRole("button", { name: "Remove…" }).click();
     const offlineDialog = offlinePage.getByRole("alertdialog", {
       name: "Remove Sigo from this computer?",
     });
-    await expect(offlineDialog).toContainText("removes its system registration");
+    await expect(offlineDialog).toContainText("won't start at login");
     await offlineDialog.getByRole("button", { name: "Cancel" }).click();
     await offlinePage.emulateMedia({ colorScheme: "dark" });
     await sizeOfflineCapture(app);
@@ -235,16 +235,16 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     await page.waitForURL("sigo-local://workbench/**");
     await page.goto("sigo-local://workbench/?settings=general");
     const settings = page.getByRole("region", { name: "This computer" });
-    const startup = page.getByRole("switch", { name: "Start in the background at login" });
+    const startup = page.getByRole("switch", { name: "Start at login" });
     await startup.click();
     await expect(startup).toBeChecked();
-    await page.getByRole("button", { name: "Remove Sigo..." }).click();
+    await page.getByRole("button", { name: "Remove…" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remove Sigo from this computer?" });
     await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(status()).toMatchObject({ state: "running", pid: restarted.pid });
-    await page.getByRole("button", { name: "Remove Sigo..." }).click();
+    await page.getByRole("button", { name: "Remove…" }).click();
     await dialog.getByRole("button", { name: "Remove Sigo", exact: true }).click();
-    await expect(settings).toContainText("Computer service removed");
+    await expect(settings).toContainText("Removed");
     await expect(startup).not.toBeChecked();
     await expect.poll(() => trayLabels(app!)).toContain("Computer service removed");
     expect(status()).toMatchObject({ state: "not_installed", installed: false, pid: null });
@@ -314,7 +314,7 @@ test("a Desktop whose computer service never starts shows This computer instead 
     const page = await app.firstWindow();
     await expect(page).toHaveURL("sigo-local://workbench/?settings=general", { timeout: 30_000 });
     const settings = page.getByRole("region", { name: "This computer" });
-    await expect(settings).toContainText("Computer service needs attention", { timeout: 30_000 });
+    await expect(settings).toContainText(/Can't (start|go online)/, { timeout: 30_000 });
     await expect(settings.getByRole("button", { name: "Go online" })).toBeEnabled();
     expect((await requestWorkbenchApi(page, "/api/layout")).status).toBe(404);
   } finally {
@@ -340,14 +340,14 @@ test("an offline Desktop can reopen This computer without Local or Account servi
     const page = await app.firstWindow();
     await expect(page).toHaveURL("sigo-local://workbench/?settings=general");
     const settings = page.getByRole("region", { name: "This computer" });
-    await expect(settings).toContainText("Computer offline");
+    await expect(settings).toContainText("Offline");
     expect((await requestWorkbenchApi(page, "/api/layout")).status).toBe(404);
-    const remove = page.getByRole("button", { name: "Remove Sigo..." });
+    const remove = page.getByRole("button", { name: "Remove…" });
     await expect(remove).toBeVisible();
     await expect(remove).toBeEnabled();
     await remove.press("Enter");
     const confirmation = page.getByRole("alertdialog", { name: "Remove Sigo from this computer?" });
-    await expect(confirmation).toContainText("removes its system registration");
+    await expect(confirmation).toContainText("won't start at login");
     const cancel = confirmation.getByRole("button", { name: "Cancel" });
     await expect(cancel).toBeVisible();
     await expect(cancel).toBeEnabled();

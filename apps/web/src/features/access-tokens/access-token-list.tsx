@@ -178,7 +178,8 @@ function TokenRow({
       label={
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("truncate", expired && "text-fg-muted")}>{token.name}</span>
-          <code className="flex-none font-mono text-caption text-fg-subtle">{display.prefix}</code>
+          {/* fg-muted, not fg-subtle: small text on a Settings block needs 4.5:1 in dark mode. */}
+          <code className="flex-none font-mono text-caption text-fg-muted">{display.prefix}</code>
         </span>
       }
       description={
@@ -193,7 +194,7 @@ function TokenRow({
             <span
               className={cn(
                 soon && "font-medium text-status-attention",
-                expired && "text-fg-subtle",
+                expired && "text-fg-muted",
               )}
             >
               {lead}

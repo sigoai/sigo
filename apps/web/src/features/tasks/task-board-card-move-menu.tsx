@@ -60,9 +60,9 @@ export function TaskMoveMenuItems({
                   memberNameById={memberNameById}
                 />
                 {target.laneName && (
-                  <span className="text-label text-fg-muted">{target.laneName}</span>
+                  <span className="text-label text-fg-subtle">{target.laneName}</span>
                 )}
-                {current && <span className="ml-auto text-label text-fg-muted">Current</span>}
+                {current && <DropdownMenuShortcut>Current</DropdownMenuShortcut>}
               </DropdownMenuItem>
             );
           })}

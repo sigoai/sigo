@@ -8,6 +8,7 @@ import {
   cn,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuFooter,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -259,10 +260,8 @@ export function WorkspaceStatusSettingsRow({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               disabled={deleteBlockedReason !== undefined}
-              variant={deleteBlockedReason === undefined ? "destructive" : "default"}
               title={deleteBlockedReason}
               aria-describedby={deleteBlockedReason !== undefined ? blockedNoteId : undefined}
-              className={cn(deleteBlockedReason !== undefined && "text-fg-subtle")}
               onSelect={() => {
                 deleteSelectedRef.current = true;
                 onDelete();
@@ -271,12 +270,10 @@ export function WorkspaceStatusSettingsRow({
               Delete…
             </DropdownMenuItem>
             {deleteBlockedReason !== undefined && (
-              <p
-                id={blockedNoteId}
-                className="mx-0 mt-1 border-t border-line-overlay px-2.5 pt-2 pb-1.5 text-label leading-4 text-fg-muted"
-              >
-                {deleteBlockedReason}
-              </p>
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuFooter id={blockedNoteId}>{deleteBlockedReason}</DropdownMenuFooter>
+              </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>

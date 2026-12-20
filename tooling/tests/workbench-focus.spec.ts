@@ -439,7 +439,7 @@ test("Workbench focus survives dialogs, terminal creation, and palette split bes
     await sidebar
       .locator('[data-slot="space-row"][aria-pressed="true"]')
       .click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Rename Space" }).click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
     await page.getByLabel("Space name").fill("Focus Made");
     await page.getByLabel("Space name").press("Enter");
     await expect(page.getByRole("tablist", { name: "Focus Made tabs" })).toBeVisible({

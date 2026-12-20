@@ -56,7 +56,7 @@ function settings(page: Page) {
 }
 
 async function openImport(page: Page) {
-  const opener = settings(page).getByRole("button", { name: "Import..." });
+  const opener = settings(page).getByRole("button", { name: "Import…" });
   await opener.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Import keyboard configuration" });
   await expect(dialog).toBeVisible();
@@ -201,7 +201,7 @@ test("Web 下载备份、取消和拒绝零变更，解决冲突后整份应用�
     await apply.press("Enter");
     await expect(dialog).toBeHidden();
     await expect(settings(page).getByRole("status")).toHaveText(
-      "Imported keyboard configuration applied.",
+      "Imported keyboard settings applied",
     );
     const expected = {
       ...backup,
@@ -462,10 +462,10 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       name: "Edit the Collapse sidebar shortcut",
     });
     const openerB = settings(page).getByRole("button", {
-      name: "Edit the Search terminal shortcut",
+      name: "Change the Search terminal shortcut",
     });
     await settings(page)
-      .getByRole("button", { name: "Edit the Collapse sidebar shortcut" })
+      .getByRole("button", { name: "Change the Collapse sidebar shortcut" })
       .press("Enter");
     await withPreferenceLock(page, key, async () => {
       await editorA.getByRole("button", { name: "Other options" }).press("Enter");
@@ -479,14 +479,13 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       name: "Edit the Search terminal shortcut",
     });
     await expect(editorB).toBeVisible();
-    // An open editor's toggle reads "Close" and its name says so (WCAG 2.5.3).
-    await expect(
-      settings(page).getByRole("button", { name: "Close the Search terminal shortcut editor" }),
-    ).toBeFocused();
+    // The key that opened the editor stays expanded while the editor's recorder takes focus.
+    await expect(openerB).toHaveAttribute("aria-expanded", "true");
+    await expect(editorB.getByRole("button", { name: "Record combination" })).toBeFocused();
     expect(await rawPreferences(page, key)).toBe(before);
 
     const search = settings(page).getByRole("searchbox", {
-      name: "Search by action, key, or scope",
+      name: "Search shortcuts by name or key",
     });
     await withPreferenceLock(page, key, async () => {
       await editorB.getByRole("button", { name: "Other options" }).press("Enter");
@@ -556,18 +555,16 @@ test("Web browser without cross-window locks explains limitations and preserves 
     await page.goto(new URL("?settings=keyboard", local.href).href);
     const { key, platform } = await configKey(page, "web");
     await expect(
-      settings(page).getByText(/The current host cannot coordinate saves across multiple windows/),
+      settings(page).getByText(/This browser can't coordinate saves across windows/),
     ).toBeVisible();
-    await expect(settings(page).getByRole("button", { name: "Import..." })).toBeDisabled();
-    await expect(
-      settings(page).getByRole("button", { name: "Restore defaults..." }),
-    ).toBeDisabled();
+    await expect(settings(page).getByRole("button", { name: "Import…" })).toBeDisabled();
+    await expect(settings(page).getByRole("button", { name: "Restore…" })).toBeDisabled();
     await expect(settings(page).getByRole("button", { name: "Export", exact: true })).toBeEnabled();
     const clipboard = page.getByRole("switch", { name: "Copy on select" });
     await clipboard.click();
     await expect(clipboard).toBeChecked();
     const sidebarEdit = settings(page).getByRole("button", {
-      name: "Edit the Collapse sidebar shortcut",
+      name: "Change the Collapse sidebar shortcut",
     });
     const sidebarEditor = settings(page).getByRole("region", {
       name: "Edit the Collapse sidebar shortcut",
@@ -668,11 +665,11 @@ test("桌面确认导入后重启仍有有效绑定，单项与全部恢复同�
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await openKeyboardSettings(page);
     const search = settings(page).getByRole("searchbox", {
-      name: "Search by action, key, or scope",
+      name: "Search shortcuts by name or key",
     });
     await search.fill("Collapse sidebar");
     await settings(page)
-      .getByRole("button", { name: "Edit the Collapse sidebar shortcut" })
+      .getByRole("button", { name: "Change the Collapse sidebar shortcut" })
       .press("Enter");
     await settings(page).getByRole("button", { name: "Other options" }).press("Enter");
     await page.getByRole("menuitem", { name: "Reset action to default" }).press("Enter");
@@ -682,7 +679,7 @@ test("桌面确认导入后重启仍有有效绑定，单项与全部恢复同�
       bindings: [],
     });
 
-    await settings(page).getByRole("button", { name: "Restore defaults..." }).press("Enter");
+    await settings(page).getByRole("button", { name: "Restore…" }).press("Enter");
     const confirmation = page.getByRole("alertdialog", { name: "Restore all defaults?" });
     await expect(confirmation.getByText(/Shift\+Escape/)).toBeVisible();
     await confirmation.screenshot({ path: evidencePath(testInfo, "desktop-restore.png") });

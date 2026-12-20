@@ -39,7 +39,7 @@ export function TabMenu({
           Move tab
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" disabled={disabled} onSelect={onClose}>
+        <ContextMenuItem disabled={disabled} onSelect={onClose}>
           <X aria-hidden="true" />
           Close tab (keep running)
         </ContextMenuItem>

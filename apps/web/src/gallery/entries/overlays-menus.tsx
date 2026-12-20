@@ -3,6 +3,7 @@ import {
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuContent,
+  ContextMenuFooter,
   ContextMenuGroup,
   ContextMenuItem,
   ContextMenuLabel,
@@ -18,6 +19,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuFooter,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -30,7 +32,6 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  FlatDropdownMenuContent,
   Menubar,
   MenubarCheckboxItem,
   MenubarContent,
@@ -91,26 +92,12 @@ function DropdownMenuGallery() {
                 <DropdownMenuItem>Relay</DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive">End terminal</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuFooter>Started 2 hours ago in sigo on main</DropdownMenuFooter>
           </DropdownMenuContent>
         </DropdownMenuPortal>
-      </DropdownMenu>
-    </GalleryState>
-  );
-}
-
-function FlatDropdownMenuGallery() {
-  return (
-    <GalleryState title="Open">
-      <DropdownMenu open modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline">Flat menu</Button>
-        </DropdownMenuTrigger>
-        <FlatDropdownMenuContent align="start">
-          <DropdownMenuLabel>Sort</DropdownMenuLabel>
-          <DropdownMenuItem>By name</DropdownMenuItem>
-          <DropdownMenuItem>By time</DropdownMenuItem>
-        </FlatDropdownMenuContent>
       </DropdownMenu>
     </GalleryState>
   );
@@ -151,6 +138,8 @@ function ContextMenuGallery() {
                 <ContextMenuItem>Clear screen</ContextMenuItem>
               </ContextMenuSubContent>
             </ContextMenuSub>
+            <ContextMenuSeparator />
+            <ContextMenuFooter>Worktree of sigo on main</ContextMenuFooter>
           </ContextMenuContent>
         </ContextMenuPortal>
       </ContextMenu>
@@ -237,6 +226,7 @@ export const overlayMenuEntries = {
       ContextMenu,
       ContextMenuCheckboxItem,
       ContextMenuContent,
+      ContextMenuFooter,
       ContextMenuGroup,
       ContextMenuItem,
       ContextMenuLabel,
@@ -257,6 +247,7 @@ export const overlayMenuEntries = {
       DropdownMenu,
       DropdownMenuCheckboxItem,
       DropdownMenuContent,
+      DropdownMenuFooter,
       DropdownMenuGroup,
       DropdownMenuItem,
       DropdownMenuLabel,
@@ -272,7 +263,6 @@ export const overlayMenuEntries = {
     ],
     render: DropdownMenuGallery,
   },
-  "flat-dropdown-menu": { covers: [FlatDropdownMenuContent], render: FlatDropdownMenuGallery },
   menubar: {
     covers: [
       Menubar,

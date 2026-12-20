@@ -45,14 +45,17 @@ test.describe("copy terminal ID on Web", () => {
         await trigger.press("Enter");
         await palette.getByRole("button", { name: "Keyboard shortcuts" }).press("Enter");
         await settings
-          .getByRole("searchbox", { name: "Search by action, key, or scope" })
+          .getByRole("searchbox", { name: "Search shortcuts by name or key" })
           .fill("Copy terminal ID");
-        await settings.getByRole("button", { name: "Edit the Copy terminal ID shortcut" }).click();
+        await settings
+          .getByRole("button", { name: "Change the Copy terminal ID shortcut" })
+          .click();
       }
       await openEditor();
       const editor = settings.getByRole("region", { name: "Edit the Copy terminal ID shortcut" });
       const record = editor.getByRole("button", { name: "Record combination" });
-      await record.press("Enter");
+      // The editor opens recording with the recorder focused.
+      await expect(record).toBeFocused();
       await page.keyboard.press("Control+Shift+y");
       await editor.getByRole("button", { name: "Save binding" }).click();
       await expect(settings.getByRole("status")).toContainText("Binding saved.");

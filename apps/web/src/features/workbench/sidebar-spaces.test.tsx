@@ -22,7 +22,7 @@ import { WorkbenchContext, type Workbench } from "./workbench-context.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
 // Decision 0157: computers are collapsible parent rows with hover-only actions; Space rows carry a folder, truncate, and
-// move the behind-remote count into the tooltip and the Space menu.
+// move the behind-remote count into the tooltip and the Space menu's footer (decision 0160).
 
 function renderInWorkbench(ui: ReactNode) {
   const queryClient = createTestQueryClient();
@@ -104,7 +104,12 @@ function row(value: ComputerSpace) {
       moreNested={false}
       offline={false}
       current={false}
-      canRename
+      menu={{
+        renameNote: undefined,
+        worktreeNote: undefined,
+        parentName: undefined,
+        onWorktrees: () => undefined,
+      }}
       onRename={() => undefined}
       onOpen={() => undefined}
     />
@@ -227,7 +232,7 @@ describe("Space row", () => {
     expect(link.querySelector("svg.lucide-folder")).not.toBeNull();
   });
 
-  test("leaves out the default branch with no gap and lists the behind count in the Space menu", async () => {
+  test("leaves out the default branch with no gap; the Space menu footer names it with the behind count", async () => {
     renderInWorkbench(
       row(space({ repository: { branch: "main", behind: 1 } as ComputerSpace["repository"] })),
     );
@@ -235,8 +240,8 @@ describe("Space row", () => {
     expect(link).toHaveAttribute("title", "acme-app · 1 commit behind remote");
     expect(link.querySelector('[data-slot="space-branch"]')).toBeNull();
     fireEvent.contextMenu(link);
-    expect(await screen.findByText("1 commit behind remote")).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Rename Space" })).toBeVisible();
+    expect(await screen.findByText("main · 1 commit behind remote")).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeVisible();
   });
 
   test("a Space without a branch or behind count shows just its name in the tooltip", async () => {

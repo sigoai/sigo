@@ -10,7 +10,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Check, Columns3, List, ListFilter } from "lucide-react";
+import { Columns3, List, ListFilter } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
 
 import {
@@ -119,13 +119,10 @@ export function TaskListToolbar({
                 ownerIds: toggleInArray<string | null>(filters.ownerIds, null),
               });
             }}
-            className="flex items-center gap-2"
+            selected={filters.ownerIds?.includes(null) ?? false}
           >
             <TaskOwnerAvatar name={null} size="xs" withRole={false} />
-            <span className="flex-1 text-fg-muted">Unassigned</span>
-            {filters.ownerIds?.includes(null) && (
-              <Check aria-hidden="true" className="size-3.5 text-accent" />
-            )}
+            <span className="flex-1">Unassigned</span>
           </DropdownMenuItem>
           {eligibleOwners.map((member) => {
             const selected = filters.ownerIds?.includes(member.accountId) ?? false;
@@ -139,14 +136,13 @@ export function TaskListToolbar({
                     ownerIds: toggleInArray<string | null>(filters.ownerIds, member.accountId),
                   });
                 }}
-                className="flex items-center gap-2"
+                selected={selected}
               >
                 <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
                 <span className="flex-1 truncate">
                   {member.name}
                   {member.you ? " (you)" : ""}
                 </span>
-                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>
             );
           })}
@@ -171,11 +167,10 @@ export function TaskListToolbar({
                     priorities: toggleInArray(filters.priorities, priority),
                   });
                 }}
-                className="flex items-center gap-2"
+                selected={selected}
               >
                 <TaskPriorityIcon priority={priority} size="sm" withRole={false} />
                 <span className="flex-1">{TASK_PRIORITY_LABELS[priority]}</span>
-                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>
             );
           })}
@@ -199,10 +194,9 @@ export function TaskListToolbar({
                     dueDate: selected ? undefined : option.value,
                   });
                 }}
-                className="flex items-center gap-2"
+                selected={selected}
               >
                 <span className="flex-1">{option.label}</span>
-                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>
             );
           })}

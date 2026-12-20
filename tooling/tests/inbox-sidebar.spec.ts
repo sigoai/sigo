@@ -555,7 +555,7 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
     expect(await weight(sidebarB, later)).toBe("500");
 
     // Mute: stays in Inbox marked Muted, excluded from badge count.
-    await menu(quiet, "quiet", "Mute this terminal");
+    await menu(quiet, "quiet", "Mute");
     await expect(row(sidebarB, quiet).getByText("Muted")).toHaveCount(1, { timeout: 5000 });
     await expectCollapsedBadge(2);
     // Mute clears when terminal ends; new terminal with same name counts normally.

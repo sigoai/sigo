@@ -65,5 +65,5 @@ export function applySlashBlockItem(
 }
 
 export function TaskSlashMenu(props: TaskSlashMenuProps) {
-  return <DocumentSlashMenu {...props} />;
+  return <DocumentSlashMenu {...props} describeItems />;
 }

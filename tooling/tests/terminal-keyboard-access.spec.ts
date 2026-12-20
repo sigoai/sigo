@@ -99,9 +99,10 @@ test("Web 未校准也能点一下终端就输入，标题栏只有一行，校�
       .press("Enter");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings
-      .getByRole("searchbox", { name: "Search by action, key, or scope" })
+      .getByRole("searchbox", { name: "Search shortcuts by name or key" })
       .fill("Return to terminal output");
-    await settings.getByRole("button", { name: "Recalibrate exit key" }).click();
+    // Unbound, the exit key's row offers "Set a key" in place of keycaps.
+    await settings.getByRole("button", { name: "Set a key for Return to terminal output" }).click();
     const dialog = page.getByRole("dialog", { name: "Calibrate exit shortcut" });
     const capture = dialog.getByRole("region", { name: "Test exit combination" });
     await expect(capture).toBeFocused();
@@ -202,9 +203,9 @@ for (const scenario of ["另一窗口先确认", "原校准区离开"] as const)
           .press("Enter");
         const settings = target.getByRole("dialog", { name: "Settings" });
         await settings
-          .getByRole("searchbox", { name: "Search by action, key, or scope" })
+          .getByRole("searchbox", { name: "Search shortcuts by name or key" })
           .fill("Return to terminal output");
-        await settings.getByRole("button", { name: "Recalibrate exit key" }).click();
+        await settings.getByRole("button", { name: "Change the exit key" }).click();
         const capture = calibration(target).getByRole("region", { name: "Test exit combination" });
         await capture.press(calibratedExitKey);
         if (alternate) {
@@ -308,7 +309,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     const exitRow = page
       .getByRole("listitem", { includeHidden: true })
       .filter({ hasText: "Return to terminal output" });
-    const opener = exitRow.getByRole("button", { name: "Recalibrate exit key" });
+    const opener = exitRow.getByRole("button", { name: "Change the exit key" });
     const calibration = page.getByRole("dialog", { name: "Calibrate exit shortcut" });
     const capture = calibration.getByRole("region", { name: "Test exit combination" });
     const save = calibration.getByRole("button", { name: "Save exit shortcut" });
@@ -350,7 +351,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await expect(output).toBeFocused();
 
     await openSettings();
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     await search.fill("Shift + Escape");
     await opener.click();
     await expect(capture).toBeFocused();
@@ -374,7 +375,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await expect(diagnostic.getByRole("status")).toBeHidden();
     await expect(exitRow).toContainText("Ctrl + Shift + F12");
 
-    await settings.getByRole("button", { name: "Import..." }).click();
+    await settings.getByRole("button", { name: "Import…" }).click();
     const importDialog = page.getByRole("dialog", { name: "Import keyboard configuration" });
     await importDialog.getByLabel("Keyboard configuration file").setInputFiles({
       name: "keyboard.json",
@@ -405,7 +406,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await expect(importDialog).toBeHidden();
     await expect(exitRow).toContainText("Ctrl + Shift + F12");
 
-    await settings.getByRole("button", { name: "Restore defaults..." }).click();
+    await settings.getByRole("button", { name: "Restore…" }).click();
     const restore = page.getByRole("alertdialog", { name: "Restore all defaults?" });
     await expect(restore).toContainText("Ctrl + Shift + F12");
     await restore.getByRole("button", { name: "Restore defaults", exact: true }).click();

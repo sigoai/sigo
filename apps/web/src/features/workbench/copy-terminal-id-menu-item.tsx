@@ -20,7 +20,7 @@ export function CopyTerminalIdMenuItem({ terminalId }: { terminalId: string }) {
       <Copy aria-hidden="true" />
       <span className="shrink-0 whitespace-nowrap">{commandTitle(COMMAND_ID)}</span>
       <span
-        className="ml-auto flex max-w-36 min-w-0 justify-end font-mono text-caption text-fg-muted"
+        className="ml-auto flex max-w-36 min-w-0 justify-end font-mono text-label text-fg-subtle"
         title={terminalId}
       >
         {slash >= 0 && <span className="min-w-0 truncate">{terminalId.slice(0, slash)}</span>}

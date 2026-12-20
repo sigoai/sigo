@@ -40,11 +40,8 @@ export function TaskListRowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={`Actions for ${identifier}`}>
         {moveMenu ?? (onMoveToEdge && <ManualOrderMenuItems onMove={onMoveToEdge} />)}
-        <DropdownMenuItem
-          className="flex items-center gap-2 text-danger focus:text-danger"
-          onSelect={onDeleteTask}
-        >
-          <Trash2 aria-hidden="true" className="size-3.5" />
+        <DropdownMenuItem onSelect={onDeleteTask}>
+          <Trash2 aria-hidden="true" />
           <span>Delete Task</span>
         </DropdownMenuItem>
       </DropdownMenuContent>

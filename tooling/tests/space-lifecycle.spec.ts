@@ -420,12 +420,12 @@ test("「＋」按焦点 cwd 建 Space；关闭窗格保留运行并清共享标
 
   // Rename later via sidebar Space context menu; clearing the explicit name restores directory-based auto-naming.
   await sidebar.getByRole("button", { name: autoName, exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Rename Space" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await page.getByLabel("Space name").fill("临时名");
   await page.getByLabel("Space name").press("Enter");
   await expect(sidebar.getByRole("button", { name: "临时名", exact: true })).toBeVisible();
   await sidebar.getByRole("button", { name: "临时名", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Rename Space" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await page.getByLabel("Space name").fill("");
   await page.getByLabel("Space name").press("Enter");
   await expect(sidebar.getByRole("button", { name: autoName, exact: true })).toBeVisible();

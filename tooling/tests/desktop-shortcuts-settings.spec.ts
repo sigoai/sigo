@@ -66,24 +66,25 @@ test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect 
 
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(settings).toBeVisible();
-    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search shortcuts by name or key" });
     await search.fill("Toggle Scratch");
 
     const row = settings.getByRole("listitem").filter({ hasText: "Toggle Scratch" });
     await expect(row).toBeVisible();
     await expect(row).toContainText(defaultHint);
 
-    await row.getByRole("button", { name: "Edit the Toggle Scratch shortcut" }).click();
+    await row.getByRole("button", { name: "Change the Toggle Scratch shortcut" }).click();
     const editor = row.getByRole("region", { name: "Edit the Toggle Scratch shortcut" });
     await expect(editor).toBeVisible();
     await editor.getByLabel("Scope").selectOption("terminal");
 
+    // The key click opened the editor recording; choosing a scope keeps the recorder focused.
     const capture = editor.getByRole("button", { name: "Record combination" });
-    await capture.press("Enter");
+    await expect(capture).toBeFocused();
     await expect(capture).toHaveAttribute("aria-pressed", "true");
     await nativeKey(app, "Y", ["control", "shift"]);
     await expect(capture).toContainText(reboundHint);
-    await expect(editor.getByRole("status")).toContainText("Recorded by character.");
+    await expect(editor.getByRole("status")).toContainText("Recorded by character");
     await page.screenshot({ path: join(evidence, "desktop-scratch-rebind.png") });
 
     await editor.getByRole("button", { name: "Save binding" }).press("Enter");

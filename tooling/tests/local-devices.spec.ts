@@ -132,7 +132,7 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     ).rejects.toThrow(AddDeviceRefused);
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(devices.getByRole("listitem", { name: "iPhone 17 Pro" })).toContainText(
-      "QR code added",
+      "added with a QR code",
     );
 
     // 3. Approval: an Account-signed grant for a new device enters pending approval, and the page's verification code matches the one computed independently by the device.

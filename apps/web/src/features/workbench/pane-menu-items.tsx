@@ -181,10 +181,13 @@ export function PaneMenuItems({
             {closeHint && <DropdownMenuShortcut>{closeHint}</DropdownMenuShortcut>}
           </DropdownMenuItem>
           {end && (
-            <DropdownMenuItem variant="destructive" disabled={end.disabled} onSelect={end.onEnd}>
-              <X aria-hidden="true" />
-              End terminal
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={end.disabled} onSelect={end.onEnd}>
+                <X aria-hidden="true" />
+                End terminal
+              </DropdownMenuItem>
+            </>
           )}
         </>
       )}

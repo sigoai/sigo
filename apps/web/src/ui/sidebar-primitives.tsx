@@ -260,7 +260,12 @@ export function SidebarMenuLines({
         <span className="min-w-0 flex-1 truncate text-body leading-[18px] font-semibold text-fg">
           {title}
         </span>
-        {meta && <span className="flex-none text-caption text-fg-subtle">{meta}</span>}
+        {meta && (
+          // Metadata steps up to fg-muted on a selected row so it keeps 4.5:1 on fill-selected (decision 0157).
+          <span className="flex-none text-caption text-fg-subtle group-has-data-[active=true]/menu-item:text-fg-muted">
+            {meta}
+          </span>
+        )}
       </span>
       {(description || badge) && (
         <span className="flex items-center gap-1.5">

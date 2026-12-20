@@ -46,26 +46,21 @@ test("macOS Web Option preferences save via keyboard and show side-limitation no
     });
     await page.goto(`${local.href}?settings=keyboard`);
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const option = settings.getByRole("button", { name: /^Option key:/ });
-    await expect(option).toHaveAccessibleName("Option key: Both sides native");
-    await expect(option).toHaveAccessibleDescription(
-      "Left and right Option are not told apart yet",
+    // Until left and right Option are told apart, one "Option keys" row sets both sides.
+    const option = settings.getByRole("radiogroup", { name: "Option keys" });
+    const choice = (name: string) => option.getByRole("radio", { name });
+    await expect(choice("Types characters")).toBeChecked();
+    await expect(settings.getByRole("radiogroup", { name: "Left Option key" })).toHaveCount(0);
+    await expect(settings).toContainText(
+      "To set each side on its own, press each Option key once in a terminal",
     );
-    await option.press("Enter");
-    const menu = page.getByRole("menu");
-    const choice = (name: string) => menu.getByRole("menuitemradio", { name });
-    await expect(choice("Both sides native")).toHaveAttribute("aria-checked", "true");
-    await expect(choice("Left side only as Alt")).toBeDisabled();
-    await expect(choice("Right side only as Alt")).toBeDisabled();
-    await expect(menu).toContainText("Press each Option key once in a terminal.");
-    // The open menu hides the rest of the dialog from the accessibility tree, so capture the page.
     await page.screenshot({
       path: join(evidenceDir("SIGO-234"), `option-limited-${browserName}.png`),
     });
-    await choice("Both sides as Alt").press("Enter");
-    await expect(option).toHaveAccessibleName("Option key: Both sides as Alt");
+    await choice("Acts as Alt").press("Enter");
+    await expect(choice("Acts as Alt")).toBeChecked();
     await page.reload();
-    await expect(option).toHaveAccessibleName("Option key: Both sides as Alt");
+    await expect(choice("Acts as Alt")).toBeChecked();
     await page.screenshot({
       path: join(evidenceDir("SIGO-234"), `option-settings-${browserName}.png`),
     });

@@ -3,8 +3,8 @@ import {
   arrangeInbox,
   nextAttention,
   partitionSnoozed,
+  type ExtendedInboxMarkAction,
   type InboxEntry,
-  type InboxMarkAction,
   type InboxGroup,
   type InboxSection,
   type TerminalReference,
@@ -226,7 +226,7 @@ export function InboxPanel({
     });
   }
   const [markFailed, setMarkFailed] = useState(false);
-  function onMark(entry: InboxEntry, action: InboxMarkAction) {
+  function onMark(entry: InboxEntry, action: ExtendedInboxMarkAction) {
     setMarkFailed(false);
     applyMark(client, entry, action, () => setMarkFailed(true));
   }

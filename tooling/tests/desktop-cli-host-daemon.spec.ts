@@ -132,7 +132,7 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
   const beforeHandoff = await core.probe();
   expect(beforeHandoff.keys).toBe("41");
 
-  // Tray and Settings -> General show Computer service running via CLI with its PID.
+  // Tray shows Computer service running via CLI; Settings -> General shows the CLI keeping it online, with its PID.
   await expect.poll(() => trayStatus(app!)).toBe("Computer service running via CLI");
   await window.evaluate(() => Reflect.set(globalThis, "sigoCliMarker", true));
   const settings = window.getByRole("link", { name: "Settings", exact: true });
@@ -144,7 +144,7 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
     dispatchEvent(new PopStateEvent("popstate"));
   }, settingsHref);
   const hosting = window.getByRole("region", { name: "This computer" });
-  await expect(hosting).toContainText("Computer service is running from the CLI");
+  await expect(hosting).toContainText("Kept online by the CLI");
   await expect(hosting).toContainText(`PID ${cli.pid}`);
 
   // Single Host daemon throughout: desktop never forks a host, lock stays with CLI.
@@ -197,9 +197,7 @@ test("Desktop hosts Host daemon first: CLI exits with error and sigo status repo
   app = await launchDesktop(root, new URL("http://127.0.0.1:9"));
   const window = await app.firstWindow({ timeout: 10_000 });
   await window.getByRole("link", { name: "Settings" }).click();
-  await expect(window.getByRole("region", { name: "This computer" })).toContainText(
-    "Computer service is running",
-  );
+  await expect(window.getByRole("region", { name: "This computer" })).toContainText("Online");
   const [desktopHostDaemon] = await hostDaemonPids(app);
   expect(desktopHostDaemon).toBeDefined();
 

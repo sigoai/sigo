@@ -310,19 +310,19 @@ test("desktop first launch without core shows herdr-core not found with usable s
     dialog.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "General" }),
   ).toHaveAttribute("aria-current", "page");
   const coreCard = dialog.getByRole("region", { name: "Local core" });
-  await expect(coreCard).toContainText("herdr-core not found");
+  await expect(coreCard).toContainText("Not found");
   await expect(coreCard.getByRole("button", { name: "Find again" })).toBeVisible();
   await expect(coreCard.getByRole("button", { name: "Choose core" })).toBeVisible();
 
   // Account entry stays usable while core is missing.
   await dialog
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Not Signed In Account" })
+    .getByRole("link", { name: "Not signed in Account" })
     .click();
   await expect(
     dialog
       .getByRole("navigation", { name: "Settings" })
-      .getByRole("link", { name: "Not Signed In Account" }),
+      .getByRole("link", { name: "Not signed in Account" }),
   ).toHaveAttribute("aria-current", "page");
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await expect(dialog).toHaveCount(0);

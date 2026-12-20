@@ -61,7 +61,7 @@ test("desktop signed-out sidebar and Account phases: signedOut, signingIn, faile
     await expect(dialog.getByRole("heading", { name: "Account and devices" })).toBeVisible();
     await expect(dialog.getByRole("heading", { name: "Not Signed In" })).toBeVisible();
     const nav = dialog.getByRole("navigation", { name: "Settings" });
-    const navCard = nav.getByRole("link", { name: "Not Signed In Account" });
+    const navCard = nav.getByRole("link", { name: "Not signed in Account" });
     await expect(navCard).toBeVisible();
     await expect(navCard).toHaveAttribute("aria-current", "page");
     await expect(navCard).not.toContainText("Pro");

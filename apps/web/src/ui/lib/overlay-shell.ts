@@ -16,12 +16,12 @@ export const overlayContentVariants = cva(
   {
     variants: {
       /**
-       * - `menu` (default): menu container, `rounded-card`, `p-1.5`, menu row `inner = card - 6` concentric;
+       * - `menu` (default): menu container, `rounded-card`, 4px inside (decision 0160);
        * - `panel`: overlay with a header, `rounded-card`, `p-4`;
        * - `bare`: overlay wrapping a self-managed layout subsystem (command palette, search results) that owns its own padding.
        */
       variant: {
-        menu: "rounded-card p-1.5",
+        menu: "rounded-card p-1",
         panel: "rounded-card p-4",
         bare: "rounded-card p-0",
       },
@@ -42,45 +42,57 @@ export const OVERLAY_ANIMATION_CLASS = [
   "data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
 ].join(" ");
 
-/** Base geometry for a row inside an overlay (radius, padding, font weight, icon alignment). */
+/**
+ * The one menu row (decision 0160): 28px, 8px either side and between, 13/18 regular text in the popover colour,
+ * a 14px `fg-muted` icon in a 16px slot. Rows with a second line grow past 28px.
+ */
 export const OVERLAY_ITEM_BASE_CLASS = [
-  "rounded-inner relative flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5",
-  "text-fg-muted text-body-lg font-medium outline-hidden select-none",
-  "[&_svg:not([class*='text-'])]:text-fg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "rounded-inner relative flex min-h-7 cursor-pointer items-center gap-2 px-2",
+  "text-body font-normal outline-hidden select-none",
+  "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 [&>svg:not([class*='size-'])]:mx-px",
+  "[&_svg:not([class*='text-'])]:text-fg-muted",
 ].join(" ");
 
 /**
- * Selectable row: hover / keyboard cursor only brightens text; selected state uses weight 700 + `text-fill-primary` + trailing checkmark.
- * Keeping the two states distinct prevents adjacent rows from blending together.
+ * Hover and keyboard cursor only fill the row; selection is a check, never a weight or colour change.
+ * A row that can't be used stays in `fg-disabled` (Radix sets `aria-disabled`; feature rows that stay focusable set it themselves).
+ * `destructive` is only for actions that can't be undone.
  */
 export const OVERLAY_ITEM_CLASS = [
   OVERLAY_ITEM_BASE_CLASS,
-  "focus:bg-fill-strong focus:text-fg focus:[&_svg:not([class*='text-'])]:text-fg",
-  "data-[selected]:text-fill-primary data-[selected]:font-bold",
-  "data-[state=checked]:text-fill-primary data-[state=checked]:font-bold",
-  "data-[disabled]:text-fg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+  "focus:bg-fill-strong data-[inset]:pl-8",
+  "data-[disabled]:pointer-events-none aria-disabled:cursor-default aria-disabled:text-fg-disabled aria-disabled:[&_svg:not([class*='text-'])]:text-fg-disabled",
+  "data-[variant=destructive]:text-danger data-[variant=destructive]:*:[svg]:text-danger!",
 ].join(" ");
 
 /** Trailing checkmark for single-select rows: positioned at right-2 with persistent pr-8 so row width does not jump on selection. */
 export const OVERLAY_CHECK_ITEM_CLASS = "pr-8";
 export const OVERLAY_CHECK_SLOT_CLASS =
   "pointer-events-none absolute right-2 flex size-4 items-center justify-center";
-export const OVERLAY_CHECK_ICON_CLASS = "size-4 text-current";
+export const OVERLAY_CHECK_ICON_CLASS = "size-3.5 text-current";
 
-/** Row with leading indicator (checkbox): indicator is positioned at left-2 with pl-8 padding. */
-export const OVERLAY_INDICATOR_ITEM_CLASS = [
-  OVERLAY_ITEM_CLASS,
-  "pr-2.5 pl-8 [&_svg:not([class*='size-'])]:size-4",
-].join(" ");
+/** Row with a leading indicator (checkbox / radio): the indicator takes the 16px icon slot at left-2. */
+export const OVERLAY_INDICATOR_ITEM_CLASS = [OVERLAY_ITEM_CLASS, "pl-8"].join(" ");
+export const OVERLAY_INDICATOR_SLOT_CLASS =
+  "pointer-events-none absolute left-2 flex size-4 items-center justify-center";
 
-/** Submenu trigger: expanded state highlights the active path rather than a selected item, so omit primary / 700. */
+/** Submenu trigger: the open submenu keeps its trigger filled; its chevron is 12px `fg-subtle`. */
 export const OVERLAY_SUB_TRIGGER_CLASS = [
   OVERLAY_ITEM_CLASS,
-  "data-[state=open]:bg-fill-strong data-[state=open]:text-fg",
+  "data-[state=open]:bg-fill-strong",
 ].join(" ");
+export const OVERLAY_SUB_CHEVRON_CLASS = "ml-auto size-3 text-fg-subtle";
+
+/** Note on the right of a row (shortcut, scope, or why the row can't be used): 12px `fg-subtle`. */
+export const OVERLAY_SHORTCUT_CLASS = "ml-auto pl-4 text-label text-fg-subtle";
 
 /** Divider inside overlays: negative margin offsets `menu` padding; keep in sync if padding changes. */
-export const OVERLAY_SEPARATOR_CLASS = "bg-line -mx-1.5 my-1 h-px";
+export const OVERLAY_SEPARATOR_CLASS = "bg-line -mx-1 my-1 h-px";
 
-/** Group label inside overlays: horizontal padding aligns with rows. */
-export const OVERLAY_LABEL_CLASS = "px-2.5 py-1.5 data-[inset]:pl-8";
+/** Footer inside menus (decision 0160): a fact about the object under a separator, not an action; wraps and is never focused. */
+export const OVERLAY_FOOTER_CLASS =
+  "px-2 pt-1 pb-1.5 text-label text-fg-subtle [overflow-wrap:anywhere]";
+
+/** Group label inside overlays: 11/16 weight 500 `fg-subtle`, 6px above and 2px below, aligned with row text. */
+export const OVERLAY_LABEL_CLASS =
+  "px-2 pt-1.5 pb-0.5 text-caption font-medium text-fg-subtle data-[inset]:pl-8";

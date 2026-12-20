@@ -1,6 +1,6 @@
 import { formatBotRelativeTime, partitionSidebarBots, type BotSummary } from "@sigo/bots/contract";
 import { Link } from "@tanstack/react-router";
-import { Pause, Plus } from "lucide-react";
+import { EyeOff, Pause, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -251,10 +251,19 @@ export function buildBotsSidebarSection({
       : {
           wrapHeader: (header: React.ReactNode) => (
             <ContextMenu>
-              <ContextMenuTrigger asChild>{header}</ContextMenuTrigger>
+              {/* The header keeps the hover fill while its menu is open (decision 0160). */}
+              <ContextMenuTrigger asChild className="rounded-row data-[state=open]:bg-fill-hover">
+                {header}
+              </ContextMenuTrigger>
               <ContextMenuContent>
-                <ContextMenuItem onSelect={onNewBot}>New Bot</ContextMenuItem>
-                <ContextMenuItem onSelect={onHide}>Hide from sidebar</ContextMenuItem>
+                <ContextMenuItem onSelect={onNewBot}>
+                  <Plus aria-hidden="true" />
+                  New Bot
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={onHide}>
+                  <EyeOff aria-hidden="true" />
+                  Hide from sidebar
+                </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           ),

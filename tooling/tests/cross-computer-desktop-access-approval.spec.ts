@@ -503,7 +503,8 @@ test.describe("桌面汇总账号下的电脑", () => {
     });
     await window
       .getByRole("menuitem", {
-        name: "Rename Space",
+        name: "Rename",
+        exact: true,
       })
       .click();
     await window.getByLabel("Space name").fill("gamma");

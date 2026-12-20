@@ -1,30 +1,28 @@
-import { webKeyboardHost } from "@sigo/keymap";
 import { Link } from "@tanstack/react-router";
-import { Folder, FolderOpen, GitBranch, Pencil } from "lucide-react";
+import { Folder, GitBranch } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
   cn,
   ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
   ContextMenuTrigger,
   SplitSidebarNestGuide,
   StatusDot,
-  toast,
 } from "../../ui/index.ts";
-import { desktopFileActionResultSchema } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { ComputerSpace } from "./computer-spaces.ts";
 import { useSpaceRowSelected } from "./pending-choice.ts";
 import { consumeFocusKey } from "./shortcuts.ts";
+import {
+  behindText,
+  defaultBranch,
+  SpaceMenu,
+  type SpaceMenuActions,
+} from "./sidebar-space-menu.tsx";
 import { opensHere } from "./use-open-scene.ts";
 import { useSpaceChosen } from "./use-workbench-selection.ts";
 import { spaceLink } from "./workbench-links.ts";
 
-// Sidebar row for one Space (DeskShell board, decisions 0149 / 0157): selection, nested worktree label, inline rename, and opening its folder on Desktop.
+// Sidebar row for one Space (DeskShell board, decisions 0149 / 0157): selection, nested worktree label, inline rename, and its right-click menu (decision 0160).
 // Space rows are 30px, one level in under their computer row, with an outline folder; linked worktrees are 26px rows hanging off the Space on the elbow guide.
 
 /** Space mark (decision 0157): an outline folder in an 18px slot, also drawn before the Space name in a collapsed sidebar's title bar. */
@@ -38,27 +36,6 @@ export function SpaceFolder() {
 /** Metadata steps up from fg-subtle to fg-muted on the selected fill so it stays readable. */
 const META = "text-caption text-fg-subtle group-data-selected/space:text-fg-muted";
 
-// shortcut: the computer does not report a repository's default branch yet, so only main and master are hidden; read the reported default once it exists.
-function defaultBranch(branch: string) {
-  return branch === "main" || branch === "master";
-}
-
-function behindText(behind: number) {
-  return behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
-}
-
-function folderManagerLabel(): string {
-  const { platform } = webKeyboardHost(navigator.userAgent);
-  if (platform === "macos") return "Open in Finder";
-  if (platform === "windows") return "Open in File Explorer";
-  return "Open in File Manager";
-}
-
-async function openSpaceFolder(openFolder: (path: string) => Promise<unknown>, folder: string) {
-  const parsed = desktopFileActionResultSchema.safeParse(await openFolder(folder));
-  if (!parsed.success || !parsed.data.ok) toast.error("Could not open the folder.");
-}
-
 /**
  * Sidebar row for a Space. Subscribes only to its own selection (SIGO-290): driven by the window selection store during in-place local presentation switches,
  * otherwise by the Space currently shown in the URL; during full handoff preparation, highlight follows the preparing selection (ADR-0025 revision).
@@ -71,7 +48,7 @@ export function SpaceRow({
   offline,
   current: routed,
   moreNested,
-  canRename,
+  menu,
   onRename,
   onOpen,
 }: {
@@ -84,7 +61,7 @@ export function SpaceRow({
   moreNested: boolean;
   offline: boolean;
   current: boolean;
-  canRename: boolean;
+  menu: SpaceMenuActions;
   onRename: (name: string) => void;
   onOpen: () => void;
 }) {
@@ -93,6 +70,7 @@ export function SpaceRow({
   const selected = useSpaceRowSelected(key, current);
   const branch = space.repository?.branch;
   const [renaming, setRenaming] = useState(false);
+  const link = useRef<HTMLAnchorElement>(null);
   const settled = useRef(false);
   const composing = useRef(false);
   // DeskShell worktree row rule: show one label only — branch when its last segment matches the name, otherwise the name; the other goes in tooltip.
@@ -106,9 +84,6 @@ export function SpaceRow({
     : [space.name, shownBranch, behind ? behindText(behind) : undefined]
         .filter(Boolean)
         .join(" · ");
-  const openFolder = useDesktopBridge()?.files?.openFolder;
-  // Remote machine Spaces live on another computer even when listed under this one.
-  const folder = local && !space.machine ? (space.repository?.path ?? space.folder) : undefined;
 
   function commitRename(apply: boolean, next: string) {
     if (settled.current) return;
@@ -164,6 +139,7 @@ export function SpaceRow({
       <ContextMenuTrigger asChild>
         <Link
           {...spaceLink(environmentId, space.coreId, space.spaceId)}
+          ref={link}
           role="button"
           aria-pressed={current}
           data-selected={selected || undefined}
@@ -186,7 +162,8 @@ export function SpaceRow({
             onOpen();
           }}
           className={cn(
-            "group/space flex items-center gap-2 rounded-row border-0 bg-transparent text-left text-body no-underline hover:bg-fill-hover data-selected:bg-fill-selected",
+            // The row keeps the hover fill while its menu is open (decision 0160).
+            "group/space flex items-center gap-2 rounded-row border-0 bg-transparent text-left text-body no-underline hover:bg-fill-hover data-selected:bg-fill-selected data-[state=open]:bg-fill-hover",
             space.nested
               ? "relative h-6.5 pr-2 pl-11.5 text-fg-muted!"
               : ["h-7.5 pr-2 pl-5", offline ? "text-fg-subtle!" : "text-fg!"],
@@ -235,32 +212,16 @@ export function SpaceRow({
           {space.nested && status && <StatusDot status={status} variant="dot" />}
         </Link>
       </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem
-          disabled={!canRename}
-          onSelect={() => {
-            settled.current = false;
-            setRenaming(true);
-          }}
-        >
-          <Pencil aria-hidden="true" />
-          Rename Space
-        </ContextMenuItem>
-        {openFolder && folder && (
-          <ContextMenuItem onSelect={() => void openSpaceFolder(openFolder, folder)}>
-            <FolderOpen aria-hidden="true" />
-            {folderManagerLabel()}
-          </ContextMenuItem>
-        )}
-        {behind ? (
-          <>
-            <ContextMenuSeparator />
-            <ContextMenuLabel className="font-normal text-fg-muted">
-              {behindText(behind)}
-            </ContextMenuLabel>
-          </>
-        ) : null}
-      </ContextMenuContent>
+      <SpaceMenu
+        space={space}
+        local={local}
+        row={link}
+        actions={menu}
+        onRename={() => {
+          settled.current = false;
+          setRenaming(true);
+        }}
+      />
     </ContextMenu>
   );
 }

@@ -209,7 +209,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(terminal()).toBeVisible();
     await page.getByLabel("Footer").getByRole("link", { name: "Settings" }).click();
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected");
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(terminal()).toBeVisible();
 
@@ -242,7 +242,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     // Cmd+, also opens Settings while a terminal has focus.
     await page.getByRole("region", { name: "Terminal screen" }).first().focus();
     await nativeKey(app, ",", ["meta"]);
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected");
     // Closing Settings restores the same observing Peek.
     await page.getByRole("button", { name: "Close settings" }).click();
     const desktopPeek = page.getByRole("dialog", { name: "desktop-probe peek" });
@@ -624,7 +624,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await expect(page.getByRole("tab", { name: "Second tab" })).toBeVisible();
     // Local core can be changed in Settings -> General (the workbench no longer shows a core card).
     await page.goto(new URL("/?settings=general", page.url()).href);
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected");
     await page.getByRole("button", { name: "Close settings" }).click();
     await page
       .getByRole("complementary", { name: "Sidebar" })
