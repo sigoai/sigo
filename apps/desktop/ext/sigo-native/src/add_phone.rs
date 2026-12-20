@@ -75,6 +75,30 @@ pub enum PhonePairingSnapshot {
     },
 }
 
+enum PairingFailure {
+    SignedOut,
+    SessionExpired,
+    LinkRequired,
+    AccountMismatch,
+    HostUnavailable,
+    ServiceUnavailable,
+    Failed,
+}
+
+impl From<PairingFailure> for PhonePairingSnapshot {
+    fn from(failure: PairingFailure) -> Self {
+        match failure {
+            PairingFailure::SignedOut => Self::SignedOut,
+            PairingFailure::SessionExpired => Self::SessionExpired,
+            PairingFailure::LinkRequired => Self::LinkRequired,
+            PairingFailure::AccountMismatch => Self::AccountMismatch,
+            PairingFailure::HostUnavailable => Self::HostUnavailable,
+            PairingFailure::ServiceUnavailable => Self::ServiceUnavailable,
+            PairingFailure::Failed => Self::Failed,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Scope {
     account_id: String,
@@ -288,7 +312,7 @@ impl PhonePairing {
                     flow.issue(generation, &stop, context).await;
                 }
                 (Ok(context), _) => flow.ready(generation, &context),
-                (Err(snapshot), _) => flow.publish(generation, snapshot, None),
+                (Err(failure), _) => flow.publish(generation, failure.into(), None),
             }
         });
     }
@@ -311,26 +335,26 @@ impl PhonePairing {
         );
     }
 
-    async fn session(&self) -> Result<AccountSession, PhonePairingSnapshot> {
-        use PhonePairingSnapshot as View;
+    async fn session(&self) -> Result<AccountSession, PairingFailure> {
         let snapshot = self.account.snapshot();
         if snapshot.phase != "signedIn" {
-            return Err(View::SignedOut);
+            return Err(PairingFailure::SignedOut);
         }
-        let origin =
-            ServiceOrigin::parse(&snapshot.service_origin).map_err(|_| View::ServiceUnavailable)?;
+        let origin = ServiceOrigin::parse(&snapshot.service_origin)
+            .map_err(|_| PairingFailure::ServiceUnavailable)?;
         let bearer = self
             .account
             .session_bearer()
             .await
-            .map_err(|_| View::SessionExpired)?;
-        let client = ServiceClient::new(origin.clone()).map_err(|_| View::ServiceUnavailable)?;
+            .map_err(|_| PairingFailure::SessionExpired)?;
+        let client =
+            ServiceClient::new(origin.clone()).map_err(|_| PairingFailure::ServiceUnavailable)?;
         let signed_in = client
             .get_session(bearer.expose_secret())
             .await
             .map_err(account_failure)?
             .filter(|session| session.user.id == snapshot.account_id)
-            .ok_or(View::SessionExpired)?;
+            .ok_or(PairingFailure::SessionExpired)?;
         Ok(AccountSession {
             id: signed_in.user.id,
             name: signed_in.user.name,
@@ -341,23 +365,22 @@ impl PhonePairing {
         })
     }
 
-    async fn context(&self, link: bool) -> Result<PairingContext, PhonePairingSnapshot> {
-        use PhonePairingSnapshot as View;
+    async fn context(&self, link: bool) -> Result<PairingContext, PairingFailure> {
         let session = self.session().await?;
         let state_dir = self.workbench.state_dir();
         let host = PairingHost::connect(&state_dir)
             .await
-            .map_err(|_| View::HostUnavailable)?;
+            .map_err(|_| PairingFailure::HostUnavailable)?;
         let local = host
             .client
             .local_computer_identity(HOST_TIMEOUT)
             .await
-            .map_err(|_| View::HostUnavailable)?;
+            .map_err(|_| PairingFailure::HostUnavailable)?;
         let link_status = host
             .client
             .local_account_link(HOST_TIMEOUT)
             .await
-            .map_err(|_| View::HostUnavailable)?;
+            .map_err(|_| PairingFailure::HostUnavailable)?;
         let linked = if link && link_status.is_none() {
             host.client
                 .link_local_account(
@@ -366,17 +389,17 @@ impl PhonePairing {
                     Duration::from_secs(25),
                 )
                 .await
-                .map_err(|_| View::ServiceUnavailable)?
+                .map_err(|_| PairingFailure::ServiceUnavailable)?
         } else {
             link_status
         }
         .ok_or(if link {
-            View::Failed
+            PairingFailure::Failed
         } else {
-            View::LinkRequired
+            PairingFailure::LinkRequired
         })?;
         if linked.service != session.origin.as_str() || linked.account_id != session.id {
-            return Err(View::AccountMismatch);
+            return Err(PairingFailure::AccountMismatch);
         }
         let scope = Scope {
             account_id: session.id.clone(),
@@ -390,7 +413,7 @@ impl PhonePairing {
             computer: display_label(&local.name, "This computer"),
         };
         if !self.is_current(&scope) {
-            return Err(View::Failed);
+            return Err(PairingFailure::Failed);
         }
         Ok(PairingContext {
             scope,
@@ -430,8 +453,8 @@ impl PhonePairing {
                 self.ready(generation, &fresh);
                 return;
             }
-            Err(snapshot) => {
-                self.publish(generation, snapshot, None);
+            Err(failure) => {
+                self.publish(generation, failure.into(), None);
                 return;
             }
         };
@@ -445,7 +468,7 @@ impl PhonePairing {
         {
             Ok(login) => login,
             Err(error) => {
-                self.publish(generation, account_failure(error), None);
+                self.publish(generation, account_failure(error).into(), None);
                 return;
             }
         };
@@ -607,14 +630,14 @@ impl PhonePairing {
     }
 }
 
-fn account_failure(error: ServiceError) -> PhonePairingSnapshot {
+fn account_failure(error: ServiceError) -> PairingFailure {
     match error {
-        ServiceError::Unauthorized => PhonePairingSnapshot::SessionExpired,
+        ServiceError::Unauthorized => PairingFailure::SessionExpired,
         ServiceError::Http(_)
         | ServiceError::Status {
             status: 500..=599, ..
-        } => PhonePairingSnapshot::ServiceUnavailable,
-        _ => PhonePairingSnapshot::Failed,
+        } => PairingFailure::ServiceUnavailable,
+        _ => PairingFailure::Failed,
     }
 }
 
