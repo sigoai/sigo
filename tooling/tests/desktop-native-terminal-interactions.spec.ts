@@ -15,6 +15,7 @@ import { z } from "zod";
 
 import { coreRpc, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
@@ -366,29 +367,16 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
       .poll(async () => (await session!.client.paneGridText("pane-1")).text, { timeout: 20_000 })
       .toContain("KEYS[]");
 
-    // NT-08 & DP-080: Wait for both split panes to settle at their real 14px split-pane layout
-    // (away from the 80-col mount placeholder), then verify font size changes update BOTH panes & real PTYs immediately.
-    await expect
-      .poll(
-        async () => {
-          const g = await session!.client.paneGridText("pane-0");
-          const g1 = await session!.client.paneGridText("pane-1");
-          const p = await core!.probe();
-          const p1 = await core!.probeExtra!(0);
-          return (
-            g.cols !== 80 &&
-            g1.cols !== 80 &&
-            p.grid[0] === g.cols &&
-            p.grid[1] === g.rows &&
-            p1.grid[0] === g1.cols &&
-            p1.grid[1] === g1.rows
-          );
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
-    const colsAt14 = (await core.probe()).grid[0];
-    const kittyColsAt14 = (await core.probeExtra!(0)).grid[0];
+    // NT-08 & DP-080: Wait for both split panes to settle at their rendered 14px layout, then
+    // verify font size changes update BOTH panes and real PTYs immediately.
+    expect((await ux.font()).sizePx).toBe(14);
+    const splitPanes = [
+      { paneId: "pane-0", probe: core.probe },
+      { paneId: "pane-1", probe: () => core!.probeExtra!(0) },
+    ];
+    const [mainAt14, kittyAt14] = await waitForStablePaneGrids(session.client, splitPanes);
+    const colsAt14 = mainAt14!.grid[0];
+    const kittyColsAt14 = kittyAt14!.grid[0];
     expect((await ux.font({ action: "set", sizePx: 18 })).sizePx).toBe(18);
     await expect
       .poll(async () => (await core!.probe()).grid[0], { timeout: 15_000 })
@@ -404,8 +392,11 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect((await ux.font({ action: "zoom", direction: -1 })).sizePx).toBe(10);
     expect((await ux.font({ action: "zoom", direction: 0 })).sizePx).toBe(14);
     await expect
-      .poll(async () => (await core!.probe()).grid[0], { timeout: 15_000 })
-      .toBe(colsAt14);
+      .poll(async () => (await core!.probe()).grid, { timeout: 15_000 })
+      .toEqual(mainAt14!.grid);
+    await expect
+      .poll(async () => (await core!.probeExtra!(0)).grid, { timeout: 15_000 })
+      .toEqual(kittyAt14!.grid);
 
     // DP-101: Shift+Escape switches to Output mode, Enter re-enters Input on same real PTY.
     expect((await ux.keyboardAccess({ paneId: "pane-0", key: "Escape", mods: 1 })).mode).toBe(
