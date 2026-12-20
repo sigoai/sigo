@@ -392,7 +392,10 @@ async fn fingerprint_remote_file(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn execute_poll_cycle(
     managed: ManagedFilesRoot,
     terminal_root: Arc<dyn TerminalRootPort>,
@@ -616,7 +619,10 @@ async fn execute_poll_cycle(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_remote_root_coordinator(
     key: String,
     managed: ManagedFilesRoot,

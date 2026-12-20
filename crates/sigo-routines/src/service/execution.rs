@@ -62,7 +62,10 @@ impl RoutinesServiceState {
         self.refresh_next_wake();
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(super) async fn execute_routine_hit(
         &self,
         routine: &RoutineSummary,

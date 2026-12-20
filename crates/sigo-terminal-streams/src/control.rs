@@ -174,7 +174,10 @@ impl TerminalControlGroup {
         rx.await.ok()
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(crate) async fn connect(
         &self,
         viewer_id: u64,
@@ -226,7 +229,6 @@ impl TerminalControlGroup {
         .unwrap_or(false)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn control_snapshot_for(
         &self,
         viewer_id: u64,

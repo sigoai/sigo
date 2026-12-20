@@ -529,7 +529,10 @@ impl MuxSession {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn spawn<P: CryptoProvider + 'static>(
         carrier: CarrierParts,
         mut transport_tx: TransportSender<P>,

@@ -1406,7 +1406,10 @@ fn project_inside_space(
     groups
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn project_root_scope(
     index: &PaletteIndexSlice,
     request: &PaletteQueryRequest,

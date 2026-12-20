@@ -145,7 +145,10 @@ pub(super) fn decide(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn decide_send_message(
     state: &BotDurableState,
     turn_id: &str,
@@ -217,7 +220,10 @@ fn decide_send_message(
     }])
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn decide_steer_message(
     state: &BotDurableState,
     turn_id: &str,
@@ -298,7 +304,10 @@ fn decide_steer_message(
     }])
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn decide_tool_call(
     state: &BotDurableState,
     turn_id: &str,

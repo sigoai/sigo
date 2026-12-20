@@ -1,5 +1,8 @@
 //! In-memory session pair and router test double shared by the `sigo-rpc` tests.
-#![allow(dead_code)] // Each test target uses a different part of this module.
+#![allow(
+    dead_code,
+    reason = "shared by several test targets; each target uses a different subset"
+)]
 
 use std::collections::HashMap;
 use std::future::Future;

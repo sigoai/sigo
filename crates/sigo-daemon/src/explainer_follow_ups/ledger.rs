@@ -361,7 +361,10 @@ pub(super) fn revision_reported(db: &Connection, scope: &str, attempt: &str) -> 
 
 const MAX_AUTHORIZATIONS: i64 = 256;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(super) fn authorize(
     db: &mut Connection,
     scope: &str,
@@ -406,7 +409,10 @@ pub(super) fn authorize(
     tx.commit().map_err(io::Error::other)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(super) fn consume_authorization(
     db: &mut Connection,
     scope: &str,

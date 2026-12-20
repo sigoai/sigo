@@ -572,7 +572,10 @@ fn spawn_streaming_file_reader(
 /// Inspects, classifies, and prepares a local file read (enforcing path safety, realpath
 /// confinement, sensitive-file prefetch denial, binary metadata-only, oversized text truncation,
 /// and bounded 64 KiB chunked streaming).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn prepare_local_file_read(
     root: &ResolvedLocalRoot,
     root_handle: &str,

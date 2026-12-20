@@ -117,7 +117,10 @@ pub fn optimistic_task_rows(
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
             struct MoveTaskResult {
-                #[allow(dead_code)]
+                #[expect(
+                    dead_code,
+                    reason = "required so only confirmed moveTask results take this branch"
+                )]
                 operation_id: String,
                 tasks: Vec<TaskRow>,
             }

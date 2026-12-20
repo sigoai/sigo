@@ -884,7 +884,10 @@ impl ActivationRollbackPorts for RealRollbackPorts<'_> {
 /// 3. restore the previous `current` link (or remove it when none existed),
 /// 4. keep a still-serving old daemon, otherwise wait for exit and relaunch the previous executable
 ///    (or fallback executable).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
     ports: &P,
     state_dir: &Path,
@@ -1121,7 +1124,10 @@ async fn hand_off_or_relaunch(
 
 /// Stages and rehearses a verified release archive under the exclusive runtime store lock without
 /// switching `current` yet, returning the handoff metadata for a detached cutover subprocess.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn stage_and_rehearse_verified_archive(
     home: &Path,
     state_dir: &Path,
@@ -1247,7 +1253,10 @@ pub async fn run_internal_runtime_cutover(
 }
 
 /// Convenience helper for full-archive local installation (used by both `sigo update` and tests).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn install_verified_archive_release(
     home: &Path,
     state_dir: &Path,
@@ -1375,7 +1384,10 @@ async fn converge_serving_daemon(
 /// - Never moves backwards when the store already selects the same or newer version.
 /// - Repairs missing or broken selections (such as `current` pointing at a removed directory).
 /// - Rehearses store migrations on consistent SQLite snapshots before switching `current`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn install_bundled_runtime(
     home: &Path,
     state_dir: &Path,

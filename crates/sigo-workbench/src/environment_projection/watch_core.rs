@@ -197,7 +197,10 @@ impl EnvironmentProjectionHub {
         self.inner.watcher_exited.notify_one();
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(super) fn apply_full_host_sync(
         &self,
         streams: &TerminalStreams,

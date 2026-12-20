@@ -110,7 +110,10 @@ define_class!(
             let vertical = self.ivars().state.borrow().vertical_split;
             // macOS 14 deployment target (nsh.json LSMinimumSystemVersion = 14.0) precedes
             // macOS 15's `rowResizeCursorInDirections:` / `columnResizeCursorInDirections:`.
-            #[allow(deprecated)]
+            #[expect(
+                deprecated,
+                reason = "macOS 14 target predates the replacement cursor APIs"
+            )]
             let cursor = if vertical {
                 NSCursor::resizeUpDownCursor()
             } else {

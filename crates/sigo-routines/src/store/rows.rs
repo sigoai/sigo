@@ -441,15 +441,9 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
     Ok(InboundDeliveryRecord {
         delivery_id: row.get(0)?,
         routine_id: row.get(1)?,
-        route_id: row.get(2)?,
-        bot_id: row.get(3)?,
-        dedup_key: row.get(4)?,
-        status: row.get(5)?,
-        received_at: row.get(6)?,
-        processed_at: row.get(7)?,
-        coalesced_count: row.get(8)?,
-        payload_summary: row.get(9)?,
-        entity_key: row.get(10)?,
+        received_at: row.get(2)?,
+        coalesced_count: row.get(3)?,
+        payload_summary: row.get(4)?,
     })
 }
 

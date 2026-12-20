@@ -36,7 +36,10 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn append_conversation_item_tx(
     conn: &Connection,
     bot_id: &str,
@@ -117,7 +120,10 @@ pub(crate) fn append_conversation_item_tx(
     Ok((item, bot))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn append_turn_message_tx(
     conn: &Connection,
     bot_id: &str,

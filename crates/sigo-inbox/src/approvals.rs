@@ -266,7 +266,10 @@ impl OperationApprovals {
     }
 
     /// Creates an `OperationApprovals` with injectable ports and timings for deterministic testing.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn with_timings(
         config: Config,
         classifier: Arc<dyn CallerClassifierPort>,

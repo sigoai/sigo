@@ -13,9 +13,7 @@ use sigo_store::StoreError;
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::config::{
-    ActivityPort, Config, ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort,
-};
+use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::error::BotsOpenError;
 use crate::presets::{
@@ -42,10 +40,6 @@ pub struct BotsServiceState {
     pub proofs: Arc<ProofCoordinator>,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
-    #[allow(dead_code)]
-    pub(crate) connectors: Option<Arc<dyn ConnectorsPort>>,
-    #[allow(dead_code)]
-    pub(crate) model_access: Option<Arc<dyn ModelAccessPort>>,
 }
 
 impl BotsServiceState {
@@ -74,9 +68,9 @@ impl BotsServiceState {
         let turns = TurnEngine::new(
             Arc::clone(&core),
             TurnEnginePorts {
-                model_access: config.model_access.clone(),
+                model_access: config.model_access,
                 skills: config.skills.clone(),
-                connectors: config.connectors.clone(),
+                connectors: config.connectors,
                 routines: config.routines.clone(),
                 tasks: tasks.clone(),
                 proofs: proofs.clone(),
@@ -94,8 +88,6 @@ impl BotsServiceState {
             proofs,
             skills: config.skills,
             routines: config.routines,
-            connectors: config.connectors,
-            model_access: config.model_access,
         })
     }
 
