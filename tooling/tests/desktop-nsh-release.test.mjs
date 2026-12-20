@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
+import { DEFAULT_CACHE_BIN, NSH_VERSION } from "../../apps/desktop/scripts/nsh-cli.mjs";
 import {
   FEED_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -24,6 +25,8 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package.yml");
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
+const DESKTOP_E2E_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-e2e.yml");
+const SETUP_NSH_ACTION_PATH = join(REPO_ROOT, ".github/actions/setup-nsh/action.yml");
 
 function generatePkcs8Base64Keypair() {
   const { privateKey } = generateKeyPairSync("ed25519");
@@ -225,5 +228,26 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(notaryIdx > appSignIdx);
     assert.ok(stapleIdx > notaryIdx);
     assert.ok(archiveIdx > stapleIdx);
+  });
+
+  test("desktop workflows install NSH through setup-nsh at the path nsh-cli.mjs resolves by default", () => {
+    const action = readFileSync(SETUP_NSH_ACTION_PATH, "utf8");
+    const pinned = action.match(/^\s+NSH_VERSION: "([^"]+)"$/m)?.[1];
+    assert.equal(pinned, NSH_VERSION);
+    assert.ok(action.includes('root="$HOME/.cache/sigo-nsh/nsh-v$NSH_VERSION"'));
+    assert.ok(
+      DEFAULT_CACHE_BIN.endsWith(join(".cache", "sigo-nsh", `nsh-v${NSH_VERSION}`, "bin", "nsh")),
+    );
+    assert.ok(action.includes('executable="$NSH_ROOT/bin/nsh"'));
+
+    for (const path of [NSH_WORKFLOW_PATH, DESKTOP_E2E_WORKFLOW_PATH]) {
+      const workflow = readFileSync(path, "utf8");
+      assert.ok(workflow.includes("uses: ./.github/actions/setup-nsh"), path);
+      assert.equal(
+        workflow.includes("cargo install --locked --git https://github.com/longbridge/nsh.git"),
+        false,
+        path,
+      );
+    }
   });
 });
