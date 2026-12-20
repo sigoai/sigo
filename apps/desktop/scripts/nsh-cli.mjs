@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = dirname(dirname(APP_DIR));
-const DEFAULT_CACHE_BIN = join(
+// Minimum NSH CLI version; .github/actions/setup-nsh pins the same version (asserted by
+// tooling/tests/desktop-nsh-release.test.mjs).
+export const NSH_VERSION = "0.10.1";
+// `cargo install --root` layout produced by .github/actions/setup-nsh.
+export const DEFAULT_CACHE_BIN = join(
   homedir(),
   ".cache",
   "sigo-nsh",
-  "nsh-v0.10.1",
-  "target",
-  "release",
+  `nsh-v${NSH_VERSION}`,
+  "bin",
   "nsh",
 );
 
@@ -37,7 +40,7 @@ export function resolveNshBin(env = process.env) {
     return DEFAULT_CACHE_BIN;
   }
   throw new Error(
-    "Unable to locate the `nsh` (>= 0.10.1) CLI executable. Install `nsh` on PATH or set NSH_BIN.",
+    `Unable to locate the \`nsh\` (>= ${NSH_VERSION}) CLI executable. Install \`nsh\` on PATH or set NSH_BIN.`,
   );
 }
 
