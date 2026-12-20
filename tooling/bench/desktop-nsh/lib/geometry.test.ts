@@ -22,8 +22,8 @@ describe("geometry", () => {
       sidebarCollapsed: false,
       hasLayoutTree: true,
     });
-    expect(open.x - collapsed.x).toBe(228);
-    expect(collapsed.width - open.width).toBe(228);
+    expect(open.x - collapsed.x).toBe(264);
+    expect(collapsed.width - open.width).toBe(264);
 
     const pane11 = gridPaneRoi(
       { windowWidth: 1200, windowHeight: 800, sidebarCollapsed: true, hasLayoutTree: true },
@@ -35,7 +35,7 @@ describe("geometry", () => {
     expect(pane11.width).toBeGreaterThan(200);
     expect(pane11.height).toBeGreaterThan(100);
     expect(pane11.x + pane11.width).toBeLessThan(1200);
-    expect(pane11.y + pane11.height).toBeLessThan(640);
+    expect(pane11.y + pane11.height).toBeLessThan(800);
     expect(formatRoiArg(pane11)).toBe(`${pane11.x},${pane11.y},${pane11.width},${pane11.height}`);
 
     const center = screenCenterOf({ x: 200, y: 120 }, pane11);

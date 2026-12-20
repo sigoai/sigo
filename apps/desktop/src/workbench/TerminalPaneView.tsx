@@ -9,7 +9,6 @@ import {
 
 import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../chat/index.ts";
 import { TerminalSearchBar, ViewportScrollPill } from "../terminal/index.ts";
-import { workbenchTokens } from "./tokens.ts";
 
 interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -64,7 +63,6 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
   const isObserving = computed(() => pane()?.controlState === "Observing");
   const otherHolder = computed(() => pane()?.otherHolder ?? "");
   const viewerPresenceLabel = computed(() => pane()?.viewerPresenceLabel ?? "");
-  const tokens = workbenchTokens("dark");
 
   const focusSurface = () => {
     if (viewMode() === "terminal") {
@@ -98,7 +96,7 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
         class="flex-row items-center justify-between px-3 py-1"
         onPress={focusSurface}
       >
-        <Text class="font-medium" style={{ color: tokens.fg }}>
+        <Text class="font-medium text-fg">
           {() => {
             const current = pane();
             if (!current) return props.paneId;
@@ -116,15 +114,12 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             const presence = viewerPresenceLabel();
             if (presence.length === 0) return null;
             return (
-              <Text
-                testID={`terminal-pane-presence-${props.paneId}`}
-                style={{ color: tokens.fgMuted }}
-              >
+              <Text testID={`terminal-pane-presence-${props.paneId}`} class="text-fg-muted">
                 {presence}
               </Text>
             );
           }}
-          <Text style={{ color: tokens.fgMuted }}>
+          <Text class="text-fg-muted">
             {() => {
               const current = pane();
               return current ? `${current.cols}x${current.rows} | ${current.controlState}` : "";
@@ -136,10 +131,9 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
         isObserving() ? (
           <View
             testID={`terminal-pane-observing-${props.paneId}`}
-            class="flex-row items-center justify-between gap-2 px-3 py-1"
-            style={{ backgroundColor: tokens.surfaceCard }}
+            class="flex-row items-center justify-between gap-2 bg-surface-card px-3 py-1"
           >
-            <Text style={{ color: tokens.fgMuted }}>
+            <Text class="text-fg-muted">
               {otherHolder().length > 0
                 ? `Observing | ${otherHolder()} is in control`
                 : "Observing | Type or click Take control"}
@@ -147,14 +141,10 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             <View
               testID={`terminal-pane-take-control-${props.paneId}`}
               role="button"
-              class="px-2 py-0.5"
-              style={{
-                backgroundColor: tokens.fillRegular,
-                borderRadius: tokens.rowRadius,
-              }}
+              class="rounded-(--radius-row) bg-fill-regular px-2 py-0.5"
               onPress={takeControl}
             >
-              <Text style={{ color: tokens.fg }}>Take control</Text>
+              <Text class="text-fg">Take control</Text>
             </View>
           </View>
         ) : null

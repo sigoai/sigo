@@ -19,7 +19,7 @@ import {
 } from "sigo-native";
 
 import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
-import { WORKBENCH_SPRING } from "../tokens.ts";
+import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
   resolveAdjacentInboxTarget,
   resolveOutsideClickOutcome,

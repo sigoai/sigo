@@ -31,4 +31,3 @@ export {
   ShortcutDiagnosticCard,
   type ShortcutDiagnosticCardProps,
 } from "./ShortcutDiagnosticCard.tsx";
-export { shortcutSurfaceTokens, type ShortcutSurfaceTokens } from "./tokens.ts";

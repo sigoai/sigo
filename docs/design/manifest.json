@@ -82,9 +82,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/computer-service-view.tsx#ComputerServiceView"
+        "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
-      "fixture": "gallery:computer-service",
+      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
       "status": "implemented"
     },
     {
@@ -513,9 +513,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/pane-card.tsx#PaneCard"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
       "status": "partial"
     },
     {
@@ -1011,10 +1011,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/ui/chat-composer-settings.tsx#ChatSettingMenus"
+        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
       },
-      "fixture": "manual:verify-desktop",
-      "status": "implemented",
+      "fixture": "desktop-native:apps/desktop/src/chat/ChatPane.fixture.tsx",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Codex's configured permission profiles beyond Read Only, Default and Full Access are not listed; a profile the agent runs with that the menu does not list shows by its id",
@@ -1089,7 +1089,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -1135,7 +1135,7 @@
       "state": {},
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/DesktopShell.tsx#DesktopShell"
       },
       "fixture": "e2e:tooling/tests/desktop-native-web-surface.spec.ts#DP-118 + shared sign-in + sign-out WKWebsiteDataStore wipe: appearance syncs and persists across reopen",
       "status": "partial",
@@ -2860,9 +2860,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
       "status": "partial",
       "exceptions": [
         {
@@ -2934,9 +2934,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
+        "component": "apps/desktop/src/terminal/font_settings/TerminalSettingsControls.tsx#TerminalSettingsControls"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/terminal/TerminalSettingsControls.fixture.tsx",
       "status": "implemented"
     },
     {
@@ -3132,7 +3132,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "partial",
@@ -3151,7 +3151,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "partial",
@@ -3170,7 +3170,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "partial",
@@ -3189,7 +3189,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/workbench/WorkbenchView.tsx#WorkbenchView"
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
       },
       "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
       "status": "partial",
@@ -8152,7 +8152,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+        "component": "apps/desktop/src/settings/PlanAndUsageSettingsPage.tsx#PlanAndUsageSettingsPage"
       },
       "status": "not-started"
     },
@@ -9119,9 +9119,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
       "status": "implemented"
     },
     {

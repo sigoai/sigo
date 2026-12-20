@@ -12,7 +12,7 @@ import {
 import { SigoWebSurface, type WebSurfaceSnapshot } from "sigo-native";
 
 import { Icon, IconButton } from "../ui/index.ts";
-import { WORKBENCH_SPRING } from "../workbench/tokens.ts";
+import { WORKBENCH_SPRING } from "../workbench/workbench-motion.ts";
 
 export interface ExplainerPeekProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
@@ -115,7 +115,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
               {snap.peekRoute.length > 0 ? (
                 <Text
                   testID="explainer-peek-route"
-                  class="flex-1 text-(--text-label) text-fg-subtle select-none truncate"
+                  class="min-w-0 flex-1 text-(--text-label) text-fg-subtle select-none truncate"
                 >
                   {snap.peekRoute}
                 </Text>
@@ -127,8 +127,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
                 testID="explainer-peek-pin"
                 role="button"
                 focusable
-                accessibilityLabel="Open as tab"
-                class="h-[28px] flex-row items-center gap-1.5 px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
+                class="h-[28px] shrink-0 flex-row items-center gap-1.5 px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
                 onPress={handlePin}
               >
                 <Text class="text-(--text-body-sm) font-medium text-fg">Open as tab</Text>

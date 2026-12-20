@@ -21,27 +21,23 @@ export interface WorkbenchGeometryOptions {
   readonly hasLayoutTree: boolean;
 }
 
-const TITLEBAR_HEIGHT_PT = 28;
-const SIDEBAR_WIDTH_PT = 228;
-const SHELL_PADDING_PT = 8;
-const TABBAR_HEIGHT_PT = 48;
-const SHELL_GAP_PT = 8;
-const BOTTOM_CHROME_HEIGHT_PT = 178;
-const PANE_HEADER_HEIGHT_PT = 30;
+// Persistent DeskShell geometry (SIGO-1104 / SIGO-1118 / ADR-0087):
+// 44pt fused titlebar+TabBar, 264pt flat drawer sidebar, 6pt MainStage inset (`inset-1.5 top-0`),
+// 32pt PaneChrome header, 6pt split divider (`spacing-pane-gap`).
+const FUSED_TITLEBAR_HEIGHT_PT = 44;
+const SIDEBAR_WIDTH_PT = 264;
+const STAGE_INSET_PT = 6;
+const PANE_HEADER_HEIGHT_PT = 32;
 const DIVIDER_THICKNESS_PT = 6;
-const ROI_INSET_PT = 4;
+const ROI_INSET_PT = 2;
 
 /** Compute the SplitTree content rect inside the window (in window-local points). */
 export function splitTreeRect(options: WorkbenchGeometryOptions): Rect {
   const sidebarW = options.hasLayoutTree && !options.sidebarCollapsed ? SIDEBAR_WIDTH_PT : 0;
-  const topChrome = options.hasLayoutTree
-    ? TITLEBAR_HEIGHT_PT + SHELL_PADDING_PT + TABBAR_HEIGHT_PT + SHELL_GAP_PT
-    : TITLEBAR_HEIGHT_PT + SHELL_PADDING_PT + 34 + SHELL_GAP_PT;
-
-  const x = sidebarW + SHELL_PADDING_PT;
-  const y = topChrome;
-  const width = options.windowWidth - x - SHELL_PADDING_PT;
-  const height = options.windowHeight - y - BOTTOM_CHROME_HEIGHT_PT;
+  const x = sidebarW + STAGE_INSET_PT;
+  const y = FUSED_TITLEBAR_HEIGHT_PT;
+  const width = options.windowWidth - x - STAGE_INSET_PT;
+  const height = options.windowHeight - y - STAGE_INSET_PT;
   if (width < 120 || height < 120) {
     throw new Error(
       `Window ${options.windowWidth}x${options.windowHeight} leaves insufficient split-tree area (${width}x${height}).`,
@@ -69,10 +65,11 @@ export function gridPaneRoi(
     throw new Error(`Invalid grid cell (${colIndex}, ${rowIndex}) for ${cols}x${rows} grid.`);
   }
   const tree = splitTreeRect(options);
-  const cellW = (tree.width - (cols - 1) * DIVIDER_THICKNESS_PT) / cols;
-  const cellH = (tree.height - (rows - 1) * DIVIDER_THICKNESS_PT) / rows;
-  const cellX = tree.x + colIndex * (cellW + DIVIDER_THICKNESS_PT);
-  const cellY = tree.y + rowIndex * (cellH + DIVIDER_THICKNESS_PT);
+  const gap = cols * rows > 4 ? 4 : DIVIDER_THICKNESS_PT;
+  const cellW = (tree.width - (cols - 1) * gap) / cols;
+  const cellH = (tree.height - (rows - 1) * gap) / rows;
+  const cellX = tree.x + colIndex * (cellW + gap);
+  const cellY = tree.y + rowIndex * (cellH + gap);
 
   const x = Math.ceil(cellX + ROI_INSET_PT);
   const y = Math.ceil(cellY + PANE_HEADER_HEIGHT_PT + ROI_INSET_PT);

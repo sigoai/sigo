@@ -5,5 +5,4 @@ export {
   TERMINAL_FONT_FAMILIES,
   TERMINAL_FONT_SIZES,
   TERMINAL_OPTION_CHOICES,
-  terminalVisualTokens,
-} from "./tokens.ts";
+} from "./terminal-options.ts";

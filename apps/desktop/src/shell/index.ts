@@ -33,8 +33,6 @@ export type {
   RightRailPresentation,
   SidebarPresentation,
 } from "./narrow-window.ts";
-export { SettingsPlaceholderDialog } from "./SettingsPlaceholderDialog.tsx";
-export type { SettingsPlaceholderDialogProps } from "./SettingsPlaceholderDialog.tsx";
 export type {
   DeskShellChromeContext,
   DeskShellMainStageSlots,
