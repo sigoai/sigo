@@ -195,8 +195,8 @@ impl EnvironmentClient {
         // Run the first connection attempt synchronously so callers get immediate feedback or
         // error, then start the tracked supervisor loop for automatic silent reconnects.
         let initial_result = client.attempt_connect_once().await;
-        client.spawn_reconnect_supervisor();
         initial_result?;
+        client.spawn_reconnect_supervisor();
         Ok(client)
     }
 

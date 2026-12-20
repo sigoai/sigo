@@ -1307,6 +1307,12 @@ impl SigoUpdater {
         Ok(updated)
     }
 
+    /// Checks for an update and downloads it for startup recovery.
+    pub fn check_and_download(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.spawn_check_and_download(&active.runtime)
+    }
+
     /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
     pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
@@ -1368,6 +1374,16 @@ impl SigoComputer {
         }
     }
 
+    /// Refreshes the current local service diagnostics when opening This computer.
+    pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.sync_from_environment().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
     /// Retries connecting to the local Host daemon and `herdr-core` immediately.
     pub fn retry(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
@@ -1394,6 +1410,16 @@ impl SigoComputer {
         let computer = active.computer.clone();
         active.runtime.spawn_tracked(async move {
             let _ = computer.go_online().await;
+        });
+        Ok(active.computer.snapshot())
+    }
+
+    /// Updates a Desktop-managed service using the matching bundled runtime.
+    pub fn update_computer(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = computer.update_computer().await;
         });
         Ok(active.computer.snapshot())
     }

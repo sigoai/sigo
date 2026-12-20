@@ -281,6 +281,11 @@ const layoutSnap = signal<LayoutShellSnapshot>({
 
 const computerSnap = signal<ComputerSnapshot>({
   servicePhase: phase === "connected" ? "running" : "offline",
+  startupRecovery: false,
+  canUpdateComputer: false,
+  incompatibleDaemonVersion: "",
+  actionError: "",
+  actionInFlight: false,
   daemonHolder: "desktop",
   daemonPid: 1234,
   transportBannerVisible: false,
@@ -299,6 +304,7 @@ const computerSnap = signal<ComputerSnapshot>({
   startupFailureAtMs: 0,
   degradedCount: 0,
   degradedSummary: "",
+  degradedModules: [],
   openAtLogin: false,
   loginItemPolicy: "autoFollow",
   startedHidden: false,

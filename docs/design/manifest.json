@@ -70,19 +70,10 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
+        "component": "apps/desktop/src/computer/StartupRecoveryView.tsx#StartupRecoveryView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "offline|attention|startFailed|updateDesktop|updateComputer"
-          },
-          "what": "Startup recovery uses the main window with a separate Settings entry point",
-          "reason": "The current Desktop startup fallback presents Settings content. Decision 0160 specifies the main-window recovery design."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskComputerService",

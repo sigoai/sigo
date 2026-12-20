@@ -22,6 +22,7 @@ import {
   type WindowChromeSliceVm,
 } from "sigo-native";
 
+import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
 import {
   DeskOverlayRoot,
   resolveMainStageSlots,
@@ -148,8 +149,14 @@ export function DesktopShell(props: DesktopShellProps) {
   );
 
   const webSurfaceActive = computed(() =>
-    Boolean(props.webSurface && props.webSurface().visible && !props.webSurface().peekOpen),
+    Boolean(
+      !props.computerSnapshot?.().startupRecovery &&
+      props.webSurface &&
+      props.webSurface().visible &&
+      !props.webSurface().peekOpen,
+    ),
   );
+  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
@@ -317,55 +324,71 @@ export function DesktopShell(props: DesktopShellProps) {
       testID="desktop-shell-root"
       class="relative flex-1 flex-col bg-surface-ground overflow-hidden"
     >
-      <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
+      <View
+        class="flex-1 flex-col"
+        style={{
+          visibility: recovering() ? "hidden" : "visible",
+          pointerEvents: recovering() ? "none" : "auto",
+        }}
+      >
+        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
 
-      <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
-        <DeskSidebarDrawer
-          context={chromeContext}
-          slots={resolvedSidebarSlots}
-          onDismissOverlay={() => sidebarManualOverlayOpen.set(false)}
-        />
+        <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
+          <DeskSidebarDrawer
+            context={chromeContext}
+            slots={resolvedSidebarSlots}
+            onDismissOverlay={() => sidebarManualOverlayOpen.set(false)}
+          />
 
-        <DeskMainStage
-          mode={activeStageMode}
-          dimWorkbench={dimWorkbench}
-          slots={resolvedMainStageSlots}
-        />
+          <DeskMainStage
+            mode={activeStageMode}
+            dimWorkbench={dimWorkbench}
+            slots={resolvedMainStageSlots}
+          />
 
-        <DeskRightRailHost
-          mode={rightRailMode}
-          inlineWidth={() => narrowLayout().rightRailInlineWidth}
-          overlayWidth={() => narrowLayout().rightRailOverlayWidth}
-          onClose={() => setRightRailOpenState(false)}
-          {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
+          <DeskRightRailHost
+            mode={rightRailMode}
+            inlineWidth={() => narrowLayout().rightRailInlineWidth}
+            overlayWidth={() => narrowLayout().rightRailOverlayWidth}
+            onClose={() => setRightRailOpenState(false)}
+            {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
+          />
+        </View>
+
+        <DeskOverlayRoot
+          overlays={props.slots?.overlays}
+          snapshot={props.snapshot}
+          layout={props.layout}
+          scratch={props.scratch}
+          webSurface={props.webSurface}
+          sidebarSpaces={props.sidebarSpaces}
+          sidebarBots={props.sidebarBots}
+          sidebarInbox={props.sidebarInbox}
+          paletteIndex={props.paletteIndex}
+          filePeek={props.filePeek}
+          shortcuts={props.shortcuts}
+          account={props.account}
+          computerSnapshot={props.computerSnapshot}
+          computers={props.computers}
+          updaterSnapshot={props.updaterSnapshot}
+          sidebarCollapsed={() => sidebarMode() !== "inline"}
+          coreLost={dimWorkbench}
+          newTerminalOpen={newTerminalOpen}
+          onNewTerminalOpenChange={handleNewTerminalOpenChange}
+          addPhoneOpen={addPhoneOpen}
+          onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
+          resolvedTheme={resolvedTheme}
+          windowWidth={windowWidth}
         />
       </View>
-
-      <DeskOverlayRoot
-        overlays={props.slots?.overlays}
-        snapshot={props.snapshot}
-        layout={props.layout}
-        scratch={props.scratch}
-        webSurface={props.webSurface}
-        sidebarSpaces={props.sidebarSpaces}
-        sidebarBots={props.sidebarBots}
-        sidebarInbox={props.sidebarInbox}
-        paletteIndex={props.paletteIndex}
-        filePeek={props.filePeek}
-        shortcuts={props.shortcuts}
-        account={props.account}
-        computerSnapshot={props.computerSnapshot}
-        computers={props.computers}
-        updaterSnapshot={props.updaterSnapshot}
-        sidebarCollapsed={() => sidebarMode() !== "inline"}
-        coreLost={dimWorkbench}
-        newTerminalOpen={newTerminalOpen}
-        onNewTerminalOpenChange={handleNewTerminalOpenChange}
-        addPhoneOpen={addPhoneOpen}
-        onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
-        resolvedTheme={resolvedTheme}
-        windowWidth={windowWidth}
-      />
+      {() =>
+        recovering() && props.computerSnapshot ? (
+          <StartupRecoveryView
+            snapshot={props.computerSnapshot}
+            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+          />
+        ) : null
+      }
     </View>
   );
 }

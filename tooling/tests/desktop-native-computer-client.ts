@@ -4,6 +4,10 @@ import type { NativeDesktopClient } from "./desktop-native-fixture.ts";
 
 export const computerSnapshotSchema = z.object({
   servicePhase: z.string(),
+  startupRecovery: z.boolean(),
+  canUpdateComputer: z.boolean(),
+  incompatibleDaemonVersion: z.string(),
+  actionError: z.string(),
   daemonHolder: z.string(),
   daemonPid: z.number(),
   transportBannerVisible: z.boolean(),
@@ -159,6 +163,10 @@ export function computerClient(client: NativeDesktopClient) {
 
     async computerGoOnline(): Promise<ComputerSnapshot> {
       return computerSnapshotSchema.parse(await client.call("computer.goOnline"));
+    },
+
+    async computerUpdateComputer(): Promise<ComputerSnapshot> {
+      return computerSnapshotSchema.parse(await client.call("computer.updateComputer"));
     },
 
     async computerRemoveSigo(): Promise<ComputerSnapshot> {

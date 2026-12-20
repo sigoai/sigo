@@ -16,8 +16,8 @@ use tokio::sync::watch;
 use serde_json::{Value, json};
 use sigo_environment_client::{
     CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority,
-    default_local_state_dir, resolve_local_socket_endpoint,
+    EnvironmentClientError, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, SocketEndpoint,
+    TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
 };
 use sigo_terminal_client::{
     KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TerminalAddress, TerminalPane,
@@ -157,6 +157,8 @@ struct WorkbenchInner {
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     managed_daemon: Mutex<Option<ManagedDaemon>>,
+    local_connect: tokio::sync::Mutex<()>,
+    local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
@@ -186,6 +188,8 @@ impl WorkbenchManager {
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
                 managed_daemon: Mutex::new(None),
+                local_connect: tokio::sync::Mutex::new(()),
+                local_protocol_mismatch: RwLock::new(None),
                 connected_core_tx,
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
@@ -416,6 +420,28 @@ impl WorkbenchManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
             .map(ManagedDaemon::pid)
+    }
+
+    /// Latest incompatible local handshake, retained while no client exists.
+    pub fn local_protocol_mismatch(&self) -> Option<(bool, Option<String>)> {
+        self.inner
+            .local_protocol_mismatch
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    /// Discover a service started externally after the initial connection attempt.
+    pub async fn connect_available_local(&self) -> Result<(), ShellError> {
+        let Ok(_guard) = self.inner.local_connect.try_lock() else {
+            return Ok(());
+        };
+        if self.active_environment().is_some()
+            || !resolve_local_socket_endpoint(&self.state_dir()).is_ok_and(|ep| ep.path.exists())
+        {
+            return Ok(());
+        }
+        self.connect_local_locked(None).await
     }
 
     /// Reaps a Desktop-managed daemon child if it exited so zombie PIDs are never reported alive.
@@ -1052,6 +1078,11 @@ impl WorkbenchManager {
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
+        let _guard = self.inner.local_connect.lock().await;
+        self.connect_local_locked(override_dir).await
+    }
+
+    async fn connect_local_locked(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
         let state_dir = match override_dir {
             Some(dir) => {
                 *self
@@ -1091,6 +1122,11 @@ impl WorkbenchManager {
             .clear();
 
         let env = self.connect_or_spawn_local(&state_dir).await?;
+        *self
+            .inner
+            .local_protocol_mismatch
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = None;
         let env_snap = env.snapshot();
         *self
             .inner
@@ -1205,6 +1241,9 @@ impl WorkbenchManager {
         let options = EnvironmentClientOptions::default();
         match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
             Ok(client) => return Ok(client),
+            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                return Err(self.record_local_mismatch(err));
+            }
             Err(first_err) => {
                 if !should_manage_daemon() {
                     return Err(ShellError::Workbench(first_err.to_string()));
@@ -1220,6 +1259,9 @@ impl WorkbenchManager {
         loop {
             match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
                 Ok(client) => return Ok(client),
+                Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                    return Err(self.record_local_mismatch(err));
+                }
                 Err(err) => {
                     if Instant::now() >= deadline {
                         return Err(ShellError::Workbench(format!(
@@ -1230,6 +1272,22 @@ impl WorkbenchManager {
                 }
             }
         }
+    }
+
+    fn record_local_mismatch(&self, err: EnvironmentClientError) -> ShellError {
+        if let EnvironmentClientError::LocalProtocolMismatch {
+            update_desktop,
+            daemon_version,
+        } = &err
+        {
+            *self
+                .inner
+                .local_protocol_mismatch
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) =
+                Some((*update_desktop, daemon_version.clone()));
+        }
+        ShellError::Workbench(err.to_string())
     }
 
     fn ensure_managed_daemon_spawned(
@@ -1801,6 +1859,7 @@ impl WorkbenchManager {
 
 fn should_manage_daemon() -> bool {
     std::env::var("SIGO_MANAGE_HOST_DAEMON").as_deref() != Ok("0")
+        && std::env::var("SIGO_DESKTOP_DAEMON_MODE").as_deref() != Ok("external")
 }
 
 fn configured_daemon_bin() -> Option<PathBuf> {

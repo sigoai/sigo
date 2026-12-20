@@ -657,6 +657,7 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
         | EnvironmentClientError::Closed
         | EnvironmentClientError::Transport(_)
         | EnvironmentClientError::ProtocolMismatch(_)
+        | EnvironmentClientError::LocalProtocolMismatch { .. }
         | EnvironmentClientError::ApprovalPending { .. } => (
             StatusCode::Unavailable as i32,
             "unavailable".to_owned(),

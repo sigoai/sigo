@@ -1,5 +1,8 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -473,6 +476,26 @@ time.sleep(600)
     const failedSnap = await comp.computerSnapshot();
     expect(failedSnap.startupFailureCount).toBeGreaterThanOrEqual(2);
     expect(failedSnap.startupFailureCode).toContain("store_corrupt");
+    await expect
+      .poll(async () => (await comp.computerSnapshot()).startupRecovery, {
+        timeout: 15_000,
+      })
+      .toBe(true);
+    expect(await session.client.settingsWindowSnapshot()).toBeNull();
+    await session.client.windowScreenshot({ path: test.info().outputPath("startup-failed.png") });
+    await session.client.call("shortcuts.dispatchKey", {
+      key: ",",
+      code: "Comma",
+      meta: true,
+      focus: "workbench",
+    });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible)
+      .toBe(true);
+    await session.client.call("shortcuts.setSettingsState", { open: false, section: "" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible ?? false)
+      .toBe(false);
 
     // 2. Fix instance.lock but corrupt bots.sqlite to test degraded module + live terminals (DP-006).
     rmSync(lockFile);
@@ -493,14 +516,15 @@ time.sleep(600)
     );
     await daemon.origin;
 
-    await session.client.dispatchIntent({ type: "connectLocal", stateDir });
-    await comp.computerSync();
-
     await expect
       .poll(async () => (await comp.computerSnapshot()).servicePhase, {
         timeout: 15_000,
       })
       .toBe("degraded");
+    expect((await comp.computerSnapshot()).startupRecovery).toBe(false);
+    await session.client.windowScreenshot({
+      path: test.info().outputPath("startup-recovered.png"),
+    });
     const degraded = await comp.computerDegraded();
     expect(degraded.some((m) => m.module.toLowerCase().includes("bot"))).toBe(true);
 
@@ -512,6 +536,115 @@ time.sleep(600)
     await expect
       .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
       .toContain(hex("H"));
+  });
+
+  test("blocked startup identifies both protocol mismatch directions and recovers once compatible", async () => {
+    const fixture =
+      process.env.SIGO_TEST_MISMATCH_FIXTURE ??
+      fileURLToPath(new URL("../../target/debug/examples/local_version_mismatch", import.meta.url));
+    const sigoBin = resolveSigoBin();
+    test.skip(!sigoBin, "Requires the compiled Host daemon.");
+    expect(
+      existsSync(fixture),
+      "Build cargo build -p sigo-environment-client --example local_version_mismatch",
+    ).toBe(true);
+    test.setTimeout(120_000);
+
+    for (const [direction, phase, version] of [
+      ["desktop", "updateDesktop", "99.0.0"],
+      ["computer", "updateComputer", "0.0.1"],
+    ] as const) {
+      root = mkdtempSync("/tmp/sigo-version-mismatch-");
+      chmodSync(root, 0o700);
+      const stateDir = join(root, "state");
+      mkdirSync(stateDir, { mode: 0o700 });
+      const peer = spawn(fixture, [stateDir, direction], { stdio: "inherit" });
+      try {
+        await expect.poll(() => existsSync(join(stateDir, "daemon.sock"))).toBe(true);
+        session = await launchNativeDesktop(root, {
+          env: {
+            SIGO_STATE_DIR: stateDir,
+            SIGO_DESKTOP_DAEMON_MODE: "external",
+            SIGO_DISABLE_AUTO_UPDATE: "1",
+          },
+        });
+        const computer = computerClient(session.client);
+        await expect
+          .poll(() => computer.computerSnapshot())
+          .toMatchObject({
+            startupRecovery: true,
+            servicePhase: phase,
+            incompatibleDaemonVersion: version,
+            canUpdateComputer: false,
+          });
+        expect(await session.client.settingsWindowSnapshot()).toBeNull();
+        await session.client.windowScreenshot({ path: test.info().outputPath(phase + ".png") });
+        const peerExit = once(peer, "exit");
+        peer.kill();
+        await peerExit;
+        rmSync(join(stateDir, "daemon.sock"), { force: true });
+        daemon = runHostDaemon(
+          { PATH: process.env.PATH ?? "", HOME: root, SIGO_STATE_DIR: stateDir, SIGO_PORT: "0" },
+          20_000,
+          false,
+          sigoBin,
+        );
+        await daemon.origin;
+        await computer.computerRetry();
+        await expect
+          .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
+          .toMatchObject({ startupRecovery: false, servicePhase: "running" });
+      } finally {
+        if (peer.exitCode === null && peer.signalCode === null) {
+          const exited = once(peer, "exit");
+          peer.kill();
+          await exited;
+        }
+        await session?.close();
+        session = undefined;
+        await daemon?.stop();
+        daemon = undefined;
+        rmSync(root, { recursive: true, force: true });
+        root = undefined;
+      }
+    }
+  });
+
+  test("a managed incompatible service can be updated and the main window recovers", async () => {
+    const fixture =
+      process.env.SIGO_TEST_MISMATCH_FIXTURE ??
+      fileURLToPath(new URL("../../target/debug/examples/local_version_mismatch", import.meta.url));
+    const sigoBin = resolveSigoBin();
+    test.skip(!sigoBin, "Requires the compiled Host daemon.");
+    expect(
+      existsSync(fixture),
+      "Build cargo build -p sigo-environment-client --example local_version_mismatch",
+    ).toBe(true);
+    test.setTimeout(90_000);
+    root = mkdtempSync("/tmp/sigo-managed-mismatch-");
+    chmodSync(root, 0o700);
+    session = await launchNativeDesktop(root, {
+      env: {
+        SIGO_HOST_DAEMON_BIN: fixture,
+        SIGO_MANAGE_HOST_DAEMON: "1",
+        SIGO_FIXTURE_REPLACEMENT_DAEMON: sigoBin!,
+      },
+    });
+    const computer = computerClient(session.client);
+    await expect
+      .poll(() => computer.computerSnapshot(), { timeout: 15_000 })
+      .toMatchObject({
+        servicePhase: "updateComputer",
+        startupRecovery: true,
+        canUpdateComputer: true,
+      });
+    await session.client.windowScreenshot({
+      path: test.info().outputPath("update-managed-computer.png"),
+    });
+    await computer.computerUpdateComputer();
+    await expect
+      .poll(() => computer.computerSnapshot(), { timeout: 20_000 })
+      .toMatchObject({ servicePhase: "running", startupRecovery: false });
   });
 
   test("DP-007, DP-008, DP-009, DP-016 & DP-022: offline launch, Go offline/online, Remove Sigo, window close, and online quit confirmation", async () => {

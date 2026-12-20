@@ -660,6 +660,10 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "computer.snapshot" => RpcResponse::ok(id, json!(computer.snapshot())),
+        "computer.updateComputer" => match computer.update_computer().await {
+            Ok(snap) => RpcResponse::ok(id, json!(snap)),
+            Err(err) => rpc_shell_error(id, err),
+        },
         "computer.sync" => match computer.sync_from_environment().await {
             Ok(snap) => RpcResponse::ok(id, json!(snap)),
             Err(err) => rpc_shell_error(id, err),
