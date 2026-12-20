@@ -16,10 +16,12 @@ use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
-use nsh_platform_macos::objc2_app_kit::{NSCursor, NSEvent, NSView};
-use nsh_platform_macos::objc2_foundation::NSPoint;
+use nsh_platform_macos::objc2_app_kit::{
+    NSApplication, NSCursor, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView,
+};
+use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 
 use sigo_layout_client::StageSize;
@@ -82,6 +84,7 @@ struct DividerDragState {
     vertical_split: bool,
     divider_index: usize,
     start_point: NSPoint,
+    cursor_released_at: Option<NSPoint>,
     drag: Option<NativeDividerDrag>,
 }
 
@@ -110,16 +113,40 @@ define_class!(
 
         #[unsafe(method(resetCursorRects))]
         fn reset_cursor_rects(&self) {
-            let vertical = self.ivars().state.borrow().vertical_split;
-            // macOS 14 deployment target (nsh.json LSMinimumSystemVersion = 14.0) precedes
-            // macOS 15's `rowResizeCursorInDirections:` / `columnResizeCursorInDirections:`.
-            #[allow(deprecated)]
-            let cursor = if vertical {
-                NSCursor::resizeUpDownCursor()
-            } else {
-                NSCursor::resizeLeftRightCursor()
-            };
-            self.addCursorRect_cursor(self.bounds(), &cursor);
+            if self.ivars().state.borrow().cursor_released_at.is_none() {
+                self.addCursorRect_cursor(self.bounds(), &self.resize_cursor());
+            }
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            self.update_hover_cursor();
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, _event: &NSEvent) {
+            self.update_hover_cursor();
+        }
+
+        #[unsafe(method(cursorUpdate:))]
+        fn cursor_update(&self, _event: &NSEvent) {
+            self.update_hover_cursor();
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            let mut state = self.ivars().state.borrow_mut();
+            if state.drag.is_some() || state.cursor_released_at == Some(NSEvent::mouseLocation()) {
+                return;
+            }
+            let was_released = state.cursor_released_at.take().is_some();
+            drop(state);
+            if was_released && let Some(window) = self.window() {
+                window.invalidateCursorRectsForView(self);
+            }
+            if NSCursor::currentCursor() == self.resize_cursor() {
+                NSCursor::arrowCursor().set();
+            }
         }
 
         #[unsafe(method(mouseDown:))]
@@ -156,6 +183,9 @@ define_class!(
             let mut state = self.ivars().state.borrow_mut();
             state.start_point = event.locationInWindow();
             state.drag = Some(drag);
+            state.cursor_released_at = None;
+            drop(state);
+            self.resize_cursor().set();
             DIVIDER_DRAG_ACTIVE.store(true, Ordering::Release);
         }
 
@@ -169,12 +199,12 @@ define_class!(
             self.apply_pointer_position(event.locationInWindow());
             let (drag, split_id, index) = {
                 let mut state = self.ivars().state.borrow_mut();
-                let Some(drag) = state.drag.take() else {
-                    return;
-                };
-                (drag, state.split_id.clone(), state.divider_index)
+                (state.drag.take(), state.split_id.clone(), state.divider_index)
             };
             self.release_resize_cursor(event.locationInWindow());
+            let Some(drag) = drag else {
+                return;
+            };
 
             let Ok((spawner, layout)) = crate::layout_handles() else {
                 DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
@@ -200,15 +230,47 @@ define_class!(
 );
 
 impl SigoDividerView {
+    fn resize_cursor(&self) -> Retained<NSCursor> {
+        // The newer directional cursor APIs require macOS 15.
+        #[allow(deprecated)]
+        if self.ivars().state.borrow().vertical_split {
+            NSCursor::resizeUpDownCursor()
+        } else {
+            NSCursor::resizeLeftRightCursor()
+        }
+    }
+
+    fn update_hover_cursor(&self) {
+        if self.ivars().state.borrow().cursor_released_at.is_none() {
+            self.resize_cursor().set();
+        }
+    }
+
     fn release_resize_cursor(&self, point_in_window: NSPoint) {
+        let location = NSEvent::mouseLocation();
+        let point = self.convertPoint_fromView(point_in_window, None);
+        self.ivars().state.borrow_mut().cursor_released_at =
+            self.mouse_inRect(point, self.bounds()).then_some(location);
+        self.discardCursorRects();
+        NSCursor::arrowCursor().set();
+
         if let Some(window) = self.window() {
             window.invalidateCursorRectsForView(self);
-        }
-        // A clamped divider can end up away from the pointer. AppKit does not
-        // deliver a cursor-rect exit during the captured mouse gesture.
-        let point = self.convertPoint_fromView(point_in_window, None);
-        if !self.mouse_inRect(point, self.bounds()) {
-            NSCursor::arrowCursor().set();
+            let window_number = window.windowNumber();
+            // Reassert the arrow after AppKit unwinds mouse tracking. A new
+            // gesture or a move to a different view owns its own cursor.
+            DispatchQueue::main().exec_async(move || {
+                if NSEvent::mouseLocation() == location
+                    && NSEvent::pressedMouseButtons() & 1 == 0
+                    && MainThreadMarker::new().is_some_and(|mtm| {
+                        NSApplication::sharedApplication(mtm)
+                            .keyWindow()
+                            .is_some_and(|key| key.windowNumber() == window_number)
+                    })
+                {
+                    NSCursor::arrowCursor().set();
+                }
+            });
         }
     }
 
@@ -252,6 +314,22 @@ impl SigoDividerView {
         // SAFETY: Invokes `NSView`'s designated initializer `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.setWantsLayer(true);
+        let options = NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::CursorUpdate
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: The view owns the tracking area and implements its pointer callbacks.
+        let tracking = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                NSRect::ZERO,
+                options,
+                Some(&this),
+                None,
+            )
+        };
+        this.addTrackingArea(&tracking);
         this
     }
 }
