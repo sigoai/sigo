@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0158 Desktop Settings are fully native in NSH with dedicated Terminal, This computer, and Updates sections
 
+> [Decision 0160](./0160-macos-settings-window.md) supersedes the modal presentation and sidebar order for the independent macOS Settings window. The native implementation and section scope remain applicable.
+
 > 2026-12-20. Extends [Decision 0039](./0039-settings-dialog.md), [Decision 0069](./0069-workspaces-entry-in-sidebar-footer.md), [Decision 0100](./0100-personal-access-tokens-settings-section.md), [Decision 0143](./0143-settings-forms-clarity.md), and [Decision 0152](./0152-this-computer-explains-itself.md). Implements [ADR-0087](../../adr/0087-native-desktop-workbench-on-nsh.md) sections 5 and 6 (`SIGO-1101` / `SIGO-1114`).
 
 ## Background

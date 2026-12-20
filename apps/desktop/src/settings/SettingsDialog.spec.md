@@ -8,6 +8,8 @@ ticket: SIGO-1119
 
 Centered 960x680 native NSH modal `Dialog` hosting Desktop Settings without creating or moving `sigo.webview` (`Decision 0039`, `Decision 0158`, `DU-014`).
 
+Decision 0160 specifies an independent macOS Settings window. The current implementation uses the modal presentation until that window is implemented.
+
 ## Structure
 
 - Centered modal `Dialog` (`960x680`, capped at viewport height minus 64px / 90%, `radius-panel`, `surface-ground`, `fill-scrim`).
@@ -22,16 +24,16 @@ Centered 960x680 native NSH modal `Dialog` hosting Desktop Settings without crea
 ## States
 
 - `platform`: desktop / web
-- `view`: default / updateReady / attention / degraded / removeConfirm
+- `view`: default / updates / updateReady / attention / degraded / removeConfirm
 
 Desktop-native dialog hosts Startup, This computer, Updates, Terminal, Shortcuts, Appearance, and Account sections; `host: "desktop"` suppresses Web Settings. `view` reflects startup switch, update readiness in `Updates`, degraded module dot on `This computer`, and native `AlertDialog` confirmation for `Remove Sigo`.
 
 ## Props mapping
 
-| Board prop | Component prop                         | Notes                                                                        |
-| ---------- | -------------------------------------- | ---------------------------------------------------------------------------- |
-| `platform` | native desktop                         | Always desktop-native; browser Web hides Settings under `host: "desktop"`    |
-| `view`     | `computerSnapshot` / `updaterSnapshot` | Reflects default, degraded, updateReady, attention, and removeConfirm states |
+| Board prop | Component prop                         | Notes                                                                                 |
+| ---------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
+| `platform` | native desktop                         | Always desktop-native; browser Web hides Settings under `host: "desktop"`             |
+| `view`     | `computerSnapshot` / `updaterSnapshot` | Reflects default, updates, degraded, updateReady, attention, and removeConfirm states |
 
 ## Tokens
 

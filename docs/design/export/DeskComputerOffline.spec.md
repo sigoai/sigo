@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Desktop · Settings while offline (DeskComputerOffline)
+# Desktop · Startup recovery (DeskComputerOffline)
 
 - Source: [DeskComputerOffline.dc.html](../DeskComputerOffline.dc.html)
-- Source hash: `sha256:05e277c59e20c5de`
-- Page title: Desktop · Settings while offline
+- Source hash: `sha256:48301079a1015edc`
+- Page title: Desktop · Startup recovery
 - Group: Desktop / Web
 - Preview size: 1280 × 900
 - Theme: dark / light
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=offline / attention / startFailed / updateDesktop / updateComputer | desktop | partial | 0 |
+| state=offline / attention / startFailed / updateDesktop / updateComputer | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/design/export/DeskComputerOffline/`, 2×, not committed):
 
@@ -45,45 +45,31 @@ State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/desig
 
 ## Token
 
-`--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`, `--surface-group`
+`--fg`, `--fg-muted`, `--fill-regular`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- main
-  - h1 “Settings”
-  - component **DeskComputerService**
-  - section
-    - h2 “Updates”
-    - “Version 0.4.0”
-    - “Check for the latest Sigo desktop release.”
-    - button type=“button” “Check for updates”
-    - label “Download updates automatically”
-    - “Verified updates download in the background”
-    - button role=“switch” aria-checked=“true” type=“button”
-  - section
-    - h2 “Advanced”
-    - “Remove Sigo from this computer”
-    - “Stops the computer service and removes its system registration”
-    - button type=“button” “Remove Sigo...”
+- div role=“region” aria-label=“Sigo main window”
+  - header
+    - “Sigo”
+    - button type=“button” “Settings”
+  - main
+    - h1 “Workbench unavailable”
+    - p “{{recoveryDetail}}”
+    - component **DeskComputerService**
 
 ## Copy
 
 ### Template
 
+- “Sigo main window”
+- “Sigo”
 - “Settings”
-- “Updates”
-- “Version 0.4.0”
-- “Check for the latest Sigo desktop release.”
-- “Check for updates”
-- “Download updates automatically”
-- “Verified updates download in the background”
-- “Advanced”
-- “Remove Sigo from this computer”
-- “Stops the computer service and removes its system registration”
-- “Remove Sigo...”
+- “Workbench unavailable”
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “The workbench will open once Desktop can connect to this computer.”
+- “The workbench will open once the computer service is online.”

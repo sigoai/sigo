@@ -73,7 +73,16 @@
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "offline|attention|startFailed|updateDesktop|updateComputer"
+          },
+          "what": "Startup recovery uses the main window with a separate Settings entry point",
+          "reason": "The current Desktop startup fallback presents Settings content. Decision 0160 specifies the main-window recovery design."
+        }
+      ]
     },
     {
       "board": "DeskComputerService",
@@ -2872,6 +2881,14 @@
           },
           "what": "Rows show 'Physical key' as their only recording-mode label",
           "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
+          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
         }
       ],
       "legacyDeviations": [
@@ -9030,14 +9047,24 @@
       "board": "DeskSettingsGeneral",
       "state": {
         "platform": "desktop",
-        "view": "default|updateReady|attention|degraded|removeConfirm"
+        "view": "default|updates|updateReady|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/settings/SettingsDialog.tsx#SettingsDialog"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "default|updates|updateReady|attention|degraded|removeConfirm"
+          },
+          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
+          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
+        }
+      ]
     },
     {
       "board": "DeskAccessTokens",
@@ -9122,7 +9149,17 @@
         "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
       },
       "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "state": "restore"
+          },
+          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
+          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
+        }
+      ]
     },
     {
       "board": "DeskKeyboardSettings",

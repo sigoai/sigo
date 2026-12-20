@@ -13,36 +13,74 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Decision 0160: two independently focused macOS windows on one desktop. */
+.macos-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.macos-workbench{position:absolute;top:48px;left:36px;width:1380px;height:900px;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well)}
+.macos-settings{position:absolute;top:104px;left:612px;width:780px;display:flex;flex-direction:column;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well);overflow:hidden}
+.macos-settings-titlebar{position:relative;display:grid;place-items:center;height:38px;flex:none;border-bottom:1px solid var(--line-hair);font-size:13px;font-weight:600;background:var(--surface-card-dim)}
+.macos-settings-controls{position:absolute;left:16px;display:flex;gap:8px}
+.macos-settings-controls button{display:grid;place-items:center;width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.macos-settings-controls button:first-child{background:var(--danger);color:var(--fg-on-danger)}
+.macos-settings-body{display:grid;grid-template-columns:208px minmax(0,1fr);max-height:min(632px,calc(100vh - 156px));min-height:0}
+.macos-settings-sidebar{box-sizing:border-box;min-width:0;padding:12px 0 8px;background:var(--surface-card-dim);border-right:1px solid var(--line-hair)}
+.macos-settings-section{display:flex;flex-direction:column;min-height:0;min-width:0}
+.macos-settings-heading{margin:0;padding:16px 24px 0;font-size:16px;line-height:22px;font-weight:600}
+.macos-settings-scroll{min-height:0;overflow:auto}
+.macos-general-form{padding:12px 24px 20px;display:flex;flex-direction:column;gap:16px}
+.macos-general-service #computer-title{display:none}
+.macos-general-confirmation{position:absolute;inset:0;background:var(--fill-scrim)}
+
+.browser-settings-scene{background:var(--surface-ground)}
+.browser-workbench{inset:0;width:100%;height:900px;transform:none;border-radius:0;box-shadow:none}
+.browser-settings{top:110px;left:50%;transform:translateX(-50%);width:960px;height:680px}
+.browser-settings .macos-settings-body{height:100%;max-height:none}
+.browser-settings .macos-settings-sidebar{display:flex;flex-direction:column;gap:12px;padding:16px 0;border:0}
+.browser-settings .macos-settings-sidebar h2{margin:0;padding:0 18px;font-size:14px;line-height:20px;font-weight:600}
+.browser-settings .general-heading{display:flex;align-items:center;padding:12px 12px 4px 32px}
+.browser-settings .macos-settings-heading{flex:1;padding:0;font-size:15px;line-height:20px;font-weight:700}
+.browser-settings .macos-general-form{max-width:720px;margin:0 auto;padding:16px 32px 32px;gap:24px}
+.browser-settings .macos-settings-scroll{overflow:hidden}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings sit over the workbench: DeskShell adds fill-scrim, same as DeskAddPhone and DeskPalette -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<div class="{{themeClass}} macos-scene {{sceneClass}}">
+  <div class="macos-workbench {{workbenchClass}}" role="region" aria-label="Sigo workbench window">
     <dc-import name="DeskShell" theme="{{theme}}" computer-notice="{{degraded}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="position: relative; width: 100%; max-width: 960px; height: 680px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
-        <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <!-- General exists wherever a local environment does (desktop and local browser), so the nav always shows it here --><dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" platform="desktop" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
-        </div>
+  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position:absolute;inset:0;background:var(--fill-scrim)"></div>
+  </sc-if>
+  <section class="macos-settings {{windowClass}}" role="dialog" aria-modal="{{modal}}" aria-label="Settings">
+    <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+    <!-- The system provides the draggable title bar and the window controls. -->
+    <header class="macos-settings-titlebar">
+      <div class="macos-settings-controls" aria-label="Window controls">
+        <button type="button" aria-label="Close Settings"></button>
+        <button type="button" aria-label="Minimize" disabled></button>
+        <button type="button" aria-label="Zoom" disabled></button>
+      </div>
+      Settings
+    </header>
+    </sc-if>
+    <div class="macos-settings-body">
+      <aside class="macos-settings-sidebar">
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><h2>Settings</h2></sc-if>
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="{{navPage}}" platform="{{navPlatform}}" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
       </aside>
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">General</h3>
-          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
+      <div class="macos-settings-section">
+        <header class="general-heading">
+          <h1 class="macos-settings-heading">{{sectionTitle}}</h1>
+          <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}">
+            <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+            </button>
+          </sc-if>
         </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- General (desktop and local browser; decision 0143). Sections in the order people change them: Startup, Updates, This computer; rarely changed and destructive items sit under Advanced. Changes apply at once, no Save -->
-          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
+        <main class="macos-settings-scroll" aria-label="{{sectionTitle}}" tabindex="0">
+          <!-- General keeps Startup and Advanced. The macOS sidebar gives Updates and This computer their own sections. -->
+          <div class="macos-general-form">
 
-            <!-- Startup: desktop only (the local browser has no Host) -->
-            <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+            <!-- Startup is a Desktop preference. -->
+            <sc-if value="{{showStartup}}" hint-placeholder-val="{{ true }}">
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">Startup</h2></div>
               <div style="{{group}}">
@@ -56,9 +94,11 @@ body{margin:0}
               </div>
             </section>
 
+            </sc-if>
+
+            <sc-if value="{{showUpdates}}" hint-placeholder-val="{{ false }}">
             <!-- Updates: one row says where this copy stands and holds its one action; when an update is ready that row becomes the update, with Restart to update as the page's primary action -->
             <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Updates</h2></div>
               <div style="{{group}}">
                 <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
                   <div style="{{rowFirst}}">
@@ -93,11 +133,11 @@ body{margin:0}
             <!-- This computer: the computer service status and its one action (DeskComputerService) -->
             <!-- Degraded modules: the service keeps running, and DeskComputerService lists each module (decision 0152) -->
             <sc-if value="{{degraded}}" hint-placeholder-val="{{ false }}">
-              <div style="height: 236px; display: grid; margin-top: -12px"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
+              <div class="macos-general-service" style="height: 208px; display: grid; margin-top: -12px"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
             </sc-if>
             <sc-if value="{{plainService}}" hint-placeholder-val="{{ true }}">
             <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">This computer</h2></div>
+              <div style="{{head}}"><h2 style="{{label}}">{{serviceHeading}}</h2></div>
               <div style="{{group}}">
                 <div style="{{rowFirst}}">
                   <span style="{{text}}">
@@ -110,6 +150,7 @@ body{margin:0}
             </section>
             </sc-if>
 
+            <sc-if value="{{showAdvanced}}" hint-placeholder-val="{{ true }}">
             <!-- Advanced: rarely changed. The local core, and removing Sigo (desktop only; it confirms) -->
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">Advanced</h2></div>
@@ -127,7 +168,7 @@ body{margin:0}
                     <button type="button" style="{{btn}}">Find again</button>
                   </sc-if>
                 </div>
-                <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+                <sc-if value="{{showRemove}}" hint-placeholder-val="{{ true }}">
                   <div style="{{row}}">
                     <span style="{{text}}">
                       <span style="{{title}}">Remove Sigo from this computer</span>
@@ -138,15 +179,15 @@ body{margin:0}
                 </sc-if>
               </div>
             </section>
+            </sc-if>
           </div>
         </main>
       </div>
-    </section>
-  </div>
+    </div>
 
   <!-- Remove Sigo: destructive, so it confirms (alert dialog stacked inside Settings, same pattern as Remove computer and Revoke token) -->
   <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+    <div class="macos-general-confirmation" aria-hidden="true"></div>
     <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="{{dialog}}">
       <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove Sigo from this computer?</h2>
       <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.</p>
@@ -156,9 +197,10 @@ body{margin:0}
       </div>
     </div>
   </sc-if>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["default","updateReady","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["default","updates","updateReady","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -194,6 +236,8 @@ class Component extends DCLogic {
     // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
     const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
     const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
+    const windowSection = { updates: 'updates', updateReady: 'updates', attention: 'computer', degraded: 'computer' }[view] ?? 'general';
+    const sectionTitle = { general: 'General', updates: 'Updates', computer: 'This computer' }[windowSection];
     const attention = view === 'attention';
     const dot = (c, hollow) => 'width: 7px; height: 7px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule);' + (hollow ? ' border: 1.5px solid ' + c + ';' : ' background: ' + c + ';');
     // Switch: fill-switch-* tokens, as in DeskDevices and Bot settings
@@ -202,18 +246,30 @@ class Component extends DCLogic {
     const dialog = 'position: absolute; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform: isDesktop ? 'desktop' : 'web', isDesktop,
+      platform: isDesktop ? 'desktop' : 'web', isDesktop, isWeb: !isDesktop,
+      modal: isDesktop ? 'false' : 'true',
+      navPage: isDesktop ? windowSection : 'general',
+      navPlatform: isDesktop ? 'macos' : 'desktop',
+      sectionTitle: isDesktop ? sectionTitle : 'General',
+      showStartup: isDesktop && windowSection === 'general',
+      showUpdates: isDesktop && windowSection === 'updates',
+      showAdvanced: !isDesktop || windowSection === 'general' || attention,
+      showRemove: isDesktop && windowSection === 'general',
+      windowClass: isDesktop ? '' : 'browser-settings',
+      sceneClass: isDesktop ? '' : 'browser-settings-scene',
+      workbenchClass: isDesktop ? '' : 'browser-workbench',
       section, head, label, group, text, title, sub,
       rowFirst: rowAt(true), row: rowAt(false),
       btn, quietBtn, primaryBtn, dangerBtn, switchOn, thumbOn, dialog,
       upToDate: view !== 'updateReady', updateReady: view === 'updateReady',
       // Computer service (DeskComputerService): the title is the status; attention colours it
+      serviceHeading: isDesktop ? 'Computer service' : 'This computer',
       serviceTitle: title + (attention ? ' color: var(--status-attention);' : ''),
       serviceLabel: attention ? 'Computer service needs attention' : 'Computer service is running',
       serviceBody: attention ? 'Try again to restore access from your other devices.' : 'Sigo stays running on this computer after you quit the app.',
       serviceAction: attention ? 'Go online' : 'Go offline',
       serviceBtn: attention ? primaryBtn : btn,
-      degraded: view === 'degraded', plainService: view !== 'degraded',
+      degraded: view === 'degraded', plainService: isDesktop ? view === 'attention' : view !== 'degraded',
       coreOk: !attention, coreDown: attention,
       coreDot: attention ? dot('var(--status-attention)') : dot('var(--status-done)'),
       coreBody: attention ? 'herdr-core not responding · start it, or choose another core' : 'Connected to herdr-core · 14 terminals',

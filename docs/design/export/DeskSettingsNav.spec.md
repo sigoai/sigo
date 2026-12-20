@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:a369b68628cc9c9f`
+- Source hash: `sha256:37cad8856c72b227`
 - Page title: Component · Settings nav
 - Group: Shared components
 - Preview size: 208 × 344
@@ -112,11 +112,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “General”
-- “Appearance”
 - “Shortcuts”
 - “Terminal”
 - “This computer”
 - “Updates”
+- “Appearance”
 - “Plan and usage”
 - “Models”
 - “Personal access tokens”

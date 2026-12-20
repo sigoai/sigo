@@ -18,7 +18,7 @@
     },
     "DeskComputerOffline.dc.html": {
       "h": 900,
-      "title": "Desktop · Settings while offline",
+      "title": "Desktop · Startup recovery",
       "w": 1280,
       "x": 11720,
       "y": 4020
@@ -458,9 +458,9 @@
     },
     "DeskKeyboardSettings.dc.html": {
       "expand": "fill",
-      "h": 680,
+      "h": 900,
       "title": "Desktop · Shortcut editor",
-      "w": 720,
+      "w": 1440,
       "x": 1440,
       "y": 7951
     },

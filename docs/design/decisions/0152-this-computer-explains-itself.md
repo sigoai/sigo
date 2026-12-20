@@ -42,6 +42,8 @@ Desktop already knew why the computer service did not answer, and which of its f
 
 ### 5. Settings instead of a blank window
 
+> [Decision 0160](./0160-macos-settings-window.md) moves this startup recovery presentation into the main window's recovery view and makes the Settings window available on request.
+
 - When the service does not answer within 10 seconds, the window shows Settings on its own (new board `DeskComputerOffline`): This computer, Updates, then Advanced. This computer comes first because it explains the window, and Updates is there because an update may be the fix.
 - A mismatch that only the person can fix does not wait for the 10 seconds. The page reloads by itself once the service answers.
 

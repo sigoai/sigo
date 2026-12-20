@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:2420511524616e77`
+- Source hash: `sha256:d66f62dc64fb450b`
 - Page title: Sigo general settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,13 +17,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | default / updateReady / attention / degraded / removeConfirm | "default" |
+| `view` | enum | default / updates / updateReady / attention / degraded / removeConfirm | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=default / updateReady / attention / degraded / removeConfirm | desktop | partial | 0 |
+| platform=desktop, view=default / updates / updateReady / attention / degraded / removeConfirm | desktop | partial | 1 |
 | platform=web | web | not-started | 1 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
@@ -32,6 +32,8 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | --- | --- | --- |
 | platform=desktop, view=default | dark | `DeskSettingsGeneral/platform-desktop__view-default.dark.png` |
 | platform=desktop, view=default | light | `DeskSettingsGeneral/platform-desktop__view-default.light.png` |
+| platform=desktop, view=updates | dark | `DeskSettingsGeneral/platform-desktop__view-updates.dark.png` |
+| platform=desktop, view=updates | light | `DeskSettingsGeneral/platform-desktop__view-updates.light.png` |
 | platform=desktop, view=updateReady | dark | `DeskSettingsGeneral/platform-desktop__view-updateReady.dark.png` |
 | platform=desktop, view=updateReady | light | `DeskSettingsGeneral/platform-desktop__view-updateReady.light.png` |
 | platform=desktop, view=attention | dark | `DeskSettingsGeneral/platform-desktop__view-attention.dark.png` |
@@ -46,35 +48,46 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, computer-notice={{degraded}})
-- **DeskSettingsNav** (theme={{theme}}, page=general, platform=desktop, computer-notice={{degraded}})
+- **DeskSettingsNav** (theme={{theme}}, page={{navPage}}, platform={{navPlatform}}, computer-notice={{degraded}})
 - **DeskComputerService** (theme={{theme}}, state=degraded)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- div role=“region” aria-label=“Sigo workbench window”
+  - component **DeskShell**
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
+  - if `{{isDesktop}}`
+    - header
+      - div aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+      - “Settings”
   - aside
-    - h2 “Settings”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “General”
-    - button aria-label=“Close settings” type=“button”
-      - svg
-  - main
-    - if `{{isDesktop}}`
+    - h1 “{{sectionTitle}}”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
+  - main aria-label=“{{sectionTitle}}”
+    - if `{{showStartup}}`
       - section
         - h2 “Startup”
         - label “Start in the background at login”
         - “Keeps this computer online for your phone, with no window open”
         - button role=“switch” aria-checked=“true” type=“button”
+    - if `{{showUpdates}}`
       - section
-        - h2 “Updates”
         - if `{{upToDate}}`
           - “Version 0.2.0”
           - “Sigo is up to date.”
@@ -91,41 +104,45 @@ Only semantic elements, control flow (if / each) and component references are ke
       - component **DeskComputerService**
     - if `{{plainService}}`
       - section
-        - h2 “This computer”
+        - h2 “{{serviceHeading}}”
         - “{{serviceLabel}}”
         - “{{serviceBody}}”
         - button type=“button” “{{serviceAction}}”
-    - section
-      - h2 “Advanced”
-      - “Local core”
-      - “{{coreBody}}”
-      - if `{{coreOk}}`
-        - button type=“button” “Change...”
-      - if `{{coreDown}}`
-        - button type=“button” “Choose core”
-        - button type=“button” “Find again”
-      - if `{{isDesktop}}`
-        - “Remove Sigo from this computer”
-        - “Stops the computer service and removes its system registration”
-        - button type=“button” “Remove Sigo...”
-- if `{{removing}}`
-  - div role=“alertdialog” aria-modal=“true”
-    - h2 “Remove Sigo from this computer?”
-    - p “This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.”
-    - button type=“button” “Cancel”
-    - button type=“button” “Remove Sigo”
+    - if `{{showAdvanced}}`
+      - section
+        - h2 “Advanced”
+        - “Local core”
+        - “{{coreBody}}”
+        - if `{{coreOk}}`
+          - button type=“button” “Change...”
+        - if `{{coreDown}}`
+          - button type=“button” “Choose core”
+          - button type=“button” “Find again”
+        - if `{{showRemove}}`
+          - “Remove Sigo from this computer”
+          - “Stops the computer service and removes its system registration”
+          - button type=“button” “Remove Sigo...”
+  - if `{{removing}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Remove Sigo from this computer?”
+      - p “This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.”
+      - button type=“button” “Cancel”
+      - button type=“button” “Remove Sigo”
 
 ## Copy
 
 ### Template
 
+- “Sigo workbench window”
 - “Settings”
-- “General”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Close settings”
 - “Startup”
 - “Start in the background at login”
 - “Keeps this computer online for your phone, with no window open”
-- “Updates”
 - “Version 0.2.0”
 - “Sigo is up to date.”
 - “Check for updates”
@@ -135,7 +152,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Restart to update”
 - “Download updates automatically”
 - “Verified updates download in the background”
-- “This computer”
 - “Advanced”
 - “Local core”
 - “Change...”
@@ -151,6 +167,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “General”
+- “Updates”
+- “This computer”
+- “Computer service”
 - “Computer service needs attention”
 - “Computer service is running”
 - “Try again to restore access from your other devices.”
