@@ -88,12 +88,41 @@ test("typing query and moving selection highlight keeps list container stable wi
   });
   await app.waitFor("esc Clear");
 
-  const before = app.workCounts();
+  const beforeTyping = app.workCounts();
   await app.type("id:command-palette-input", "o");
+  const beforeNavigation = app.workCounts();
+  expect(beforeNavigation.mountItems - beforeTyping.mountItems).toBeLessThanOrEqual(4);
+
   await app.keyboard.press("ArrowDown");
   await app.keyboard.press("ArrowDown");
   await app.keyboard.press("ArrowUp");
   const after = app.workCounts();
 
-  expect(after.mountItems - before.mountItems).toBeLessThanOrEqual(4);
+  // Each step updates style, hover tracking and accessibility on the two affected rows.
+  expect(after.mountItems - beforeNavigation.mountItems).toBeLessThanOrEqual(18);
+  expect(after.layouts).toBe(beforeNavigation.layouts);
+});
+
+test("moves the selected Space in both directions from the search input", async () => {
+  const app = await open("./CommandPaletteOverlay.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "dark",
+    storage: {
+      sigo_fixture_state: JSON.stringify({ view: "spaces" }),
+      sigo_fixture_theme: "dark",
+    },
+  });
+  await app.waitFor("edgex-web");
+  const first = "id:palette-row-space:sp-edgex";
+  const second = "id:palette-row-space:sp-berth";
+  expect(app.accessibility(first)?.selected).toBe(true);
+
+  await app.keyboard.press("ArrowDown");
+  expect(app.accessibility(first)?.selected).toBe(false);
+  expect(app.accessibility(second)?.selected).toBe(true);
+
+  await app.keyboard.press("ArrowUp");
+  expect(app.accessibility(first)?.selected).toBe(true);
+  expect(app.accessibility(second)?.selected).toBe(false);
 });

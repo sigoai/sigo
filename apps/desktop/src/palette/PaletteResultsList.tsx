@@ -1,4 +1,4 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, cleanup, effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import { Icon, List } from "../ui/index.ts";
@@ -12,6 +12,7 @@ export interface PaletteHeaderProps {
   readonly placeholder: Accessor<string>;
   readonly onPopScope: () => void;
   readonly onQueryChange: (value: string) => void;
+  readonly onMoveSelection: (delta: number) => void;
   readonly onSubmit: () => void;
   readonly onEscape: () => void;
   readonly onBackspaceEmpty: () => void;
@@ -22,6 +23,24 @@ export interface PaletteHeaderProps {
  * (`DeskPalette.dc.html`).
  */
 export function PaletteHeader(props: PaletteHeaderProps) {
+  const searchFocused = signal(false);
+
+  effect(() => {
+    if (!searchFocused()) return;
+    // The native field editor keeps arrow keys out of the dialog's KeyDown handler.
+    const options = {
+      when: "always",
+      repeat: true,
+      forFocus: true,
+    } as const;
+    const unbindDown = keymap.bind("down", () => props.onMoveSelection(1), options);
+    const unbindUp = keymap.bind("up", () => props.onMoveSelection(-1), options);
+    cleanup(() => {
+      unbindDown();
+      unbindUp();
+    });
+  });
+
   return (
     <View
       testID="command-palette-header"
@@ -54,6 +73,8 @@ export function PaletteHeader(props: PaletteHeaderProps) {
           autoFocus
           class="text-(--text-title-lg) text-fg placeholder:text-fg-subtle"
           onChange={({ value }) => props.onQueryChange(value)}
+          onFocus={() => searchFocused.set(true)}
+          onBlur={() => searchFocused.set(false)}
           onSubmit={props.onSubmit}
           onKeyPress={({ key }) => {
             if (key === "Escape") {

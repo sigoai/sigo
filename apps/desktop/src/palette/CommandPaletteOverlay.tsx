@@ -343,6 +343,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
                   }
                   mirrorState();
                 }}
+                onMoveSelection={moveSelection}
                 onSubmit={() => activateRow(activeRow())}
                 onEscape={handleEscape}
                 onBackspaceEmpty={handlePopScope}
