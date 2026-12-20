@@ -3245,6 +3245,7 @@ dependencies = [
  "sigo-relay-initiator",
  "sigo-rpc",
  "sigo-service-client",
+ "sigo-store",
  "sigo-types",
  "thiserror",
  "tokio",

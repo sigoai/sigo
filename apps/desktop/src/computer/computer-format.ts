@@ -1,5 +1,15 @@
 import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
 
+export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
+  return Boolean(
+    snap &&
+    (snap.degradedCount > 0 ||
+      snap.startupFailureCode ||
+      snap.actionError ||
+      ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(snap.servicePhase)),
+  );
+}
+
 export interface ServiceCopy {
   readonly label: string;
   readonly description: string;

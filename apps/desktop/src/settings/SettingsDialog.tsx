@@ -12,6 +12,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { hasComputerNotice } from "../computer/computer-format.ts";
 import { Dialog, IconButton, Scroll } from "../ui/index.ts";
 import { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
 import { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
@@ -154,10 +155,7 @@ export function SettingsContent(props: SettingsContentProps) {
   const activeSection = props.activeSection;
   const selectSection = props.onSelectSection;
   const signedIn = computed(() => props.account?.().phase === "signedIn");
-  const computerNotice = computed(() => {
-    const snap = props.computerSnapshot?.();
-    return Boolean(snap && (snap.degradedCount > 0 || snap.startupFailureCode));
-  });
+  const computerNotice = computed(() => hasComputerNotice(props.computerSnapshot?.()));
   const accountName = computed(() => props.account?.().accountName ?? "");
 
   return (

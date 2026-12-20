@@ -47,10 +47,27 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
   const coreConnected = () => props.computerSnapshot?.().corePhase === "connected";
   const choosingCore = signal(false);
   const coreSocket = signal("");
+  const coreError = signal("");
+  const selectingCore = signal(false);
 
   function chooseCore() {
     coreSocket.set(props.computerSnapshot?.().coreSocket ?? "");
+    coreError.set("");
     choosingCore.set(true);
+  }
+
+  async function selectCore() {
+    if (selectingCore()) return;
+    selectingCore.set(true);
+    coreError.set("");
+    try {
+      await SigoComputer.selectCore(coreSocket().trim());
+      choosingCore.set(false);
+    } catch (error) {
+      coreError.set(String(error));
+    } finally {
+      selectingCore.set(false);
+    }
   }
 
   return (
@@ -134,17 +151,26 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
                   accessibilityLabel="Core socket path"
                   onChange={({ value }) => coreSocket.set(value)}
                 />
+                {() =>
+                  coreError() ? (
+                    <Text role="alert" class="text-(--text-label) text-danger">
+                      {coreError()}
+                    </Text>
+                  ) : null
+                }
                 <View class="flex-row justify-end gap-2">
-                  <Button size="sm" label="Cancel" onPress={() => choosingCore.set(false)} />
+                  <Button
+                    size="sm"
+                    label="Cancel"
+                    disabled={selectingCore()}
+                    onPress={() => choosingCore.set(false)}
+                  />
                   <Button
                     size="sm"
                     variant="primary"
                     label="Choose core"
-                    disabled={!coreSocket().trim()}
-                    onPress={() => {
-                      void SigoComputer.selectCore(coreSocket().trim());
-                      choosingCore.set(false);
-                    }}
+                    disabled={!coreSocket().trim() || selectingCore()}
+                    onPress={() => void selectCore()}
                   />
                 </View>
               </View>

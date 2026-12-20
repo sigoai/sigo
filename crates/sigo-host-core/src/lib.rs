@@ -59,6 +59,15 @@ pub use service::{
     unregister_legacy_ts_services_with, verify_runtime_signature, verify_runtime_signature_with,
 };
 pub use supervisor::{DegradedCode, SupervisionRegistry, degraded_code_str};
+
+/// Returns the PID recorded by a live Desktop-owned instance, even before protocol negotiation.
+pub fn desktop_daemon_pid(state_dir: &std::path::Path) -> Option<u64> {
+    sigo_store::read_instance_holder(state_dir, false)
+        .ok()
+        .flatten()
+        .filter(|holder| holder.host == "desktop")
+        .map(|holder| u64::from(holder.pid))
+}
 pub use updater::{
     ActivationOutcome, ActivationRollbackPorts, CutoverOptions, ENV_CUTOVER_FALLBACK_EXE,
     INTERNAL_CUTOVER_ARGUMENT, INTERNAL_MIGRATE_ARGUMENT, MIGRATION_PROGRESS_PREFIX,

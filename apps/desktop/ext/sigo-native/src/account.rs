@@ -195,7 +195,7 @@ impl ExternalBrowserPort for ShellExternalBrowser {
     }
 }
 
-fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
+pub(crate) fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = std::process::Command::new("open");

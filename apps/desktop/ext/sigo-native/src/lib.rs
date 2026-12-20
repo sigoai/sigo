@@ -1445,12 +1445,26 @@ impl SigoComputer {
     }
 
     /// Switches the selected local `herdr-core` socket (`DP-010`).
-    pub fn select_core(socket: String, _cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+    pub async fn select_core(socket: String) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = computer.select_core(&socket).await;
-        });
+        let outcome = active
+            .runtime
+            .run_tracked(async move { computer.select_core(&socket).await })
+            .await??;
+        match outcome {
+            sigo_environment_client::CoreSelectOutcomeInfo::Selected => {}
+            sigo_environment_client::CoreSelectOutcomeInfo::Explicit => {
+                return Err(ShellError::Workbench(String::from(
+                    "The core socket is configured explicitly. Change that configuration to select another core.",
+                )));
+            }
+            sigo_environment_client::CoreSelectOutcomeInfo::NotFound => {
+                return Err(ShellError::Workbench(String::from(
+                    "Core socket not found. Check the path and try again.",
+                )));
+            }
+        }
         Ok(active.computer.snapshot())
     }
 

@@ -117,6 +117,12 @@ pub struct EnvironmentClient {
 }
 
 impl EnvironmentClient {
+    /// Whether two handles belong to the same client lifecycle.
+    #[must_use]
+    pub fn same_client(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
     /// Connects to the local Host daemon resolved from `state_dir` using `LocalUnixConnector`.
     pub async fn connect_local(
         state_dir: PathBuf,
