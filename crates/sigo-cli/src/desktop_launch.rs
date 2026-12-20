@@ -2,7 +2,9 @@
 //! (`sigo open`, `sigo space open`, `sigo terminal view --open`, `sigo agent view --open`,
 //! `sigo computer view --open`; ADR-0087 §1 & §6).
 
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -11,6 +13,7 @@ use url::form_urlencoded;
 use crate::codes::ErrorCode;
 use crate::output::CliError;
 
+#[cfg(target_os = "macos")]
 const DESKTOP_LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
 const DESKTOP_SCHEME: &str = "sigo";
 
