@@ -486,6 +486,10 @@ impl WebSurfaceController {
         title: Option<String>,
     ) -> WebSurfaceSnapshot {
         let normalized_route = normalize_web_route(&route);
+        if let Some(section) = settings_section_for_route(&normalized_route) {
+            self.shortcuts.set_settings_state(true, section);
+            return self.snapshot();
+        }
         let (resolved_tab_id, snap) = {
             let Ok(mut guard) = self.inner.lock() else {
                 return self.snapshot();
@@ -1367,6 +1371,25 @@ fn normalize_web_route(raw: &str) -> String {
     }
 }
 
+fn settings_section_for_route(route: &str) -> Option<String> {
+    let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
+    if url.path() != "/" {
+        return None;
+    }
+    if url.query_pairs().any(|(key, value)| {
+        !value.is_empty() && matches!(key.as_ref(), "bot" | "explainers" | "workspaces")
+    }) {
+        return None;
+    }
+    let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
+    match section.as_ref() {
+        "general" | "appearance" | "account" | "plan" | "models" | "tokens" | "shortcuts"
+        | "terminal" | "computer" | "updates" => Some(section.into_owned()),
+        "keyboard" => Some("shortcuts".into()),
+        _ => None,
+    }
+}
+
 fn title_for_route(route: &str) -> String {
     if route.contains("explainers=") {
         "Explainers".into()
@@ -1376,12 +1399,6 @@ fn title_for_route(route: &str) -> String {
         "Documents".into()
     } else if route.contains("workspaces=") {
         "Workspaces".into()
-    } else if route.contains("settings=appearance") {
-        "Appearance".into()
-    } else if route.contains("settings=tokens") {
-        "Personal access tokens".into()
-    } else if route.contains("settings=") {
-        "Settings".into()
     } else {
         "Web".into()
     }
@@ -1429,7 +1446,30 @@ mod tests {
             "Projects"
         );
         assert_eq!(title_for_route("/?explainers=exp-1"), "Explainers");
-        assert_eq!(title_for_route("/?settings=appearance"), "Appearance");
+        assert_eq!(title_for_route("/?settings=appearance"), "Web");
+    }
+
+    #[test]
+    fn legacy_settings_routes_select_native_sections() {
+        for section in ["appearance", "account", "plan", "models", "tokens"] {
+            assert_eq!(
+                settings_section_for_route(&format!("/?settings={section}")),
+                Some(section.to_owned())
+            );
+        }
+        assert_eq!(
+            settings_section_for_route("/?settings=keyboard"),
+            Some("shortcuts".into())
+        );
+        assert_eq!(
+            settings_section_for_route("/?workspaceSettings=models"),
+            None
+        );
+        assert_eq!(settings_section_for_route("/?settings=unknown"), None);
+        assert_eq!(
+            settings_section_for_route("/?settings=models&bot=b-1&env=e-1"),
+            None
+        );
     }
 
     #[test]

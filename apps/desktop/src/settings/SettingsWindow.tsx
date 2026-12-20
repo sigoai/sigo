@@ -2,6 +2,7 @@ import { type Accessor, computed, effect, signal } from "nsh";
 import { currentWindow, displays, Window } from "nsh/desktop";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
+import { SensitiveActionDialog } from "../account/index.ts";
 import {
   type DesktopSettingsSection,
   normalizeDesktopSettingsSection,
@@ -20,7 +21,10 @@ export function openSettings(section?: DesktopSettingsSection): void {
 type SettingsWindowProps = Omit<
   SettingsContentProps,
   "activeSection" | "onSelectSection" | "onClose" | "onContentHeight" | "shortcuts"
-> & { readonly shortcuts: Accessor<ShortcutsSnapshot> };
+> & {
+  readonly shortcuts: Accessor<ShortcutsSnapshot>;
+  readonly confirmationActive?: Accessor<boolean>;
+};
 
 function navigationHeight(signedIn: boolean): number {
   // Sidebar padding, account card and gap, followed by 30-point section rows and 2-point gaps.
@@ -57,12 +61,17 @@ function SettingsWindowBody(
   });
 
   return (
-    <SettingsContent
-      {...props}
-      activeSection={props.activeSection}
-      onSelectSection={openSettings}
-      onContentHeight={(height) => pageHeight.set(height)}
-    />
+    <>
+      <SettingsContent
+        {...props}
+        activeSection={props.activeSection}
+        onSelectSection={openSettings}
+        onContentHeight={(height) => pageHeight.set(height)}
+      />
+      {props.account && props.confirmationActive ? (
+        <SensitiveActionDialog account={props.account} active={props.confirmationActive} />
+      ) : null}
+    </>
   );
 }
 

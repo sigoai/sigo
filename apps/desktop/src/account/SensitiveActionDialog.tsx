@@ -1,11 +1,12 @@
 import { type Accessor, effect, Text, View } from "nsh";
+import { focusedWindow, Window } from "nsh/desktop";
 import { type AccountSnapshot, SigoAccount, SigoShell } from "sigo-native";
 
 import { confirmAlert } from "../ui/index.ts";
 
 export interface SensitiveActionDialogProps {
   readonly account: Accessor<AccountSnapshot>;
-  readonly theme?: "dark" | "light" | Accessor<"dark" | "light">;
+  readonly active: Accessor<boolean>;
 }
 
 /**
@@ -16,7 +17,10 @@ export interface SensitiveActionDialogProps {
  * (`confirmAlert`). In automation builds (`SigoShell.automationEnabled()`), retains the inline
  * fallback view so `DF-05` probes can inspect and answer confirmation prompts deterministically.
  */
-export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
+export function SensitiveActionPresenter(props: {
+  readonly account: Accessor<AccountSnapshot>;
+  readonly onTargetWindow: (id: string) => void;
+}) {
   let presentedConfirmId = 0;
   effect(() => {
     const snap = props.account();
@@ -24,9 +28,10 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
       presentedConfirmId = 0;
       return;
     }
-    if (SigoShell.automationEnabled()) return;
     if (snap.confirmId === presentedConfirmId) return;
     presentedConfirmId = snap.confirmId;
+    props.onTargetWindow(focusedWindow()?.id ?? Window.get("settings")?.id ?? "main");
+    if (SigoShell.automationEnabled()) return;
     const id = snap.confirmId;
     void confirmAlert({
       title: snap.confirmTitle || "Confirm action",
@@ -40,12 +45,19 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
         void SigoAccount.resolveConfirmation(id, false);
       });
   });
+  return null;
+}
 
+/** In automation builds, display the confirmation in the window selected by the presenter. */
+export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
   return (
-    <View testID="desktop-sensitive-action-container">
+    <View
+      class="absolute inset-0 z-40 items-center justify-center"
+      style={{ pointerEvents: "box-none" }}
+    >
       {() => {
         const snap = props.account();
-        if (!snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
+        if (!props.active() || !snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
           return null;
         }
         const confirmId = snap.confirmId;

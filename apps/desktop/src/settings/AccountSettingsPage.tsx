@@ -1,4 +1,4 @@
-import { type Accessor, signal, Text, View } from "nsh";
+import { type Accessor, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { type AccountSnapshot, type ComputersSnapshot, SigoAccount } from "sigo-native";
 
@@ -23,6 +23,13 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
   const addingPhone = signal(false);
   const deviceCode = signal("");
   const actionStatus = signal("");
+  const signedIn = () => props.account?.().phase === "signedIn";
+  effect(() => {
+    if (signedIn()) return;
+    addingPhone.set(false);
+    deviceCode.set("");
+    actionStatus.set("");
+  });
 
   async function decideDeviceCode(approve: boolean) {
     const code = deviceCode().trim();
@@ -49,7 +56,7 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
   return (
     <View testID="desk-settings-page-account" class="flex-col gap-5">
       {() => {
-        if (addingPhone()) {
+        if (signedIn() && addingPhone()) {
           return (
             <View class="rounded-(--radius-card) border border-line-hair overflow-hidden">
               <AddPhoneContent
@@ -61,12 +68,11 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
           );
         }
 
-        const signedIn = props.account?.().phase === "signedIn";
         return (
           <View class="flex-col gap-5">
             {props.account ? <AccountPanel account={props.account} theme={props.theme} /> : null}
 
-            {signedIn ? (
+            {signedIn() ? (
               <View class="flex-col gap-2">
                 <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">
                   Devices
@@ -132,7 +138,7 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
               <ComputersPanel computers={props.computers} theme={props.theme} />
             ) : null}
 
-            {signedIn ? (
+            {signedIn() ? (
               <View class="flex-col gap-2">
                 <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">
                   Danger zone

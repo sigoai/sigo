@@ -202,6 +202,13 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     });
     expect(jwtPatRes.status).toBe(403);
 
+    // Sensitive actions are available while the account's native Settings window has focus.
+    await session.client.call("shortcuts.setSettingsState", { open: true, section: "tokens" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.focused)
+      .toBe(true);
+    const settingsWindow = await session.client.settingsWindowSnapshot();
+
     // Sensitive action confirmation: cancel must NOT call Service; prompt names action & target.
     // Attach rejection handler immediately so cancelling via `answerConfirmDialog` cannot race
     // ahead of `expect(...).rejects` as an unhandled promise rejection.
@@ -223,6 +230,9 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     expect(promptSnap.confirmMessage).toContain("Cancelled Token");
     expect(promptSnap.confirmMessage).toContain("Ada Lovelace");
     expect(promptSnap.confirmDestructive).toBe(false);
+    expect((await session.client.settingsWindowSnapshot())?.windowNumber).toBe(
+      settingsWindow?.windowNumber,
+    );
 
     await session.client.answerConfirmDialog("cancel", promptSnap.confirmId);
     expect(await pendingOutcome).toBeInstanceOf(AutomationRpcError);
@@ -235,6 +245,12 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
       ).json(),
     );
     expect(listAfterCancel.tokens).toHaveLength(0);
+
+    await session.client.call("shortcuts.setSettingsState", { open: false, section: "" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible ?? false)
+      .toBe(false);
+    expect((await session.client.accountSnapshot()).accountId).toBe(signedIn.accountId);
 
     // Confirm via real @sigo/desktop-bridge protobuf frame -> Service creates PAT with Keychain bearer.
     await session.client.setConfirmDialogAnswer("confirm");

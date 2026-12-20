@@ -1,4 +1,4 @@
-import { computed, mount, signal } from "nsh";
+import { computed, effect, mount, setColorScheme, signal } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
@@ -13,6 +13,7 @@ import {
   SigoWebSurface,
 } from "sigo-native";
 
+import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { openSettings, SettingsWindow } from "./src/settings/index.ts";
@@ -40,6 +41,7 @@ const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
 const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" : "dark"));
+const confirmationWindow = signal("main");
 
 Application.setQuitMode("platform");
 Application.on("reopen", () => {
@@ -53,6 +55,11 @@ Application.on("reopen", () => {
 
 mount(() => (
   <>
+    <AppearanceSync />
+    <SensitiveActionPresenter
+      account={account}
+      onTargetWindow={(id) => confirmationWindow.set(id)}
+    />
     <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
     <Window
       id="main"
@@ -108,6 +115,10 @@ mount(() => (
             windowWidth={windowWidth}
             fullScreen={isFullScreen}
           />
+          <SensitiveActionDialog
+            account={account}
+            active={() => confirmationWindow() === "main" || !shortcuts().settingsOpen}
+          />
         </>
       )}
     </Window>
@@ -122,6 +133,17 @@ mount(() => (
       computerSnapshot={computerSnapshot}
       shortcuts={shortcuts}
       webSurface={webSurface}
+      confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
     />
   </>
 ));
+
+function AppearanceSync() {
+  effect(() => {
+    const preference = webSurface().theme;
+    if (preference === "system" || preference === "light" || preference === "dark") {
+      setColorScheme(preference);
+    }
+  });
+  return null;
+}

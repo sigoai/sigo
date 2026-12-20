@@ -20,7 +20,6 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { SensitiveActionDialog } from "./account/index.ts";
 import { FilePeekOverlay, FilesRail } from "./files/index.ts";
 import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
@@ -297,10 +296,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         onOpenChange={props.onAddPhoneOpenChange}
         {...(props.account ? { account: props.account } : {})}
       />
-
-      {props.account ? (
-        <SensitiveActionDialog account={props.account} theme={props.resolvedTheme} />
-      ) : null}
 
       {props.updaterSnapshot ? (
         <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />
