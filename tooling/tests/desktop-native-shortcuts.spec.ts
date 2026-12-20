@@ -9,7 +9,8 @@ import {
   type ShortcutOverride,
   type ShortcutTrigger,
 } from "../../packages/keymap/src/index.ts";
-import { layoutRpc, startCore } from "./core-fixture.ts";
+import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
+import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
@@ -123,11 +124,16 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
   let root: string | undefined;
   let session: NativeDesktopSession | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let proxy: CoreFaultProxy | undefined;
 
   test.afterEach(async () => {
     if (session) {
       await session.close();
       session = undefined;
+    }
+    if (proxy) {
+      await proxy.stop();
+      proxy = undefined;
     }
     if (core) {
       await core.stop();
@@ -177,8 +183,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         },
       });
 
+      proxy = await startCoreFaultProxy(coreSocket, join(root, "proxy.sock"));
       session = await launchNativeDesktop(root, {
-        coreSocket,
+        coreSocket: proxy.socketPath,
         env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
       });
       const { client } = session;
@@ -206,22 +213,20 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       };
       const initialProbe = await core.probeExtra?.(0);
       if (!initialProbe) throw new Error("Missing real split-source probe");
-      const serverStatus = core.serverStatus?.();
-      if (!serverStatus) throw new Error("Missing isolated core status");
-      const { pid } = z
-        .object({ pid: z.number().int().positive() })
-        .parse(JSON.parse(serverStatus));
       let firstSplit: Promise<void> | undefined;
       let waitingPaneId = "";
-      // Pause only the isolated core. The native layout and keyboard should still respond.
-      process.kill(pid, "SIGSTOP");
+      const heldSplit = proxy.holdNextReply("terminal.run");
       try {
         firstSplit = split(firstDown);
         await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(3);
+        await heldSplit.held;
         const pending = await client.layoutSnapshot();
         waitingPaneId = pending.waitingPaneId ?? "";
         expect(waitingPaneId).not.toBe("");
         expect(pending.version).toBe(before.version);
+        expect(await layoutRpc(coreSocket, "doc.get")).toMatchObject({
+          result: { version: before.version },
+        });
         expect(pending.focusedPaneId).toBe(waitingPaneId);
         expect(pending.panes.find(({ paneId }) => paneId === waitingPaneId)?.terminalId).toBe("");
         expect(
@@ -234,7 +239,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         ).toEqual({ firstResponderPaneId: "source" });
         expect((await core.probeExtra?.(0))?.keys).toBe(initialProbe.keys);
       } finally {
-        process.kill(pid, "SIGCONT");
+        heldSplit.release();
         await firstSplit;
       }
       await expect.poll(async () => (await client.layoutSnapshot()).waitingPaneId).toBe("");
@@ -304,17 +309,18 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         }
       };
       let closing: Promise<void> | undefined;
-      process.kill(pid, "SIGSTOP");
+      const heldClose = proxy.holdNextReply("doc.set");
       try {
         closing = close();
         await expect
           .poll(async () => (await client.layoutSnapshot()).closingPaneId)
           .toBe(secondPane.paneId);
+        await heldClose.held;
         const pending = await client.layoutSnapshot();
         expect(pending.version).toBe(second.version);
         expect(pending.stagePanes?.map(({ paneId }) => paneId)).not.toContain(secondPane.paneId);
       } finally {
-        process.kill(pid, "SIGCONT");
+        heldClose.release();
         await closing;
       }
       expect(core.get?.(terminalId).state).toBe("live");
@@ -326,7 +332,13 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         paneId: restored.paneId,
         disposition: "end",
       });
-      await expect.poll(() => core?.get?.(terminalId)?.state).toBe("finished");
+      const terminals = z.object({ terminals: z.array(z.object({ address: z.string() })) });
+      await expect
+        .poll(async () => {
+          const { result } = await coreRpc(coreSocket, "terminal.list");
+          return terminals.parse(result).terminals.map(({ address }) => address);
+        })
+        .not.toContain(terminalId);
     });
   }
 
