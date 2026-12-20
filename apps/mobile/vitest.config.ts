@@ -18,6 +18,8 @@ export default defineConfig({
     },
   },
   ssr: {
+    // Keep the Account cookie adapter real while routing its Expo dependencies through the test mocks.
+    noExternal: ["@better-auth/expo"],
     resolve: {
       conditions: ["@sigo/source", "module", "node", "development|production"],
       externalConditions: ["@sigo/source", "node", "module-sync"],

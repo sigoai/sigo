@@ -16,6 +16,8 @@ import {
 } from "./environment-projection-store.ts";
 import { AccessRefused, ApprovalPending } from "./join.ts";
 
+vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+
 const LOCAL_CONNECTED: LocalCoreStatus = {
   state: "connected",
   generation: 1,

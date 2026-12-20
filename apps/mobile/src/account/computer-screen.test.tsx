@@ -14,6 +14,7 @@ const { subscribeMock, joinMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "web" },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Pressable: "Pressable",
   ScrollView: "ScrollView",

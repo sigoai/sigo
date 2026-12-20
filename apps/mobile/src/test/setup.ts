@@ -37,10 +37,18 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 
 vi.mock("expo-secure-store", () => ({
+  getItem: (key: string) => localStorage.getItem(key),
+  setItem: (key: string, value: string) => localStorage.setItem(key, value),
   getItemAsync: async (key: string) => localStorage.getItem(key),
   setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
   deleteItemAsync: async (key: string) => localStorage.removeItem(key),
 }));
+
+// Account storage is reachable from Access recovery; these suites run without an Expo runtime.
+vi.mock("expo-constants", () => ({ default: {} }));
+vi.mock("expo-linking", () => ({ createURL: (path: string) => `sigo://${path}` }));
+vi.mock("expo-apple-authentication", () => ({ isAvailableAsync: async () => false }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 
 // Message box history keys wrap a native view; tests drive `onKey` on this host element instead.
 vi.mock("../terminal-history-keys.tsx", async () => {
