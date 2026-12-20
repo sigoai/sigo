@@ -11,6 +11,7 @@ import {
 } from "../../packages/keymap/src/index.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { waitForStablePaneGrids } from "./desktop-native-grid-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop shortcuts, Keyboard Settings, backup/reset, and Shortcut Diagnostic E2E suite
@@ -344,7 +345,8 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     // DP-107: Rebinding `toggle-scratch` to `Ctrl+Shift+Y` takes effect immediately across native
     // menus and keymaps without resizing the main pane PTY (`grid` and `winches` unchanged).
     await session.client.layoutDispatchIntent({ type: "selectSpace", spaceId: "sp-old" });
-    const probeBeforeScratch = await core.probe();
+    const mainPane = [{ paneId: "p-main", probe: core.probe }];
+    const [probeBeforeScratch] = await waitForStablePaneGrids(session.client, mainPane);
     const revBeforeScratch = (await getShortcutsSnapshot(session)).keymapRevision;
     await session.client.call("shortcuts.savePreferences", {
       preferences: {
@@ -388,9 +390,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(scratchOn.action).toBe("toggle-scratch");
     expect(scratchOn.snapshot.scratchOpen).toBe(true);
-    const probeWhileScratch = await core.probe();
-    expect(probeWhileScratch.grid).toEqual(probeBeforeScratch.grid);
-    expect(probeWhileScratch.winches ?? 0).toBe(probeBeforeScratch.winches ?? 0);
+    const [probeWhileScratch] = await waitForStablePaneGrids(session.client, mainPane);
+    expect(probeWhileScratch!.grid).toEqual(probeBeforeScratch!.grid);
+    expect(probeWhileScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
 
     const scratchOff = await dispatchShortcutKey(session, {
       key: "y",
@@ -400,6 +402,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(scratchOff.snapshot.scratchOpen).toBe(false);
+    const [probeAfterScratch] = await waitForStablePaneGrids(session.client, mainPane);
+    expect(probeAfterScratch!.grid).toEqual(probeBeforeScratch!.grid);
+    expect(probeAfterScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
   });
 
   test("DP-113, DP-114, DP-115, DP-117: 0600 backup persistence across restart, reset menu sync, terminal pass-through PTY bytes, cross-scope confirmation, and diagnostic capture", async () => {
@@ -468,7 +473,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       ],
     };
     await session.client.call("shortcuts.savePreferences", { preferences: backup });
-    const prefsPath = join(root, "state", "keyboard-preferences.json");
+    const prefsPath = join(root, "data", "keyboard-preferences.json");
     expect(existsSync(prefsPath)).toBe(true);
     expect(statSync(prefsPath).mode & 0o777).toBe(0o600);
 
