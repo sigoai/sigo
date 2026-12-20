@@ -91,7 +91,7 @@ test("desktop Add phone: scanning QR signs in and trusts in one step (bypassing 
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(devices.getByRole("listitem", { name: "iPhone 17 Pro" })).toContainText(
-    "QR code added",
+    "added with a QR code",
   );
 
   // Reopening generates a fresh code; closing invalidates it.

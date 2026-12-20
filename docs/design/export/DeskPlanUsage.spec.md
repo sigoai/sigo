@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, plan=proYearly / canceling / pastDue / appStore | desktop | not-started | 0 |
-| platform=desktop, plan=free / pro / max | desktop | implemented | 3 |
+| platform=desktop, plan=free / pro / max | desktop | implemented | 6 |
 | platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
-| platform=web, plan=free / pro / max | web | implemented | 3 |
+| platform=web, plan=free / pro / max | web | implemented | 6 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 

@@ -1,27 +1,31 @@
-import { terminalOptionModeSchema, webKeyboardHost, type TerminalOptionMode } from "@sigo/keymap";
-import { useId, useState } from "react";
+import { webKeyboardHost, type TerminalOptionMode } from "@sigo/keymap";
+import { useId, useState, type ReactNode } from "react";
 
-import { SettingsRow } from "../../ui/index.ts";
+import { SegmentedToggleGroup, SegmentedToggleGroupItem, SettingsRow } from "../../ui/index.ts";
 import { effectiveOptionMode, useOptionSideCapability } from "../workbench/terminal-option-keys.ts";
-import { SettingsValueMenu } from "./settings-value-menu.tsx";
 import { saveTerminalOptionMode, useTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 
-// TerminalOptionSettings (decision 0143): one value-menu row in Shortcuts > Terminal input. Its second line says what
-// the current choice does; side-specific choices stay in the menu, disabled, until left and right Option are told apart.
+// TerminalOptionSettings (decision 0159): one row per Option key in Shortcuts > Terminal input, each a two-way segmented
+// control. The saved mode is one of four (native, left, right, both), which is exactly these two choices. Until left and
+// right Option are told apart the sides cannot differ, so one "Option keys" row sets both and a note says how to unlock each.
 
-const options: Record<TerminalOptionMode, string> = {
-  native: "Both sides native",
-  leftAlt: "Left side only as Alt",
-  rightAlt: "Right side only as Alt",
-  bothAlt: "Both sides as Alt",
+// oxlint-disable-next-line sigo/derive-from-schema -- Option key sides are unrelated to layout MovePaneZone.
+type Side = "left" | "right";
+
+const ALT_SIDES: Readonly<Record<TerminalOptionMode, readonly Side[]>> = {
+  native: [],
+  leftAlt: ["left"],
+  rightAlt: ["right"],
+  bothAlt: ["left", "right"],
 };
 
-const effects: Record<TerminalOptionMode, string> = {
-  native: "Option types characters and accents from your keyboard layout",
-  leftAlt: "Left Option sends terminal Alt combinations; right types accents",
-  rightAlt: "Right Option sends terminal Alt combinations; left types accents",
-  bothAlt: "Both Option keys send terminal Alt combinations",
-};
+const EXPLAIN = "Alt is what terminal programs read for shortcuts like Alt+B";
+
+function modeFor(left: boolean, right: boolean): TerminalOptionMode {
+  if (left && right) return "bothAlt";
+  if (left) return "leftAlt";
+  return right ? "rightAlt" : "native";
+}
 
 export function OptionSettings({ host }: { host: "desktop" | "web" }) {
   if (webKeyboardHost(navigator.userAgent).platform !== "macos") return null;
@@ -29,7 +33,6 @@ export function OptionSettings({ host }: { host: "desktop" | "web" }) {
 }
 
 function MacOptionSettings({ host }: { host: "desktop" | "web" }) {
-  const id = useId();
   const mode = useTerminalOptionMode(host);
   const capable = useOptionSideCapability(host);
   const active = effectiveOptionMode(mode, capable);
@@ -45,44 +48,92 @@ function MacOptionSettings({ host }: { host: "desktop" | "web" }) {
       result === "saved"
         ? undefined
         : result === "invalid"
-          ? "Saved keyboard settings are corrupted or use an unsupported version, so the Option key could not be saved."
-          : "Could not save the Option key. Check that the app can write local data and try again.",
+          ? "Saved keyboard settings are corrupted or use an unsupported version, so the Option keys couldn't be saved"
+          : "Couldn't save the Option keys. Check that the app can save local data, then try again",
     );
   }
 
-  let line = effects[active];
-  if (active !== mode)
-    line = `Saved "${options[mode]}"; native until left and right are told apart`;
-  else if (!capable && active === "native") line = "Left and right Option are not told apart yet";
-
+  const alt = (side: Side) => ALT_SIDES[active].includes(side);
+  const explain = error ? (
+    <span role="alert" className="text-danger">
+      {error}
+    </span>
+  ) : (
+    EXPLAIN
+  );
+  if (!capable) {
+    const [saved] = ALT_SIDES[mode];
+    return (
+      <>
+        <OptionKeyRow
+          title="Option keys"
+          description={explain}
+          alt={active === "bothAlt"}
+          disabled={saving}
+          onChange={(on) => void change(on ? "bothAlt" : "native")}
+        />
+        <p className="m-0 pt-2.5 text-label text-fg-subtle">
+          {active !== mode && saved
+            ? `Saved: ${saved} Option acts as Alt. It takes effect once Sigo tells left and right apart: press each Option key once in a terminal`
+            : "To set each side on its own, press each Option key once in a terminal so Sigo can tell them apart"}
+        </p>
+      </>
+    );
+  }
   return (
-    <SettingsRow
-      label="Option key"
-      htmlFor={id}
-      description={
-        error ? (
-          <span role="alert" className="text-danger">
-            {error}
-          </span>
-        ) : (
-          <span className={active === mode ? undefined : "text-fg-muted"}>{line}</span>
-        )
-      }
-    >
-      <SettingsValueMenu
-        id={id}
-        label="Option key"
-        value={active}
-        choices={terminalOptionModeSchema.options.map((value) => ({
-          value,
-          label: options[value],
-          disabled: effectiveOptionMode(value, capable) !== value,
-        }))}
-        onValueChange={(value) => void change(value)}
-        {...(!capable && {
-          note: "One side only needs left and right Option told apart. Press each Option key once in a terminal.",
-        })}
+    <>
+      <OptionKeyRow
+        title="Left Option key"
+        description={explain}
+        alt={alt("left")}
+        disabled={saving}
+        onChange={(on) => void change(modeFor(on, alt("right")))}
       />
+      <OptionKeyRow
+        title="Right Option key"
+        alt={alt("right")}
+        disabled={saving}
+        onChange={(on) => void change(modeFor(alt("left"), on))}
+      />
+    </>
+  );
+}
+
+function OptionKeyRow({
+  title,
+  description,
+  alt,
+  disabled,
+  onChange,
+}: {
+  title: string;
+  description?: ReactNode;
+  alt: boolean;
+  disabled: boolean;
+  onChange: (alt: boolean) => void;
+}) {
+  const titleId = useId();
+  return (
+    <SettingsRow label={<span id={titleId}>{title}</span>} description={description}>
+      <SegmentedToggleGroup
+        type="single"
+        segmentSize="sm"
+        aria-labelledby={titleId}
+        className="w-58"
+        value={alt ? "alt" : "characters"}
+        disabled={disabled}
+        onValueChange={(value) => {
+          // Clicking the selected segment reports "", which changes nothing.
+          if (value) onChange(value === "alt");
+        }}
+      >
+        <SegmentedToggleGroupItem value="characters" className="flex-1">
+          Types characters
+        </SegmentedToggleGroupItem>
+        <SegmentedToggleGroupItem value="alt" className="flex-1">
+          Acts as Alt
+        </SegmentedToggleGroupItem>
+      </SegmentedToggleGroup>
     </SettingsRow>
   );
 }

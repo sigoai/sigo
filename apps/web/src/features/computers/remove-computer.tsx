@@ -103,7 +103,7 @@ function errorText(error: RemoveError, name: string) {
     case "unlink_pending":
       return `Sigo is still disconnecting ${name}. Try again in a moment.`;
     case "failed":
-      return "Could not remove the computer. Check your network and try again.";
+      return "Couldn't remove the computer. Check your network, then try again.";
   }
 }
 

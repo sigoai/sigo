@@ -17,6 +17,7 @@ import {
   SettingsChoiceCard,
   SettingsChoiceGroup,
   SettingsGroup,
+  SettingsPage,
   SettingsRow,
   SettingsSection,
   InitialTile,
@@ -216,69 +217,84 @@ function PanelGallery() {
 
 function SettingsGallery() {
   return (
-    <GalleryState title="Section, rows, choice cards">
-      <GalleryBox wide>
-        <SettingsSection
-          title="Appearance"
-          description="Applies only to this device."
-          actions={<Button size="small">Reset</Button>}
+    <>
+      <GalleryState title="Section, rows, choice cards">
+        <GalleryBox wide>
+          <SettingsSample idPrefix="inset" />
+        </GalleryBox>
+      </GalleryState>
+      <GalleryState title="Open list inside SettingsPage (Settings dialog, decision 0158)">
+        <GalleryBox wide>
+          <SettingsPage>
+            <SettingsSample idPrefix="open" />
+          </SettingsPage>
+        </GalleryBox>
+      </GalleryState>
+    </>
+  );
+}
+
+function SettingsSample({ idPrefix }: { idPrefix: string }) {
+  return (
+    <SettingsSection
+      title="Appearance"
+      description="Applies only to this device."
+      actions={<Button size="small">Reset</Button>}
+    >
+      <SettingsChoiceGroup aria-label="Theme" defaultValue="dark">
+        {(["system", "light", "dark"] as const).map((value) => (
+          <SettingsChoiceCard
+            key={value}
+            value={value}
+            preview={<div className="h-12 rounded-inner bg-fill-regular" />}
+          >
+            {value === "system" ? "System" : value === "light" ? "Light" : "Dark"}
+          </SettingsChoiceCard>
+        ))}
+      </SettingsChoiceGroup>
+      <SettingsGroup>
+        <SettingsRow
+          label="Notify when done"
+          description="Push to your phone when a terminal needs you"
+          htmlFor={`gallery-settings-notify-${idPrefix}`}
         >
-          <SettingsChoiceGroup aria-label="Theme" defaultValue="dark">
-            {(["system", "light", "dark"] as const).map((value) => (
+          <Switch id={`gallery-settings-notify-${idPrefix}`} defaultChecked />
+        </SettingsRow>
+        {GALLERY_DEVICES.map((device) => (
+          <SettingsRow
+            key={device.id}
+            label={device.name}
+            description={device.kind}
+            leading={
+              device.kind === "Computer" ? (
+                <MonitorIcon aria-hidden="true" />
+              ) : (
+                <SmartphoneIcon aria-hidden="true" />
+              )
+            }
+          >
+            {device.lastSeen}
+          </SettingsRow>
+        ))}
+        <SettingsRow
+          label="Color scheme"
+          description="Stacked row for full-width controls inside a group."
+          layout="stacked"
+        >
+          <SettingsChoiceGroup aria-label="Color scheme" defaultValue="sigo">
+            {(["sigo", "paper"] as const).map((value) => (
               <SettingsChoiceCard
                 key={value}
                 value={value}
-                preview={<div className="h-12 rounded-inner bg-fill-regular" />}
+                preview={<div className="h-10 rounded-inner bg-fill-regular" />}
               >
-                {value === "system" ? "System" : value === "light" ? "Light" : "Dark"}
+                {value === "sigo" ? "Sigo" : "Paper"}
               </SettingsChoiceCard>
             ))}
           </SettingsChoiceGroup>
-          <SettingsGroup>
-            <SettingsRow
-              label="Notify when done"
-              description="Push to your phone when a terminal needs you"
-              htmlFor="gallery-settings-notify"
-            >
-              <Switch id="gallery-settings-notify" defaultChecked />
-            </SettingsRow>
-            {GALLERY_DEVICES.map((device) => (
-              <SettingsRow
-                key={device.id}
-                label={device.name}
-                description={device.kind}
-                leading={
-                  device.kind === "Computer" ? (
-                    <MonitorIcon aria-hidden="true" />
-                  ) : (
-                    <SmartphoneIcon aria-hidden="true" />
-                  )
-                }
-              >
-                {device.lastSeen}
-              </SettingsRow>
-            ))}
-            <SettingsRow
-              label="Color scheme"
-              description="Stacked row for full-width controls inside a group."
-              layout="stacked"
-            >
-              <SettingsChoiceGroup aria-label="Color scheme" defaultValue="sigo">
-                {(["sigo", "paper"] as const).map((value) => (
-                  <SettingsChoiceCard
-                    key={value}
-                    value={value}
-                    preview={<div className="h-10 rounded-inner bg-fill-regular" />}
-                  >
-                    {value === "sigo" ? "Sigo" : "Paper"}
-                  </SettingsChoiceCard>
-                ))}
-              </SettingsChoiceGroup>
-            </SettingsRow>
-          </SettingsGroup>
-        </SettingsSection>
-      </GalleryBox>
-    </GalleryState>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
   );
 }
 
@@ -290,7 +306,14 @@ export const patternEntries = {
   "page-header": { covers: [PageHeader], render: PageHeaderGallery },
   panel: { covers: [Panel], render: PanelGallery },
   settings: {
-    covers: [SettingsChoiceCard, SettingsChoiceGroup, SettingsGroup, SettingsRow, SettingsSection],
+    covers: [
+      SettingsChoiceCard,
+      SettingsChoiceGroup,
+      SettingsGroup,
+      SettingsPage,
+      SettingsRow,
+      SettingsSection,
+    ],
     render: SettingsGallery,
   },
 } satisfies GalleryGroup;

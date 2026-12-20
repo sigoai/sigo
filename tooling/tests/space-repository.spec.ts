@@ -149,11 +149,8 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
     });
     // The default branch is left out of the row (decision 0149); other branches show.
     await expect(sigo.locator('[data-slot="space-branch"]')).toHaveCount(0);
-    await expect(sigo.locator('[data-slot="space-behind"]')).toHaveText("↓2");
-    await expect(sigo.locator('[data-slot="space-behind"]')).toHaveAttribute(
-      "title",
-      "Behind remote",
-    );
+    // The behind-remote count lives in the row tooltip, not the row (decision 0157).
+    await expect(sigo).toHaveAttribute("title", /· 2 commits behind remote$/);
     await expect(sidebar.locator('[data-slot="space-row"]')).toHaveCount(3);
     await expect(sidebar.locator('[data-slot="worktree-row"]')).toHaveCount(0);
     // Unnamed Space initially uses the first terminal's directory name.
@@ -163,16 +160,16 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
     const misc = row(sidebar, "misc");
     await expect(misc).toBeVisible();
     await expect(misc.locator('[data-slot="space-branch"]')).toHaveCount(0);
-    await expect(misc.locator('[data-slot="space-behind"]')).toHaveCount(0);
+    await expect(misc).not.toHaveAttribute("title", /behind remote/);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.screenshot({ path: join(evidence, "local-space-repository.png") });
 
-    // Switch main worktree to a branch without upstream: branch updates and ↓N disappears.
+    // Switch main worktree to a branch without upstream: branch updates and the behind count leaves the tooltip.
     git(repo, "switch", "-q", "-c", "topic");
     await expect(sigo.locator('[data-slot="space-branch"]')).toHaveText("topic", {
       timeout: 15_000,
     });
-    await expect(sigo.locator('[data-slot="space-behind"]')).toHaveCount(0);
+    await expect(sigo).not.toHaveAttribute("title", /behind remote/);
 
     // Change terminal directory to berth: misc row shows berth's branch, omitting count with a single worktree.
     core("send", inPlain, `cd ${berth}`);
@@ -186,7 +183,7 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
       timeout: 15_000,
     });
 
-    // berth gets a new commit, adds an upstream, and falls behind by 1: misc row shows ↓1.
+    // berth gets a new commit, adds an upstream, and falls behind by 1: the misc row tooltip says so.
     const berthOrigin = join(root, "berth.git");
     git(root, "clone", "-q", "--bare", berth, berthOrigin);
     git(berth, "remote", "add", "origin", berthOrigin);
@@ -197,7 +194,7 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
     git(berthOther, "commit", "-q", "--allow-empty", "-m", "upstream");
     git(berthOther, "push", "-q", "origin", "develop");
     git(berth, "fetch", "-q", "origin");
-    await expect(misc.locator('[data-slot="space-behind"]')).toHaveText("↓1", {
+    await expect(misc).toHaveAttribute("title", /· 1 commit behind remote$/, {
       timeout: 15_000,
     });
     await page.screenshot({ path: join(evidence, "local-space-repository-updated.png") });

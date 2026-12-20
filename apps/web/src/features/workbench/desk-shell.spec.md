@@ -80,7 +80,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 
 ## Tokens
 
-- `surface-ground`: window background (`#050507` dark, `#E9E9EA` light; decisions 0021 / 0138)
+- `surface-ground`: window background (`#050507` dark, `#EEEEF0` light; decisions 0021 / 0138 / 0156)
 - `surface-vibrancy`: floating sidebar translucent material
 - `elevation-sidebar`: sidebar hairline border and soft shadow
 - `surface-float` + `elevation-rest` + `line-hair`: selected tab (decision 0086)
@@ -125,4 +125,4 @@ Recorded under `DeskShell` in the manifest (SIGO-141):
 - `DeskShell` only owns the outer grid, `sidebarCollapsed`, and `dimMain`; `focus`, `panes`, `viewer`, `offlineMachine`/`offlineFor`, and `grid` come from data/context, `platform` from `WorkbenchContext`, and `workNotice` via the `WorkbenchArea` `notices` slot.
 - Bots section, Inbox bot tasks, and plan tag are not yet implemented (SIGO-309).
 - Chat view (`claudeView=chat`, `requestMode`) is not yet implemented.
-- Decision 0157 is board-only until the code follows: the code still draws letter tiles, the inline behind-remote count, the `All computers` menu, the resting computer `+`, computer labels instead of collapsible computer rows, the filled Bot count badge and 600-weight unread rows.
+- Computer rows (decision 0157) carry two states the board does not draw: a cloud computer shows a cloud glyph in the mark slot with its status dot after the name, and a computer waiting for approval shows an attention dot there. The worktree entry (`Open or create worktree`, also not on the board) sits beside `+` and shows the same way, on hover and keyboard focus; on touch screens both stay visible. Collapsing a computer is kept for the session in the sidebar, like the section toggles, and is not saved across reloads.

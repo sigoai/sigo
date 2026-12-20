@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
+import type { BotSummary } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { BotOfflineStrip, BotQuotaLockCard } from "../bots/bot-chat-view.tsx";
-import { PlanAndUsageView } from "./plan-and-usage.tsx";
+import { meterWarns, PlanAndUsageView } from "./plan-and-usage.tsx";
 
 afterEach(() => cleanup());
 
@@ -31,9 +32,23 @@ const BASE_PRO_USAGE: CloudUsageSummary = {
   ],
 };
 
+describe("meterWarns (decision 0159 bar color rule)", () => {
+  test("usage that grows by itself warns from 80%", () => {
+    expect(meterWarns("use", 0.79)).toBe(false);
+    expect(meterWarns("use", 0.8)).toBe(true);
+    expect(meterWarns("use", 1)).toBe(true);
+  });
+
+  test("limits filled one at a time stay neutral even when full", () => {
+    expect(meterWarns("slot", 0.8)).toBe(false);
+    expect(meterWarns("slot", 1)).toBe(false);
+  });
+});
+
 describe("PlanAndUsageView", () => {
-  test("renders Free state with Not on Free indicator, local-free-forever reassurance, and Upgrade to Pro CTA", () => {
+  test("Free: the plan block holds Upgrade to Pro, and the cloud computer sits under Not included on Free", () => {
     const onUpgrade = vi.fn();
+    const onComparePlans = vi.fn();
     const freeUsage: CloudUsageSummary = {
       ...BASE_PRO_USAGE,
       plan: "free",
@@ -44,21 +59,43 @@ describe("PlanAndUsageView", () => {
       exhausted: true,
       environments: [],
     };
-    render(<PlanAndUsageView signedIn usage={freeUsage} onUpgradeToPro={onUpgrade} />);
+    render(
+      <PlanAndUsageView
+        signedIn
+        usage={freeUsage}
+        onUpgradeToPro={onUpgrade}
+        onComparePlans={onComparePlans}
+      />,
+    );
 
-    expect(screen.getByText("Free")).toBeInTheDocument();
-    expect(screen.getByText("Not on Free")).toBeInTheDocument();
-    expect(screen.getByText(/Local environments are free forever/)).toBeInTheDocument();
+    const plan = screen.getByRole("region", { name: "Current plan" });
+    expect(plan).toHaveTextContent("Free");
+    expect(plan).toHaveTextContent("For one person getting started");
+    expect(screen.queryByText("Used up today")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Usage" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+
+    const excluded = screen.getByRole("region", { name: "Not included on Free" });
+    expect(excluded).toHaveTextContent("Cloud computer");
+    expect(excluded).toHaveTextContent("Keeps Bots working while this computer sleeps");
+    expect(excluded).toHaveTextContent("Pro 1 h a day, Max 4 h");
+    fireEvent.click(within(excluded).getByRole("button", { name: "Compare plans" }));
+    expect(onComparePlans).toHaveBeenCalledTimes(1);
+    // Compare plans sits beside the Not included heading on Free, not in the plan block.
+    expect(within(plan).queryByRole("button", { name: "Compare plans" })).toBeNull();
+
+    expect(
+      screen.getByText("Guests never count toward a limit, and inviting people is free"),
+    ).toBeVisible();
     expect(screen.queryByText(/trial/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/this month/i)).not.toBeInTheDocument();
 
-    const upgrade = screen.getByRole("button", { name: "Upgrade to Pro" });
+    const upgrade = within(plan).getByRole("button", { name: "Upgrade to Pro" });
     expect(upgrade).toHaveAttribute("data-variant", "accent");
     fireEvent.click(upgrade);
     expect(onUpgrade).toHaveBeenCalledTimes(1);
   });
 
-  test("Compare plans is a quiet link and AI models opens Models", () => {
+  test("Pro: Compare plans is quiet in the plan block and Open Models opens Models", () => {
     const onComparePlans = vi.fn();
     const onOpenModels = vi.fn();
     render(
@@ -70,50 +107,62 @@ describe("PlanAndUsageView", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "Usage" })).toBeInTheDocument();
-    const compare = screen.getByRole("button", { name: "Compare plans" });
+    const plan = screen.getByRole("region", { name: "Current plan" });
+    const compare = within(plan).getByRole("button", { name: "Compare plans" });
     expect(compare).toHaveAttribute("data-variant", "ghost");
     fireEvent.click(compare);
     expect(onComparePlans).toHaveBeenCalledTimes(1);
-    // The plan row holds the page's only primary action, and on Pro it is not an upgrade.
+    // The plan block holds the page's only primary action, and on Pro it is not an upgrade.
     expect(document.querySelectorAll('[data-variant="accent"]')).toHaveLength(0);
+    expect(screen.queryByRole("region", { name: /Not included/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Not included in a plan/ }));
+    expect(screen.getByText(/AI models aren't part of any plan/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Models" }));
     expect(onOpenModels).toHaveBeenCalledTimes(1);
   });
 
-  test("renders Pro and Max daily quota states with fair-use daily reset note", () => {
+  test("Pro and Max: cloud computer time is a neutral meter below 80%, and cloud computers lead with their state", () => {
     render(<PlanAndUsageView signedIn usage={BASE_PRO_USAGE} />);
-    expect(screen.getByText("Pro")).toBeInTheDocument();
-    expect(screen.getByText("Cloud computer today")).toBeInTheDocument();
-    expect(screen.getByText("0.4 hours")).toBeInTheDocument();
-    expect(screen.getByText("0.4 hours").parentElement).toHaveTextContent("0.4 hours of 1 hour");
-    // Below 80% of the limit the count stays plain, without a meter.
-    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Current plan" })).toHaveTextContent("Pro");
+    expect(screen.getByRole("heading", { name: "Usage" })).toBeInTheDocument();
+    const meter = screen.getByRole("meter", { name: "Cloud computer time" });
+    expect(meter).toHaveAttribute("aria-valuetext", "0.4 h of 1 h");
+    expect(meter.closest('[data-slot="plan-usage-meter"]')).toHaveTextContent(
+      "Cloud computer time0.4 h of 1 h",
+    );
+    expect(meter.querySelector('[data-slot="plan-usage-bar"]')).toHaveAttribute(
+      "data-warn",
+      "false",
+    );
     expect(screen.getByRole("button", { name: "Manage billing" })).toHaveAttribute(
       "data-variant",
       "secondary",
     );
-    expect(screen.getByText(/fair use, not sold separately/)).toBeInTheDocument();
     expect(screen.getByText("cloud-1")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("Running · No Bot uses it yet")).toBeInTheDocument();
 
     cleanup();
     const maxUsage: CloudUsageSummary = {
       ...BASE_PRO_USAGE,
       plan: "max",
-      usedSeconds: 4_320,
+      usedSeconds: 12_960,
       limitSeconds: 14_400,
-      remainingSeconds: 10_080,
-      usageRatio: 0.3,
+      remainingSeconds: 1_440,
+      usageRatio: 0.9,
+      warning80: true,
     };
     render(<PlanAndUsageView signedIn usage={maxUsage} />);
-    expect(screen.getByText("Max")).toBeInTheDocument();
-    expect(screen.getByText("1.2 hours")).toBeInTheDocument();
-    expect(screen.getByText("1.2 hours").parentElement).toHaveTextContent("1.2 hours of 4 hours");
+    expect(screen.getByRole("region", { name: "Current plan" })).toHaveTextContent("Max");
+    const maxMeter = screen.getByRole("meter", { name: "Cloud computer time" });
+    expect(maxMeter).toHaveAttribute("aria-valuetext", "3.6 h of 4 h");
+    // At 90% the time that grows by itself turns status-attention.
+    expect(maxMeter.querySelector('[data-slot="plan-usage-bar"]')).toHaveAttribute(
+      "data-warn",
+      "true",
+    );
   });
 
-  test("renders quotaExhausted state with daily lock note, Upgrade to Max CTA, and paused Cloud environment", () => {
+  test("quotaExhausted: the plan block carries the tag, the paused note and Upgrade to Max", () => {
     const onUpgradeToMax = vi.fn();
     const exhaustedUsage: CloudUsageSummary = {
       ...BASE_PRO_USAGE,
@@ -125,21 +174,38 @@ describe("PlanAndUsageView", () => {
       exhausted: true,
       environments: [{ ...BASE_PRO_USAGE.environments[0]!, state: "hibernated" }],
     };
-    render(<PlanAndUsageView signedIn usage={exhaustedUsage} onUpgradeToMax={onUpgradeToMax} />);
+    render(
+      <PlanAndUsageView
+        signedIn
+        usage={exhaustedUsage}
+        onUpgradeToMax={onUpgradeToMax}
+        botsByEnvironment={
+          new Map([
+            [
+              "111111111111111111111111",
+              [
+                { name: "Iris" } as unknown as BotSummary,
+                { name: "Atlas" } as unknown as BotSummary,
+              ],
+            ],
+          ])
+        }
+      />,
+    );
 
-    expect(screen.getByText("Pro")).toBeInTheDocument();
-    expect(screen.getByText("Used up today")).toBeInTheDocument();
+    const plan = screen.getByRole("region", { name: "Current plan" });
+    expect(within(plan).getByText("Used up today")).toBeInTheDocument();
     expect(
-      screen.getByText(/History, tasks, delivery evidence and terminals stay viewable/),
+      within(plan).getByText(/History, tasks, delivery evidence and terminals stay viewable/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Paused")).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: "Cloud computer today" })).toHaveAttribute(
+    expect(screen.getByText("Paused · Used by Iris, Atlas")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Cloud computer time" })).toHaveAttribute(
       "aria-valuenow",
-      "100",
+      "3600",
     );
     expect(screen.queryByRole("button", { name: "Buy more hours" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Max" }));
+    fireEvent.click(within(plan).getByRole("button", { name: "Upgrade to Max" }));
     expect(onUpgradeToMax).toHaveBeenCalledTimes(1);
   });
 

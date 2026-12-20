@@ -1,15 +1,16 @@
-import { Cloud, GitBranch, Plus } from "lucide-react";
+import { ChevronDown, Cloud, GitBranch, LaptopMinimal, Plus } from "lucide-react";
 
-import { StatusDot } from "../../ui/index.ts";
+import { cn, StatusDot } from "../../ui/index.ts";
 import { offlineFor } from "../computers/offline-for.ts";
 import type { ComputerSpace } from "./computer-spaces.ts";
 import type { Computer, ComputerStatus } from "./computers.ts";
 import { isDirectoryStale } from "./directory-freshness.ts";
 import { useNow } from "./use-now.ts";
 
-// Sticky header of one Computer group in the sidebar Spaces section (DeskShell board, decision 0149): Computer name,
-// cloud or connection status, directory freshness, worktree entry, and the one-step New Space button. An online
-// computer shows no dot; an offline or refused one says so in words on the same line.
+// Sticky parent row of one Computer group in the sidebar Spaces section (DeskShell board, decisions 0149 / 0157): a 30px
+// disclosure row with the computer glyph, name, cloud or connection status, directory freshness and a chevron that
+// collapses the group; the worktree entry and the one-step New Space button show on hover and keyboard focus only. An
+// online computer shows no dot; an offline or refused one says so in words before the chevron.
 
 /** Group header status: `dot` is only drawn while waiting for approval; offline and refused show their label as text. */
 export const HEADER: Record<ComputerStatus, { dot: "done" | "idle" | "attention"; label: string }> =
@@ -20,6 +21,9 @@ export const HEADER: Record<ComputerStatus, { dot: "done" | "idle" | "attention"
     refused: { dot: "idle", label: "Unable to access" },
   };
 
+const ACTION =
+  "grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40";
+
 export function ComputerSpacesHeader({
   computer,
   status,
@@ -29,6 +33,8 @@ export function ComputerSpacesHeader({
   targetReachable,
   createPending,
   coresReady,
+  open,
+  onToggle,
   onOpenWorktrees,
   onAddSpace,
 }: {
@@ -42,6 +48,9 @@ export function ComputerSpacesHeader({
   createPending: boolean;
   /** At least one core on this Computer can receive a new Space. */
   coresReady: boolean;
+  /** This computer's Spaces are listed; the chevron collapses them. */
+  open: boolean;
+  onToggle: () => void;
   onOpenWorktrees: () => void;
   onAddSpace: () => void;
 }) {
@@ -50,66 +59,94 @@ export function ComputerSpacesHeader({
   const canCreate = computer.local || status === "online";
   const offlineText = !computer.isCloud && (status === "offline" || status === "refused");
   const now = useNow(offlineText && Boolean(lastSeenAt));
+  const Glyph = computer.isCloud ? Cloud : LaptopMinimal;
   return (
-    <div className="sticky top-0 z-10 flex h-6 flex-none items-center gap-1.5 bg-surface-ground pr-0.5 pl-2 text-caption font-medium text-fg-subtle">
-      {computer.isCloud ? (
-        <>
-          <Cloud aria-hidden="true" className="size-3 flex-none text-fg-muted" />
+    <div
+      data-slot="computer-row"
+      className="group/computer sticky top-0 z-10 flex h-7.5 flex-none items-center bg-surface-ground pr-2"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        title={name}
+        onClick={onToggle}
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent pl-2 text-left text-body font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <span aria-hidden="true" className="grid w-4.5 flex-none place-items-center text-fg-muted">
+          <Glyph className="size-3.75" />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {computer.isCloud ? (
           <StatusDot
             status={cloudDotStatus}
             variant="dot"
             title={cloudStatusLabel ?? header.label}
           />
-        </>
-      ) : (
-        status === "approval" && (
-          <StatusDot status={header.dot} variant="dot" title={header.label} />
-        )
-      )}
-      {!offlineText && <span className="sr-only">{cloudStatusLabel ?? header.label}</span>}
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      {offlineText && (
-        <span data-slot="computer-offline" className="flex-none font-normal">
-          {status === "offline" && lastSeenAt ? offlineFor(lastSeenAt, now) : header.label}
-        </span>
-      )}
-      {cloudStatusLabel && (
-        <span data-slot="cloud-env-status" className="flex-none text-caption text-fg-subtle">
-          {cloudStatusLabel}
-        </span>
-      )}
-      {isDirectoryStale(directory) && (
+        ) : (
+          status === "approval" && (
+            <StatusDot status={header.dot} variant="dot" title={header.label} />
+          )
+        )}
+        {!offlineText && <span className="sr-only">{cloudStatusLabel ?? header.label}</span>}
+        {offlineText && (
+          <span
+            data-slot="computer-offline"
+            className="flex-none text-caption font-normal text-fg-subtle"
+          >
+            {status === "offline" && lastSeenAt ? offlineFor(lastSeenAt, now) : header.label}
+          </span>
+        )}
+        {cloudStatusLabel && (
+          <span
+            data-slot="cloud-env-status"
+            className="flex-none text-caption font-normal text-fg-subtle"
+          >
+            {cloudStatusLabel}
+          </span>
+        )}
+        {isDirectoryStale(directory) && (
+          <span
+            role="status"
+            data-slot="directory-freshness"
+            data-freshness={directory?.freshness}
+            className="flex-none text-caption font-normal text-fg-muted"
+          >
+            Syncing
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("size-2.5 flex-none text-fg-subtle", !open && "-rotate-90")}
+        />
+      </button>
+      {canCreate && (
+        // Transparent at rest so the names keep their width; hover and keyboard focus show them over the end of the row,
+        // just left of the chevron, which never moves (a click aimed at the chevron must not land on New Space). A touch
+        // screen keeps them in the row (decision 0157).
         <span
-          role="status"
-          data-slot="directory-freshness"
-          data-freshness={directory?.freshness}
-          className="flex-none text-caption text-fg-muted"
+          data-slot="computer-actions"
+          className="absolute inset-y-0 right-5.5 flex flex-none items-center gap-0.5 bg-surface-ground pl-1 opacity-0 group-focus-within/computer:opacity-100 group-hover/computer:opacity-100 pointer-coarse:static pointer-coarse:bg-transparent pointer-coarse:opacity-100"
         >
-          Syncing
+          <button
+            type="button"
+            aria-label="Open or create worktree"
+            title={entrySpace?.repository ? undefined : "Current Space is not in a Git repository"}
+            disabled={!entrySpace || !targetReachable}
+            onClick={onOpenWorktrees}
+            className={ACTION}
+          >
+            <GitBranch aria-hidden="true" className="size-3" />
+          </button>
+          <button
+            type="button"
+            aria-label="New Space on this computer"
+            disabled={!coresReady || createPending || !targetReachable}
+            onClick={onAddSpace}
+            className={ACTION}
+          >
+            <Plus aria-hidden="true" className="size-3" />
+          </button>
         </span>
-      )}
-      {canCreate && (
-        <button
-          type="button"
-          aria-label="Open or create worktree"
-          title={entrySpace?.repository ? undefined : "Current Space is not in a Git repository"}
-          disabled={!entrySpace || !targetReachable}
-          onClick={onOpenWorktrees}
-          className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
-        >
-          <GitBranch aria-hidden="true" className="size-3" />
-        </button>
-      )}
-      {canCreate && (
-        <button
-          type="button"
-          aria-label="New Space on this computer"
-          disabled={!coresReady || createPending || !targetReachable}
-          onClick={onAddSpace}
-          className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
-        >
-          <Plus aria-hidden="true" className="size-3" />
-        </button>
       )}
     </div>
   );

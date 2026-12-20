@@ -1,6 +1,6 @@
 import { webKeyboardHost } from "@sigo/keymap";
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, GitBranch, Pencil } from "lucide-react";
+import { Folder, FolderOpen, GitBranch, Pencil } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -8,8 +8,9 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
   ContextMenuTrigger,
-  InitialTile,
   SplitSidebarNestGuide,
   StatusDot,
   toast,
@@ -23,18 +24,27 @@ import { opensHere } from "./use-open-scene.ts";
 import { useSpaceChosen } from "./use-workbench-selection.ts";
 import { spaceLink } from "./workbench-links.ts";
 
-// Sidebar row for one Space (DeskShell board, decision 0149): selection, nested worktree label, inline rename, and opening its folder on Desktop.
-// Space rows are 30px with an 18px neutral letter tile; linked worktrees are 26px rows hanging off the Space on the elbow guide.
+// Sidebar row for one Space (DeskShell board, decisions 0149 / 0157): selection, nested worktree label, inline rename, and opening its folder on Desktop.
+// Space rows are 30px, one level in under their computer row, with an outline folder; linked worktrees are 26px rows hanging off the Space on the elbow guide.
 
-/** Neutral 18px Space tile: identity comes from the name, so the tile carries no per-Space color. */
-const TILE = "size-4.5 bg-fill-regular text-caption leading-none font-semibold text-fg-muted";
-const OFFLINE_TILE = "bg-fill-faint text-fg-subtle";
+/** Space mark (decision 0157): an outline folder in an 18px slot, also drawn before the Space name in a collapsed sidebar's title bar. */
+export function SpaceFolder() {
+  return (
+    <span aria-hidden="true" className="grid w-4.5 flex-none place-items-center text-fg-subtle">
+      <Folder className="size-3.75" />
+    </span>
+  );
+}
 /** Metadata steps up from fg-subtle to fg-muted on the selected fill so it stays readable. */
 const META = "text-caption text-fg-subtle group-data-selected/space:text-fg-muted";
 
 // shortcut: the computer does not report a repository's default branch yet, so only main and master are hidden; read the reported default once it exists.
 function defaultBranch(branch: string) {
   return branch === "main" || branch === "master";
+}
+
+function behindText(behind: number) {
+  return behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
 }
 
 function folderManagerLabel(): string {
@@ -88,7 +98,14 @@ export function SpaceRow({
   // DeskShell worktree row rule: show one label only — branch when its last segment matches the name, otherwise the name; the other goes in tooltip.
   const nestedLabel =
     space.nested && branch && branch.split("/").at(-1) === space.name ? branch : space.name;
-  const nestedTitle = space.nested ? branch || space.name : undefined;
+  const shownBranch = !space.nested && branch && !defaultBranch(branch) ? branch : undefined;
+  const behind = space.nested ? undefined : space.repository?.behind;
+  // The row truncates, so its tooltip carries the full name, the shown branch and the behind-remote count (decision 0157).
+  const title = space.nested
+    ? branch || space.name
+    : [space.name, shownBranch, behind ? behindText(behind) : undefined]
+        .filter(Boolean)
+        .join(" · ");
   const openFolder = useDesktopBridge()?.files?.openFolder;
   // Remote machine Spaces live on another computer even when listed under this one.
   const folder = local && !space.machine ? (space.repository?.path ?? space.folder) : undefined;
@@ -114,13 +131,13 @@ export function SpaceRow({
     return (
       <div
         className={`flex items-center gap-2 rounded-row ${
-          space.nested ? "h-6.5 pr-2 pl-8.5" : "h-7.5 px-2"
+          space.nested ? "h-6.5 pr-2 pl-11.5" : "h-7.5 pr-2 pl-5"
         }`}
       >
         {space.nested ? (
           <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
         ) : (
-          <InitialTile name={space.name} className={TILE} />
+          <SpaceFolder />
         )}
         <input
           aria-label="Space name"
@@ -156,7 +173,7 @@ export function SpaceRow({
           data-space-id={space.spaceId}
           data-nested={space.nested ? "true" : undefined}
           data-branch={branch || undefined}
-          title={nestedTitle}
+          title={title}
           onKeyDown={(event) => {
             if (event.key === " " && !event.repeat) {
               event.preventDefault();
@@ -171,17 +188,23 @@ export function SpaceRow({
           className={cn(
             "group/space flex items-center gap-2 rounded-row border-0 bg-transparent text-left text-body no-underline hover:bg-fill-hover data-selected:bg-fill-selected",
             space.nested
-              ? "relative h-6.5 pr-2 pl-8.5 text-fg-muted!"
-              : ["h-7.5 px-2", offline ? "text-fg-subtle!" : "text-fg!"],
+              ? "relative h-6.5 pr-2 pl-11.5 text-fg-muted!"
+              : ["h-7.5 pr-2 pl-5", offline ? "text-fg-subtle!" : "text-fg!"],
           )}
         >
           {space.nested ? (
             <>
-              <SplitSidebarNestGuide continues={[moreNested]} />
+              {/* Shifted by the 12px Space indent so the guide runs under the Space's folder. */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 start-3 end-0"
+              >
+                <SplitSidebarNestGuide continues={[moreNested]} />
+              </span>
               <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
             </>
           ) : (
-            <InitialTile name={space.name} className={cn(TILE, offline && OFFLINE_TILE)} />
+            <SpaceFolder />
           )}
           {/* The name keeps its width until it alone fills the row; machine, core and branch truncate first. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
@@ -203,21 +226,12 @@ export function SpaceRow({
                 {space.core}
               </span>
             )}
-            {!space.nested && branch && !defaultBranch(branch) && (
+            {shownBranch && (
               <span data-slot="space-branch" className={cn("min-w-0 truncate", META)}>
-                {branch}
+                {shownBranch}
               </span>
             )}
           </span>
-          {!space.nested && space.repository?.behind && (
-            <span
-              data-slot="space-behind"
-              title="Behind remote"
-              className={cn("flex-none font-mono", META)}
-            >
-              ↓{space.repository.behind}
-            </span>
-          )}
           {space.nested && status && <StatusDot status={status} variant="dot" />}
         </Link>
       </ContextMenuTrigger>
@@ -238,6 +252,14 @@ export function SpaceRow({
             {folderManagerLabel()}
           </ContextMenuItem>
         )}
+        {behind ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuLabel className="font-normal text-fg-muted">
+              {behindText(behind)}
+            </ContextMenuLabel>
+          </>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );

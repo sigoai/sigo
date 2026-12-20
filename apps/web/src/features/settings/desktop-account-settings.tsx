@@ -4,7 +4,6 @@ import {
   Alert,
   AlertDescription,
   Button,
-  cn,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -24,15 +23,16 @@ import {
   useDesktopRemoveEnvironment,
   useDesktopSignOut,
 } from "../desktop/use-desktop.ts";
-import { ComputerIcon, ROW_ACTION_CLASS, STATUS_COLUMN_CLASS } from "../devices/device-views.tsx";
+import { DesktopDevices } from "../devices/desktop-devices.tsx";
+import { ComputerIcon, QUIET_ACTION_CLASS, StateLine } from "../devices/device-views.tsx";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import { useLocalClient } from "../environment/use-local-environment.ts";
 import { AccountCard } from "./account-card.tsx";
 
-// Account and "My computers" sections of the "Account & devices" settings tab (DeskDevices board): Account and
-// "My computers" come from the Account Service (main process holds Bearer), while devices, approval requests,
-// and the "Require approval for new devices" toggle come from the local Environment (main process forwards to
-// the managed Host daemon) and work even without signing in.
+// Account and devices tab on desktop (DeskDevices, decisions 0143, 0158 and 0159): Account, then "Devices that can
+// access this computer", then "My computers". Account and "My computers" come from the Account Service (main process
+// holds Bearer), while devices, approval requests, and "Ask before a new device connects" come from the local
+// Environment (main process forwards to the managed Host daemon).
 
 const PROVIDER_NAMES: Partial<Record<AccountProvider, string>> = {
   github: "GitHub",
@@ -48,56 +48,55 @@ function day(date: Date) {
 
 function offlineFor(since: Date, now: number) {
   const minutes = Math.max(0, Math.floor((now - since.getTime()) / 60_000));
-  if (minutes < 60) return minutes < 1 ? "Offline" : `Offline ${minutes} min`;
+  if (minutes < 60) return minutes < 1 ? "Offline" : `Offline for ${minutes} min`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Offline ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  if (hours < 24) return `Offline for ${hours} ${hours === 1 ? "hour" : "hours"}`;
   const days = Math.floor(hours / 24);
   return `Offline for ${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/** Local scale summary ("2 cores · 14 terminals"), reusing the shared environment projection. */
-function useLocalScale() {
+/** Live terminals on this computer ("14 terminals"), reusing the shared environment projection. */
+function useLocalTerminals() {
   const client = useLocalClient();
   const stream = useEnvironmentProjection(client, true, Boolean(client));
   const directory = stream.projection?.directory;
   if (!directory) return undefined;
-  const { cores } = directory;
   // Directory also includes exited terminals; count only live ones.
-  const terminals = cores.reduce(
+  const terminals = directory.cores.reduce(
     (sum, core) => sum + core.terminals.filter(({ state }) => state === "live").length,
     0,
   );
-  return `${cores.length} ${cores.length === 1 ? "core" : "cores"} · ${terminals} ${terminals === 1 ? "terminal" : "terminals"}`;
+  return `${terminals} ${terminals === 1 ? "terminal" : "terminals"}`;
 }
 
-function describe(environment: Environment, now: number, scale: string | undefined) {
-  if (environment.online)
-    return {
-      status: "Online",
-      meta:
-        (environment.self && scale) ||
-        (environment.latencyMs === null ? "Online" : `Latency ${environment.latencyMs} ms`),
-    };
+/** A computer's second line (decision 0159): state first, then one fact: `Online · 14 terminals`. */
+export function computerLine(
+  environment: Pick<Environment, "online" | "self" | "latencyMs" | "lastSeenAt" | "linkedAt">,
+  now: number,
+  terminals: string | undefined,
+): string {
+  if (environment.online) {
+    const fact =
+      (environment.self && terminals) ||
+      (environment.latencyMs === null ? undefined : `${environment.latencyMs} ms`);
+    return fact ? `Online · ${fact}` : "Online";
+  }
   const { lastSeenAt } = environment;
-  return {
-    status: lastSeenAt ? offlineFor(lastSeenAt, now) : "Offline",
-    meta: lastSeenAt ? `Last online ${day(lastSeenAt)}` : `Linked ${day(environment.linkedAt)}`,
-  };
+  return lastSeenAt ? offlineFor(lastSeenAt, now) : `Offline · linked ${day(environment.linkedAt)}`;
 }
 
 function ComputerRow({
   environment,
   now,
-  scale,
+  terminals,
   onRemove,
 }: {
   environment: Environment;
   now: number;
-  scale: string | undefined;
+  terminals: string | undefined;
   /** Offered only for offline computers other than this one (decision 0103). */
   onRemove: (() => void) | undefined;
 }) {
-  const { status, meta } = describe(environment, now, scale);
   return (
     <SettingsRow
       role="listitem"
@@ -114,31 +113,24 @@ function ComputerRow({
           )}
         </span>
       }
-      description={meta}
+      description={
+        <StateLine online={environment.online} hollow>
+          {computerLine(environment, now, terminals)}
+        </StateLine>
+      }
     >
-      <span className={STATUS_COLUMN_CLASS}>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-1.75 flex-none rounded-capsule",
-            environment.online ? "bg-status-done" : "border border-fg-subtle",
-          )}
-        />
-        {status}
-      </span>
-      {onRemove ? (
+      {onRemove && (
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="small"
           aria-label={`Remove ${environment.name}`}
-          className={ROW_ACTION_CLASS}
+          aria-haspopup="dialog"
+          className={QUIET_ACTION_CLASS}
           onClick={onRemove}
         >
-          Remove
+          Remove…
         </Button>
-      ) : (
-        <span aria-hidden="true" className={ROW_ACTION_CLASS} />
       )}
     </SettingsRow>
   );
@@ -146,7 +138,7 @@ function ComputerRow({
 
 function Computers() {
   const environments = useDesktopEnvironments(true);
-  const scale = useLocalScale();
+  const terminals = useLocalTerminals();
   const data = environments.data;
   const desktopRemoval = useDesktopRemoveEnvironment();
   const removal = useComputerRemoval(
@@ -165,16 +157,21 @@ function Computers() {
     >
       {environments.isPending && <Skeleton className="h-15.5 w-full" />}
       {!data && environments.isError && (
-        <div className="flex flex-col items-start gap-2">
-          <Alert variant="destructive">
-            <AlertDescription>
-              Could not load computers on your account. Check your network and try again.
-            </AlertDescription>
-          </Alert>
-          <Button type="button" variant="secondary" onClick={() => void environments.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <SettingsGroup role="alert">
+          <SettingsRow
+            label={<span className="text-danger">Couldn't load your computers</span>}
+            description="Check your network, then try again"
+          >
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={() => void environments.refetch()}
+            >
+              Try again
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
       )}
       {data && (
         <SettingsGroup role="list" className="text-body">
@@ -185,7 +182,7 @@ function Computers() {
                 key={environment.id}
                 environment={environment}
                 now={environments.dataUpdatedAt}
-                scale={scale}
+                terminals={terminals}
                 onRemove={computer && (() => removal.start(computer))}
               />
             );
@@ -193,15 +190,25 @@ function Computers() {
         </SettingsGroup>
       )}
       <RemoveComputerDialog removal={removal} />
-      <p className="m-0 px-3 text-label text-fg-subtle">
-        To add a computer, sign in on it with this account. Without a screen, run{" "}
+      <p className="m-0 text-label text-fg-subtle">
+        Add a computer by signing in on it. Without a screen, run{" "}
         <code className="font-mono whitespace-nowrap text-fg-muted">
           sigo computer link --device-code
         </code>
-        .
       </p>
     </SettingsSection>
   );
+}
+
+/** The account line (decision 0159): how you signed in, which server, and that it is end-to-end encrypted. */
+export function accountLine(
+  state: Pick<
+    Extract<DesktopAccountState, { kind: "signed_in" }>,
+    "provider" | "account" | "official" | "server"
+  >,
+): string {
+  const provider = state.provider && PROVIDER_NAMES[state.provider];
+  return `${provider || state.account.email} · ${state.official ? "official server" : state.server} · end-to-end encrypted`;
 }
 
 function SignedInAccount({
@@ -210,13 +217,9 @@ function SignedInAccount({
   state: Extract<DesktopAccountState, { kind: "signed_in" }>;
 }) {
   const signOut = useDesktopSignOut();
-  const provider = state.provider && PROVIDER_NAMES[state.provider];
   return (
-    <section aria-label="Account" className="flex flex-col gap-2">
-      <AccountCard
-        name={state.account.name}
-        detail={`${provider ? `${provider} sign-in` : state.account.email} · ${state.official ? "official server" : state.server} · terminals and conversations end-to-end encrypted`}
-      >
+    <SettingsSection title="Account">
+      <AccountCard name={state.account.name} detail={accountLine(state)}>
         <Button
           type="button"
           variant="secondary"
@@ -228,34 +231,41 @@ function SignedInAccount({
         </Button>
       </AccountCard>
       {state.link !== "linked" && (
-        <SettingsGroup role="alert" className="flex-row items-start gap-3 p-3 text-body">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            aria-hidden="true"
-            className="mt-0.5 flex-none text-danger"
-          >
-            <circle cx="8" cy="8" r="6.2" />
-            <path d="M8 4.8v3.6M8 11v.1" />
-          </svg>
-          <span className="min-w-0 flex-1">{linkText(state)}</span>
+        <SettingsGroup role="alert">
+          <SettingsRow
+            leading={
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+                className="flex-none text-danger"
+              >
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M8 4.8v3.6M8 11v.1" />
+              </svg>
+            }
+            label={<span className="font-normal">{linkText(state)}</span>}
+          />
         </SettingsGroup>
       )}
       {signOut.isError && (
         <Alert variant="destructive">
-          <AlertDescription>Failed to sign out. Please try again.</AlertDescription>
+          <AlertDescription>Couldn't sign out. Try again</AlertDescription>
         </Alert>
       )}
-    </section>
+    </SettingsSection>
   );
 }
 
-/** Account (or sign-in entry) and My computers; devices section follows in SettingsDialog. */
+/**
+ * Account and devices on desktop: the sign-in entry when signed out; otherwise Account, then "Devices that can access
+ * this computer", then "My computers" (DeskDevices order). Devices need an account, so they wait for sign-in (decision 0080).
+ */
 export function AccountSections() {
   const state = useDesktopAccount().data;
   if (!state) return <Skeleton className="h-10 w-full" />;
@@ -263,6 +273,7 @@ export function AccountSections() {
   return (
     <>
       <SignedInAccount state={state} />
+      <DesktopDevices />
       <Computers />
     </>
   );

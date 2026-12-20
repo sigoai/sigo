@@ -17,15 +17,20 @@ function Editor() {
   );
 }
 
-test("the recorder's accessible name keeps the text it shows (WCAG 2.5.3)", () => {
+test("opens recording, with the recorder focused, and its name keeps the text it shows (WCAG 2.5.3)", () => {
   const stop = startShortcuts(undefined);
   try {
     render(<Editor />);
-    const recorder = screen.getByRole("button", { name: "Record combination" });
-    expect(recorder).toHaveTextContent("Record combination");
+    // The editor opens from a click on the row's key, so it is already waiting for the new one.
+    const recorder = screen.getByRole("button", {
+      name: "Record combination: Waiting for a combination…",
+    });
+    expect(recorder).toHaveFocus();
+    expect(recorder).toHaveAttribute("aria-pressed", "true");
+    expect(recorder).toHaveTextContent("Waiting for a combination…");
     fireEvent.click(recorder);
-    expect(recorder).toHaveTextContent("Waiting for a combination...");
-    expect(recorder).toHaveAccessibleName("Record combination: Waiting for a combination...");
+    expect(recorder).toHaveTextContent("Record combination");
+    expect(recorder).toHaveAccessibleName("Record combination");
   } finally {
     stop();
   }

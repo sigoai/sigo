@@ -50,15 +50,13 @@ describe("LocalCoreRow", () => {
     });
 
     const section = await screen.findByRole("region", { name: "Local core" });
-    expect(
-      within(section).getByText("herdr-core not found · start it, or choose another core"),
-    ).toBeVisible();
+    expect(within(section).getByText("Not found · start it or choose another core")).toBeVisible();
 
     const callsBefore = read.mock.calls.length;
     fireEvent.click(within(section).getByRole("button", { name: "Find again" }));
     expect(read.mock.calls.length).toBeGreaterThan(callsBefore);
 
-    fireEvent.click(within(section).getByRole("button", { name: "Choose core" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Choose core…" }));
     const dialog = await screen.findByRole("dialog", { name: "Choose core" });
     expect(dialog).toBeVisible();
     expect(within(dialog).getByText(/No local herdr-core found/)).toBeVisible();
@@ -76,7 +74,7 @@ describe("LocalCoreRow", () => {
     const section = await screen.findByRole("region", { name: "Local core" });
     expect(within(section).getByText("custom not responding · Set by HC_SOCKET")).toBeVisible();
     expect(within(section).getByRole("button", { name: "Find again" })).toBeVisible();
-    expect(within(section).queryByRole("button", { name: "Choose core" })).toBeNull();
+    expect(within(section).queryByRole("button", { name: "Choose core…" })).toBeNull();
   });
 
   test("renders reachable core row with Change button", async () => {
@@ -98,7 +96,7 @@ describe("LocalCoreRow", () => {
 
     const section = await screen.findByRole("region", { name: "Local core" });
     expect(within(section).getByText("Local core")).toBeVisible();
-    expect(within(section).getByText("Connected to Default core · 2 terminals")).toBeVisible();
-    expect(within(section).getByRole("button", { name: "Change..." })).toBeVisible();
+    expect(within(section).getByText("Connected · 2 terminals")).toBeVisible();
+    expect(within(section).getByRole("button", { name: "Change…" })).toBeVisible();
   });
 });

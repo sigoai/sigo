@@ -28,7 +28,7 @@ import {
   useRevokeAccessToken,
 } from "./use-access-tokens.ts";
 
-// Settings -> Personal access tokens (board DeskAccessTokens, decision 0100), shared by Web and Desktop. The full token
+// Settings -> Personal access tokens (board DeskAccessTokens, decisions 0100 and 0159), shared by Web and Desktop. The full token
 // from `create` lives only in this component's dialog state: `Done` drops it, and nothing else ever shows it again.
 
 type DialogState =
@@ -83,7 +83,7 @@ export function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
       {revoke.isError && dialog === undefined && (
         <Alert variant="destructive">
           <AlertDescription>
-            Could not delete the token. Check your network and try again.
+            Couldn't delete the token. Check your network, then try again.
           </AlertDescription>
         </Alert>
       )}

@@ -23,13 +23,10 @@ export function RevokedDevices({
 }) {
   if (devices.length === 0) return null;
   return (
-    <section
-      aria-label="Revoked or denied devices"
-      className="flex flex-col px-3 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0"
-    >
-      <p className="m-0 pt-3 text-label text-fg-subtle">
-        Revoked or denied ({devices.length}). Your account cannot authorize them again; restore if
-        revoked by mistake.
+    <section aria-label="Revoked or denied devices" className="flex flex-col">
+      <p className="m-0 pt-3 pb-1 text-label text-fg-subtle">
+        Revoked or denied ({devices.length}). Your account can't authorize them again; restore one
+        you revoked by mistake
       </p>
       <div role="list" className="flex flex-col">
         {devices.map(({ id, revokedAt }) => (
@@ -39,7 +36,7 @@ export function RevokedDevices({
             aria-label={id.slice(0, SHORT_ID)}
             label={<span className="font-mono font-normal">{id.slice(0, SHORT_ID)}</span>}
             description={`Revoked ${day(revokedAt)}`}
-            className="gap-3 px-0 not-first:mx-0 not-first:border-t-0"
+            className="gap-3"
           >
             <Button
               type="button"

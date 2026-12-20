@@ -76,6 +76,7 @@ function openDesktop(
       return () => changes.delete(listener);
     },
     onLoginItemChange: () => () => undefined,
+    loginItem: { state: async () => ({ openAtLogin: false }), set: vi.fn() },
     computerService: { state: async () => service, change },
     daemon: { protocol: "proto", state: async () => daemon, diagnostics },
     onDaemonStateChange: (listener: (state: unknown) => void) => {
@@ -129,7 +130,10 @@ test("a failed start shows its diagnosis and goes online again", async () => {
     service: attention,
     daemon: { status: "unavailable", reason: "refused", startupHealth: failure },
   });
-  const computer = await computerShowing("Computer service needs attention");
+  const computer = await computerShowing("Can't start");
+  expect(
+    within(computer).getByText("Sigo couldn't start on this computer. Go online to try again"),
+  ).toBeVisible();
   expect(await within(computer).findByText("Sigo 1.2.3 failed to start 4 times")).toBeVisible();
   expect(within(computer).getByText("Could not open the database.")).toBeVisible();
   expect(within(computer).getByText("database_locked")).toBeVisible();
@@ -147,7 +151,10 @@ test("an offline computer keeps the diagnosis of its last failed start", async (
     service: { status: "offline", serving: false, busy: false },
     daemon: { status: "paused", startupHealth: { ...failure, consecutiveFailures: 1 } },
   });
-  const computer = await computerShowing("Computer offline");
+  const computer = await computerShowing("Offline");
+  expect(
+    within(computer).getByText("Your other devices can't reach it until you go online"),
+  ).toBeVisible();
   expect(await within(computer).findByText("Sigo 1.2.3 failed to start")).toBeVisible();
 });
 
@@ -159,7 +166,7 @@ test("a failed action is explained in the row", async () => {
   });
   desktop.change.mockResolvedValueOnce(false);
   await user.click(await screen.findByRole("button", { name: "Go online" }));
-  expect(await screen.findByText("Could not make that change. Please try again.")).toBeVisible();
+  expect(await screen.findByText("Couldn't make that change. Try again")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -169,7 +176,10 @@ test("a running computer lists each degraded module with its code and recovery a
     service: running,
     daemon: connected([brokenBots, lockedConnector]),
   });
-  const computer = await computerShowing("Computer service is running");
+  const computer = await computerShowing("Online, with problems");
+  expect(
+    within(computer).getByText("Some features need attention. Everything else keeps working"),
+  ).toBeVisible();
   const bots = await within(computer).findByRole("listitem", { name: "Bots" });
   expect(within(bots).getByText("file is not a database")).toBeVisible();
   expect(within(bots).getByText("store_degraded")).toBeVisible();
@@ -222,7 +232,9 @@ test("a computer service too new for this Desktop offers Update Desktop", async 
     } as unknown as NonNullable<DesktopWorkbench["updates"]>,
   });
   const computer = await computerShowing("Desktop needs an update");
-  expect(within(computer).getByText(/version 2\.0\.0/)).toBeVisible();
+  expect(
+    within(computer).getByText("This computer runs Sigo 2.0.0, which needs a newer Desktop"),
+  ).toBeVisible();
   expect(within(computer).queryByRole("button", { name: "Go online" })).toBeNull();
   await user.click(await within(computer).findByRole("button", { name: "Update Desktop" }));
   await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
@@ -240,11 +252,15 @@ test("a computer service too old for this Desktop offers Update this computer, t
     service: attention,
     daemon: incompatible,
   });
-  expect(await screen.findByText("This computer needs an update")).toBeVisible();
+  expect(await screen.findByText("Needs an update")).toBeVisible();
+  expect(
+    screen.getByText("This computer runs Sigo 0.1.0, which is too old for this Desktop"),
+  ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Update this computer" }));
   expect(desktop.change).toHaveBeenCalledWith("start");
   desktop.push({ service: { status: "starting", serving: false, busy: true } });
-  expect(await screen.findByText("Updating this computer")).toBeVisible();
+  expect(await screen.findByText("Updating")).toBeVisible();
+  expect(screen.getByText("Bringing it up to date with this Desktop")).toBeVisible();
 });
 
 test("without a managed service the same states come from the connection", async () => {
@@ -253,14 +269,17 @@ test("without a managed service the same states come from the connection", async
     service: null,
     daemon: { status: "unavailable", reason: "not_running" },
   });
-  expect(await screen.findByText("Computer service needs attention")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Remove Sigo..." })).toBeNull();
+  expect(await screen.findByText("Can't go online")).toBeVisible();
+  expect(
+    screen.getByText("Your other devices can't reach it. Go online to try again"),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Go online" }));
   expect(desktop.change).toHaveBeenCalledWith("start");
   desktop.push({ daemon: { status: "connecting" } });
-  expect(await screen.findByText("Starting computer service")).toBeVisible();
+  expect(await screen.findByText("Going online")).toBeVisible();
   desktop.push({ daemon: { status: "incompatible", updateTarget: "daemon" } });
-  expect(await screen.findByText("This computer needs an update")).toBeVisible();
+  expect(await screen.findByText("Needs an update")).toBeVisible();
   expect(screen.getByText("sigo update")).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });

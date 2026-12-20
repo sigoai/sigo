@@ -120,6 +120,8 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
   close?: boolean;
   showCloseButton?: boolean;
   overlay?: boolean;
+  /** Extra classes for the scrim, e.g. the lighter Settings scrim (decision 0158). */
+  overlayClassName?: string;
   zIndex?: number;
   portalContainer?: HTMLElement | null;
   /**
@@ -142,6 +144,7 @@ const DialogContent = React.forwardRef<
     close,
     showCloseButton,
     overlay = true,
+    overlayClassName,
     zIndex,
     portalContainer,
     anchor = "center",
@@ -193,7 +196,7 @@ const DialogContent = React.forwardRef<
 
   let overlayEl: React.ReactNode = null;
   if (overlay && isTopmost) {
-    overlayEl = <DialogOverlay style={{ zIndex: overlayZIndex }} />;
+    overlayEl = <DialogOverlay className={overlayClassName} style={{ zIndex: overlayZIndex }} />;
   }
 
   let shouldShowCloseButton = true;

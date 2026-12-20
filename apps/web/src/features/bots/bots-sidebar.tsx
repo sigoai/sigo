@@ -74,9 +74,10 @@ function BotRow({
         muted={isMuted}
         className="size-4.5"
       />
+      {/* Decision 0157: one weight per row state, 500 when the Bot needs you or is unread; selection is the fill. */}
       <UnreadTitle
         unread={unread}
-        className={cn("min-w-0 flex-1 truncate", selected && "font-semibold")}
+        className={cn("min-w-0 flex-1 truncate", bot.needsYouCount > 0 && "font-medium")}
       >
         {bot.name}
       </UnreadTitle>
@@ -97,7 +98,7 @@ function BotRow({
       {bot.needsYouCount > 0 ? (
         <span
           aria-label={`${bot.needsYouCount} ${bot.needsYouCount === 1 ? "item needs you" : "items need you"}`}
-          className="grid h-4.5 min-w-4.5 flex-none place-items-center rounded-capsule bg-status-attention px-1.25 text-caption font-semibold text-fg-on-accent"
+          className="h-4.5 min-w-4.5 flex-none text-right text-caption leading-4.5 font-semibold text-status-attention"
         >
           {bot.needsYouCount}
         </span>

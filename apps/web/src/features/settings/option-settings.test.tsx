@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { observeOptionSide } from "../workbench/terminal-option-keys.ts";
 import { OptionSettings } from "./option-settings.tsx";
-import { saveTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
+import { readTerminalOptionMode, saveTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 
 describe("OptionSettings", () => {
   const originalUserAgent = navigator.userAgent;
@@ -24,46 +25,54 @@ describe("OptionSettings", () => {
     localStorage.clear();
   });
 
-  /** Radix menus open on keyboard in jsdom. */
-  function openOptionMenu() {
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Option key:/ }), { key: "Enter" });
-  }
-
-  test("is a value-menu row whose second line says what the current choice does", async () => {
+  test("before the sides are told apart, one Option keys row sets both, with a note on how to split them", async () => {
     const user = userEvent.setup();
-    render(<OptionSettings host="desktop" />);
+    render(<OptionSettings host="web" />);
 
-    expect(screen.getByRole("button", { name: "Option key: Both sides native" })).toBeVisible();
-
-    openOptionMenu();
-    await user.click(screen.getByRole("menuitemradio", { name: "Both sides as Alt" }));
+    const both = screen.getByRole("radiogroup", { name: "Option keys" });
+    expect(screen.queryByRole("radiogroup", { name: "Left Option key" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Types characters" })).toBeChecked();
     expect(
-      await screen.findByRole("button", { name: "Option key: Both sides as Alt" }),
+      screen.getByText("Alt is what terminal programs read for shortcuts like Alt+B"),
     ).toBeVisible();
-    expect(screen.getByText("Both Option keys send terminal Alt combinations")).toBeVisible();
+    expect(screen.getByText(/press each Option key once in a terminal/)).toBeVisible();
+
+    await user.click(screen.getByRole("radio", { name: "Acts as Alt" }));
+    expect(both).toBeVisible();
+    expect(await screen.findByRole("radio", { name: "Acts as Alt" })).toBeChecked();
+    expect(readTerminalOptionMode("web")).toBe("bothAlt");
   });
 
-  test("disables side-specific choices with a note, and says a saved side waits on web before calibration", async () => {
+  test("a saved side waits, and says so, until the sides are told apart", async () => {
     await saveTerminalOptionMode("web", "rightAlt");
     render(<OptionSettings host="web" />);
 
-    expect(screen.getByRole("button", { name: "Option key: Both sides native" })).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Types characters" })).toBeChecked();
     expect(
       screen.getByText(
-        'Saved "Right side only as Alt"; native until left and right are told apart',
+        "Saved: right Option acts as Alt. It takes effect once Sigo tells left and right apart: press each Option key once in a terminal",
       ),
     ).toBeVisible();
+  });
 
-    openOptionMenu();
-    expect(screen.getByRole("menuitemradio", { name: "Both sides native" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    for (const name of ["Left side only as Alt", "Right side only as Alt"])
-      expect(screen.getByRole("menuitemradio", { name })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("menuitemradio", { name: "Both sides as Alt" })).not.toHaveAttribute(
-      "aria-disabled",
-    );
-    expect(screen.getByText(/Press each Option key once in a terminal/)).toBeVisible();
+  test("once both sides are seen, each Option key has its own two-way row", async () => {
+    const user = userEvent.setup();
+    render(<OptionSettings host="desktop" />);
+    act(() => {
+      observeOptionSide("desktop", "left");
+      observeOptionSide("desktop", "right");
+    });
+
+    const left = screen.getByRole("radiogroup", { name: "Left Option key" });
+    const right = screen.getByRole("radiogroup", { name: "Right Option key" });
+    expect(screen.queryByRole("radiogroup", { name: "Option keys" })).toBeNull();
+    expect(screen.queryByText(/press each Option key once/)).toBeNull();
+
+    await user.click(within(right).getByRole("radio", { name: "Acts as Alt" }));
+    expect(readTerminalOptionMode("desktop")).toBe("rightAlt");
+    await user.click(within(left).getByRole("radio", { name: "Acts as Alt" }));
+    expect(readTerminalOptionMode("desktop")).toBe("bothAlt");
+    await user.click(within(right).getByRole("radio", { name: "Types characters" }));
+    expect(readTerminalOptionMode("desktop")).toBe("leftAlt");
   });
 });

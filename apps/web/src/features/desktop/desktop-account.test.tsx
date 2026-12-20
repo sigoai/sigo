@@ -336,7 +336,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
 });
 
 describe("DeskSettingsNav account card", () => {
-  test("signed-out nav starts with Not Signed In account card without plan tag and drops Account and devices nav item", async () => {
+  test("signed-out nav starts with Not signed in account card without plan tag and drops Account and devices nav item", async () => {
     renderInDesktop(
       <DeskSettingsNav
         section="account"
@@ -345,9 +345,9 @@ describe("DeskSettingsNav account card", () => {
     );
 
     const nav = await screen.findByRole("navigation", { name: "Settings" });
-    const card = within(nav).getByRole("link", { name: "Not Signed In Account" });
+    const card = within(nav).getByRole("link", { name: "Not signed in Account" });
     expect(card).toHaveAttribute("aria-current", "page");
-    expect(card).toHaveTextContent("Not Signed In");
+    expect(card).toHaveTextContent("Not signed in");
     expect(card).toHaveTextContent("Account");
     expect(card).not.toHaveTextContent("Pro");
     expect(within(nav).queryByRole("link", { name: "Account and devices" })).toBeNull();

@@ -20,8 +20,8 @@ import {
   useSelectCore,
 } from "../environment/use-local-environment.ts";
 
-// Local core selection: the General > Advanced "Local core" row ("Connected to herdr-core" and "Change...", or
-// "not responding" with "Choose core" and "Find again") and "Use another socket" on
+// Local core selection: the General > Advanced "Local core" row ("Connected" and "Change…", or "Not responding" with
+// "Choose core…" and "Find again"; decision 0158) and "Use another socket" on
 // DeskStateCoreLost (see desktop-core-lost.tsx). Shared between Desktop and local browser:
 // candidates come from the local Host daemon scan (`/api/core`); once selected, Host daemon persists
 // the choice and switches to the new core without restarting the process, and the page reloads.
@@ -120,8 +120,8 @@ export function CorePicker({
 }
 
 /**
- * General > Advanced "Local core" row (DeskSettingsGeneral): the core status on the second line, with "Change..." when
- * connected, or "Choose core" and "Find again" when the core is not responding.
+ * General > Advanced "Local core" row (DeskSettingsGeneral): the core status on the second line, with "Change…" when
+ * connected, or "Choose core…" and "Find again" when the core is not responding.
  */
 export function LocalCoreRow() {
   const query = useLocalCore();
@@ -133,19 +133,26 @@ export function LocalCoreRow() {
   const [first] = sockets;
   const explicit = core.current.source.kind === "explicit";
   const reachable = core.current.state === "reachable";
-  const name = sockets.length === 1 && first ? coreDisplayName(first) : `${sockets.length} cores`;
+  const single = sockets.length === 1 && first ? coreDisplayName(first) : undefined;
+  // The default core goes unnamed: the row title already says "Local core" (decision 0158).
+  const name =
+    sockets.length > 1 ? `${sockets.length} cores` : single === "Default core" ? undefined : single;
   const terminals = core.candidates
     .filter((candidate) => sockets.includes(candidate.socket))
     .map((candidate) =>
-      sockets.length === 1
-        ? candidateDetail(candidate)
-        : `${coreDisplayName(candidate.socket)} ${candidateDetail(candidate)}`,
+      name
+        ? `${coreDisplayName(candidate.socket)} ${candidateDetail(candidate)}`
+        : candidateDetail(candidate),
     );
   const status = reachable
-    ? [`Connected to ${name}`, explicit ? "Set by HC_SOCKET" : "", ...terminals]
+    ? [
+        name ? `Connected to ${name}` : "Connected",
+        explicit ? "Set by HC_SOCKET" : "",
+        ...terminals,
+      ]
     : [
-        sockets.length === 0 ? "herdr-core not found" : `${name} not responding`,
-        explicit ? "Set by HC_SOCKET" : "start it, or choose another core",
+        sockets.length === 0 ? "Not found" : name ? `${name} not responding` : "Not responding",
+        explicit ? "Set by HC_SOCKET" : "start it or choose another core",
       ];
   const choose = () => {
     void query.refetch();
@@ -172,7 +179,7 @@ export function LocalCoreRow() {
           className="text-fg-muted"
           onClick={choose}
         >
-          Choose core
+          Choose core…
         </Button>
       )}
       {!reachable && (
@@ -197,7 +204,7 @@ export function LocalCoreRow() {
           aria-haspopup="dialog"
           onClick={choose}
         >
-          Change...
+          Change…
         </Button>
       )}
       {!explicit && <CorePicker core={core} open={picking} onOpenChange={setPicking} />}

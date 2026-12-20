@@ -34,7 +34,7 @@ describe("pane title bar tokens (SIGO-529)", () => {
     });
   });
 
-  test("resolve opaque colors per scheme, matching decision 0138 pane focus tokens", () => {
+  test("resolve opaque colors per scheme, matching decision 0138 pane focus tokens and the 0156 light values", () => {
     const dark = paneChromeTokens("dark").colors;
     const light = paneChromeTokens("light").colors;
     const luma = (color: { r: number; g: number; b: number }) => color.r + color.g + color.b;
@@ -43,9 +43,9 @@ describe("pane title bar tokens (SIGO-529)", () => {
     expect(dark.cardSolo).toEqual({ r: 0x15, g: 0x15, b: 0x1a, alpha: 1 });
     expect(dark.ground).toEqual({ r: 0x05, g: 0x05, b: 0x07, alpha: 1 });
     expect(light.cardFocused).toEqual({ r: 0xff, g: 0xff, b: 0xff, alpha: 1 });
-    expect(light.card).toEqual({ r: 0xf4, g: 0xf4, b: 0xf5, alpha: 1 });
+    expect(light.card).toEqual({ r: 0xf6, g: 0xf6, b: 0xf7, alpha: 1 });
     expect(light.cardSolo).toEqual({ r: 0xff, g: 0xff, b: 0xff, alpha: 1 });
-    expect(light.ground).toEqual({ r: 0xe9, g: 0xe9, b: 0xea, alpha: 1 });
+    expect(light.ground).toEqual({ r: 0xee, g: 0xee, b: 0xf0, alpha: 1 });
     expect(luma(light.cardFocused)).toBeGreaterThan(luma(dark.cardFocused));
     expect(luma(light.title)).toBeLessThan(luma(dark.title));
     for (const color of Object.values(dark)) {

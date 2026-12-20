@@ -5,8 +5,42 @@ import { INSET_GROUP_CLASS } from "../lib/inset-group.ts";
 import { cn } from "../lib/utils.ts";
 import { RadioGroup } from "../radio-group.tsx";
 
+/**
+ * Whether the primitives draw the open list (decision 0158). `SettingsPage` turns it on; elsewhere, such as Workspace
+ * settings, which 0158 does not cover yet, they keep the 0143 inset groups.
+ */
+const OpenListContext = React.createContext(false);
+
+/** A secondary button on a Settings page is light (decision 0158): `fill-faint` with an inset 0.5px `line` edge. */
+const LIGHT_BUTTON_CLASS = [
+  "[&_[data-slot=button][data-variant=secondary]]:bg-fill-faint",
+  "[&_[data-slot=button][data-variant=secondary]]:shadow-[inset_0_0_0_0.5px_var(--line)]",
+  "[&_[data-slot=button][data-variant=secondary]:hover]:bg-fill-regular",
+];
+
+/**
+ * Content column of a Settings page (decision 0158): at most 640px wide, aligned left, 20px above and 32px at the sides,
+ * sections 36px apart. Inside it the primitives draw the open list and secondary buttons are light.
+ */
+function SettingsPage({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <OpenListContext value>
+      <div
+        data-slot="settings-page"
+        data-layout="settings"
+        className={cn(
+          "flex w-full max-w-160 flex-col gap-9 px-8 pt-5 pb-8 max-sm:px-4",
+          LIGHT_BUTTON_CLASS,
+          className,
+        )}
+        {...props}
+      />
+    </OpenListContext>
+  );
+}
+
 interface SettingsSectionProps extends Omit<React.ComponentProps<"section">, "title"> {
-  /** Section title (`label` 600, `fg-subtle`, h2) */
+  /** Section heading (h2): 14/20 600 `fg` on a Settings page, 13/18 600 elsewhere */
   title: React.ReactNode;
   /** One-line description under the title */
   description?: React.ReactNode;
@@ -15,8 +49,8 @@ interface SettingsSectionProps extends Omit<React.ComponentProps<"section">, "ti
 }
 
 /**
- * Section for settings pages (decision 0055): inset grouped heading + one or more SettingsGroups.
- * Spacing between sections is handled by the host; no outer margin here.
+ * Section of a settings page: heading, optional description and actions, then one or more SettingsGroups 10px below.
+ * Spacing between sections is handled by the host (`SettingsPage`: 36px); no outer margin here.
  */
 function SettingsSection({
   title,
@@ -27,16 +61,20 @@ function SettingsSection({
   ...props
 }: SettingsSectionProps) {
   const titleId = React.useId();
+  const open = React.useContext(OpenListContext);
   return (
     <section
       data-slot="settings-section"
       aria-labelledby={props["aria-label"] !== undefined ? undefined : titleId}
-      className={cn("flex flex-col gap-2", className)}
+      className={cn("flex flex-col", open ? "gap-2.5" : "gap-2", className)}
       {...props}
     >
-      <div className="flex items-center gap-3 px-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 id={titleId} className="m-0 text-body font-semibold text-fg">
+      <div className={cn("flex items-center gap-3", !open && "px-3")}>
+        <div className={cn("flex min-w-0 flex-1 flex-col", open ? "gap-1" : "gap-0.5")}>
+          <h2
+            id={titleId}
+            className={cn("m-0 font-semibold text-fg", open ? "text-body-lg" : "text-body")}
+          >
             {title}
           </h2>
           {description && <p className="m-0 text-label text-fg-subtle">{description}</p>}
@@ -48,12 +86,16 @@ function SettingsSection({
   );
 }
 
-/** Inset grouped settings container (decisions 0056, 0134): `surface-group` card at rest elevation, `card` radius (12). */
+/**
+ * Rows of one section. On a Settings page an open list on the page surface, with no background, radius or elevation
+ * (decision 0158); elsewhere the inset `surface-group` card at rest elevation (decisions 0056, 0134).
+ */
 function SettingsGroup({ className, ...props }: React.ComponentProps<"div">) {
+  const open = React.useContext(OpenListContext);
   return (
     <div
       data-slot="settings-group"
-      className={cn("flex flex-col", INSET_GROUP_CLASS, className)}
+      className={cn("flex flex-col", !open && INSET_GROUP_CLASS, className)}
       {...props}
     />
   );
@@ -62,9 +104,9 @@ function SettingsGroup({ className, ...props }: React.ComponentProps<"div">) {
 interface SettingsRowProps extends React.ComponentProps<"div"> {
   /** Left-side label (`body`, regular weight) */
   label: React.ReactNode;
-  /** Description below the label (`label`, `fg-subtle`): what the setting does */
+  /** Second line (`label`, `fg-muted`): only what the label does not already say */
   description?: React.ReactNode;
-  /** Leading identity element on the left of the row. Does not express status. */
+  /** Leading mark on the left of the row, only when it says what kind of thing the row is. Does not express status. */
   leading?: React.ReactNode;
   /** Row layout: `inline` (default, label left + control right) or `stacked` (full-width control below label). */
   layout?: "inline" | "stacked";
@@ -75,7 +117,16 @@ interface SettingsRowProps extends React.ComponentProps<"div"> {
   htmlFor?: string;
 }
 
-/** Settings row: minimum height `--row-comfy`; content and, after the first row, a `--line-hair` divider sit 12px in from both edges (decisions 0134, 0143). */
+/** Line above every row of the open list, the first included, flush with the heading (decision 0158). */
+const OPEN_ROW_LINE_CLASS = "border-t-[0.5px] border-line-hair";
+/** Inset groups: rows sit 12px in, and every row after the first draws a divider (decisions 0134, 0143). */
+const INSET_ROW_LINE_CLASS =
+  "px-3 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
+
+/**
+ * Settings row. On a Settings page: at least 52px, 10px top and bottom, 16px between content and control, and a 0.5px
+ * `line-hair` line above (decision 0158). Elsewhere: at least `--row-comfy` (44px) inside an inset group.
+ */
 function SettingsRow({
   label,
   description,
@@ -87,6 +138,7 @@ function SettingsRow({
   ...props
 }: SettingsRowProps) {
   const descriptionId = React.useId();
+  const open = React.useContext(OpenListContext);
   // Description can only attach to a single control element; when children has multiple nodes or a fragment, render as-is without Slot (otherwise Radix Slot throws)
   const describes =
     htmlFor !== undefined &&
@@ -106,26 +158,29 @@ function SettingsRow({
   ) : (
     children
   );
+  const text = (
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      {labelNode}
+      {description && (
+        <span id={descriptionId} className="text-label text-fg-muted">
+          {description}
+        </span>
+      )}
+    </div>
+  );
   if (layout === "stacked") {
     return (
       <div
         data-slot="settings-row"
         data-layout="stacked"
         className={cn(
-          "flex flex-col gap-2.5 px-3 pt-3 pb-4",
-          "not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0",
+          "flex flex-col gap-2.5",
+          open ? ["pt-2.5 pb-3", OPEN_ROW_LINE_CLASS] : ["pt-3 pb-4", INSET_ROW_LINE_CLASS],
           className,
         )}
         {...props}
       >
-        <div className="flex min-w-0 flex-col gap-0.5">
-          {labelNode}
-          {description && (
-            <span id={descriptionId} className="text-label text-fg-muted">
-              {description}
-            </span>
-          )}
-        </div>
+        {text}
         {children !== undefined && <div data-slot="settings-row-control">{controlNode}</div>}
       </div>
     );
@@ -134,21 +189,16 @@ function SettingsRow({
     <div
       data-slot="settings-row"
       className={cn(
-        "flex min-h-row-comfy items-center gap-4 px-3 py-2",
-        "not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0",
+        "flex items-center gap-4",
+        open
+          ? ["min-h-13 py-2.5", OPEN_ROW_LINE_CLASS]
+          : ["min-h-row-comfy py-2", INSET_ROW_LINE_CLASS],
         className,
       )}
       {...props}
     >
       {leading !== undefined && <div className="shrink-0">{leading}</div>}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {labelNode}
-        {description && (
-          <span id={descriptionId} className="text-label text-fg-muted">
-            {description}
-          </span>
-        )}
-      </div>
+      {text}
       {children !== undefined && (
         <div
           data-slot="settings-row-control"
@@ -207,7 +257,14 @@ function SettingsChoiceCard({ preview, className, children, ...props }: Settings
   );
 }
 
-export { SettingsChoiceCard, SettingsChoiceGroup, SettingsGroup, SettingsRow, SettingsSection };
+export {
+  SettingsChoiceCard,
+  SettingsChoiceGroup,
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+};
 export type {
   SettingsChoiceCardProps,
   SettingsChoiceGroupProps,

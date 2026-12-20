@@ -213,7 +213,7 @@ export function ShortcutDiagnostic() {
       aria-label="Shortcut diagnostics"
       layout="stacked"
       label="Test a shortcut"
-      description="Shows only the current press and clears when focus leaves the test area. If nothing shows, the system or browser took the key."
+      description="Shows only the current press and clears when focus leaves the test area. If nothing shows, the system or browser took the key"
     >
       <div className="flex flex-col gap-3">
         <SettingsField label="Preview context" htmlFor="shortcut-diagnostic-context">

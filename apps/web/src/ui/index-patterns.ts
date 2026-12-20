@@ -13,6 +13,7 @@ export {
   SettingsChoiceCard,
   SettingsChoiceGroup,
   SettingsGroup,
+  SettingsPage,
   SettingsRow,
   SettingsSection,
 } from "./patterns/index.ts";

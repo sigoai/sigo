@@ -1,4 +1,4 @@
-import { GitBranch, PlusIcon } from "lucide-react";
+import { Folder, GitBranch, PlusIcon } from "lucide-react";
 
 import {
   AgentMark,
@@ -192,10 +192,12 @@ function SplitSidebarGallery() {
                         type="button"
                         className="flex h-7.5 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg hover:bg-fill-hover"
                       >
-                        <InitialTile
-                          name={name}
-                          className="size-4.5 bg-fill-regular text-caption leading-none font-semibold text-fg-muted"
-                        />
+                        <span
+                          aria-hidden="true"
+                          className="grid w-4.5 flex-none place-items-center text-fg-subtle"
+                        >
+                          <Folder className="size-3.75" />
+                        </span>
                         {name}
                       </button>
                       {index === 0 &&

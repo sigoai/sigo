@@ -14,7 +14,8 @@ import {
 } from "@sigo/model-access/contract";
 import {
   ADD_PROVIDER_CODING_PLANS,
-  formatCredentialStatusLine,
+  formatBotNameListAnd,
+  formatRelativeCheckTime,
   readinessLabel,
   readinessTone,
   useComputerModelsOverviews,
@@ -34,6 +35,7 @@ import { useWorkbench } from "../workbench/workbench-context.ts";
 import {
   ModelsSettingsPageView,
   type ModelsComputerSectionView,
+  type ModelsProviderProblem,
   type ModelsProviderRowAction,
   type ModelsProviderRowView,
 } from "./models-settings-view.tsx";
@@ -41,6 +43,7 @@ import {
 export {
   ModelsSettingsPageView,
   type ModelsComputerSectionView,
+  type ModelsProviderProblem,
   type ModelsProviderRowAction,
   type ModelsProviderRowView,
   type ModelsSettingsPageViewProps,
@@ -56,67 +59,96 @@ interface DialogRequest {
 
 const CODING_PLAN_META_BY_ID = new Map(ADD_PROVIDER_CODING_PLANS.map((meta) => [meta.id, meta]));
 
-function formatComputerHeaderName(computer: Computer): string {
-  if (computer.status !== "online") {
-    return `${computer.name} · offline`;
-  }
-  if (computer.local && computer.name !== "This computer") {
-    return `This computer · ${computer.name}`;
-  }
-  return computer.name;
+/** Who a problem affects (decision 0159): the Bots that can't answer, or that none uses it yet. */
+function impactOf(botNames: readonly string[]): string {
+  return botNames.length > 0
+    ? `${formatBotNameListAnd(botNames)} can't answer`
+    : "no Bot uses it yet";
 }
 
-function buildRowsForComputer(input: {
+function usedByOf(names: readonly string[]): string {
+  return names.length > 0 ? `Used by ${names.join(", ")}` : "";
+}
+
+/** Rows for one computer: fine providers say only their detail; a problem says what is wrong and who it affects. */
+export function buildRowsForComputer(input: {
   readonly overview: ModelAccessOverviewResponse | undefined;
   readonly botNameById: ReadonlyMap<string, string>;
   readonly balanceByCredentialId: ReadonlyMap<string, CredentialBalanceResult>;
+  readonly now?: number | undefined;
 }): readonly ModelsProviderRowView[] {
-  const { overview, botNameById, balanceByCredentialId } = input;
+  const { overview, botNameById, balanceByCredentialId, now } = input;
   if (!overview) return [];
   const rows: ModelsProviderRowView[] = [];
+  const namesOf = (ids: readonly string[]) => ids.map((id) => botNameById.get(id) ?? id);
 
   for (const plan of overview.codingPlans) {
-    if (plan.readiness.state === "not_found") continue;
+    const { readiness } = plan;
+    if (readiness.state === "not_found") continue;
     const meta = CODING_PLAN_META_BY_ID.get(plan.codingPlan);
-    const usedIds = botIdsUsingCodingPlan(overview.botModels, plan.codingPlan);
-    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
-    const tone = readinessTone(plan.readiness.state);
-    const action: ModelsProviderRowAction | undefined =
-      plan.readiness.state === "sign_in_required"
-        ? { kind: "sign_in", label: "Sign in" }
-        : undefined;
+    const usedNames = namesOf(botIdsUsingCodingPlan(overview.botModels, plan.codingPlan));
+    const signedOut = readiness.state === "sign_in_required";
+    const label = signedOut ? "Signed out" : readinessLabel(readiness);
+    const problem: ModelsProviderProblem | undefined =
+      readiness.state === "ready"
+        ? undefined
+        : {
+            tone: readinessTone(readiness.state) === "danger" ? "danger" : "attention",
+            state: label,
+            short: label.split(" · ")[0] ?? label,
+            impact: impactOf(usedNames),
+            // A signed-out coding plan no Bot uses is not a warning (decision 0159).
+            loud: !signedOut || usedNames.length > 0,
+          };
     rows.push({
       id: `plan:${plan.codingPlan}`,
       kind: "coding_plan",
       markId: meta?.markId ?? "anthropic",
       name: plan.displayName,
-      kindLabel: "Coding plan",
-      statusLabel: readinessLabel(plan.readiness),
-      tone,
-      meta: usedNames.length > 0 ? `Used by ${usedNames.join(", ")}` : "",
-      ...(action !== undefined && { action }),
+      detail: "Coding plan",
+      usedBy: usedByOf(usedNames),
+      ...(problem !== undefined && { problem }),
+      ...(signedOut && { action: { kind: "sign_in", label: "Sign in" } as const }),
       codingPlan: plan.codingPlan,
     });
   }
 
   for (const cred of overview.credentials) {
     const providerDef = getModelProvider(cred.provider);
-    const usedIds = botIdsUsingCredential(overview.botModels, cred.id);
-    const usedNames = usedIds.map((id) => botNameById.get(id) ?? id);
+    const usedNames = namesOf(botIdsUsingCredential(overview.botModels, cred.id));
     const balance = balanceByCredentialId.get(cred.id);
-    const statusLine = formatCredentialStatusLine(cred, {
-      balanceFormatted: balance?.status === "available" ? balance.formatted : undefined,
-    });
+    const masked = cred.keyLast4 ? `••••${cred.keyLast4}` : "";
+    const detail = [
+      "API key",
+      masked,
+      balance?.status === "available" ? balance.formatted : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
+    let problem: ModelsProviderProblem | undefined;
     let action: ModelsProviderRowAction | undefined;
     if (cred.status === "invalid_key") {
-      action = { kind: "replace_key", label: "Replace key" };
-    } else if (cred.status === "out_of_credit" && providerDef.usageUrl) {
-      action = {
-        kind: "add_credit",
-        label: "Add credit",
-        url: providerDef.usageUrl,
+      const when =
+        cred.checkedAt === null ? "" : ` ${formatRelativeCheckTime(cred.checkedAt, now)}`;
+      problem = {
+        tone: "danger",
+        state: `Key rejected${when}`,
+        short: "Key rejected",
+        impact: impactOf(usedNames),
+        loud: true,
       };
+      action = { kind: "replace_key", label: "Replace key" };
+    } else if (cred.status === "out_of_credit") {
+      problem = {
+        tone: "attention",
+        state: "Out of credit",
+        short: "Out of credit",
+        impact: impactOf(usedNames),
+        loud: true,
+      };
+      if (providerDef.usageUrl)
+        action = { kind: "add_credit", label: "Add credit", url: providerDef.usageUrl };
     }
 
     rows.push({
@@ -124,10 +156,9 @@ function buildRowsForComputer(input: {
       kind: "api_key",
       markId: cred.provider,
       name: getCredentialDisplayName(cred),
-      kindLabel: "API key",
-      statusLabel: statusLine.label,
-      tone: statusLine.tone,
-      meta: usedNames.length > 0 ? `Used by ${usedNames.join(", ")}` : "",
+      detail,
+      usedBy: usedByOf(usedNames),
+      ...(problem !== undefined && { problem }),
       ...(action !== undefined && { action }),
       credentialId: cred.id,
       providerId: cred.provider,
@@ -216,13 +247,19 @@ export function ModelsSettingsPage() {
       ? buildRowsForComputer({ overview, botNameById, balanceByCredentialId })
       : [];
     const bareMessage = !online
-      ? "Offline. Its providers show when it reconnects."
+      ? "Its providers show up when it's back online"
       : computer.isCloud
-        ? "Nothing connected yet. Bots on the cloud computer need their own key here."
-        : "Nothing connected yet. Coding plans appear here once their agent is installed.";
+        ? "Nothing connected yet. Bots on the cloud computer need a key added here"
+        : "Nothing connected yet. Coding plans show up here once their agent is installed";
     return {
       environmentId: computer.environmentId,
-      displayName: formatComputerHeaderName(computer),
+      name: computer.name,
+      tag: !online
+        ? "Offline"
+        : computer.local && computer.name !== "This computer"
+          ? "This computer"
+          : "",
+      isCloud: computer.isCloud === true,
       online,
       rows,
       bareMessage,
@@ -315,7 +352,7 @@ export function ModelsSettingsPage() {
         isEmpty={isEmpty}
         computers={sections}
         loading={anyOnlinePending}
-        errorMessage={allOnlineFailed ? "Couldn't load models for this computer." : undefined}
+        errorMessage={allOnlineFailed ? "Couldn't load models for this computer" : undefined}
         onRetry={retryAll}
         onOpenAddProvider={(envId) => openDialog(envId, { initialStep: "list" })}
         onQuickPick={handleQuickPick}

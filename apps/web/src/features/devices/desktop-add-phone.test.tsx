@@ -141,8 +141,9 @@ describe("AddPhoneDialog (DeskAddPhone)", () => {
   test("AddPhoneButton uses accent variant to match DeskDevices", async () => {
     renderAddPhone({ status: "waiting", view: "button" });
 
-    const button = await screen.findByRole("button", { name: "Add phone" });
+    const button = await screen.findByRole("button", { name: "Add phone…" });
     expect(button).toHaveAttribute("data-variant", "accent");
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
   });
 
   test("connected state places secondary Add another before accent Done", async () => {

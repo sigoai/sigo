@@ -2414,8 +2414,16 @@
             "platform": "desktop",
             "requireApproval": "true"
           },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
+          "what": "The new-device notice title reads '{name} just connected to this computer through your account' instead of '{name} just connected through your account'",
+          "reason": "The notice also shows on a computer's workbench, outside this section, where the words name the computer; e2e specs match it"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "true"
+          },
+          "what": "A device's second line has no 'Observing {terminal}' state: an online device reads 'Online · signed in …' or 'Online · added with a QR code …'",
+          "reason": "The device list doesn't report what a device is viewing"
         }
       ]
     },
@@ -2449,8 +2457,16 @@
             "platform": "desktop",
             "requireApproval": "false"
           },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
+          "what": "The new-device notice title reads '{name} just connected to this computer through your account' instead of '{name} just connected through your account'",
+          "reason": "The notice also shows on a computer's workbench, outside this section, where the words name the computer; e2e specs match it"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "false"
+          },
+          "what": "A device's second line has no 'Observing {terminal}' state: an online device reads 'Online · signed in …' or 'Online · added with a QR code …'",
+          "reason": "The device list doesn't report what a device is viewing"
         }
       ]
     },
@@ -2479,8 +2495,40 @@
             "platform": "web",
             "requireApproval": "true"
           },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
+          "what": "The new-device notice title reads '{name} just connected to this computer through your account' instead of '{name} just connected through your account'",
+          "reason": "The notice also shows on a computer's workbench, outside this section, where the words name the computer; e2e specs match it"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "A device's second line has no 'Observing {terminal}' state: an online device reads 'Online · signed in …' or 'Online · added with a QR code …'",
+          "reason": "The device list doesn't report what a device is viewing"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "Web has no My computers section: the Account row links to the My computers page",
+          "reason": "My computers is its own page on web"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "On web the account line starts with the email instead of the sign-in provider",
+          "reason": "The web account session doesn't carry the sign-in provider"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "On a computer opened through the relay, Devices has no Add phone… and ends with Sign out of this computer",
+          "reason": "Only the computer's owner can issue an Add phone code; a trusted browser can only sign itself out"
         }
       ]
     },
@@ -2509,8 +2557,40 @@
             "platform": "web",
             "requireApproval": "false"
           },
-          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
+          "what": "The new-device notice title reads '{name} just connected to this computer through your account' instead of '{name} just connected through your account'",
+          "reason": "The notice also shows on a computer's workbench, outside this section, where the words name the computer; e2e specs match it"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "A device's second line has no 'Observing {terminal}' state: an online device reads 'Online · signed in …' or 'Online · added with a QR code …'",
+          "reason": "The device list doesn't report what a device is viewing"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "Web has no My computers section: the Account row links to the My computers page",
+          "reason": "My computers is its own page on web"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "On web the account line starts with the email instead of the sign-in provider",
+          "reason": "The web account session doesn't carry the sign-in provider"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "On a computer opened through the relay, Devices has no Add phone… and ends with Sign out of this computer",
+          "reason": "Only the computer's owner can issue an Add phone code; a trusted browser can only sign itself out"
         }
       ]
     },
@@ -10231,16 +10311,40 @@
             "platform": "desktop",
             "plan": "free|pro|max"
           },
-          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
-          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+          "what": "Usage shows only Cloud computer time: the limit meters (Workspaces you own and join, Active Tasks, Bots, Routines, Custom MCP servers, Storage) and the 'No limit on {plan}' line are not shown, so Free has no Usage section unless it has a cloud environment",
+          "reason": "The client has no data for the ADR-0044 limits yet; today it reports cloud computer time only"
         },
         {
           "state": {
             "platform": "desktop",
             "plan": "free|pro|max"
           },
-          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
-          "reason": "The workspace rows the board's sentence introduces are not built"
+          "what": "The plan block's second line is 'For one person getting started' on Free and 'Includes {hours} of cloud computer time a day' on Pro and Max, not the price, renewal date and card",
+          "reason": "The client has no billing data yet"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "Cloud environment rows (name, state, and the Bots that use it) follow the meters under Usage",
+          "reason": "They are where a paused cloud computer and the Bots it stops show; the board has no row for them"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "The plan name is 18/24 instead of 20/26",
+          "reason": "There is no 20px type token; the 18px step keeps the name the page's largest text"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "The models note reads 'Bots use your coding plan or your own API key' on every plan",
+          "reason": "Sigo's free model isn't shipped (ADR-0057), and this page doesn't know which provider Bots use"
         },
         {
           "state": {
@@ -10282,16 +10386,40 @@
             "platform": "web",
             "plan": "free|pro|max"
           },
-          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
-          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+          "what": "Usage shows only Cloud computer time: the limit meters (Workspaces you own and join, Active Tasks, Bots, Routines, Custom MCP servers, Storage) and the 'No limit on {plan}' line are not shown, so Free has no Usage section unless it has a cloud environment",
+          "reason": "The client has no data for the ADR-0044 limits yet; today it reports cloud computer time only"
         },
         {
           "state": {
             "platform": "web",
             "plan": "free|pro|max"
           },
-          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
-          "reason": "The workspace rows the board's sentence introduces are not built"
+          "what": "The plan block's second line is 'For one person getting started' on Free and 'Includes {hours} of cloud computer time a day' on Pro and Max, not the price, renewal date and card",
+          "reason": "The client has no billing data yet"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "Cloud environment rows (name, state, and the Bots that use it) follow the meters under Usage",
+          "reason": "They are where a paused cloud computer and the Bots it stops show; the board has no row for them"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "The plan name is 18/24 instead of 20/26",
+          "reason": "There is no 20px type token; the 18px step keeps the name the page's largest text"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "The models note reads 'Bots use your coding plan or your own API key' on every plan",
+          "reason": "Sigo's free model isn't shipped (ADR-0057), and this page doesn't know which provider Bots use"
         },
         {
           "state": {
@@ -10390,7 +10518,23 @@
             "view": "connected|attention"
           },
           "what": "Row text actions are 28px high instead of 26px",
-          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+          "reason": "The house small text action is 28px"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "connected|attention"
+          },
+          "what": "A coding plan row's detail reads 'Coding plan' without the subscription (the board's 'ChatGPT Plus')",
+          "reason": "The models overview doesn't report which subscription a coding plan is on"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "connected|attention"
+          },
+          "what": "Coding plan rows have no chevron and don't open anything",
+          "reason": "Only an API key has a Manage step; a coding plan is managed by its own agent"
         }
       ]
     },
@@ -10413,7 +10557,23 @@
             "view": "connected|attention"
           },
           "what": "Row text actions are 28px high instead of 26px",
-          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+          "reason": "The house small text action is 28px"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "view": "connected|attention"
+          },
+          "what": "A coding plan row's detail reads 'Coding plan' without the subscription (the board's 'ChatGPT Plus')",
+          "reason": "The models overview doesn't report which subscription a coding plan is on"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "view": "connected|attention"
+          },
+          "what": "Coding plan rows have no chevron and don't open anything",
+          "reason": "Only an API key has a Manage step; a coding plan is managed by its own agent"
         }
       ]
     },

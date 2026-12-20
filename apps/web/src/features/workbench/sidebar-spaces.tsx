@@ -24,7 +24,7 @@ import { useOpenScene } from "./use-open-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
 import { WorktreeDialog } from "./worktree-entry.tsx";
 
-// Computer group in the sidebar Spaces section (DeskShell board): header shows the Computer name, worktree entry, and `+`; below is the merged list of Spaces across cores on this Computer.
+// Computer group in the sidebar Spaces section (DeskShell board, decision 0157): a collapsible computer parent row with the worktree entry and `+`; below, one level in, is the merged list of Spaces across cores on this Computer.
 // After signing in to an Account, one group per Computer (SIGO-112): when remote goes offline, the header says so ("Offline 12 min") while already-loaded Spaces remain listed.
 // SIGO-198: only list real Spaces from the shared layout; linked worktree Spaces indent under the repository's first main checkout Space.
 
@@ -44,8 +44,13 @@ export function ComputerSpaces({
   computer,
   inboxEntries = EMPTY_INBOX,
   selected,
+  open,
+  onToggle,
 }: {
   computer: Computer;
+  /** The computer row is expanded; collapsed computers list no Spaces (state kept by the sidebar). */
+  open: boolean;
+  onToggle: () => void;
   /** Inbox entries for this computer, used to show aggregated status dots on nested worktree Space rows (DeskShell board). */
   inboxEntries?: readonly InboxEntry[];
   /** Default Space computed once by the outer shell and fed to both sidebar and main area so they never pick differently (SIGO-195 review A7). */
@@ -260,105 +265,111 @@ export function ComputerSpaces({
         targetReachable={targetReachable}
         createPending={createSpace.isPending}
         coresReady={cores.length > 0}
+        open={open}
+        onToggle={onToggle}
         onOpenWorktrees={openWorktrees}
         onAddSpace={() => addSpace(targetCoreId, targetCwd)}
       />
-      {status === "approval" && (
-        <p data-slot="computer-approval" className="m-0 px-2 text-body-sm text-fg-subtle">
-          {computer.approvalCode
-            ? `Approve this computer on that computer. Verification code ${computer.approvalCode}`
-            : "Approve this computer on that computer"}
-        </p>
-      )}
-      {status === "refused" && (
-        <p data-slot="computer-refused" className="m-0 px-2 text-body-sm text-fg-subtle">
-          This computer refused access or is no longer in your account.
-          {!computer.local && client.target.via === "relay" && (
-            <Button type="button" variant="link" size="small" onClick={() => void retry()}>
-              Retry
-            </Button>
+      {open && (
+        <>
+          {status === "approval" && (
+            <p data-slot="computer-approval" className="m-0 px-2 text-body-sm text-fg-subtle">
+              {computer.approvalCode
+                ? `Approve this computer on that computer. Verification code ${computer.approvalCode}`
+                : "Approve this computer on that computer"}
+            </p>
           )}
-        </p>
-      )}
-      {!directory && status === "offline" && (
-        <p className="m-0 px-2 text-body-sm text-fg-subtle">
-          {computer.isCloud
-            ? computer.quotaExhausted
-              ? "Paused; today's cloud time used up."
-              : computer.cloudState === "waking"
-                ? "Waking up…"
-                : "Hibernated; wakes automatically when needed."
-            : "Offline; Spaces not loaded yet."}
-        </p>
-      )}
-      {offlineMachines.map((machine) => (
-        <p
-          key={`${machine.id}:${machine.state}`}
-          data-slot="space-machine-status"
-          data-target={machine.name}
-          data-state={machine.state}
-          className="m-0 flex items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
-        >
-          <StatusDot status="idle" variant="dot" title={machineStatusText(machine)} />
-          <span className="truncate">{machine.name}</span>
-          <span className="truncate">{machineStatusText(machine)}</span>
-        </p>
-      ))}
-      {emptyMachines.map((core) => (
-        <div
-          key={core.coreId}
-          data-slot="space-machine-empty"
-          data-target={core.machine?.name}
-          className="flex h-row-dense items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
-        >
-          <StatusDot status="done" variant="dot" title="Online" />
-          <span className="min-w-0 flex-1 truncate">{core.machine?.name}</span>
-          <span className="flex-none">Online · No Spaces yet</span>
-          {canCreate && (
-            <button
-              type="button"
-              aria-label={`New Space on ${core.machine?.name ?? "this remote machine"}`}
-              disabled={createSpace.isPending || !coreLayoutReadable(status, core)}
-              onClick={() => addSpace(core.coreId, undefined)}
-              className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
+          {status === "refused" && (
+            <p data-slot="computer-refused" className="m-0 px-2 text-body-sm text-fg-subtle">
+              This computer refused access or is no longer in your account.
+              {!computer.local && client.target.via === "relay" && (
+                <Button type="button" variant="link" size="small" onClick={() => void retry()}>
+                  Retry
+                </Button>
+              )}
+            </p>
+          )}
+          {!directory && status === "offline" && (
+            <p className="m-0 px-2 text-body-sm text-fg-subtle">
+              {computer.isCloud
+                ? computer.quotaExhausted
+                  ? "Paused; today's cloud time used up."
+                  : computer.cloudState === "waking"
+                    ? "Waking up…"
+                    : "Hibernated; wakes automatically when needed."
+                : "Offline; Spaces not loaded yet."}
+            </p>
+          )}
+          {offlineMachines.map((machine) => (
+            <p
+              key={`${machine.id}:${machine.state}`}
+              data-slot="space-machine-status"
+              data-target={machine.name}
+              data-state={machine.state}
+              className="m-0 flex items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
             >
-              <Plus aria-hidden="true" className="size-3" />
-            </button>
+              <StatusDot status="idle" variant="dot" title={machineStatusText(machine)} />
+              <span className="truncate">{machine.name}</span>
+              <span className="truncate">{machineStatusText(machine)}</span>
+            </p>
+          ))}
+          {emptyMachines.map((core) => (
+            <div
+              key={core.coreId}
+              data-slot="space-machine-empty"
+              data-target={core.machine?.name}
+              className="flex h-row-dense items-center gap-1.5 px-2 text-body-sm text-fg-subtle"
+            >
+              <StatusDot status="done" variant="dot" title="Online" />
+              <span className="min-w-0 flex-1 truncate">{core.machine?.name}</span>
+              <span className="flex-none">Online · No Spaces yet</span>
+              {canCreate && (
+                <button
+                  type="button"
+                  aria-label={`New Space on ${core.machine?.name ?? "this remote machine"}`}
+                  disabled={createSpace.isPending || !coreLayoutReadable(status, core)}
+                  onClick={() => addSpace(core.coreId, undefined)}
+                  className="grid size-5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
+                >
+                  <Plus aria-hidden="true" className="size-3" />
+                </button>
+              )}
+            </div>
+          ))}
+          {loaded && spaces.length === 0 && emptyMachines.length === 0 && (
+            <p className="m-0 px-2 text-body-sm text-fg-subtle">No Spaces yet</p>
           )}
-        </div>
-      ))}
-      {loaded && spaces.length === 0 && emptyMachines.length === 0 && (
-        <p className="m-0 px-2 text-body-sm text-fg-subtle">No Spaces yet</p>
+          {spaces.map((space, index) => (
+            <SpaceRow
+              key={`${space.coreId}/${space.spaceId}`}
+              environmentId={environmentId}
+              local={client.target.via === "local"}
+              space={space}
+              // Linked worktrees follow their main checkout, so the guide runs on while the next row is nested too.
+              moreNested={spaces[index + 1]?.nested === true}
+              status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
+              offline={status === "offline" || status === "refused"}
+              current={space === shown}
+              canRename={canCreate && !renameSpace.isPending}
+              onRename={(nextName) =>
+                renameSpace.mutate({
+                  coreId: space.coreId,
+                  spaceId: space.spaceId,
+                  name: nextName,
+                })
+              }
+              onOpen={() =>
+                openWorkbench({
+                  kind: "workbench",
+                  environmentId,
+                  coreId: space.coreId,
+                  spaceId: space.spaceId,
+                })
+              }
+            />
+          ))}
+        </>
       )}
-      {spaces.map((space, index) => (
-        <SpaceRow
-          key={`${space.coreId}/${space.spaceId}`}
-          environmentId={environmentId}
-          local={client.target.via === "local"}
-          space={space}
-          // Linked worktrees follow their main checkout, so the guide runs on while the next row is nested too.
-          moreNested={spaces[index + 1]?.nested === true}
-          status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
-          offline={status === "offline" || status === "refused"}
-          current={space === shown}
-          canRename={canCreate && !renameSpace.isPending}
-          onRename={(nextName) =>
-            renameSpace.mutate({
-              coreId: space.coreId,
-              spaceId: space.spaceId,
-              name: nextName,
-            })
-          }
-          onOpen={() =>
-            openWorkbench({
-              kind: "workbench",
-              environmentId,
-              coreId: space.coreId,
-              spaceId: space.spaceId,
-            })
-          }
-        />
-      ))}
       {worktreeOpen && entrySpace && (
         <WorktreeDialog
           computer={name}

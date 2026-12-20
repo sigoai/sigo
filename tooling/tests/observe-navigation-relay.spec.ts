@@ -299,7 +299,7 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       .getByRole("link", { name: /^Settings/ })
       .click();
     await direct.locator('[data-slot="settings-account-card"]').click();
-    await direct.getByRole("button", { name: "Revoke", exact: true }).click();
+    await direct.getByRole("button", { name: /^Revoke / }).click();
     await direct
       .getByRole("alertdialog", { name: /^Revoke / })
       .getByRole("button", { name: "Revoke device" })

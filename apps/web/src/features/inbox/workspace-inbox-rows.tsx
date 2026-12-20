@@ -135,7 +135,7 @@ export function WorkspaceInboxItemRow({
             />
             <span
               data-slot="inbox-title"
-              className="min-w-0 flex-1 font-semibold break-words text-fg"
+              className="min-w-0 flex-1 font-medium break-words text-fg"
             >
               {title}
             </span>
@@ -166,7 +166,7 @@ export function WorkspaceInboxItemRow({
             />
             <span
               data-slot="inbox-title"
-              className="min-w-0 flex-1 font-semibold break-words text-fg"
+              className="min-w-0 flex-1 font-medium break-words text-fg"
             >
               {title}
             </span>
@@ -228,7 +228,7 @@ export function WorkspaceInboxItemRow({
             />
             <span
               data-slot="inbox-title"
-              className="min-w-0 flex-1 font-semibold break-words text-fg"
+              className="min-w-0 flex-1 font-medium break-words text-fg"
             >
               {title}
             </span>
