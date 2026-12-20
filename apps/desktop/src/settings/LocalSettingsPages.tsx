@@ -1,4 +1,4 @@
-import { type Accessor, setColorScheme, signal, Text, View } from "nsh";
+import { type Accessor, linkedSignal, setColorScheme, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   type ComputerSnapshot,
@@ -6,7 +6,6 @@ import {
   type ShellSnapshot,
   type ShortcutsSnapshot,
   SigoComputer,
-  SigoLayout,
   SigoWebSurface,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
@@ -199,8 +198,8 @@ const DENSITY_CHOICES: readonly { readonly id: DensityChoice; readonly label: st
 /**
  * Native Appearance settings page (`DeskAppearance.dc.html`, Decision 0143 / 0158).
  *
- * Applies theme changes live to the native workbench (`setColorScheme` + `SigoLayout`) and
- * synchronizes them to the resident Web surface over `sigo.desktop_bridge.v1` (`SigoWebSurface`).
+ * Applies theme changes live and uses the application's Web surface preference controller to
+ * persist and synchronize them to both windows, the layout, and the resident Web surface.
  */
 export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
   const initialTheme = (): ThemeChoice => {
@@ -211,8 +210,8 @@ export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
   const initialDensity = (): DensityChoice =>
     props.webSurface?.().density === "compact" ? "compact" : "comfortable";
 
-  const selectedTheme = signal<ThemeChoice>(initialTheme());
-  const selectedDensity = signal<DensityChoice>(initialDensity());
+  const selectedTheme = linkedSignal<ThemeChoice>(initialTheme);
+  const selectedDensity = linkedSignal<DensityChoice>(initialDensity);
 
   function selectTheme(choice: ThemeChoice) {
     selectedTheme.set(choice);
@@ -225,11 +224,6 @@ export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
     void SigoWebSurface.setAppearance(choice, selectedDensity()).catch(() => {
       // Non-fatal when Web surface is not mounted (e.g., isolated fixtures).
     });
-    if (choice === "light" || choice === "dark") {
-      void SigoLayout.dispatch(JSON.stringify({ type: "setTheme", theme: choice })).catch(() => {
-        // Non-fatal when local core is disconnected.
-      });
-    }
   }
 
   function selectDensity(choice: DensityChoice) {

@@ -75,6 +75,7 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
   );
   const pending = signal<boolean>(false);
   const loadCounter = createLoadCounter();
+  let disposed = false;
 
   function wipeOneTimeSecret() {
     if (inlineView().kind === "created") {
@@ -83,6 +84,7 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
   }
 
   cleanup(() => {
+    disposed = true;
     wipeOneTimeSecret();
   });
 
@@ -101,14 +103,14 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
       const list = props.onListTokens
         ? await props.onListTokens()
         : parseTokenListJson(await SigoAccount.listPersonalAccessTokens());
-      if (!loadCounter.isCurrent(gen)) return;
+      if (disposed || !loadCounter.isCurrent(gen)) return;
       referenceNowMs.set(currentEpochMs());
       tokens.set(list);
     } catch (err) {
-      if (!loadCounter.isCurrent(gen)) return;
+      if (disposed || !loadCounter.isCurrent(gen)) return;
       errorMessage.set(err instanceof Error ? err.message : "Check your network and try again.");
     } finally {
-      if (loadCounter.isCurrent(gen)) loading.set(false);
+      if (!disposed && loadCounter.isCurrent(gen)) loading.set(false);
     }
   }
 
@@ -126,6 +128,7 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
     if (signedIn() && canManage()) {
       void loadTokens();
     } else {
+      loadCounter.next();
       tokens.set([]);
       loading.set(false);
       errorMessage.set("");
@@ -151,11 +154,13 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
     pending.set(true);
     createError.set("");
     limitReached.set(false);
+    const accountId = props.account?.().accountId;
     try {
       const days = expiryDays();
       const created = props.onCreateToken
         ? await props.onCreateToken(trimmed, days)
         : parseCreatedTokenJson(await SigoAccount.createPersonalAccessToken(trimmed, days ?? 0));
+      if (disposed || !signedIn() || props.account?.().accountId !== accountId) return;
       nameDraft.set("");
       inlineView.set({ kind: "created", token: created });
       if (props.initialTokens === undefined) {
