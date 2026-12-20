@@ -113,13 +113,14 @@ body{margin:0}
                   <sc-if value="{{g.isGroup}}" hint-placeholder-val="{{ true }}"><button type="button" aria-haspopup="menu" aria-expanded="{{g.menuOpen}}" aria-label="Actions for the group {{g.name}}" style="{{g.moreStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></sc-if>
                 </h4>
                   <sc-if value="{{g.menuOpen}}" hint-placeholder-val="{{ false }}">
-                  <div role="menu" aria-label="Actions for the group Area" style="position: absolute; z-index: 5; top: 32px; right: 6px; width: 232px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                  <div role="menu" aria-label="Actions for the group Area" style="position: absolute; z-index: 5; top: 32px; right: 6px; width: 232px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
                 <sc-for list="{{groupMenu}}" as="m" hint-placeholder-count="5">
-                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                   <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <sc-if value="{{m.hasLead}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if></span></sc-if>
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
-                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.onTrail}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
                   </button>
                   </sc-if>
@@ -168,13 +169,14 @@ body{margin:0}
                         <div role="dialog" aria-label="Color of {{l.name}}" style="position: absolute; z-index: 5; top: 33px; left: 2px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);"><div role="radiogroup" aria-label="Color" style="display: grid; grid-template-columns: repeat(4, 28px); gap: 4px;"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div></div>
                       </sc-if>
                       <sc-if value="{{l.menuOpen}}" hint-placeholder-val="{{ false }}">
-                      <div role="menu" aria-label="Actions for Bugs" style="position: absolute; z-index: 5; top: 34px; right: 6px; width: 200px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                      <div role="menu" aria-label="Actions for Bugs" style="position: absolute; z-index: 5; top: 34px; right: 6px; width: 200px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
                 <sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="5">
-                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                   <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <sc-if value="{{m.hasLead}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if></span></sc-if>
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
-                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.onTrail}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
                   </button>
                   </sc-if>
@@ -182,13 +184,14 @@ body{margin:0}
               </div>
                       </sc-if>
                       <sc-if value="{{l.moveOpen}}" hint-placeholder-val="{{ false }}">
-                      <div role="menu" aria-label="Move to group" style="position: absolute; z-index: 5; top: 94px; right: 202px; width: 184px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                      <div role="menu" aria-label="Move to group" style="position: absolute; z-index: 5; top: 94px; right: 202px; width: 200px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
                 <sc-for list="{{moveMenu}}" as="m" hint-placeholder-count="5">
-                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                   <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <sc-if value="{{m.hasLead}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if></span></sc-if>
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
-                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.onTrail}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
                   </button>
                   </sc-if>
@@ -332,14 +335,17 @@ class Component extends DCLogic {
       return { name: group || 'Other labels', isGroup: !!group, mode, rows, count: String(rows.length), menuOpen, moreStyle: iconButton(26, menuOpen) };
     }).filter((g) => g.rows.length);
 
-    const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: undefined, popup: undefined, isOn: false, isSub: false, hint: '', hasHint: false, ...o,
-      style: 'width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); font: inherit; text-align: left; color: ' + (o?.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o?.lit ? 'var(--fill-hover)' : 'transparent') + ';' });
+    // Menu row (decision 0160): 28px, 13/18 regular; a row with a hint grows to two lines; the keyboard cursor is fill-strong.
+    // Radio items in an action menu (hasLead) put their check in a leading slot that every row of that menu keeps; a select puts it after the label
+    const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: undefined, popup: undefined, isOn: false, isSub: false, hint: '', hasHint: false, hasLead: false, ...o,
+      onTrail: !!(o?.isOn && !o?.hasLead),
+      style: 'width: 100%; display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; ' + (o?.hasHint ? 'padding: 5px 8px;' : 'height: 28px; padding: 0 8px;') + ' color: inherit; background: ' + (o?.lit ? 'var(--fill-strong)' : 'transparent') + ';' });
     const choice = (label, isOn, o) => item(label, { role: 'menuitemradio', checked: String(isOn), isOn, ...o });
     const sep = { ...item(''), isItem: false, isSep: true };
     const moving = is('move-to-group');
-    const rowMenu = [item('Rename', { lit: !moving }), item('Change color', { isSub: true, popup: 'dialog' }), item('Move to group', { isSub: true, popup: 'menu', lit: moving }), item('Merge into…', { popup: 'dialog' }), sep, item('Archive'), item('Delete', { danger: true })];
+    const rowMenu = [item('Rename', { lit: !moving }), item('Change color', { isSub: true, popup: 'dialog' }), item('Move to group', { isSub: true, popup: 'menu', lit: moving }), item('Merge into…', { popup: 'dialog' }), sep, item('Archive'), item('Delete')];
     const moveMenu = [choice('Area', false, { lit: true }), choice('Type', false), choice('No group', true), sep, item('New group…')];
-    const groupMenu = [item('Rename', { lit: true }), sep, choice('One per Task', false), choice('Several per Task', true), sep, item('Delete group', { hint: 'Its 3 labels stay, without a group', hasHint: true })];
+    const groupMenu = [item('Rename', { lit: true, hasLead: true }), sep, choice('One per Task', false, { hasLead: true }), choice('Several per Task', true, { hasLead: true }), sep, item('Delete group', { hint: 'Its 3 labels stay, without a group', hasHint: true, hasLead: true })];
 
     // Editor for a new or an existing label. The new one starts with the least used color
     const taken = is('name-taken'), fresh = is('create');

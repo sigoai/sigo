@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:4540df53104bd8a9`
+- Source hash: `sha256:d6103535428bdb4f`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 380
@@ -64,7 +64,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -75,9 +75,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{files}}` as `f`
       - div role=“option” aria-selected=“{{f.selected}}”
         - svg
-        - “chat-”
-        - “{{f.rest}}”
+        - “chat-{{f.rest}}”
         - “{{f.dir}}”
+  - div role=“separator”
   - “↑↓ Select · ⏎ Insert · esc Close”
 - if `{{isPlus}}`
   - div role=“menu” aria-label=“Add image or file”
@@ -96,6 +96,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{c.description}}”
         - if `{{c.terminal}}`
           - svg role=“img” aria-label=“Opens in Terminal”
+  - div role=“separator”
   - “{{menu.hint}}”
 - if `{{isUsage}}`
   - div role=“tooltip”
@@ -151,7 +152,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Files matching chat-”
-- “chat-”
+- “chat-{{f.rest}}”
 - “↑↓ Select · ⏎ Insert · esc Close”
 - “Add image or file”
 - “Attach image…”

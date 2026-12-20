@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:c47632a74965a916`
+- Source hash: `sha256:0485e68ff88ba7bd`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -849,6 +849,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                             - div role=“menuitem”
                               - if `{{m.hasGlyph}}`
                                 - svg
+                              - if `{{m.hasArrow}}`
+                                - svg
                               - “{{m.label}}”
                               - “{{m.hint}}”
                               - kbd “{{m.key}}”
@@ -1168,8 +1170,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Current”
 - “Move to top”
 - “Alt+Shift+ArrowUp”
+- “M4 3h8M8 13V6M5 9l3-3 3 3”
 - “Move to bottom”
 - “Alt+Shift+ArrowDown”
+- “M4 13h8M8 3v7M5 7l3 3 3-3”
 - “Started”
 - “any Started status”
 - “Bot”

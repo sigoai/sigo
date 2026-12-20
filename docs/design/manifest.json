@@ -676,8 +676,29 @@
       "board": "DeskSidebarMenus",
       "state": {},
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-sidebar.tsx#WorkbenchSidebar"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The Inbox row menu has no Pin row",
+          "reason": "Inbox rows don't draw the pin or a Pinned section yet, so Pin would change nothing on screen",
+          "ticket": "SIGO-278"
+        },
+        {
+          "state": {},
+          "what": "Show in My computers opens the list without picking out that computer; on Desktop it opens Settings > Account and devices, where the list lives",
+          "reason": "Neither the browser My computers page nor the Desktop list can focus one computer yet"
+        },
+        {
+          "state": {},
+          "what": "The computer menu leaves out Show only this computer while signed out",
+          "reason": "Signed out, the sidebar lists only this computer and has no computer filter to set"
+        }
+      ]
     },
     {
       "board": "DeskShell",

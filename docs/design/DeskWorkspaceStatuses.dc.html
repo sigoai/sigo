@@ -137,7 +137,7 @@ body{margin:0}
                     <sc-if value="{{r.menuOpen}}" hint-placeholder-val="{{ false }}">
                       <div role="menu" aria-label="Actions for {{r.name}}" style="{{r.menuStyle}}">
                         <sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="7">
-                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                           <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                             <button type="button" role="menuitem" aria-disabled="{{m.disabled}}" aria-haspopup="{{m.popup}}" aria-describedby="{{m.describedBy}}" title="{{m.tip}}" style="{{m.style}}">
                               <span style="flex: 1; min-width: 0">{{m.label}}</span>
@@ -147,7 +147,8 @@ body{margin:0}
                         </sc-for>
                         <!-- Delete… names why it cannot act, under the menu as well as in its tooltip -->
                         <sc-if value="{{hasBlockedNote}}" hint-placeholder-val="{{ false }}">
-                          <p id="delete-blocked" style="margin: 4px 0 0; padding: 8px 10px 6px; box-shadow: inset 0 .5px 0 var(--line-overlay); font-size: 12px; line-height: 16px; color: var(--fg-muted)">Accepted is the only Completed status. Add another before deleting it.</p>
+                          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
+                          <p id="delete-blocked" style="margin: 0; padding: 4px 8px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Accepted is the only Completed status. Add another before deleting it.</p>
                         </sc-if>
                       </div>
                     </sc-if>
@@ -243,7 +244,7 @@ class Component extends DCLogic {
     const ghostBtn = capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;';
     const iconButton = (size, open) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';';
     const rowBase = 'height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; border-radius: var(--radius-row);';
-    const menuAt = (up) => 'position: absolute; z-index: 5; ' + (up ? 'bottom: 32px;' : 'top: 32px;') + ' right: 4px; width: 248px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400';
+    const menuAt = (up) => 'position: absolute; z-index: 5; ' + (up ? 'bottom: 32px;' : 'top: 32px;') + ' right: 4px; width: 248px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px; font-weight: 400';
 
     const holds = (name) => roles.filter((r) => r[2] === name).map((r) => r[0]);
     const row = ([name, cat, tone, about, n]) => {
@@ -255,7 +256,7 @@ class Component extends DCLogic {
         aboutText: about || 'Add when to use it', aboutStyle: 'flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(' + (about ? '--fg-muted' : '--fg-subtle') + ');',
         isEditing, isRow: !isEditing, menuOpen, colorOpen, deleteOpen,
         deleteState: is('delete-role') ? 'delete-role' : 'delete', deleteSize: is('delete-role') ? '300px,256px' : '300px,384px',
-        menuStyle: menuAt(cat === 'Completed' || cat === 'Canceled'),
+        menuStyle: menuAt(cat === 'Started' || cat === 'Completed' || cat === 'Canceled'),
         glyphBtn: iconButton(22, colorOpen), moreStyle: iconButton(26, menuOpen || deleteOpen), style: rowBase + (on ? ' background: var(--fill-hover);' : '') };
     };
     const cats = ['Backlog', 'Unstarted', 'Started', 'Completed', 'Canceled'].map((name) => ({ name, hint: ['Completed', 'Canceled'].includes(name) ? 'closed' : 'open',
@@ -269,10 +270,11 @@ class Component extends DCLogic {
     const blocked = is('menu-blocked');
     const item = (label, o) => { o = o || {};
       return { isItem: true, isSep: false, label, isSub: !!o.sub, popup: o.sub ? 'dialog' : undefined, disabled: o.off ? 'true' : undefined, tip: o.tip, describedBy: o.tip ? 'delete-blocked' : undefined,
-        style: 'width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); font: inherit; text-align: left; color: ' + (o.off ? 'var(--fg-subtle)' : o.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o.lit ? 'var(--fill-hover)' : 'transparent') + ';' }; };
+        // Menu row (decision 0160): 28px, 13/18 regular; a row that can't be used stays in fg-disabled; the keyboard cursor is fill-strong
+        style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.lit ? 'var(--fill-strong)' : 'transparent') + ';' }; };
     const sep = { ...item(''), isItem: false, isSep: true };
     const rowMenu = [item('Rename', { lit: true }), item('Edit description'), item('Change color', { sub: true }), sep, item('Move up', { off: blocked }), item('Move down', { off: true }), sep,
-      item('Delete…', blocked ? { off: true, tip: 'Accepted is the only Completed status. Add another before deleting it.' } : { danger: true })];
+      item('Delete…', blocked ? { off: true, tip: 'Accepted is the only Completed status. Add another before deleting it.' } : {})];
 
     // Editor for a new status or Staging
     const taken = is('name-taken');

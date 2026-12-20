@@ -41,7 +41,15 @@ body { margin: 0 }
 .xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
 .xs-spin { flex: none; display: block }
 .xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-menu { padding: 6px }
+/* Menu row (decision 0160): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
+.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
+.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
+.xs-menu .xs-item.on { background: var(--fill-strong) }
+.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
+.xs-menu .xs-item.danger > svg { color: inherit }
+.xs-menu .xs-small { line-height: 16px }
+.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
+.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
 .xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
 .xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
 .xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
@@ -94,9 +102,9 @@ body { margin: 0 }
     </main>
     <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}">
       <div class="xs-pop xs-menu ek-at" role="listbox" aria-label="Mention" style="width: 400px">
-        <div class="xs-small xs-subtle" style="padding: 4px 10px">Explainers</div>
-        <button type="button" class="xs-item on" role="option" aria-selected="true" style="min-height: 54px"><span class="xs-thumb" style="width: 60px; height: 38px; flex: none; border-radius: var(--radius-inner)"><div style="transform: scale(.0577)"><dc-import name="ExplainerPage" theme="{{theme}}" hint-size="1040px,640px"></dc-import></div></span><span class="xs-grow"><span class="xs-cut" style="display: block; font-weight: 500">How a terminal reaches your phone</span><span class="xs-small xs-subtle">Only you</span></span></button>
-        <div class="xs-small xs-subtle" style="padding: 8px 10px 4px">Tasks</div>
+        <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Explainers</div>
+        <button type="button" class="xs-item on" role="option" aria-selected="true" style="padding: 5px 8px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg><span class="xs-grow"><span class="xs-cut" style="display: block">How a terminal reaches your phone</span><span class="xs-small xs-subtle">Only you</span></span></button>
+        <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Tasks</div>
         <button type="button" class="xs-item" role="option" aria-selected="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"></circle></svg><span class="xs-cut">PAY-52 Terminal link in alerts</span></button>
       </div>
     </sc-if>

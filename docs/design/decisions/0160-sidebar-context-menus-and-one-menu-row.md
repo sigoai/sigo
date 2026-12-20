@@ -23,28 +23,29 @@ date: 2026-12-20
 - **Panel**: popover surface, 1px `line-overlay` border, `elevation-overlay`, `radius-card`, 4px inside, 200–280px wide.
 - **Row**: 28px tall, 8px either side, 8px gaps, `radius-inner`. Text 13/18, weight 400, in the popover text colour (`fg-on-popover`), never muted.
 - **Icon**: 14px in a 16px slot, `fg-muted`. Within one menu either every row has an icon or none does. Agent and provider logos fill the 16px slot.
+- **Two-line choice**: a choice that needs a description under its name (a permission mode, a workspace with its plan) keeps two lines: the name in the row's 13/18 text, the description 12/16 `fg-subtle`, 5px above and below. Everything else is one 28px line.
 - **Note** on the right: 12px `fg-subtle`. It holds a shortcut (⌘T), a scope ("Push only") or the reason a row can't be used ("Offline", "Not installed").
 - **Hover and keyboard cursor**: `fill-strong` behind the row; the text keeps its weight and colour.
-- **Selected** (radio and check items): a trailing check; the text keeps its weight and colour.
+- **Selected**: a check (after the label in selects, in the leading slot for checkbox and radio menu items); the text keeps its weight and colour.
 - **Can't be used**: the row stays, in `fg-disabled`, and its note says why. Rows are not hidden for a passing state, so the menu keeps its shape.
 - **Group label**: 11/16, weight 500, `fg-subtle`, 6px above and 2px below.
 - **Footer**: a fact about the object, not an action, under a separator: 12/16 `fg-subtle`, wraps, can't be clicked or focused.
 - **Separator**: 1px `line-overlay-divider`, running edge to edge (`margin: 4px -4px`).
-- **Danger**: `danger` text and icon, last, after a separator, only for actions that can't be undone; a label that asks for confirmation ends in "…". Mute, hide and collapse are not danger rows.
+- **Danger**: `danger` text and icon, last, after a separator, only for actions that can't be undone; a label that asks for confirmation ends in "…". Mute, hide, collapse, and a delete that can be restored (Tasks, Explainers, Documents, Labels, Statuses) are not danger rows; removing a person from a Workspace and ending a terminal are.
 - **Labels**: sentence case, verb first; "…" when the action opens a dialog that asks for more (New worktree…, Computer settings…).
 
 ### Sidebar menus
 
 The menu opens at the pointer. The row it belongs to keeps the hover fill while the menu is open. Each level offers only its own actions:
 
-| Right-click on                 | Rows                                                                                                                     | Footer                                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Computer row, this computer    | New Space · Show only this computer · Collapse ｜ Computer settings…                                                     | —                                                                                                            |
-| Computer row, another computer | New Space · Show only this computer · Collapse ｜ Show in My computers. Offline: New Space can't be used, note "Offline" | —                                                                                                            |
-| Space row                      | Rename · Open in Finder · Copy path ｜ New worktree… · Open worktree…                                                    | Branch when it isn't the default, then "N commits behind remote" when behind; no footer when neither applies |
-| Worktree row                   | Rename · Open in Finder · Copy path                                                                                      | "Worktree of {Space} on {full branch}"                                                                       |
-| Inbox row                      | Pin · Mark as read (or Mark as unread) · Remind in 1 hour ｜ Mute, note "Push only"                                      | —                                                                                                            |
-| Section header (Bots)          | New Bot · Hide from sidebar                                                                                              | —                                                                                                            |
+| Right-click on                 | Rows                                                                                                                     | Footer                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Computer row, this computer    | New Space · Show only this computer · Collapse ｜ Computer settings…                                                     | —                                                                                                                               |
+| Computer row, another computer | New Space · Show only this computer · Collapse ｜ Show in My computers. Offline: New Space can't be used, note "Offline" | —                                                                                                                               |
+| Space row                      | Rename · Open in Finder · Copy path ｜ New worktree… · Open worktree…                                                    | The branch (the row leaves the default one out), then "N commits behind remote" when behind; no footer outside a Git repository |
+| Worktree row                   | Rename · Open in Finder · Copy path                                                                                      | "Worktree of {Space} on {full branch}"                                                                                          |
+| Inbox row                      | Pin · Mark as read (or Mark as unread) · Remind in 1 hour ｜ Mute, note "Push only"                                      | —                                                                                                                               |
+| Section header (Bots)          | New Bot · Hide from sidebar                                                                                              | —                                                                                                                               |
 
 - Show only this computer sets the Spaces filter; when the filter already shows only this computer, the row reads "Show all computers".
 - Collapse reads "Expand" on a collapsed computer.

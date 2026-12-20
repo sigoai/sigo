@@ -3,7 +3,7 @@
 # Desktop · Workspace · Designs (DeskWorkspaceDesigns)
 
 - Source: [DeskWorkspaceDesigns.dc.html](../DeskWorkspaceDesigns.dc.html)
-- Source hash: `sha256:f2a7d54782168573`
+- Source hash: `sha256:d001b6f882815d10`
 - Page title: Desktop · Workspace · Designs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -70,7 +70,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDesigns` into `docs/desi
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-diff-added`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-diff-added`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -127,6 +127,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{f.menuOpen}}`
           - div role=“menu” aria-label=“Frame menu”
             - each `{{menuItems}}` as `m`
+              - if `{{m.sepBefore}}`
+                - div role=“separator”
               - button role=“menuitem” type=“button” “{{m.name}}”
         - div role=“img” aria-label=“{{f.alt}}”
           - each `{{f.parts}}` as `p`

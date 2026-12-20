@@ -74,18 +74,15 @@ body{margin:0}
 
     <!-- Row context menu (ADR-0069): right click or the ... button; Delete moves the Document and everything nested in it to Trash for 30 days -->
     <sc-if value="{{showTreeMenu}}" hint-placeholder-val="{{ false }}">
-      <div role="menu" aria-label="Refund policy actions" style="position: absolute; z-index: 6; top: 186px; left: 196px; width: 240px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+      <div role="menu" aria-label="Refund policy actions" style="position: absolute; z-index: 6; top: 186px; left: 196px; width: 240px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px">
         <sc-for list="{{treeMenu}}" as="m" hint-placeholder-count="7">
           <sc-if value="{{m.isSeparator}}" hint-placeholder-val="{{ false }}">
-            <div role="separator" style="height: 1px; margin: 4px 2px; background: var(--line-overlay)"></div>
+            <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
           </sc-if>
           <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
             <div role="{{m.role}}" aria-checked="{{m.checked}}" style="{{m.style}}">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>
+              <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="{{m.icon}}"></path></svg></span>
               <span style="flex: 1; min-width: 0">{{m.name}}</span>
-              <sc-if value="{{m.hasSwitch}}" hint-placeholder-val="{{ false }}">
-                <span aria-hidden="true" style="width: 26px; height: 16px; flex: none; box-sizing: border-box; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-strong)"><span style="display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--surface-card)"></span></span>
-              </sc-if>
             </div>
           </sc-if>
         </sc-for>
@@ -303,16 +300,16 @@ body{margin:0}
 
                     <!-- Slash command menu (ADR-0069): the full block set, grouped, with the Markdown shortcut where one exists; filters as you type -->
                     <sc-if value="{{r.slash}}" hint-placeholder-val="{{ false }}">
-                      <div role="menu" aria-label="Insert block" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 280px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+                      <div role="menu" aria-label="Insert block" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 280px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px">
                         <sc-for list="{{slashItems}}" as="i" hint-placeholder-count="17">
                           <sc-if value="{{i.isHeader}}" hint-placeholder-val="{{ false }}">
-                            <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{i.name}}</div>
+                            <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{i.name}}</div>
                           </sc-if>
                           <sc-if value="{{i.isItem}}" hint-placeholder-val="{{ true }}">
                             <div role="menuitem" style="{{i.style}}">
-                              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{i.d}}"></path></svg>
+                              <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; color: var(--fg-muted)"><path d="{{i.d}}"></path></svg></span>
                               <span style="flex: 1; min-width: 0">{{i.name}}</span>
-                              <span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">{{i.hint}}</span>
+                              <span style="flex: none; margin-left: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle)">{{i.hint}}</span>
                             </div>
                           </sc-if>
                         </sc-for>
@@ -321,10 +318,10 @@ body{margin:0}
 
                     <!-- Mention picker (ADR-0069): @ lists members, Tasks, Documents, and Projects; the chip it inserts is a link that keeps a live title and status -->
                     <sc-if value="{{r.mention}}" hint-placeholder-val="{{ false }}">
-                      <div role="listbox" aria-label="Mention" style="position: absolute; z-index: 6; top: 32px; left: 32px; width: 340px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 20px">
+                      <div role="listbox" aria-label="Mention" style="position: absolute; z-index: 6; top: 32px; left: 32px; width: 340px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px">
                         <sc-for list="{{mentionItems}}" as="i" hint-placeholder-count="11">
                           <sc-if value="{{i.isHeader}}" hint-placeholder-val="{{ false }}">
-                            <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{i.name}}</div>
+                            <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{i.name}}</div>
                           </sc-if>
                           <sc-if value="{{i.isItem}}" hint-placeholder-val="{{ true }}">
                             <div role="option" aria-selected="{{i.selected}}" style="{{i.style}}">
@@ -332,10 +329,10 @@ body{margin:0}
                                 <span aria-hidden="true" style="{{i.avatar}}">{{i.letter}}</span>
                               </sc-if>
                               <sc-if value="{{i.isThing}}" hint-placeholder-val="{{ true }}">
-                                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{i.iconStyle}}"><path d="{{i.d}}"></path><path d="{{i.pie}}" style="{{i.pieStyle}}"></path></svg>
+                                <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="{{i.iconStyle}}"><path d="{{i.d}}"></path><path d="{{i.pie}}" style="{{i.pieStyle}}"></path></svg></span>
                               </sc-if>
                               <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{i.name}}</span>
-                              <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{i.meta}}</span>
+                              <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{i.meta}}</span>
                             </div>
                           </sc-if>
                         </sc-for>
@@ -633,16 +630,17 @@ class Component extends DCLogic {
         rowStyle: 'height: 28px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 ' + (6 + (n.level - 1) * 16) + 'px; border-radius: var(--radius-inner); font-size: 13px; ' + bg };
     });
 
-    const menuItem = (name, icon, extra) => Object.assign({ isItem: true, isSeparator: false, name, icon, role: 'menuitem', checked: '', hasSwitch: false,
-      style: 'height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner);' + (extra && extra.danger ? ' color: var(--danger);' : '') }, extra || {});
+    // Menu row (decision 0160): 28px, 13/18 regular, a 14px muted icon. Delete moves to Trash for 30 days, so it is not a danger row
+    const menuItem = (name, icon, extra) => Object.assign({ isItem: true, isSeparator: false, name, icon, role: 'menuitem', checked: '',
+      style: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-weight: 400;' }, extra || {});
     const treeMenuItems = [
       menuItem('Rename', 'M10.5 2.5l3 3-8 8h-3v-3z'),
       menuItem('Add Document inside', 'M8 3v10M3 8h10'),
       menuItem('Move to…', 'M2.5 8h9M8.5 4.5L12 8l-3.5 3.5M14 3v10'),
       menuItem('Copy link', 'M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1'),
-      menuItem('Available offline', 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10', { role: 'menuitemcheckbox', checked: 'false', hasSwitch: true }),
-      { isItem: false, isSeparator: true, name: '', icon: '', role: 'separator', checked: '', hasSwitch: false, style: '' },
-      menuItem('Delete', 'M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.75 9h6.5l.75-9', { danger: true })
+      menuItem('Available offline', 'M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10', { role: 'menuitemcheckbox', checked: 'false' }),
+      { isItem: false, isSeparator: true, name: '', icon: '', role: 'separator', checked: '', style: '' },
+      menuItem('Delete', 'M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.75 9h6.5l.75-9')
     ];
 
     const slashGroups = [
@@ -654,15 +652,15 @@ class Component extends DCLogic {
     slashGroups.forEach(([group, items], gi) => {
       slashItems.push({ isHeader: true, isItem: false, name: group, hint: '', d: '', style: '' });
       items.forEach(([name, hint, d], i) => slashItems.push({ isHeader: false, isItem: true, name, hint, d,
-        style: 'height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner); ' + (gi === 0 && i === 0 ? 'background: var(--fill-selected);' : '') }));
+        style: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-weight: 400; ' + (gi === 0 && i === 0 ? 'background: var(--fill-strong);' : '') }));
     });
 
     // Mention picker with an empty query: recent people, Tasks, Documents, and Projects
     const mentionItems = [];
     const mItem = (o, first) => Object.assign({ isHeader: false, isItem: true, isPerson: false, isThing: false, letter: '', avatar: '', d: '', pie: '', pieStyle: '', iconStyle: 'flex: none; color: var(--fg-muted);', meta: '', selected: String(!!first),
-      style: 'height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner); ' + (first ? 'background: var(--fill-selected);' : '') }, o);
+      style: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-weight: 400; ' + (first ? 'background: var(--fill-strong);' : '') }, o);
     const mHead = (name) => ({ isHeader: true, isItem: false, name, selected: 'false' });
-    mentionItems.push(mHead('People'), mItem({ name: 'Mei', isPerson: true, letter: 'M', avatar: avatar(18), meta: 'Member' }, true), mItem({ name: 'Leen', isPerson: true, letter: 'L', avatar: avatar(18), meta: 'Owner' }));
+    mentionItems.push(mHead('People'), mItem({ name: 'Mei', isPerson: true, letter: 'M', avatar: avatar(16) + ' font-size: 9px;', meta: 'Member' }, true), mItem({ name: 'Leen', isPerson: true, letter: 'L', avatar: avatar(16) + ' font-size: 9px;', meta: 'Owner' }));
     mentionItems.push(mHead('Tasks'), mItem({ name: 'PAY-41 Safari pay button', isThing: true, d: G.ring, pie: G.half, pieStyle: 'fill: var(--status-active); stroke: none;', iconStyle: 'flex: none; color: var(--status-active);', meta: 'In progress' }));
     mentionItems.push(mHead('Documents'), mItem({ name: 'Incident log', isThing: true, d: G.doc, meta: 'Payments' }), mItem({ name: 'Refund policy', isThing: true, d: G.doc, meta: 'Payments' }));
     mentionItems.push(mHead('Projects'), mItem({ name: 'Safari checkout', isThing: true, d: G.project, meta: 'In progress' }));
