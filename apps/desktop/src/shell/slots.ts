@@ -32,7 +32,6 @@ export interface DeskShellChromeContext {
   readonly onToggleRightRail: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenSearch: () => void;
-  readonly onNewTerminal: () => void;
 }
 
 export interface DeskShellTitleBarSlots {

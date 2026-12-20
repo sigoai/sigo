@@ -8,11 +8,7 @@ export { DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
 export type { CoreLostPhase, DeskStateCoreLostViewProps } from "./DeskStateCoreLostView.tsx";
 export { DeskStateEmptyWorkView } from "./DeskStateEmptyWorkView.tsx";
 export type { DeskStateEmptyWorkViewProps, EmptyWorkKind } from "./DeskStateEmptyWorkView.tsx";
-export {
-  DeskTitleBar,
-  FULLSCREEN_LEADING_INSET,
-  TRAFFIC_LIGHT_LEADING_INSET,
-} from "./DeskTitleBar.tsx";
+export { DeskTitleBar } from "./DeskTitleBar.tsx";
 export type { DeskTitleBarProps } from "./DeskTitleBar.tsx";
 export {
   clampRightRailWidth,
