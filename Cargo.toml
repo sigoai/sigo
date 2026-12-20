@@ -84,6 +84,7 @@ prost-types = "0.14"
 protox = "0.10"
 reqwest = { version = "0.12", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
+read-fonts = "0.41"
 rustc-hash = "2"
 rustls = { version = "0.23", default-features = false }
 rustybuzz = { version = "0.20", default-features = false, features = ["std"] }

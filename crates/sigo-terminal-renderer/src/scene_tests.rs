@@ -30,6 +30,7 @@ impl Rasterizer for Platform {
             left: 0,
             top: 0,
             color,
+            foreground: None,
             data,
         })
     }
@@ -489,15 +490,15 @@ fn underline_styles_ride_on_the_instance_flags() {
 }
 
 #[test]
-fn cell_shader_validates() {
-    // The cell shader (including the scrollbar capsule branch) must pass WGSL validation, not only compile on a GPU.
+fn terminal_shaders_validate() {
     use wgpu::naga;
-    let module =
-        naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .expect("shader.wgsl validates");
+    for source in [include_str!("shader.wgsl"), include_str!("glyph.wgsl")] {
+        let module = naga::front::wgsl::parse_str(source).expect("terminal shader parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("terminal shader validates");
+    }
 }

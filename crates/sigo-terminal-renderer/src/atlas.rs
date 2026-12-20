@@ -46,6 +46,9 @@ pub struct Bitmap {
     /// Premultiplied RGBA; otherwise single-channel coverage.
     pub color: bool,
     pub data: Vec<u8>,
+    /// Row-major foreground weights (`width * height` bytes) for a mixed-color
+    /// RGBA glyph. The RGBA alpha already includes this coverage.
+    pub foreground: Option<Vec<u8>>,
 }
 
 /// Platform rasterizer: draws grapheme clusters absent from the font stack (on wasm, uses the browser font stack for CJK and color emoji).
@@ -100,6 +103,7 @@ pub enum GlyphKey {
 pub struct Entry {
     pub slot: Slot,
     pub color: bool,
+    pub has_foreground: bool,
     pub left: i16,
     pub top: i16,
 }
@@ -224,9 +228,16 @@ impl Atlas {
             self.glyphs.insert(key, None);
             return Ok(None);
         };
+        let has_foreground = bitmap.foreground.is_some();
+        debug_assert!(!has_foreground || bitmap.color);
+        let packed_width = if has_foreground {
+            bitmap.width.checked_mul(2).ok_or(AtlasFull)?
+        } else {
+            bitmap.width
+        };
         let page = &mut self.pages[usize::from(bitmap.color)];
         let slot = loop {
-            if let Some(slot) = page.allocate(bitmap.width, bitmap.height) {
+            if let Some(slot) = page.allocate(packed_width, bitmap.height) {
                 break slot;
             }
             if page.size >= self.max_size {
@@ -234,9 +245,14 @@ impl Atlas {
             }
             page.size = page.size.saturating_mul(2).min(self.max_size);
         };
+        let slot = Slot {
+            width: bitmap.width,
+            ..slot
+        };
         let entry = Entry {
             slot,
             color: bitmap.color,
+            has_foreground,
             left: bitmap.left,
             top: bitmap.top,
         };
@@ -246,6 +262,19 @@ impl Atlas {
             slot,
             data: bitmap.data,
         });
+        if let Some(foreground) = bitmap.foreground {
+            self.uploads.push(Upload {
+                color: true,
+                slot: Slot {
+                    x: slot.x + slot.width,
+                    ..slot
+                },
+                data: foreground
+                    .into_iter()
+                    .flat_map(|weight| [weight, 0, 0, 0])
+                    .collect(),
+            });
+        }
         Ok(Some(entry))
     }
 }
@@ -269,8 +298,30 @@ mod tests {
             left: 1,
             top: 12,
             color,
+            foreground: None,
             data: vec![255; usize::from(width) * usize::from(height) * if color { 4 } else { 1 }],
         })
+    }
+
+    #[test]
+    fn mixed_glyph_keeps_its_width_and_uploads_adjacent_foreground_weights() {
+        let mut atlas = Atlas::new(32, 32);
+        let mut mixed_bitmap = bitmap(2, 1, true).unwrap();
+        mixed_bitmap.foreground = Some(vec![17, 94]);
+        let mixed = atlas
+            .insert(sprite('a'), Some(mixed_bitmap))
+            .unwrap()
+            .unwrap();
+        let next = atlas
+            .insert(sprite('b'), bitmap(1, 1, true))
+            .unwrap()
+            .unwrap();
+        assert_eq!(mixed.slot.width, 2);
+        assert!(mixed.has_foreground);
+        assert_eq!(next.slot.x, 4);
+        let uploads = atlas.take_uploads();
+        assert_eq!(uploads[1].slot.x, 2);
+        assert_eq!(uploads[1].data, [17, 0, 0, 0, 94, 0, 0, 0]);
     }
 
     #[test]
