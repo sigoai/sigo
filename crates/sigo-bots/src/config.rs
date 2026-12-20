@@ -112,7 +112,6 @@ pub trait RoutinesPort: Send + Sync + 'static {
         args: &Value,
         open_card: &ProposalCardOpener<'_>,
     ) -> Result<(String, Option<String>), AutomationError>;
-    #[allow(clippy::too_many_arguments)]
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,
@@ -144,7 +143,10 @@ pub struct Config {
 }
 
 impl Config {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn new(
         state_dir: impl Into<PathBuf>,
         environment_id: impl Into<String>,

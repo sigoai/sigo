@@ -384,7 +384,10 @@ impl RoutinesServiceState {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn build_automation_setting_payload(
     proposal_id: &str,
     action: &str,

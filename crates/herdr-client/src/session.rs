@@ -792,7 +792,10 @@ impl CoreSession {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn spawn_from_stream_with_channels(
         path: PathBuf,
         stream: UnixStream,
@@ -1987,7 +1990,10 @@ impl DriverState {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_driver(
     inner: Arc<CoreSessionInner>,
     stream: UnixStream,

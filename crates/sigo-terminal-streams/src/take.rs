@@ -15,7 +15,10 @@ use crate::stream::SharedTerminalStream;
 use crate::util::has_display;
 
 impl TerminalStreams {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(crate) async fn handle_take(
         &self,
         stream: &Arc<SharedTerminalStream>,

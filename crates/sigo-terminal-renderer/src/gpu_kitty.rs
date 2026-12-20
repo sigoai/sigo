@@ -336,7 +336,10 @@ impl KittyLayer {
     }
 
     /// Store pixels (8-bit straight-alpha RGBA, `width` x `height`) for image `id`, replacing any older generation.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn set_image(
         &mut self,
         device: &wgpu::Device,

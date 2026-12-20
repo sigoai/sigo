@@ -426,7 +426,10 @@ impl TerminalStreams {
         Ok((shared, 0, true, expected_restart_pty))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub(crate) fn spawn_shared_stream(
         &self,
         stream_id: String,

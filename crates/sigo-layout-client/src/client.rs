@@ -926,7 +926,10 @@ impl LayoutClient {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn open_peek(
         &self,
         terminal_id: String,

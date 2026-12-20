@@ -340,12 +340,3 @@ pub(super) fn session_required_trailer() -> Trailer {
         "Trusted device session required.",
     )
 }
-
-#[allow(dead_code)]
-pub(super) fn preview_unavailable_trailer() -> Trailer {
-    Trailer::error(
-        StatusCode::Unavailable,
-        codes::PREVIEW_UNAVAILABLE,
-        "Terminal preview stream is unavailable.",
-    )
-}

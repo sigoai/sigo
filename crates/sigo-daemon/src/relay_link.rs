@@ -887,7 +887,10 @@ async fn connect_and_hold(
     outcome
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn spawn_relay_data_tunnel(
     tasks: &mut JoinSet<()>,
     active_tunnels: &Arc<Mutex<HashSet<String>>>,

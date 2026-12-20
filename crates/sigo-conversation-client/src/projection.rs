@@ -903,7 +903,10 @@ impl ConversationProjection {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn apply_tool_call(
         &mut self,
         id: String,
@@ -982,7 +985,10 @@ impl ConversationProjection {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn apply_tool_result(
         &mut self,
         id: String,

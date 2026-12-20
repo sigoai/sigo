@@ -414,7 +414,10 @@ fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn build_diff_meta(
     root: &str,
     path: &str,

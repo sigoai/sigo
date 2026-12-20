@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use herdr_client::types::Display as CoreDisplay;
 use sigo_records::records::{
     DownstreamRecord, MAX_TERMINAL_OUTPUT_CHUNK_BYTES, TerminalGrid, UnmountReason,
     encode_downstream_into,
@@ -22,7 +21,10 @@ const HIDDEN_SETTLE_MS: u64 = 1000;
 const INTERACTIVE_YIELD_MS: u64 = 16;
 const INTERACTIVE_BYTES: u64 = 4 * 1024;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn spawn_mount_forwarder(
     tasks: TaskTracker,
     mount_id: u32,
@@ -294,6 +296,3 @@ pub(crate) fn spawn_mount_forwarder(
                             }
     })
 }
-
-#[allow(dead_code)]
-fn _display(_: CoreDisplay) {}

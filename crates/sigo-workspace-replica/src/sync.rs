@@ -371,7 +371,10 @@ pub async fn sync_workspace_replica<F1, F2, F3>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn stream_once<F1, F2>(
     client: &ServiceClient,
     store: &WorkspaceReplicaStore,

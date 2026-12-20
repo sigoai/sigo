@@ -62,7 +62,10 @@ pub fn encode_text_paste(text: &str, bracketed_paste: bool) -> Vec<u8> {
 /// Splits a binary image payload into ordered rev-7 `UpstreamRecord::Image` frames (`DP-089`, `DP-097`).
 ///
 /// Returns an empty `Vec` if `data` is empty or exceeds `u32::MAX`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 #[must_use]
 pub fn build_image_paste_records(
     mount_id: u32,
