@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0005 QR scanning is only an accelerator
 
+Superseded by [0161](./0161-add-phone.md), which applies the Computer's New-device approval setting to QR enrollment.
+
 ## Context
 
 Phone login and device trust need a shortest path.
