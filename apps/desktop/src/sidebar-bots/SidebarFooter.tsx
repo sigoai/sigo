@@ -10,6 +10,8 @@ export interface SidebarFooterProps {
   readonly onOpenAddPhone: () => void;
   readonly onOpenAccountAndDevices: () => void;
   readonly onOpenSettings: () => void;
+  readonly computerNotice?: Accessor<boolean>;
+  readonly onOpenComputer?: () => void;
 }
 
 /**
@@ -27,6 +29,16 @@ export function SidebarFooter(props: SidebarFooterProps) {
     const route = props.activeRoute?.() ?? "";
     return route.startsWith("/?workspaces");
   });
+  const needsAttention = () => props.computerNotice?.() || props.slice().footerAttentionDot;
+  const openSettings = () => {
+    if (props.computerNotice?.() && props.onOpenComputer) {
+      props.onOpenComputer();
+    } else if (props.slice().footerAttentionDot) {
+      props.onOpenAccountAndDevices();
+    } else {
+      props.onOpenSettings();
+    }
+  };
 
   return (
     <>
@@ -84,13 +96,17 @@ export function SidebarFooter(props: SidebarFooterProps) {
                   size="md"
                   variant="ghost"
                   accessibilityLabel="Settings"
-                  onPress={props.onOpenSettings}
+                  onPress={openSettings}
                 />
                 {() =>
-                  props.slice().footerAttentionDot ? (
+                  needsAttention() ? (
                     <View
                       testID="sidebar-footer-settings-dot"
-                      accessibilityLabel="This computer needs attention"
+                      accessibilityLabel={
+                        props.computerNotice?.()
+                          ? "This computer needs attention"
+                          : "Account and devices needs attention"
+                      }
                       class="absolute top-[4px] right-[4px] w-[8px] h-[8px] rounded-(--radius-capsule) bg-status-attention"
                       style={{ pointerEvents: "none" }}
                     />
@@ -148,13 +164,17 @@ export function SidebarFooter(props: SidebarFooterProps) {
                 size="md"
                 variant="ghost"
                 accessibilityLabel="Settings"
-                onPress={props.onOpenSettings}
+                onPress={openSettings}
               />
               {() =>
-                props.slice().footerAttentionDot ? (
+                needsAttention() ? (
                   <View
                     testID="sidebar-footer-settings-dot"
-                    accessibilityLabel="This computer needs attention"
+                    accessibilityLabel={
+                      props.computerNotice?.()
+                        ? "This computer needs attention"
+                        : "Account and devices needs attention"
+                    }
                     class="absolute top-[4px] right-[4px] w-[8px] h-[8px] rounded-(--radius-capsule) bg-status-attention"
                     style={{ pointerEvents: "none" }}
                   />

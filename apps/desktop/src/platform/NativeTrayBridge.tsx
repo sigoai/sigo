@@ -8,6 +8,7 @@ import {
   type UpdaterSnapshot,
 } from "sigo-native";
 
+import { openSettings } from "../settings/index.ts";
 import { confirmAlert, getBrandAsset } from "../ui/index.ts";
 import { isJsonRecord } from "./json-record.ts";
 
@@ -85,6 +86,7 @@ export function parseQuitEvaluation(rawJson: string): QuitEvaluation {
 export interface TrayMenuHandlers {
   readonly onOpenWindow: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenUpdates: () => void;
   readonly onClickItem: (itemId: string) => void;
   readonly onUpdateAction: () => void;
   readonly onQuit: () => void;
@@ -130,7 +132,10 @@ export function buildNativeTrayMenuItems(
       menu.push({
         label: item.label,
         disabled: !item.enabled,
-        onSelect: handlers.onUpdateAction,
+        onSelect: () => {
+          handlers.onOpenUpdates();
+          handlers.onUpdateAction();
+        },
       });
       continue;
     }
@@ -250,13 +255,16 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
             }
           },
           onOpenSettings: props.onOpenSettings,
+          onOpenUpdates: () => openSettings("updates"),
           onClickItem: (itemId) => {
             void SigoComputer.clickTrayItem(itemId);
           },
           onUpdateAction: () => {
             const state = props.updaterSnapshot?.().state ?? "";
-            if (state === "ready" || state === "downloaded") {
+            if (state === "readyToRestart") {
               void SigoUpdater.installAndRestart();
+            } else if (state === "minimumVersionRequired") {
+              void SigoUpdater.openDownloadUrl();
             } else if (state === "available") {
               void SigoUpdater.downloadUpdate();
             } else {

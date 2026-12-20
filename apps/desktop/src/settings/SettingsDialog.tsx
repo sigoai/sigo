@@ -246,6 +246,7 @@ export function SettingsContent(props: SettingsContentProps) {
                   return (
                     <ThisComputerSettingsPage
                       theme={props.theme}
+                      {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
                       {...(props.computerSnapshot
                         ? { computerSnapshot: props.computerSnapshot }
                         : {})}

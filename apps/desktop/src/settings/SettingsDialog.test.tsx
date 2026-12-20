@@ -55,6 +55,7 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
     items: [
       { id: "status", label: "Online", enabled: false },
       { id: "open-sigo", label: "Open Sigo", enabled: true },
+      { id: "desktop-update-action", label: "Download Update", enabled: true },
       { id: "go-offline", label: "Go offline", enabled: true },
       { id: "separator", label: "---", enabled: false },
       { id: "quit-sigo", label: "Quit Sigo", enabled: true },
@@ -67,20 +68,30 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
   const menu = buildNativeTrayMenuItems(parsed!, {
     onOpenWindow: () => events.push("open-window"),
     onOpenSettings: () => events.push("open-settings"),
+    onOpenUpdates: () => events.push("open-updates"),
     onClickItem: (id) => events.push(`click:${id}`),
     onUpdateAction: () => events.push("update"),
     onQuit: () => events.push("quit"),
   });
 
-  // Status item is disabled, Open Sigo + Settings + Go offline + separator + Quit Sigo are present.
-  expect(menu.length).toBe(6);
+  // Status item is disabled, and update actions accompany the existing tray commands.
+  expect(menu.length).toBe(7);
   const first = menu[0];
   expect(first && "disabled" in first ? first.disabled : false).toBe(true);
   const openItem = menu[1];
   if (openItem && "onSelect" in openItem && openItem.onSelect) openItem.onSelect();
   const settingsItem = menu[2];
   if (settingsItem && "onSelect" in settingsItem && settingsItem.onSelect) settingsItem.onSelect();
-  expect(events).toEqual(["open-window", "click:open-sigo", "open-window", "open-settings"]);
+  const updateItem = menu[3];
+  if (updateItem && "onSelect" in updateItem && updateItem.onSelect) updateItem.onSelect();
+  expect(events).toEqual([
+    "open-window",
+    "click:open-sigo",
+    "open-window",
+    "open-settings",
+    "open-updates",
+    "update",
+  ]);
 
   // Managed daemon quit confirmation: cancel does not quit, confirm quits and resolves dialog.
   const quitEval = parseQuitEvaluation(

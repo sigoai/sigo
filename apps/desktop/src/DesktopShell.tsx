@@ -291,6 +291,18 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
     onOpenAddPhone: handleOpenAddPhone,
     onOpenAccountAndDevices: () => openSettings("account"),
+    onOpenComputer: () => openSettings("computer"),
+    computerNotice: () => {
+      const snap = props.computerSnapshot?.();
+      return Boolean(
+        snap &&
+        (snap.degradedCount > 0 ||
+          snap.startupFailureCode ||
+          ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(
+            snap.servicePhase,
+          )),
+      );
+    },
   });
 
   const resolvedMainStageSlots = resolveMainStageSlots({

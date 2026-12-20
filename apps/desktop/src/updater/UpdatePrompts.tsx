@@ -1,10 +1,11 @@
-import { type Accessor, computed, Text, View } from "nsh";
+import { type Accessor, Text, View } from "nsh";
 import { SigoUpdater, type UpdaterSnapshot } from "sigo-native";
+
+import { Button } from "../ui/index.ts";
 
 export interface UpdatePromptsProps {
   readonly snapshot: Accessor<UpdaterSnapshot>;
   readonly theme?: "dark" | "light" | Accessor<"dark" | "light">;
-  readonly showSettings?: boolean | Accessor<boolean>;
 }
 
 /**
@@ -12,25 +13,13 @@ export interface UpdatePromptsProps {
  * and DeskComputerOffline (state=updateDesktop) design boards.
  */
 export function UpdatePrompts(props: UpdatePromptsProps) {
-  const showSettings = computed(() => {
-    if (typeof props.showSettings === "function") return props.showSettings();
-    return props.showSettings ?? true;
-  });
-
   return (
     <View testID="desktop-updater-slot">
       {() => {
         const snap = props.snapshot();
-        const includeSettings = showSettings();
         const showToast = !snap.bannerRequired && snap.toastVisible;
         const showComplete = snap.state === "updateComplete";
-        if (
-          !includeSettings &&
-          !snap.bannerRequired &&
-          !snap.restarting &&
-          !showComplete &&
-          !showToast
-        ) {
+        if (!snap.bannerRequired && !snap.restarting && !showComplete && !showToast) {
           return null;
         }
         return (
@@ -47,12 +36,16 @@ export function UpdatePrompts(props: UpdatePromptsProps) {
             ) : null}
             {showComplete ? <UpdateCompleteBanner snap={snap} /> : null}
             {showToast ? <UpdateAvailableToast snap={snap} /> : null}
-            {includeSettings ? <GeneralUpdatesSection snap={snap} /> : null}
           </View>
         );
       }}
     </View>
   );
+}
+
+/** Update controls belong to the application Settings window. */
+export function UpdatesSettingsControls(props: Pick<UpdatePromptsProps, "snapshot">) {
+  return <View>{() => <GeneralUpdatesSection snap={props.snapshot()} />}</View>;
 }
 
 interface UpdateSectionProps {
@@ -183,12 +176,10 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
     <View
       testID="desktop-updater-settings"
       role="region"
-      class="flex-col gap-2 rounded-md border border-line-hair bg-surface-card p-3"
+      class="flex-col rounded-(--radius-card) bg-surface-group px-3"
     >
-      <Text class="font-semibold text-fg">Updates</Text>
-
       {snap.state === "readyToRestart" ? (
-        <View class="flex-row items-center justify-between gap-3">
+        <View class="flex-row items-center justify-between gap-3 py-2">
           <View class="flex-col gap-1">
             <Text class="font-semibold text-fg">{`Version ${snap.availableVersion} is ready`}</Text>
             <Text class="text-fg-muted">
@@ -219,16 +210,18 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
           </View>
         </View>
       ) : snap.state === "downloading" ? (
-        <View class="flex-col gap-1">
+        <View class="flex-col gap-1 py-2">
           <Text testID="desktop-updater-progress" class="text-fg-muted">
             {`Downloading update (${snap.progressPercent}%)...`}
           </Text>
         </View>
-      ) : snap.state === "available" ? (
-        <View class="flex-row items-center justify-between gap-3">
+      ) : snap.state === "available" || snap.bannerRequired ? (
+        <View class="flex-row items-center justify-between gap-3 py-2">
           <View class="flex-col gap-1">
             <Text class="font-semibold text-fg">
-              {`Version ${snap.availableVersion} is available`}
+              {snap.bannerRequired
+                ? `Update to Sigo v${snap.minimumVersion} required`
+                : `Version ${snap.availableVersion} is available`}
             </Text>
             <Text class="text-fg-muted">{`Version ${snap.currentVersion}`}</Text>
           </View>
@@ -248,7 +241,8 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
               role="button"
               class="rounded-full bg-fill-selected px-3 py-1"
               onPress={() => {
-                void SigoUpdater.downloadUpdate();
+                if (snap.bannerRequired) void SigoUpdater.openDownloadUrl();
+                else void SigoUpdater.downloadUpdate();
               }}
             >
               <Text class="text-fg">Download update</Text>
@@ -256,23 +250,26 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
           </View>
         </View>
       ) : (
-        <View class="flex-row items-center justify-between gap-3">
+        <View class="flex-row items-center justify-between gap-3 py-2">
           <View class="flex-col gap-1">
             <Text class="text-fg">{`Version ${snap.currentVersion}`}</Text>
             <Text class="text-fg-muted">
-              {snap.state === "checking" ? "Checking for updates..." : "Sigo is up to date."}
+              {snap.state === "checking"
+                ? "Checking for updates..."
+                : snap.errorMessage
+                  ? "Update status unavailable."
+                  : "Sigo is up to date."}
             </Text>
           </View>
-          <View
+          <Button
             testID="desktop-updater-settings-check"
-            role="button"
-            class="rounded-full bg-fill-regular px-3 py-1"
+            label="Check for updates"
+            size="sm"
+            disabled={snap.state === "checking" || snap.disabled}
             onPress={() => {
               void SigoUpdater.checkForUpdates(true);
             }}
-          >
-            <Text class="text-fg">Check for updates</Text>
-          </View>
+          />
         </View>
       )}
 
@@ -282,7 +279,7 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
         </View>
       ) : null}
 
-      <View class="flex-row items-center justify-between gap-3">
+      <View class="flex-row items-center justify-between gap-3 border-t border-line-hair py-2">
         <View class="flex-col gap-1">
           <Text class="text-fg">Download updates automatically</Text>
           <Text class="text-fg-muted">Verified updates download in the background</Text>
@@ -290,12 +287,20 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
         <View
           testID="desktop-updater-auto-toggle"
           role="switch"
-          class={`rounded-full px-3 py-1 ${snap.autoCheck ? "bg-fill-selected" : "bg-fill-regular"}`}
+          focusable
+          accessibilityLabel="Download updates automatically"
+          accessibilityState={{ checked: snap.autoCheck }}
+          class={`w-[36px] h-[20px] rounded-(--radius-capsule) p-0.5 flex-row items-center cursor-default ${snap.autoCheck ? "bg-fill-switch-on justify-end" : "bg-fill-switch-off justify-start"}`}
           onPress={() => {
             void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
           }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
+            }
+          }}
         >
-          <Text class="text-fg">{snap.autoCheck ? "On" : "Off"}</Text>
+          <View class="w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb" />
         </View>
       </View>
     </View>
