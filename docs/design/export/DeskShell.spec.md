@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:4f6ad6289caa4982`
+- Source hash: `sha256:8d2a5e4a8a29f646`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -177,7 +177,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -282,7 +282,19 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{a.hasMenu}}`
                   - div role=“menu” aria-label=“{{a.title}} actions”
                     - each `{{rowMenu}}` as `rm`
+                      - if `{{rm.sepBefore}}`
+                        - div role=“separator”
                       - button role=“menuitem” type=“button”
+                        - if `{{rm.isPin}}`
+                          - svg
+                        - if `{{rm.isRead}}`
+                          - svg
+                        - if `{{rm.isUnread}}`
+                          - svg
+                        - if `{{rm.isSnooze}}`
+                          - svg
+                        - if `{{rm.isMute}}`
+                          - svg
                         - “{{rm.label}}”
                         - “{{rm.note}}”
                 - each `{{a.helpers}}` as `h`
@@ -367,7 +379,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“separator”
         - button role=“menuitem” type=“button”
           - svg
-          - “New space”
+          - “New Space”
         - button role=“menuitem” type=“button”
           - svg
           - “New worktree...”
@@ -455,7 +467,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Scratch Terminal”
 - “Start an agent”
 - “Not installed”
-- “New space”
+- “New Space”
 - “New worktree...”
 - “Open worktree...”
 - “Show files”
@@ -520,11 +532,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pinned”
 - “Unpin”
 - “Pin”
+- “Mark as read”
 - “Mark as unread”
-- “Not yet viewed”
 - “Remind in 1 hour”
 - “Mute”
-- “Turn off push only”
+- “Push only”
 - “commits behind remote”
 - “MacBook Pro”
 - “Offline 12 min”

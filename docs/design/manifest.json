@@ -673,6 +673,13 @@
       "status": "not-started"
     },
     {
+      "board": "DeskSidebarMenus",
+      "state": {},
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskShell",
       "state": {
         "focus": "claude|zsh|dev",
