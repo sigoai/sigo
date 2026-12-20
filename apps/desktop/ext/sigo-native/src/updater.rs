@@ -484,6 +484,10 @@ impl UpdaterStore {
         &self,
         runtime: &ShellRuntime,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let current = self.snapshot()?;
+        if current.disabled || matches!(current.state.as_str(), "checking" | "downloading") {
+            return Ok(current);
+        }
         let checking = self.mutate(|inner| {
             inner.snapshot.state = UpdaterStateKind::Checking.as_str().to_owned();
             inner.snapshot.error_message.clear();
@@ -492,7 +496,15 @@ impl UpdaterStore {
         runtime.spawn_tracked(async move {
             let checked = store.run_check(true).await;
             if checked.state == UpdaterStateKind::Available.as_str() {
-                let _ = store.run_download().await;
+                let downloaded = store.run_download().await;
+                if downloaded.state == UpdaterStateKind::Available.as_str() {
+                    let _ = store.open_download_url();
+                }
+            } else if checked.state == UpdaterStateKind::UpToDate.as_str() {
+                let _ = store.mutate(|inner| {
+                    inner.snapshot.error_message =
+                        String::from("No newer Desktop version is available.");
+                });
             }
         });
         Ok(checking)
