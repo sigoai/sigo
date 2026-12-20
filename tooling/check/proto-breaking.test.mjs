@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 
 import { readAdrWaiver, runProtoBreaking } from "./proto-breaking.mjs";
 
-function createBreakingProtoFixture() {
+function createBreakingProtoFixture({ withWaiver = false } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "sigo-proto-breaking-fixture-"));
   const runGit = (...args) =>
     execFileSync("git", args, {
@@ -40,6 +40,12 @@ function createBreakingProtoFixture() {
     path.join(dir, "proto", "demo", "v1", "demo.proto"),
     'syntax = "proto3";\npackage demo.v1;\nmessage Ping { int32 id = 1; }\n',
   );
+  if (withWaiver) {
+    writeFileSync(
+      path.join(dir, "proto", "ADR-0081-BREAKING-CUTOVER.json"),
+      JSON.stringify({ adr: "0081", reason: "Test cutover waiver" }),
+    );
+  }
   return dir;
 }
 
@@ -78,29 +84,41 @@ describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
   });
 
   test("allows breaking changes only when an explicit ADR-0081 waiver is present", () => {
-    const warnings = [];
-    const result = runProtoBreaking({
-      env: {},
-      targetRef: "HEAD",
-      runBuf: () => ({ status: 100 }),
-      warn: (msg) => warnings.push(msg),
-    });
+    const dir = createBreakingProtoFixture({ withWaiver: true });
+    try {
+      const warnings = [];
+      const result = runProtoBreaking({
+        cwd: dir,
+        env: {},
+        targetRef: "HEAD",
+        runBuf: () => ({ status: 100 }),
+        warn: (msg) => warnings.push(msg),
+      });
 
-    expect(result.exitCode).toBe(0);
-    expect(warnings.some((msg) => msg.includes("ADR-0081"))).toBe(true);
+      expect(result.exitCode).toBe(0);
+      expect(warnings.some((msg) => msg.includes("ADR-0081"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("warns to remove the waiver once no breaking changes remain against targetRef", () => {
-    const warnings = [];
-    const result = runProtoBreaking({
-      env: {},
-      targetRef: "HEAD",
-      runBuf: () => ({ status: 0 }),
-      warn: (msg) => warnings.push(msg),
-    });
+    const dir = createBreakingProtoFixture({ withWaiver: true });
+    try {
+      const warnings = [];
+      const result = runProtoBreaking({
+        cwd: dir,
+        env: {},
+        targetRef: "HEAD",
+        runBuf: () => ({ status: 0 }),
+        warn: (msg) => warnings.push(msg),
+      });
 
-    expect(result.exitCode).toBe(0);
-    expect(warnings.some((msg) => msg.includes("remove it now"))).toBe(true);
+      expect(result.exitCode).toBe(0);
+      expect(warnings.some((msg) => msg.includes("remove it now"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("rejects malformed or non-ADR-0081 waiver files", () => {
