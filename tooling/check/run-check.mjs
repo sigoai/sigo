@@ -40,31 +40,29 @@ function runRaw(command, args, cwd) {
   return result.status ?? 1;
 }
 
+/** Diagnostic steps for `pnpm lint`; `pnpm check` runs the same steps inside its own runner. */
+export function lintSteps(cwd, args = []) {
+  return [
+    {
+      name: "lint",
+      command: resolveToolBin(cwd, "oxlint"),
+      args: ["--format", "unix", ...args],
+    },
+  ];
+}
+
 function runLint(cwd, rawArgs) {
   const args = stripLeadingSeparator(rawArgs);
-  const oxlintBin = resolveToolBin(cwd, "oxlint");
-
   if (hasOxlintPassthrough(args)) {
-    return runRaw(oxlintBin, args, cwd);
+    return runRaw(resolveToolBin(cwd, "oxlint"), args, cwd);
   }
-
-  const lintArgs = ["--format", "unix", ...args];
-  if (process.env.SIGO_CHECK_RAW === "1") {
-    return runRaw(oxlintBin, lintArgs, cwd);
-  }
-
-  const result = executeDiagnosticSteps({
-    name: "lint",
-    cwd,
-    steps: [{ name: "lint", command: oxlintBin, args: lintArgs }],
-  });
+  const result = executeDiagnosticSteps({ name: "lint", cwd, steps: lintSteps(cwd, args) });
   return emitDiagnosticResult(result, { name: "lint" });
 }
 
-function runTypesCheck(cwd, rawArgs) {
-  const args = stripLeadingSeparator(rawArgs);
+/** Diagnostic steps for `pnpm types:check`; `pnpm check` runs the same steps inside its own runner. */
+export function typesCheckSteps(cwd, args = []) {
   const tscBin = resolveToolBin(cwd, "tsc");
-  const turboBin = resolveToolBin(cwd, "turbo");
   const hasRootTsconfig = existsSync(path.join(cwd, "tsconfig.json"));
   const hasTurbo =
     existsSync(path.join(cwd, "turbo.json")) && existsSync(path.join(cwd, "pnpm-lock.yaml"));
@@ -74,23 +72,22 @@ function runTypesCheck(cwd, rawArgs) {
     steps.push({ name: "tsc", command: tscBin, args: ["--noEmit"] });
   }
   if (hasTurbo) {
-    steps.push({ name: "types:check", command: turboBin, args: ["run", "types:check", ...args] });
+    steps.push({
+      name: "types:check",
+      command: resolveToolBin(cwd, "turbo"),
+      args: ["run", "types:check", ...args],
+    });
   } else if (!hasRootTsconfig) {
     steps.push({ name: "tsc", command: tscBin, args: ["--noEmit", ...args] });
   }
+  return steps;
+}
 
-  if (process.env.SIGO_CHECK_RAW === "1") {
-    for (const step of steps) {
-      const status = runRaw(step.command, step.args, cwd);
-      if (status !== 0) return status;
-    }
-    return 0;
-  }
-
+function runTypesCheck(cwd, rawArgs) {
   const result = executeDiagnosticSteps({
     name: "types:check",
     cwd,
-    steps,
+    steps: typesCheckSteps(cwd, stripLeadingSeparator(rawArgs)),
     packageDirs: loadWorkspaceGraph(cwd).dirByName,
   });
   return emitDiagnosticResult(result, { name: "types:check" });
