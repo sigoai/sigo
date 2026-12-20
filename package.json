@@ -49,6 +49,7 @@
     "test:tooling": "vitest run --project tooling",
     "test:e2e": "playwright test --config tooling/tests/playwright.config.ts",
     "e2e:flaky": "node tooling/tests/e2e-flaky.ts",
+    "e2e:timings": "node tooling/check/e2e-timings.mjs",
     "test:gallery": "playwright test --config tooling/tests/playwright-gallery.config.ts",
     "gallery:linux": "node tooling/tests/gallery-linux.mjs",
     "check": "node tooling/check/quick-check.mjs",
