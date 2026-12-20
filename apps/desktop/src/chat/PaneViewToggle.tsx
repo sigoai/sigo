@@ -1,12 +1,11 @@
 import { type Accessor, Text, View } from "nsh";
 
-import { chatTokens } from "./tokens.ts";
 import type { PaneViewMode } from "./types.ts";
 
 export interface PaneViewToggleProps {
   readonly paneId: string;
   readonly mode: Accessor<PaneViewMode>;
-  readonly theme: Accessor<string>;
+  readonly theme?: Accessor<string>;
   readonly onChange: (mode: PaneViewMode) => void;
 }
 
@@ -18,42 +17,27 @@ export function PaneViewToggle(props: PaneViewToggleProps) {
   return (
     <View
       testID={`pane-view-toggle-${props.paneId}`}
-      class="flex-row items-center rounded p-0.5"
-      style={{
-        backgroundColor: chatTokens(props.theme()).fillFaint,
-        borderWidth: 1,
-        borderColor: chatTokens(props.theme()).lineHair,
-        borderRadius: chatTokens(props.theme()).radiusRow,
-      }}
+      class="flex-row items-center rounded-(--radius-row) border border-line-hair bg-fill-faint p-0.5"
     >
       {() => {
         const current = props.mode();
-        const t = chatTokens(props.theme());
         return (
           <View class="flex-row items-center gap-0.5">
             <View
               testID={`pane-view-terminal-${props.paneId}`}
               role="button"
-              class="rounded px-2 py-0.5"
-              style={{
-                backgroundColor: current === "terminal" ? t.fillSelected : t.fillFaint,
-                borderRadius: t.radiusRow,
-              }}
+              class={`rounded-(--radius-row) px-2 py-0.5 ${current === "terminal" ? "bg-fill-selected" : "bg-fill-faint"}`}
               onPress={() => props.onChange("terminal")}
             >
-              <Text style={{ color: current === "terminal" ? t.fg : t.fgMuted }}>Terminal</Text>
+              <Text class={current === "terminal" ? "text-fg" : "text-fg-muted"}>Terminal</Text>
             </View>
             <View
               testID={`pane-view-chat-${props.paneId}`}
               role="button"
-              class="rounded px-2 py-0.5"
-              style={{
-                backgroundColor: current === "chat" ? t.fillSelected : t.fillFaint,
-                borderRadius: t.radiusRow,
-              }}
+              class={`rounded-(--radius-row) px-2 py-0.5 ${current === "chat" ? "bg-fill-selected" : "bg-fill-faint"}`}
               onPress={() => props.onChange("chat")}
             >
-              <Text style={{ color: current === "chat" ? t.fg : t.fgMuted }}>Chat</Text>
+              <Text class={current === "chat" ? "text-fg" : "text-fg-muted"}>Chat</Text>
             </View>
           </View>
         );

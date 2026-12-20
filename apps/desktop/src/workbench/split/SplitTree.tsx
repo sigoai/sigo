@@ -20,7 +20,6 @@ import {
   PaneDragHighlightOverlay,
   resolveStageDropZone,
 } from "../drag/index.ts";
-import { workbenchTokens } from "../tokens.ts";
 
 const SplitDivider = nativeComponent<{
   readonly splitId: string;
@@ -106,7 +105,6 @@ function DividerStageSlot(props: {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly stageHidden?: Accessor<boolean>;
 }) {
-  const tokens = computed(() => workbenchTokens(props.layout().theme));
   const divider = computed<StageDividerRectVm | undefined>(() =>
     props.layout().stageDividers?.find((entry) => dividerKey(entry) === props.entryKey),
   );
@@ -121,13 +119,13 @@ function DividerStageSlot(props: {
       splitId={splitId()}
       axis={axis()}
       dividerIndex={dividerIndex()}
+      class="bg-line-hair"
       style={{
         position: "absolute",
         left: divider()?.x ?? 0,
         top: divider()?.y ?? 0,
         width: divider()?.width ?? 0,
         height: divider()?.height ?? 0,
-        backgroundColor: tokens().lineHair,
         visibility: visible() ? "visible" : "hidden",
         pointerEvents: visible() ? "auto" : "none",
       }}
@@ -202,7 +200,6 @@ function handleStageDragLeave(): void {
  *   `CATransaction` with 0 QuickJS commits per frame.
  */
 export function SplitTree(props: SplitTreeProps) {
-  const tokens = computed(() => workbenchTokens(props.layout().theme));
   const stageSize = signal({ width: 0, height: 0 });
   const handleStageLayout = createStageSizeReporter((width, height) => {
     stageSize.set({ width, height });
@@ -364,8 +361,8 @@ export function SplitTree(props: SplitTreeProps) {
             testID="workbench-empty-state"
             class="absolute inset-0 flex-1 items-center justify-center gap-2"
           >
-            <Text style={{ color: tokens().fg }}>No open terminals</Text>
-            <Text style={{ color: tokens().fgMuted }}>
+            <Text class="text-fg">No open terminals</Text>
+            <Text class="text-fg-muted">
               Create a terminal or Space from the header menu.
             </Text>
           </View>

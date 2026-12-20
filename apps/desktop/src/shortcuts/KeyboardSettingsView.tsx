@@ -18,7 +18,6 @@ import {
 } from "./nsh-keymap.ts";
 import { ShortcutBindingEditor } from "./ShortcutBindingEditor.tsx";
 import { ShortcutDiagnosticCard } from "./ShortcutDiagnosticCard.tsx";
-import { shortcutSurfaceTokens } from "./tokens.ts";
 
 export interface KeyboardSettingsViewProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -38,7 +37,6 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   const editingAction = signal<DesktopCommandId | null>(null);
   const statusBanner = signal("");
 
-  const tokens = computed(() => shortcutSurfaceTokens(props.theme ?? "dark"));
   const preferences = computed(() =>
     parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson),
   );
@@ -69,63 +67,41 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
       testID="keyboard-settings-dialog"
       role={props.embedded ? "region" : "dialog"}
       accessibilityLabel={props.embedded ? "Shortcuts settings" : "Settings"}
-      class={props.embedded ? "flex-col gap-3" : "absolute inset-4 z-30 gap-3 p-5"}
-      style={
+      class={
         props.embedded
-          ? undefined
-          : {
-              backgroundColor: tokens().surfaceCard,
-              borderColor: tokens().lineHair,
-              borderWidth: 1,
-              borderRadius: tokens().radiusPanel,
-            }
+          ? "flex-col gap-3"
+          : "absolute inset-4 z-30 gap-3 rounded-(--radius-panel) border border-line-hair bg-surface-card p-5"
       }
     >
       {props.embedded ? null : (
         <View class="flex-row items-center justify-between gap-2">
-          <Text
-            testID="keyboard-settings-heading"
-            class="font-semibold"
-            style={{ color: tokens().fg }}
-          >
+          <Text testID="keyboard-settings-heading" class="font-semibold text-fg">
             Shortcuts
           </Text>
           <View
             testID="keyboard-settings-close"
             role="button"
-            class="px-3 py-1"
-            style={{
-              backgroundColor: tokens().fillRegular,
-              borderRadius: tokens().radiusCapsule,
-            }}
+            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
             onPress={() => {
               void SigoShortcuts.setSettingsState(false, "");
             }}
           >
-            <Text style={{ color: tokens().fg }}>Close settings</Text>
+            <Text class="text-fg">Close settings</Text>
           </View>
         </View>
       )}
 
       {() =>
         statusBanner() ? (
-          <Text testID="keyboard-settings-status" role="status" style={{ color: tokens().accent }}>
+          <Text testID="keyboard-settings-status" role="status" class="text-accent">
             {statusBanner()}
           </Text>
         ) : null
       }
 
       <View class="gap-1">
-        <Text style={{ color: tokens().fgMuted }}>Search by action, key, or scope</Text>
-        <View
-          class="px-3 py-1"
-          style={{
-            backgroundColor: tokens().fillRegular,
-            borderColor: tokens().lineWell,
-            borderWidth: 1,
-            borderRadius: tokens().radiusCapsule,
-          }}
-        >
+        <Text class="text-fg-muted">Search by action, key, or scope</Text>
+        <View class="rounded-(--radius-capsule) border border-line-well bg-fill-regular px-3 py-1">
           <Input
             value={searchQuery()}
             placeholder="Search by action, key, or scope"
@@ -141,11 +117,7 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
 
       <View
         testID="keyboard-settings-list"
-        class="flex-1 gap-1 p-2"
-        style={{
-          backgroundColor: tokens().surfaceGroup,
-          borderRadius: tokens().radiusCard,
-        }}
+        class="flex-1 gap-1 rounded-(--radius-card) bg-surface-group p-2"
       >
         {() =>
           visibleActions()
@@ -169,33 +141,24 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
               return (
                 <View
                   testID={`keyboard-row-${action}`}
-                  class="gap-2 px-2 py-1"
-                  style={{
-                    borderColor: tokens().lineHair,
-                    borderWidth: 1,
-                    borderRadius: tokens().radiusRow,
-                  }}
+                  class="gap-2 rounded-(--radius-row) border border-line-hair px-2 py-1"
                 >
                   <View class="flex-row items-center justify-between gap-2">
                     <View class="flex-1">
-                      <Text style={{ color: tokens().fg }}>{copy[0]}</Text>
-                      <Text style={{ color: tokens().fgMuted }}>
+                      <Text class="text-fg">{copy[0]}</Text>
+                      <Text class="text-fg-muted">
                         {`${bindingScopeLabel(action)} · ${copy[1]}`}
                       </Text>
                     </View>
-                    <Text style={{ color: tokens().fgSubtle }}>{badge}</Text>
+                    <Text class="text-fg-subtle">{badge}</Text>
                     {!fixed ? (
                       <View
                         testID={`keyboard-edit-${action}`}
                         role="button"
-                        class="px-2 py-1"
-                        style={{
-                          backgroundColor: tokens().fillRegular,
-                          borderRadius: tokens().radiusCapsule,
-                        }}
+                        class="rounded-(--radius-capsule) bg-fill-regular px-2 py-1"
                         onPress={() => editingAction.set(isOpen ? null : action)}
                       >
-                        <Text style={{ color: tokens().fg }}>{isOpen ? "Close" : "Edit"}</Text>
+                        <Text class="text-fg">{isOpen ? "Close" : "Edit"}</Text>
                       </View>
                     ) : null}
                   </View>
@@ -205,7 +168,6 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
                       action={action}
                       preferences={prefs}
                       effective={effective()}
-                      tokens={tokens()}
                       onSave={persistPreferences}
                       onClose={() => editingAction.set(null)}
                     />
@@ -216,19 +178,14 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
         }
       </View>
 
-      <Text style={{ color: tokens().fgSubtle }}>
+      <Text class="text-fg-subtle">
         Hide, quit, edit, and window menu actions are managed by the desktop app.
       </Text>
 
-      <ShortcutDiagnosticCard
-        shortcuts={props.shortcuts}
-        effective={effective}
-        {...(props.theme ? { theme: props.theme } : {})}
-      />
+      <ShortcutDiagnosticCard shortcuts={props.shortcuts} effective={effective} />
 
       <KeyboardBackupSection
         preferences={preferences}
-        tokens={tokens}
         onApply={persistPreferences}
         onRestored={(message) => statusBanner.set(message)}
       />

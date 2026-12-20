@@ -747,78 +747,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskFiles",
-      "file": "files-changed__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-changed__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-drag__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-drag__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-filter__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-filter__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-loading__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-loading__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-offline__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-offline__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-ready__titlebar-mac.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskFiles",
-      "file": "files-ready__titlebar-mac.light.png",
-      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
       "board": "DeskAddProvider",
       "file": "platform-desktop__step-connect__error-invalidKey.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
@@ -1008,6 +936,78 @@
       "board": "DeskAddProvider",
       "file": "platform-desktop__step-wrongProvider__error-invalidKey.light.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-changed__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-drag__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-filter__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-loading__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-offline__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskFiles",
+      "file": "files-ready__titlebar-mac.light.png",
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
       "status": "over-threshold"
     },
     {
@@ -1731,6 +1731,30 @@
       "status": "over-threshold"
     },
     {
+      "board": "DeskWorktrees",
+      "file": "mode-new.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-new.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-open.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "DeskWorktrees",
+      "file": "mode-open.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
       "board": "FilePeek",
       "file": "peek-binary.dark.png",
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
@@ -1887,30 +1911,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskWorktrees",
-      "file": "mode-new.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskWorktrees",
-      "file": "mode-new.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskWorktrees",
-      "file": "mode-open.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskWorktrees",
-      "file": "mode-open.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/worktree/WorktreePickerOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
       "board": "MainInboxPins",
       "file": "pins-pinned.dark.png",
       "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
@@ -2064,6 +2064,102 @@
       "board": "PaneCard",
       "file": "drag-none.light.png",
       "fixture": "desktop-native:apps/desktop/src/workbench/drag/PaneDrag.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-false__view-terminal__chatAvailable-false__agent-codex.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-active__focused-true__view-terminal__chatAvailable-false__agent-codex.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-false__view-terminal__chatAvailable-false__agent-claude.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-attention__focused-true__view-terminal__chatAvailable-false__agent-claude.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-false__view-terminal__chatAvailable-false__agent-shell.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-exited__focused-true__view-terminal__chatAvailable-false__agent-shell.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-false__view-terminal__chatAvailable-false__agent-agy.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.dark.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "over-threshold"
+    },
+    {
+      "board": "PaneCard",
+      "file": "status-idle__focused-true__view-terminal__chatAvailable-false__agent-agy.light.png",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
       "status": "over-threshold"
     },
     {

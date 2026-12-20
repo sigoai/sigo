@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
 import { Button, Icon, IconButton } from "../../ui/index.ts";
-import { formatSearchStatus } from "../tokens.ts";
+import { formatSearchStatus } from "../terminal-options.ts";
 
 export interface TerminalSearchBarProps {
   readonly pane: Accessor<PaneSummarySnapshot | undefined>;

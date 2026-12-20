@@ -1,12 +1,11 @@
 import type { EffectiveShortcutBindings, ShortcutPress } from "@sigo/keymap";
-import { type Accessor, computed, type KeyEvent, signal, Text, View } from "nsh";
+import { type Accessor, type KeyEvent, signal, Text, View } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import {
   type DiagnosticPreviewContext,
   evaluateShortcutDiagnostic,
 } from "./shortcut-diagnostics.ts";
-import { shortcutSurfaceTokens } from "./tokens.ts";
 
 export interface ShortcutDiagnosticCardProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -43,7 +42,6 @@ function keyEventToPress(event: KeyEvent): ShortcutPress {
  */
 export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
   const previewContext = signal<DiagnosticPreviewContext>("terminal-input");
-  const tokens = computed(() => shortcutSurfaceTokens(props.theme ?? "dark"));
 
   function syncDiagnostic(params: {
     open: boolean;
@@ -71,13 +69,7 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
       testID="shortcut-diagnostic-card"
       role="region"
       accessibilityLabel="Shortcut diagnostics"
-      class="gap-2 p-3"
-      style={{
-        backgroundColor: tokens().surfaceGroup,
-        borderColor: tokens().lineHair,
-        borderWidth: 1,
-        borderRadius: tokens().radiusCard,
-      }}
+      class="gap-2 rounded-(--radius-card) border border-line-hair bg-surface-group p-3"
     >
       {() => {
         const snap = props.shortcuts();
@@ -85,22 +77,18 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
           return (
             <View class="flex-row items-center justify-between gap-2">
               <View class="flex-1 gap-0.5">
-                <Text style={{ color: tokens().fg }}>Test a shortcut</Text>
-                <Text style={{ color: tokens().fgMuted }}>
+                <Text class="text-fg">Test a shortcut</Text>
+                <Text class="text-fg-muted">
                   See which part of Sigo receives a key press. Trial presses are never saved.
                 </Text>
               </View>
               <View
                 testID="shortcut-diagnostic-open"
                 role="button"
-                class="px-3 py-1"
-                style={{
-                  backgroundColor: tokens().fillRegular,
-                  borderRadius: tokens().radiusCapsule,
-                }}
+                class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
                 onPress={() => syncDiagnostic({ open: true, focused: true })}
               >
-                <Text style={{ color: tokens().fg }}>Test shortcut</Text>
+                <Text class="text-fg">Test shortcut</Text>
               </View>
             </View>
           );
@@ -118,39 +106,32 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
         return (
           <View class="gap-2">
             <View class="flex-row items-center justify-between gap-2">
-              <Text style={{ color: tokens().fg }}>Shortcut diagnostics</Text>
+              <Text class="text-fg">Shortcut diagnostics</Text>
               <View
                 testID="shortcut-diagnostic-close"
                 role="button"
-                class="px-3 py-1"
-                style={{
-                  backgroundColor: tokens().fillRegular,
-                  borderRadius: tokens().radiusCapsule,
-                }}
+                class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
                 onPress={() => syncDiagnostic({ open: false, focused: false })}
               >
-                <Text style={{ color: tokens().fg }}>Close test</Text>
+                <Text class="text-fg">Close test</Text>
               </View>
             </View>
 
             <View class="flex-row items-center gap-2">
-              <Text style={{ color: tokens().fgMuted }}>Preview context</Text>
+              <Text class="text-fg-muted">Preview context</Text>
               {CONTEXT_OPTIONS.map((option) => (
                 <View
                   testID={`shortcut-diagnostic-context-${option.id}`}
                   role="button"
-                  class="px-2 py-1"
-                  style={{
-                    backgroundColor:
-                      previewContext() === option.id ? tokens().fillSelected : tokens().fillRegular,
-                    borderRadius: tokens().radiusCapsule,
-                  }}
+                  class={`rounded-(--radius-capsule) px-2 py-1 ${
+                    previewContext() === option.id ? "bg-fill-selected" : "bg-fill-regular"
+                  }`}
                   onPress={() => {
                     previewContext.set(option.id);
                     syncDiagnostic({ open: true, focused: snap.diagnosticFocused });
                   }}
                 >
-                  <Text style={{ color: tokens().fg }}>{option.label}</Text>
+                  <Text class="text-fg">{option.label}</Text>
                 </View>
               ))}
             </View>
@@ -160,13 +141,11 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
               role="button"
               focusable
               accessibilityLabel="Test area"
-              class="px-3 py-2"
-              style={{
-                backgroundColor: tokens().fillRegular,
-                borderColor: snap.diagnosticFocused ? tokens().lineFocus : tokens().lineWell,
-                borderWidth: snap.diagnosticFocused ? 2 : 1,
-                borderRadius: tokens().radiusCapsule,
-              }}
+              class={`rounded-(--radius-capsule) bg-fill-regular px-3 py-2 ${
+                snap.diagnosticFocused
+                  ? "border-2 border-line-well-focus"
+                  : "border border-line-well"
+              }`}
               onFocus={() => syncDiagnostic({ open: true, focused: true })}
               onBlur={() => syncDiagnostic({ open: true, focused: false })}
               onPress={() => syncDiagnostic({ open: true, focused: true })}
@@ -191,7 +170,7 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
                 });
               }}
             >
-              <Text style={{ color: tokens().fgMuted }}>
+              <Text class="text-fg-muted">
                 {snap.diagnosticFocused
                   ? "Press a key combination to inspect it. If nothing is received, the system may have handled it."
                   : "Focus test area to inspect a key combination"}
@@ -202,16 +181,12 @@ export function ShortcutDiagnosticCard(props: ShortcutDiagnosticCardProps) {
               <View
                 testID="shortcut-diagnostic-result"
                 role="status"
-                class="gap-1 p-2"
-                style={{
-                  backgroundColor: tokens().fillFaint,
-                  borderRadius: tokens().radiusCard,
-                }}
+                class="gap-1 rounded-(--radius-card) bg-fill-faint p-2"
               >
-                <Text style={{ color: tokens().fg }}>
+                <Text class="text-fg">
                   {`${snap.diagnosticLastChord} | ${ownerLabel} | ${snap.diagnosticLastAction}`}
                 </Text>
-                <Text style={{ color: tokens().fgMuted }}>
+                <Text class="text-fg-muted">
                   {snap.diagnosticLastExecutable ? "Executable in this context" : "Unavailable now"}
                 </Text>
               </View>

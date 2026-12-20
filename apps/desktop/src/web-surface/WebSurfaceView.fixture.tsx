@@ -53,7 +53,11 @@ const webState = signal<WebSurfaceSnapshot>(initialWebSurface());
 const lastAction = signal("none");
 
 mount(() => (
-  <Window id="web-surface-fixture" title="Web Surface Fixture">
+  <Window
+    id="web-surface-fixture"
+    title="Web Surface Fixture"
+    defaultSize={{ width: 960, height: 640 }}
+  >
     {() => (
       <View class="flex-1 gap-2 p-3">
         <Text testID="fixture-action">{() => `Action: ${lastAction()}`}</Text>
@@ -87,8 +91,10 @@ mount(() => (
             <Text>Open peek</Text>
           </View>
         </View>
+        <WebSurfaceView webSurface={webState} />
         <ExplainerPeek
           webSurface={webState}
+          sidebarCollapsed={() => true}
           onPin={() => {
             lastAction.set("pin-peek");
             const cur = webState();
@@ -107,7 +113,6 @@ mount(() => (
             webState.set({ ...cur, peekOpen: false, revision: cur.revision + 1 });
           }}
         />
-        <WebSurfaceView webSurface={webState} />
       </View>
     )}
   </Window>

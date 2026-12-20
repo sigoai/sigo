@@ -5,11 +5,9 @@ import { Input } from "nsh/base";
 import { SigoShortcuts } from "sigo-native";
 
 import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
-import type { ShortcutSurfaceTokens } from "./tokens.ts";
 
 export interface KeyboardBackupSectionProps {
   readonly preferences: Accessor<KeyboardPreferences>;
-  readonly tokens: Accessor<ShortcutSurfaceTokens>;
   readonly onApply: (next: KeyboardPreferences, message: string) => void;
   readonly onRestored: (message: string) => void;
 }
@@ -25,55 +23,35 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
 
   return (
     <View class="gap-2">
-      <View
-        class="gap-2 p-2"
-        style={{
-          backgroundColor: props.tokens().surfaceGroup,
-          borderRadius: props.tokens().radiusCard,
-        }}
-      >
+      <View class="gap-2 rounded-(--radius-card) bg-surface-group p-2">
         <View>
-          <Text style={{ color: props.tokens().fg }}>Backup and restore</Text>
-          <Text style={{ color: props.tokens().fgMuted }}>
-            Keyboard settings for this device and host
-          </Text>
+          <Text class="text-fg">Backup and restore</Text>
+          <Text class="text-fg-muted">Keyboard settings for this device and host</Text>
         </View>
         <View class="flex-row items-center gap-2">
           <View
             testID="keyboard-export"
             role="button"
-            class="px-3 py-1"
-            style={{
-              backgroundColor: props.tokens().fillRegular,
-              borderRadius: props.tokens().radiusCapsule,
-            }}
+            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
             onPress={() => exportPreview.set(JSON.stringify(props.preferences(), null, 2))}
           >
-            <Text style={{ color: props.tokens().fg }}>Export</Text>
+            <Text class="text-fg">Export</Text>
           </View>
           <View
             testID="keyboard-import-open"
             role="button"
-            class="px-3 py-1"
-            style={{
-              backgroundColor: props.tokens().fillRegular,
-              borderRadius: props.tokens().radiusCapsule,
-            }}
+            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
             onPress={() => importOpen.set(!importOpen())}
           >
-            <Text style={{ color: props.tokens().fg }}>Import...</Text>
+            <Text class="text-fg">Import...</Text>
           </View>
           <View
             testID="keyboard-restore-open"
             role="button"
-            class="px-3 py-1"
-            style={{
-              backgroundColor: props.tokens().fillRegular,
-              borderRadius: props.tokens().radiusCapsule,
-            }}
+            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
             onPress={() => restoreDialogOpen.set(true)}
           >
-            <Text style={{ color: props.tokens().danger }}>Restore defaults...</Text>
+            <Text class="text-danger">Restore defaults...</Text>
           </View>
         </View>
       </View>
@@ -82,15 +60,9 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
         importOpen() ? (
           <View
             testID="keyboard-import-panel"
-            class="gap-2 p-3"
-            style={{
-              backgroundColor: props.tokens().surfacePopover,
-              borderColor: props.tokens().lineHair,
-              borderWidth: 1,
-              borderRadius: props.tokens().radiusCard,
-            }}
+            class="gap-2 rounded-(--radius-card) border border-line-hair bg-surface-popover p-3"
           >
-            <Text style={{ color: props.tokens().fg }}>Import keyboard configuration</Text>
+            <Text class="text-fg">Import keyboard configuration</Text>
             <Input
               value={importDraft()}
               placeholder="Paste exported keyboard JSON"
@@ -100,7 +72,7 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
               const preview = previewKeyboardBackupImport(importDraft());
               return (
                 <View class="flex-row items-center justify-between gap-2">
-                  <Text style={{ color: props.tokens().fgMuted }}>
+                  <Text class="text-fg-muted">
                     {preview.status === "ready"
                       ? preview.conflictActions.length > 0
                         ? `Conflicting actions: ${preview.conflictActions.map((c) => SHORTCUT_COMMAND_COPY[c][0]).join(", ")}`
@@ -110,11 +82,7 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
                   <View
                     testID="keyboard-import-apply"
                     role="button"
-                    class="px-3 py-1"
-                    style={{
-                      backgroundColor: props.tokens().accent,
-                      borderRadius: props.tokens().radiusCapsule,
-                    }}
+                    class="rounded-(--radius-capsule) bg-accent px-3 py-1"
                     onPress={() => {
                       if (
                         preview.status === "ready" &&
@@ -129,7 +97,7 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
                       }
                     }}
                   >
-                    <Text style={{ color: props.tokens().fgOnAccent }}>Apply configuration</Text>
+                    <Text class="text-fg-on-accent">Apply configuration</Text>
                   </View>
                 </View>
               );
@@ -140,7 +108,7 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
 
       {() =>
         exportPreview() ? (
-          <Text testID="keyboard-export-json" style={{ color: props.tokens().fgMuted }}>
+          <Text testID="keyboard-export-json" class="text-fg-muted">
             {exportPreview()}
           </Text>
         ) : null
@@ -151,48 +119,32 @@ export function KeyboardBackupSection(props: KeyboardBackupSectionProps) {
           <View
             testID="keyboard-restore-dialog"
             role="alertdialog"
-            class="gap-2 p-4"
-            style={{
-              backgroundColor: props.tokens().surfacePopover,
-              borderColor: props.tokens().lineHair,
-              borderWidth: 1,
-              borderRadius: props.tokens().radiusPanel,
-            }}
+            class="gap-2 rounded-(--radius-panel) border border-line-hair bg-surface-popover p-4"
           >
-            <Text class="font-semibold" style={{ color: props.tokens().fg }}>
-              Restore all defaults?
-            </Text>
-            <Text style={{ color: props.tokens().fgMuted }}>
+            <Text class="font-semibold text-fg">Restore all defaults?</Text>
+            <Text class="text-fg-muted">
               Default shortcuts come back for this device and host, copy on select turns off, and
               the Option key goes back to native. Your calibrated exit key Shift+Escape stays.
             </Text>
             <View class="flex-row items-center justify-end gap-2">
               <View
                 role="button"
-                class="px-3 py-1"
-                style={{
-                  backgroundColor: props.tokens().fillRegular,
-                  borderRadius: props.tokens().radiusCapsule,
-                }}
+                class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
                 onPress={() => restoreDialogOpen.set(false)}
               >
-                <Text style={{ color: props.tokens().fg }}>Cancel</Text>
+                <Text class="text-fg">Cancel</Text>
               </View>
               <View
                 testID="keyboard-restore-confirm"
                 role="button"
-                class="px-3 py-1"
-                style={{
-                  backgroundColor: props.tokens().danger,
-                  borderRadius: props.tokens().radiusCapsule,
-                }}
+                class="rounded-(--radius-capsule) bg-danger px-3 py-1"
                 onPress={() => {
                   void SigoShortcuts.resetAll();
                   restoreDialogOpen.set(false);
                   props.onRestored("Defaults restored.");
                 }}
               >
-                <Text style={{ color: props.tokens().fgOnDanger }}>Restore defaults</Text>
+                <Text class="text-fg-on-danger">Restore defaults</Text>
               </View>
             </View>
           </View>

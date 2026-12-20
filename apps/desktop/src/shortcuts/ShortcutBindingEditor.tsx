@@ -16,13 +16,11 @@ import {
 import { type KeyEvent, signal, Text, View } from "nsh";
 
 import { MACOS_DESKTOP_ENVIRONMENT } from "./nsh-keymap.ts";
-import type { ShortcutSurfaceTokens } from "./tokens.ts";
 
 export interface ShortcutBindingEditorProps {
   readonly action: DesktopCommandId;
   readonly preferences: KeyboardPreferences;
   readonly effective: EffectiveShortcutBindings;
-  readonly tokens: ShortcutSurfaceTokens;
   readonly onSave: (next: KeyboardPreferences, message: string) => void;
   readonly onClose: () => void;
 }
@@ -150,43 +148,37 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
   }
 
   const draft = () => evaluateDraft();
-  const t = props.tokens;
 
   return (
     <View
       testID={`keyboard-editor-${props.action}`}
-      class="gap-2 p-2"
-      style={{ backgroundColor: t.surfaceCard, borderRadius: t.radiusCard }}
+      class="gap-2 rounded-(--radius-card) bg-surface-card p-2"
     >
       <View class="flex-row items-center gap-2">
-        <Text style={{ color: t.fgMuted }}>Recording mode</Text>
+        <Text class="text-fg-muted">Recording mode</Text>
         {(["character", "physical"] as const).map((mode) => (
           <View
             role="button"
-            class="px-2 py-0.5"
-            style={{
-              backgroundColor: recordingMode() === mode ? t.fillSelected : t.fillRegular,
-              borderRadius: t.radiusCapsule,
-            }}
+            class={`rounded-(--radius-capsule) px-2 py-0.5 ${
+              recordingMode() === mode ? "bg-fill-selected" : "bg-fill-regular"
+            }`}
             onPress={() => recordingMode.set(mode)}
           >
-            <Text style={{ color: t.fg }}>
+            <Text class="text-fg">
               {mode === "character" ? "Character" : "Physical position"}
             </Text>
           </View>
         ))}
-        <Text style={{ color: t.fgMuted }}>Scope</Text>
+        <Text class="text-fg-muted">Scope</Text>
         {scopes.map((scope) => (
           <View
             role="button"
-            class="px-2 py-0.5"
-            style={{
-              backgroundColor: editScope() === scope ? t.fillSelected : t.fillRegular,
-              borderRadius: t.radiusCapsule,
-            }}
+            class={`rounded-(--radius-capsule) px-2 py-0.5 ${
+              editScope() === scope ? "bg-fill-selected" : "bg-fill-regular"
+            }`}
             onPress={() => editScope.set(scope)}
           >
-            <Text style={{ color: t.fg }}>
+            <Text class="text-fg">
               {scope === "workbench" ? "Workbench" : "Terminal input"}
             </Text>
           </View>
@@ -197,14 +189,13 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         testID={`keyboard-capture-${props.action}`}
         role="button"
         focusable
-        class="px-3 py-1"
-        style={{
-          backgroundColor: t.fillRegular,
-          borderColor:
-            draft().issue === "host-reserved" ? t.danger : isRecording() ? t.lineFocus : t.lineWell,
-          borderWidth: 1,
-          borderRadius: t.radiusCapsule,
-        }}
+        class={`rounded-(--radius-capsule) border bg-fill-regular px-3 py-1 ${
+          draft().issue === "host-reserved"
+            ? "border-danger"
+            : isRecording()
+              ? "border-line-well-focus"
+              : "border-line-well"
+        }`}
         onPress={() => {
           pendingTerminalPass.set(false);
           isRecording.set(true);
@@ -230,7 +221,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
           );
         }}
       >
-        <Text style={{ color: t.fg }}>
+        <Text class="text-fg">
           {() =>
             recordedTrigger()
               ? shortcutTriggerLabel(recordedTrigger()!, true)
@@ -245,13 +236,13 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         const current = draft();
         if (current.issue === "host-reserved") {
           return (
-            <Text style={{ color: t.danger }}>
+            <Text class="text-danger">
               This key is reserved by the host. Choose another combination.
             </Text>
           );
         }
         return captureStatus() ? (
-          <Text role="status" style={{ color: t.fgMuted }}>
+          <Text role="status" class="text-fg-muted">
             {captureStatus()}
           </Text>
         ) : null;
@@ -262,22 +253,20 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         if (current.issue !== "conflict") return null;
         const names = current.conflicts.map((c) => SHORTCUT_COMMAND_COPY[c][0]).join(", ");
         return (
-          <View class="gap-1 p-2" style={{ backgroundColor: t.fillFaint }}>
-            <Text style={{ color: t.fgMuted }}>
+          <View class="gap-1 bg-fill-faint p-2">
+            <Text class="text-fg-muted">
               {pendingTerminalPass()
                 ? `Passing to terminal leaves ${names} without a key.`
                 : `This key overlaps with ${names}.`}
             </Text>
             <View
               role="button"
-              class="px-2 py-1"
-              style={{
-                backgroundColor: confirmUnbindConflict() ? t.fillSelected : t.fillRegular,
-                borderRadius: t.radiusRow,
-              }}
+              class={`rounded-(--radius-row) px-2 py-1 ${
+                confirmUnbindConflict() ? "bg-fill-selected" : "bg-fill-regular"
+              }`}
               onPress={() => confirmUnbindConflict.set(!confirmUnbindConflict())}
             >
-              <Text style={{ color: t.fg }}>
+              <Text class="text-fg">
                 {`${confirmUnbindConflict() ? "[x]" : "[ ]"} Unbind the conflicting action`}
               </Text>
             </View>
@@ -289,14 +278,12 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         draft().issue === "confirm-program-input" ? (
           <View
             role="button"
-            class="px-2 py-1"
-            style={{
-              backgroundColor: confirmProgramInput() ? t.fillSelected : t.fillRegular,
-              borderRadius: t.radiusRow,
-            }}
+            class={`rounded-(--radius-row) px-2 py-1 ${
+              confirmProgramInput() ? "bg-fill-selected" : "bg-fill-regular"
+            }`}
             onPress={() => confirmProgramInput.set(!confirmProgramInput())}
           >
-            <Text style={{ color: t.fg }}>
+            <Text class="text-fg">
               {`${confirmProgramInput() ? "[x]" : "[ ]"} I confirm overriding program input`}
             </Text>
           </View>
@@ -307,8 +294,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
         <View class="flex-row items-center gap-2">
           <View
             role="button"
-            class="px-2 py-1"
-            style={{ backgroundColor: t.fillRegular }}
+            class="bg-fill-regular px-2 py-1"
             onPress={() => {
               pendingTerminalPass.set(true);
               recordedTrigger.set(null);
@@ -318,42 +304,38 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
               }
             }}
           >
-            <Text style={{ color: t.fg }}>Pass to terminal</Text>
+            <Text class="text-fg">Pass to terminal</Text>
           </View>
           <View
             role="button"
-            class="px-2 py-1"
-            style={{ backgroundColor: t.fillRegular }}
+            class="bg-fill-regular px-2 py-1"
             onPress={disableSingleAction}
           >
-            <Text style={{ color: t.fg }}>Disable shortcut</Text>
+            <Text class="text-fg">Disable shortcut</Text>
           </View>
           <View
             role="button"
-            class="px-2 py-1"
-            style={{ backgroundColor: t.fillRegular }}
+            class="bg-fill-regular px-2 py-1"
             onPress={resetSingleAction}
           >
-            <Text style={{ color: t.fg }}>Reset action to default</Text>
+            <Text class="text-fg">Reset action to default</Text>
           </View>
         </View>
         <View class="flex-row items-center gap-2">
           <View
             role="button"
-            class="px-3 py-1"
-            style={{ backgroundColor: t.fillRegular, borderRadius: t.radiusCapsule }}
+            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
             onPress={props.onClose}
           >
-            <Text style={{ color: t.fg }}>Cancel</Text>
+            <Text class="text-fg">Cancel</Text>
           </View>
           <View
             testID={`keyboard-save-${props.action}`}
             role="button"
-            class="px-3 py-1"
-            style={{ backgroundColor: t.accent, borderRadius: t.radiusCapsule }}
+            class="rounded-(--radius-capsule) bg-accent px-3 py-1"
             onPress={saveCurrentEdit}
           >
-            <Text style={{ color: t.fgOnAccent }}>
+            <Text class="text-fg-on-accent">
               {() => (pendingTerminalPass() ? "Confirm pass to terminal" : "Save binding")}
             </Text>
           </View>

@@ -1,44 +1,4 @@
-import { BRAND_ACCENT, COLOR_TOKENS, RADIUS } from "@sigo/design-tokens";
 import type { ComputerSnapshot } from "sigo-native";
-
-import { resolveNativeColor } from "../tokens.ts";
-
-export interface ComputerVisualTokens {
-  readonly accent: string;
-  readonly surfaceCard: string;
-  readonly surfaceGroup: string;
-  readonly fg: string;
-  readonly fgMuted: string;
-  readonly lineHair: string;
-  readonly fillRegular: string;
-  readonly statusAttention: string;
-  readonly danger: string;
-  readonly cardRadius: number;
-  readonly capsuleRadius: number;
-  readonly surfaceCardUsage: string;
-}
-
-/**
- * Semantic design tokens aligned with `DeskComputerService`, `DeskStateCoreLost`,
- * `DeskComputerTray`, and `DeskSettingsGeneral` design boards (ADR-0087 section 10).
- */
-export function computerVisualTokens(scheme: "dark" | "light" = "dark"): ComputerVisualTokens {
-  const mode = scheme === "dark" ? "web-dark" : "web-light";
-  return {
-    accent: scheme === "dark" ? BRAND_ACCENT.dark : BRAND_ACCENT.light,
-    surfaceCard: resolveNativeColor("surface-card", mode),
-    surfaceGroup: resolveNativeColor("surface-group", mode),
-    fg: resolveNativeColor("fg", mode),
-    fgMuted: resolveNativeColor("fg-muted", mode),
-    lineHair: resolveNativeColor("line-hair", mode),
-    fillRegular: resolveNativeColor("fill-regular", mode),
-    statusAttention: resolveNativeColor("status-attention", mode),
-    danger: resolveNativeColor("danger", mode),
-    cardRadius: RADIUS.card,
-    capsuleRadius: RADIUS.full,
-    surfaceCardUsage: COLOR_TOKENS["surface-card"].usage,
-  };
-}
 
 export interface ServiceCopy {
   readonly label: string;

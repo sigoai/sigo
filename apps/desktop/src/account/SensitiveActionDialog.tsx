@@ -1,8 +1,7 @@
-import { type Accessor, computed, effect, Text, View } from "nsh";
+import { type Accessor, effect, Text, View } from "nsh";
 import { type AccountSnapshot, SigoAccount, SigoShell } from "sigo-native";
 
 import { confirmAlert } from "../ui/index.ts";
-import { accountVisualTokens } from "./account-tokens.ts";
 
 export interface SensitiveActionDialogProps {
   readonly account: Accessor<AccountSnapshot>;
@@ -18,11 +17,6 @@ export interface SensitiveActionDialogProps {
  * fallback view so `DF-05` probes can inspect and answer confirmation prompts deterministically.
  */
 export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
-  const tokens = computed(() => {
-    const scheme = typeof props.theme === "function" ? props.theme() : props.theme;
-    return accountVisualTokens(scheme ?? "dark");
-  });
-
   let presentedConfirmId = 0;
   effect(() => {
     const snap = props.account();
@@ -54,51 +48,39 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
         if (!snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
           return null;
         }
-        const t = tokens();
         const confirmId = snap.confirmId;
         return (
           <View
             testID="desktop-sensitive-action-dialog"
             role="dialog"
-            class="flex flex-col gap-3 rounded-lg p-4"
-            style={{
-              backgroundColor: t.surfaceModal,
-              borderColor: t.lineHair,
-              borderWidth: 1,
-            }}
+            class="flex flex-col gap-3 rounded-lg border border-line-hair bg-surface-modal p-4"
           >
-            <Text
-              testID="desktop-sensitive-action-title"
-              class="font-semibold"
-              style={{ color: t.fg }}
-            >
+            <Text testID="desktop-sensitive-action-title" class="font-semibold text-fg">
               {snap.confirmTitle}
             </Text>
-            <Text testID="desktop-sensitive-action-message" style={{ color: t.fgMuted }}>
+            <Text testID="desktop-sensitive-action-message" class="text-fg-muted">
               {snap.confirmMessage}
             </Text>
             <View class="flex flex-row gap-2">
               <View
                 testID="desktop-sensitive-action-cancel"
                 role="button"
-                class="rounded-md px-3 py-2"
-                style={{ backgroundColor: t.fillRegular }}
+                class="rounded-md bg-fill-regular px-3 py-2"
                 onPress={() => {
                   void SigoAccount.resolveConfirmation(confirmId, false);
                 }}
               >
-                <Text style={{ color: t.fg }}>{snap.confirmCancelLabel || "Cancel"}</Text>
+                <Text class="text-fg">{snap.confirmCancelLabel || "Cancel"}</Text>
               </View>
               <View
                 testID="desktop-sensitive-action-confirm"
                 role="button"
-                class="rounded-md px-3 py-2"
-                style={{ backgroundColor: t.fillSelected }}
+                class="rounded-md bg-fill-selected px-3 py-2"
                 onPress={() => {
                   void SigoAccount.resolveConfirmation(confirmId, true);
                 }}
               >
-                <Text style={{ color: t.fg }}>{snap.confirmLabel || "Confirm"}</Text>
+                <Text class="text-fg">{snap.confirmLabel || "Confirm"}</Text>
               </View>
             </View>
           </View>

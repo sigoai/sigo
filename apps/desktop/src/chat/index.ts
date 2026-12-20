@@ -42,8 +42,6 @@ export type {
 } from "./formatters.ts";
 export { PaneViewToggle } from "./PaneViewToggle.tsx";
 export type { PaneViewToggleProps } from "./PaneViewToggle.tsx";
-export { chatFontMetrics, chatTokens } from "./tokens.ts";
-export type { ChatFontMetrics, ChatTheme, ChatVisualTokens } from "./tokens.ts";
 export { parseConversationSnapshot, parseViewModeMap, reconcileChatRows } from "./types.ts";
 export type {
   AgentConfigChoiceVm,
