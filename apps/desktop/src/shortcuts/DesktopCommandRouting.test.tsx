@@ -41,6 +41,7 @@ test("native application menu and Command palette expose New terminal...", () =>
     paletteOpen: false,
     hasActiveSpace: true,
     hasFocusedPane: true,
+    hasFocusedTerminal: true,
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   });
@@ -49,16 +50,19 @@ test("native application menu and Command palette expose New terminal...", () =>
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
   expect(menuNewTab?.title).toBe("New tab");
+  expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
     hasActiveSpace: false,
     hasFocusedPane: false,
+    hasFocusedTerminal: false,
     activeSpaceId: "",
     menuGeneration: 2,
   });
   expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
+  expect(disabledMenu.find((item) => item.id === "split-right")?.enabled).toBe(false);
 
   const paletteCommands = buildRustCommandInputs(undefined, effective, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");

@@ -360,6 +360,8 @@ pub enum LayoutShellIntent {
         name: Option<String>,
     },
     CreateSplit {
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
         direction: SplitDirection,
         command: Option<String>,
         name: Option<String>,
@@ -649,6 +651,7 @@ impl NativeDividerDrag {
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
     client: RwLock<Option<LayoutClient>>,
+    reconcile_lock: tokio::sync::Mutex<()>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     revision: AtomicU64,
@@ -751,6 +754,7 @@ impl LayoutController {
             inner: Arc::new(LayoutControllerInner {
                 workbench,
                 client: RwLock::new(None),
+                reconcile_lock: tokio::sync::Mutex::new(()),
                 snapshot_tx,
                 scene_tx,
                 revision: AtomicU64::new(0),
@@ -815,6 +819,26 @@ impl LayoutController {
         snap
     }
 
+    /// Keeps layout focus in sync when AppKit focuses a terminal through a pointer event.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn focus_native_terminal(&self, pane_id: &str) {
+        if let Some(client) = self.current_client() {
+            client.focus_visible_pane(pane_id);
+        }
+    }
+
+    pub(crate) fn can_split_focused_terminal(&self) -> bool {
+        let Some(client) = self.current_client() else {
+            return false;
+        };
+        let scene = client.snapshot();
+        scene
+            .focused_pane_id
+            .as_deref()
+            .and_then(|id| scene.model.locate_pane(id))
+            .is_some_and(|(_, _, pane)| pane.terminal_id().is_some())
+    }
+
     /// Subscribes to layout snapshot updates.
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<LayoutShellSnapshot> {
@@ -849,8 +873,7 @@ impl LayoutController {
     /// Updates macOS native full-screen alignment state from `NSWindow` notifications (`DP-050`).
     pub fn set_full_screen_from_window(&self, full_screen: bool) {
         if let Some(client) = self.current_client() {
-            let view = client.set_full_screen(full_screen);
-            self.publish_from_view(&view);
+            client.set_full_screen(full_screen);
         }
     }
 
@@ -992,10 +1015,18 @@ impl LayoutController {
         &self,
         intent: LayoutShellIntent,
     ) -> Result<LayoutShellSnapshot, ShellError> {
+        // Keep the bridge future small when callers dispatch through their own async commands.
+        Box::pin(self.apply_layout_intent(intent)).await
+    }
+
+    async fn apply_layout_intent(
+        &self,
+        intent: LayoutShellIntent,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
         if let LayoutShellIntent::SetStageSize { width, height } = intent {
             let changed = self.set_stage_size_internal(width, height);
-            if changed && let Some(client) = self.current_client() {
-                return Ok(self.publish_from_view(&client.snapshot()));
+            if changed {
+                return Ok(self.reconcile_and_publish().await);
             }
             return Ok(self.snapshot());
         }
@@ -1006,8 +1037,8 @@ impl LayoutController {
                 .write()
                 .unwrap_or_else(|p| p.into_inner()) = theme;
             if let Some(client) = self.current_client() {
-                let view = client.set_theme(theme);
-                return Ok(self.publish_from_view(&view));
+                client.set_theme(theme);
+                return Ok(self.reconcile_and_publish().await);
             }
             let mut next = self.snapshot();
             next.theme = match theme {
@@ -1021,12 +1052,11 @@ impl LayoutController {
         let client = self.ensure_client().await?;
         match intent {
             LayoutShellIntent::SyncLayout => {
-                let view = client
+                client
                     .refresh()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateSpace {
                 name,
@@ -1041,9 +1071,7 @@ impl LayoutController {
                     .create_space(name, folder, run)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateTab {
                 space_id,
@@ -1058,20 +1086,17 @@ impl LayoutController {
                     .create_tab(space_id, run, name)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateAgentTab { preset, name } => {
                 let _ = client
                     .create_agent_tab(preset, name)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateSplit {
+                pane_id,
                 direction,
                 command,
                 name,
@@ -1081,12 +1106,10 @@ impl LayoutController {
                     _ => TerminalLaunch::Shell,
                 };
                 let _ = client
-                    .create_split(direction, run, name)
+                    .create_split(pane_id.as_deref(), direction, run, name)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SplitPane {
                 space_id,
@@ -1110,9 +1133,7 @@ impl LayoutController {
                     .split_existing_terminal(sp, tb, pn, terminal, direction, title)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ClosePane {
                 space_id,
@@ -1134,9 +1155,7 @@ impl LayoutController {
                     .close_pane(sp, tb, pn, disposition.unwrap_or(CloseDisposition::Keep))
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CloseTab {
                 space_id,
@@ -1154,9 +1173,7 @@ impl LayoutController {
                     .close_tab(sp, tb, disposition.unwrap_or(CloseDisposition::Keep))
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::QueueRapidClosePane {
                 space_id,
@@ -1184,18 +1201,14 @@ impl LayoutController {
                     .flush_coalesced_closes()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ReopenClosed => {
                 let _ = client
                     .reopen_closed()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::RenameSpace { space_id, name } => {
                 let snap = client.snapshot();
@@ -1309,8 +1322,7 @@ impl LayoutController {
                 if self.infer_writer_mode(&view) {
                     self.apply_solved_presize(&view, None, None);
                 }
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::MovePaneToTab {
                 space_id,
@@ -1396,47 +1408,39 @@ impl LayoutController {
             }
             LayoutShellIntent::FinishDividerDrag => self.finish_divider_drag_async().await,
             LayoutShellIntent::SelectSpace { space_id } => {
-                let view = client.select_space(&space_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.select_space(&space_id);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SelectTab { space_id, tab_id } => {
                 let sp = space_id
                     .or_else(|| client.snapshot().active_space_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-                let view = client.select_tab(&sp, &tab_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.select_tab(&sp, &tab_id);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::StepTab { delta } => {
-                let view = client.step_tab(delta);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.step_tab(delta);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::FocusPane { pane_id } => {
-                let view = client.focus_pane(&pane_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.focus_pane(&pane_id);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::FocusTerminal { terminal_id } => {
-                let view = client.focus_terminal(&terminal_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.focus_terminal(&terminal_id);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::FocusPaneDirection { direction } => {
-                let view = client.focus_pane_direction(direction);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.focus_pane_direction(direction);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::StepPaneFocus { delta } => {
-                let view = client.step_pane_focus(delta);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.step_pane_focus(delta);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ToggleZoomPane => {
-                let view = client.toggle_zoom_focused_pane();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.toggle_zoom_focused_pane();
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::OpenPeek {
                 terminal_id,
@@ -1592,15 +1596,12 @@ impl LayoutController {
                     .pin_peek(direction.unwrap_or(SplitDirection::Right))
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.snapshot();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ClosePeek => {
                 self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
-                let view = client.close_peek();
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.close_peek();
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CopyTerminalId => {
                 let copied = client.active_copy_terminal_id().unwrap_or_default();
@@ -1759,9 +1760,8 @@ impl LayoutController {
                     .refresh()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.select_space(&entered.space_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.select_space(&entered.space_id);
+                Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::EnterWorktreeBranch { branch } => {
                 let trimmed = branch.trim().to_owned();
@@ -1845,9 +1845,8 @@ impl LayoutController {
                     .refresh()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let view = client.select_space(&entered.space_id);
-                self.reconcile_mounted_panes(&view).await;
-                Ok(self.publish_from_view(&view))
+                client.select_space(&entered.space_id);
+                Ok(self.reconcile_and_publish().await)
             }
         }
     }
@@ -1897,8 +1896,7 @@ impl LayoutController {
         if self.infer_writer_mode(&view) {
             self.apply_solved_presize(&view, None, None);
         }
-        self.reconcile_mounted_panes(&view).await;
-        Ok(self.publish_from_view(&view))
+        Ok(self.reconcile_and_publish().await)
     }
 
     async fn detach_pane_to_new_tab_async(
@@ -1932,8 +1930,7 @@ impl LayoutController {
         if self.infer_writer_mode(&view) {
             self.apply_solved_presize(&view, None, None);
         }
-        self.reconcile_mounted_panes(&view).await;
-        Ok(self.publish_from_view(&view))
+        Ok(self.reconcile_and_publish().await)
     }
 
     async fn finish_divider_drag_async(&self) -> Result<LayoutShellSnapshot, ShellError> {
@@ -1951,8 +1948,7 @@ impl LayoutController {
         if should_resize_pty {
             self.apply_solved_presize(&view, None, None);
         }
-        self.reconcile_mounted_panes(&view).await;
-        Ok(self.publish_from_view(&view))
+        Ok(self.reconcile_and_publish().await)
     }
 
     async fn equalize_split_async(
@@ -2021,10 +2017,9 @@ impl LayoutController {
                 .preferred_theme
                 .read()
                 .unwrap_or_else(|p| p.into_inner());
-            let view = client.set_theme(preferred);
+            client.set_theme(preferred);
             *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
-            self.reconcile_mounted_panes(&view).await;
-            let _ = self.publish_from_view(&view);
+            self.reconcile_and_publish().await;
             return Ok(client);
         }
         Err(ShellError::Workbench(String::from(
@@ -2064,16 +2059,12 @@ impl LayoutController {
             .preferred_theme
             .read()
             .unwrap_or_else(|p| p.into_inner());
-        let view = client.set_theme(preferred);
+        client.set_theme(preferred);
         *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
-        // Publish the connected layout tree immediately so WorkbenchView renders without waiting
-        // for background tab panes to finish mounting.
-        let _ = self.publish_from_view(&view);
-        self.reconcile_mounted_panes(&view).await;
-        let _ = self.publish_from_view(&view);
 
-        // Watch `LayoutClient` updates and coalesce output-driven pane chrome metadata in Rust.
+        // Subscribe before reconciling so a concurrent focus change remains observable.
         let mut rx = client.subscribe();
+        self.reconcile_and_publish().await;
         let controller = self.clone();
         let shutdown = spawner.shutdown_token();
         spawner.spawn_tracked(async move {
@@ -2086,9 +2077,8 @@ impl LayoutController {
                         if changed.is_err() {
                             break;
                         }
-                        let next_view = rx.borrow_and_update().clone();
-                        controller.reconcile_mounted_panes(&next_view).await;
-                        let _ = controller.publish_from_view(&next_view);
+                        let _ = rx.borrow_and_update();
+                        controller.reconcile_and_publish().await;
                     }
                     _ = coalesce_tick.tick() => {
                         let Some(active_client) = controller.current_client() else {
@@ -2102,20 +2092,52 @@ impl LayoutController {
                             && let Some(pane) = controller.inner.workbench.terminal_pane(PEEK_PANE_ID)
                             && (pane.view_model().output_bytes > 0 || pane.dirty_generation() > 0)
                         {
-                            let updated = active_client.mark_peek_frame_arrived();
-                            let _ = controller.publish_from_view(&updated);
+                            active_client.mark_peek_frame_arrived();
                             continue;
                         }
-                        let _ = controller.publish_if_changed(&current);
+                        let _reconcile = controller.inner.reconcile_lock.lock().await;
+                        active_client.with_current_view(|view| {
+                            let is_published = controller.inner.scene_tx.borrow().as_ref() == Some(view);
+                            if is_published {
+                                let _ = controller.publish_if_changed(view);
+                            }
+                        });
                     }
                 }
             }
         });
     }
 
+    /// Mounts and publishes only the latest scene. Mounting can yield while the user navigates.
+    async fn reconcile_and_publish(&self) -> LayoutShellSnapshot {
+        let _reconcile = self.inner.reconcile_lock.lock().await;
+        while let Some(client) = self.current_client() {
+            let view = client.snapshot();
+            self.reconcile_mounted_panes(&view).await;
+            let published = client.with_current_view(|current| {
+                if current != &view {
+                    return None;
+                }
+                if let Some(pane_id) = &current.focused_pane_id {
+                    self.inner.workbench.focus_pane_if_present(pane_id);
+                }
+                let _ = self.inner.workbench.sync_store_snapshot();
+                let scene_changed = self.inner.scene_tx.borrow().as_ref() != Some(current);
+                Some(if scene_changed {
+                    self.publish_from_view(current)
+                } else {
+                    self.publish_if_changed(current)
+                })
+            });
+            if let Some(snapshot) = published {
+                return snapshot;
+            }
+        }
+        self.snapshot()
+    }
+
     /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,
-    /// hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding),
-    /// and focuses the active pane.
+    /// and hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding).
     async fn reconcile_mounted_panes(&self, view: &LayoutSceneView) {
         let visible_set: HashSet<&str> = view.visible_pane_ids.iter().map(String::as_str).collect();
         let focused_id = view.focused_pane_id.as_deref();
@@ -2173,7 +2195,6 @@ impl LayoutController {
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {
             let visible = visible_set.contains(pane_id.as_str());
-            let focused = focused_id == Some(pane_id.as_str());
             let already_mounted = self.inner.workbench.terminal_pane(pane_id).is_some();
             if !already_mounted {
                 self.inner
@@ -2188,7 +2209,7 @@ impl LayoutController {
                         80,
                         24,
                         visible,
-                        focused,
+                        false,
                         true,
                     )
                     .await;
@@ -2204,10 +2225,6 @@ impl LayoutController {
             }
         }
 
-        if let Some(fid) = focused_id {
-            self.inner.workbench.focus_pane_if_present(fid);
-        }
-
         // Refresh catalog-derived agent state map.
         let mut states = self
             .inner
@@ -2217,8 +2234,6 @@ impl LayoutController {
         for (tid, _, state_str, _) in self.inner.workbench.catalog_terminals() {
             states.insert(tid, AgentState::from_catalog_state(&state_str));
         }
-
-        let _ = self.inner.workbench.sync_store_snapshot();
     }
 
     fn infer_writer_mode(&self, view: &LayoutSceneView) -> bool {

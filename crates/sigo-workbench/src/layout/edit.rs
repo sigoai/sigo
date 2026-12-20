@@ -590,6 +590,13 @@ impl LayoutManager {
         let initial = read_layout_doc(session, on)
             .await
             .map_err(map_layout_core_error)?;
+        if let Some(position) = initial
+            .value
+            .as_ref()
+            .and_then(|doc| created_terminal_position(doc, &req.id))
+        {
+            return terminal_created_response(&initial, position, &req.id);
+        }
         if initial.version != expected_version {
             return conflict_response(&initial);
         }
@@ -599,7 +606,7 @@ impl LayoutManager {
             .clone()
             .unwrap_or_else(|| serde_json::json!({ "spaces": [] }));
         if already_placed(&initial_doc, &req.id) {
-            return settled_response(&initial, false, None, None, None);
+            return Ok(rejected_response("placement_unavailable"));
         }
 
         let Some(target) = resolve_placement_target(&initial_doc, &req.placement) else {
@@ -807,6 +814,10 @@ impl LayoutManager {
                 return settled_response(&current, obsolete, None, None, None);
             };
 
+            let Some(position) = created_terminal_position(&after_doc, &req.id) else {
+                reclaim_terminal(session, &routed_address).await;
+                return Ok(rejected_response("placement_unavailable"));
+            };
             match write_layout_doc(session, on, current.version, after_doc.clone()).await {
                 Ok(res) => {
                     let snapshot = VersionedSnapshot {
@@ -814,7 +825,7 @@ impl LayoutManager {
                         value: Some(after_doc),
                     };
                     self.notify(core_id, snapshot.clone()).await;
-                    return settled_response(&snapshot, false, None, None, None);
+                    return terminal_created_response(&snapshot, position, &req.id);
                 }
                 Err(err) if err.is_conflict() => {
                     let latest = match read_layout_doc(session, on).await {
@@ -825,21 +836,17 @@ impl LayoutManager {
                         }
                     };
                     if let Some(ref latest_doc) = latest.value {
-                        if layout_shows_terminal(latest_doc, &address) {
-                            let (created_tab_id, created_pane_id) =
-                                find_placed_terminal_ids(latest_doc, &req.placement, &address);
+                        if let Some(position) = mounted_terminal_position(latest_doc, &address) {
                             self.notify(core_id, latest.clone()).await;
-                            return settled_response(
-                                &latest,
-                                false,
-                                created_tab_id,
-                                created_pane_id,
-                                None,
-                            );
+                            return terminal_created_response(&latest, position, &req.id);
+                        }
+                        if let Some(position) = created_terminal_position(latest_doc, &req.id) {
+                            reclaim_terminal(session, &routed_address).await;
+                            return terminal_created_response(&latest, position, &req.id);
                         }
                         if already_placed(latest_doc, &req.id) {
                             reclaim_terminal(session, &routed_address).await;
-                            return settled_response(&latest, false, None, None, None);
+                            return Ok(rejected_response("placement_unavailable"));
                         }
                     }
                     if attempt >= PLACE_ATTEMPTS {

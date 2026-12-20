@@ -18,9 +18,10 @@ use herdr_client::error::CoreError;
 use herdr_client::layout::{
     CreateTerminalPlacement, HERDR_APP_DOC_NAME, LayoutEditOutcome, LayoutIntent, MovePaneTarget,
     MovePaneZone, RestoreClosed, RestoreOutcome, SplitChildSize, SplitDirection, StartedTerminal,
-    already_placed, closing_terminals, collect_node_terminals, edit_layout_document,
-    find_block_by_id, find_placed_terminal_ids, layout_ids, layout_shows_terminal,
-    resolve_placement_target, restore_closed, space_places, validate_layout_document,
+    TerminalPosition, already_placed, closing_terminals, collect_node_terminals,
+    created_terminal_position, edit_layout_document, find_block_by_id, layout_ids,
+    layout_shows_terminal, mounted_terminal_position, resolve_placement_target, restore_closed,
+    space_places, validate_layout_document,
 };
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
@@ -31,7 +32,7 @@ use serde_json::Value;
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
     LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutRestored, LayoutService, LayoutTopicCursor,
+    LayoutReleaseFailure, LayoutRestored, LayoutService, LayoutTerminalCreated, LayoutTopicCursor,
     MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse, RestoreClosedIntent,
     SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
     WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,

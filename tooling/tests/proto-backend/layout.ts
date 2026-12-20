@@ -135,6 +135,13 @@ export async function callProtoLayoutHttpRoute(
           }),
         });
       }
+      case "terminalCreated":
+        return Response.json({
+          obsolete: false,
+          snapshot: decodeVersionedLayout(result.value.snapshot),
+          ...(result.value.tabCreated && { createdTabId: result.value.tabId }),
+          createdPaneId: result.value.paneId,
+        });
       case "conflict":
         return Response.json(decodeVersionedLayout(result.value.snapshot), { status: 409 });
       case "rejected": {

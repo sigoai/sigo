@@ -81,7 +81,7 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
       .toBe("connected");
     await expect
-      .poll(async () => (await session!.client.paneMetrics("pane-0")).renderCount, {
+      .poll(async () => (await session!.client.paneMetrics("probe-pane")).renderCount, {
         timeout: 15_000,
       })
       .toBeGreaterThan(0);
@@ -96,18 +96,14 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       "sleep 30",
     ].join("; ");
 
-    await session.client.dispatchIntent({
-      type: "createLocalTerminal",
+    const floodTab = await session.client.layoutDispatchIntent({
+      type: "createTab",
       command: cjkFloodCmd,
       name: "cjk-flood",
     });
-
-    await expect
-      .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 15_000 })
-      .toBeGreaterThanOrEqual(2);
-    const floodPane = (await session.client.snapshot()).panes.at(-1);
-    expect(floodPane).toBeDefined();
-    const floodPaneId = floodPane!.paneId;
+    const floodPaneId = floodTab.focusedPaneId;
+    expect(floodPaneId).not.toBe("probe-pane");
+    expect(floodPaneId).not.toBe("");
 
     await expect
       .poll(async () => (await session!.client.paneGridText(floodPaneId)).text, {
@@ -160,18 +156,20 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 20_000 })
       .toBe("connected");
     await expect
-      .poll(async () => (await session!.client.paneGridText("pane-0")).text, { timeout: 20_000 })
+      .poll(async () => (await session!.client.paneGridText("probe-pane")).text, {
+        timeout: 20_000,
+      })
       .toContain("KEYS[]");
     await expect
-      .poll(async () => (await session!.client.paneMetrics("pane-0")).renderCount, {
+      .poll(async () => (await session!.client.paneMetrics("probe-pane")).renderCount, {
         timeout: 15_000,
       })
       .toBeGreaterThan(0);
 
     // 1. Set Pinyin marked text ("ni hao") with clause selection [0, 2]:
     //    preedit renders on the pane while PTY receives 0 bytes.
-    const rendersBefore = (await session.client.paneMetrics("pane-0")).renderCount;
-    const marked = await session.client.paneIme("pane-0", {
+    const rendersBefore = (await session.client.paneMetrics("probe-pane")).renderCount;
+    const marked = await session.client.paneIme("probe-pane", {
       action: "setMarkedText",
       text: "ni hao",
       selection_location: 0,
@@ -182,19 +180,19 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
     expect(marked.selectedRange).toEqual([0, 2]);
     expect(marked.preeditText).toBe("ni hao");
     await expect
-      .poll(async () => (await session!.client.paneMetrics("pane-0")).renderCount, {
+      .poll(async () => (await session!.client.paneMetrics("probe-pane")).renderCount, {
         timeout: 10_000,
       })
       .toBeGreaterThan(rendersBefore);
     expect((await core.probe()).keys).toBe("");
 
     // 2. Verify `firstRectForCharacterRange` aligns with the VT cursor in both local and screen coordinates.
-    const rect0 = await session.client.paneIme("pane-0", {
+    const rect0 = await session.client.paneIme("probe-pane", {
       action: "firstRect",
       location: 0,
       length: 2,
     });
-    const rect3 = await session.client.paneIme("pane-0", {
+    const rect3 = await session.client.paneIme("probe-pane", {
       action: "firstRect",
       location: 3,
       length: 3,
@@ -226,7 +224,7 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
     }
 
     // 3. Escape while composing cancels marked text without leaking ESC to the PTY.
-    const canceled = await session.client.paneIme("pane-0", { action: "cancelPreeditKey" });
+    const canceled = await session.client.paneIme("probe-pane", { action: "cancelPreeditKey" });
     expect(canceled.hasMarkedText).toBe(false);
     expect(canceled.markedRange).toBeNull();
     expect(canceled.preeditText).toBe("");
@@ -235,13 +233,13 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
 
     // 4. Full Pinyin/WeType commit (`unmarkText` -> `insertText` with CJK payload -> stray `insertNewline:`):
     //    delivers exact UTF-8 bytes ONCE with zero duplicate commit and zero stray `\r`.
-    await session.client.paneIme("pane-0", {
+    await session.client.paneIme("probe-pane", {
       action: "setMarkedText",
       text: "nihaoshijie",
       selection_location: 11,
       selection_length: 0,
     });
-    const committed = await session.client.paneIme("pane-0", {
+    const committed = await session.client.paneIme("probe-pane", {
       action: "commitWithStrayCommand",
       text: "你好世界",
       unmark_first: true,
@@ -254,20 +252,21 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       .poll(async () => (await core!.probe()).keys, { timeout: 10_000 })
       .toBe(expectedHex);
     await expect
-      .poll(async () => (await session!.client.paneGridText("pane-0")).text, { timeout: 10_000 })
+      .poll(async () => (await session!.client.paneGridText("probe-pane")).text, {
+        timeout: 10_000,
+      })
       .toContain(`KEYS[${expectedHex}]`);
 
     // 5. Real `vim` single-commit verification writing UTF-8 CJK text to disk.
     const vimOutFile = join(root, "vim-ime-out.txt");
-    await session.client.dispatchIntent({
-      type: "createLocalTerminal",
+    const vimTab = await session.client.layoutDispatchIntent({
+      type: "createTab",
       command: `vim -Nu NONE -n ${vimOutFile}; printf 'VIM_DONE\\n'; sleep 10`,
       name: "vim-ime",
     });
-    await expect
-      .poll(async () => (await session!.client.snapshot()).panes.length, { timeout: 15_000 })
-      .toBeGreaterThanOrEqual(2);
-    const vimPaneId = (await session.client.snapshot()).panes.at(-1)!.paneId;
+    const vimPaneId = vimTab.focusedPaneId;
+    expect(vimPaneId).not.toBe("probe-pane");
+    expect(vimPaneId).not.toBe("");
 
     await expect
       .poll(async () => (await session!.client.paneMetrics(vimPaneId)).renderCount, {

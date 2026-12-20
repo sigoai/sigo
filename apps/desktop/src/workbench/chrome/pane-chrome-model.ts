@@ -238,6 +238,7 @@ export function buildPaneMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[
       label: "Split right",
       icon: "columns-2",
       shortcut: "mod+d",
+      disabled: ctx.terminalId.length === 0,
       onSelect: ctx.onSplitRight,
     },
     {
@@ -245,6 +246,7 @@ export function buildPaneMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[
       label: "Split down",
       icon: "rows-2",
       shortcut: "mod+shift+d",
+      disabled: ctx.terminalId.length === 0,
       onSelect: ctx.onSplitDown,
     },
     {
