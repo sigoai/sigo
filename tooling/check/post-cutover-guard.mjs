@@ -1,6 +1,8 @@
 // ADR-0087 section 10 post-cutover guard (SIGO-1064).
-// Enforces zero references to Electron, desktopWorkbench, packages/terminal-view,
-// packages/terminal-renderer, and the daemon loopback workbench across tracked repo files.
+// Enforces that retired paths (Electron Desktop, the browser Web workbench feature directories,
+// packages/terminal-view, packages/terminal-renderer, the daemon loopback workbench) stay deleted,
+// and that tracked files carry zero references to them. Every allowlist entry must still cover a
+// real reference, so a stale exemption fails the guard.
 // Wired into `pnpm check` (`package.json` -> `check:run`).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -24,6 +26,14 @@ export const FORBIDDEN_PATHS = [
   ".github/workflows/desktop-package.yml",
   ".github/workflows/desktop-intel-nightly.yml",
   ".github/workflows/terminal-vt-wasm.yml",
+  // Browser Web workbench feature directories retired by ADR-0087 / SIGO-1063.
+  "apps/web/src/features/workbench",
+  "apps/web/src/features/terminals",
+  "apps/web/src/features/desktop",
+  "apps/web/src/features/conversations",
+  "apps/web/src/features/host",
+  "apps/web/src/features/files",
+  "apps/web/src/features/inbox",
 ];
 
 // Historical documentation, lockfiles, and this guard's own files are exempt from token scans.
@@ -39,31 +49,12 @@ const SCAN_EXEMPT_PATH_PATTERNS = [
   /^\.scratch\//,
 ];
 
-// ADR-0087 section 8 explicitly retains `sigo-local://workbench` for the Host daemon peer pool
-// and Desktop Rust client Relay handshake (and its Relay Worker test).
+// ADR-0087 section 8 explicitly retains `sigo-local://workbench` as the Desktop Relay handshake
+// origin (Rust initiator), its Desktop sign-in contract, and the server test that pins it.
 const RELAY_PEER_ORIGIN_ALLOWLIST = [
-  /^apps\/relay\/src\/relay\.ts$/,
   /^apps\/server\/test\/mobile-sign-in\.test\.ts$/,
   /^contexts\/accounts\/src\/contract\/desktop-sign-in\.ts$/,
   /^crates\/sigo-relay-initiator\//,
-  /^crates\/sigo-peer-environment\//,
-  /^crates\/sigo-environment-client\/src\/transport\/relay\.rs$/,
-];
-
-// ADR-0087: NSH Desktop and `sigo` CLI continue exchanging PKCE OAuth tokens via Better Auth's
-// `/api/auth/electron/token` endpoint (`@better-auth/electron`) until the Service route is renamed.
-export const AUTH_ENDPOINT_ALLOWLIST = [
-  /^contexts\/accounts\//,
-  /^apps\/server\//,
-  /^crates\/sigo-service-client\//,
-];
-
-// Pre-cutover boundary/guardrail tests may synthesize legacy strings purely as negative fixtures
-// inside `tooling/tests/*-boundary.test.mjs` (never real paths or runtime dependencies).
-const NEGATIVE_FIXTURE_ALLOWLIST = [
-  /^tooling\/web-workbench-boundary-rule\.mjs$/,
-  /^tooling\/tests\/web-workbench-boundary\.test\.mjs$/,
-  /^tooling\/tests\/desktop-nsh-release\.test\.mjs$/,
 ];
 
 export const FORBIDDEN_RULES = [
@@ -81,7 +72,6 @@ export const FORBIDDEN_RULES = [
     id: "no-desktop-workbench-bridge",
     pattern: /\bdesktopWorkbench\b/,
     message: "References deleted Electron preload bridge (`desktopWorkbench`).",
-    allowlist: NEGATIVE_FIXTURE_ALLOWLIST,
   },
   {
     id: "no-terminal-view",
@@ -119,12 +109,20 @@ export function isScanExempt(repoPath) {
   return SCAN_EXEMPT_PATH_PATTERNS.some((pattern) => pattern.test(repoPath));
 }
 
-export function scanFileContent(repoPath, content) {
+/**
+ * Return the rule violations in one file. When `usedAllowlist` is given, every allowlist pattern
+ * that exempted a real match in this file is added to it.
+ */
+export function scanFileContent(repoPath, content, usedAllowlist) {
   if (isScanExempt(repoPath)) return [];
   const violations = [];
   const lines = content.split("\n");
   for (const rule of FORBIDDEN_RULES) {
-    if (rule.allowlist?.some((pattern) => pattern.test(repoPath))) continue;
+    const exemption = rule.allowlist?.find((pattern) => pattern.test(repoPath));
+    if (exemption) {
+      if (lines.some((line) => rule.pattern.test(line))) usedAllowlist?.add(exemption);
+      continue;
+    }
     for (let index = 0; index < lines.length; index += 1) {
       if (rule.pattern.test(lines[index])) {
         violations.push({
@@ -138,6 +136,21 @@ export function scanFileContent(repoPath, content) {
     }
   }
   return violations;
+}
+
+/** Return a violation for every allowlist pattern that exempted no real match in the scan. */
+export function staleAllowlistViolations(usedAllowlist, rules = FORBIDDEN_RULES) {
+  return rules.flatMap((rule) =>
+    (rule.allowlist ?? [])
+      .filter((pattern) => !usedAllowlist.has(pattern))
+      .map((pattern) => ({
+        ruleId: "stale-allowlist-entry",
+        path: "tooling/check/post-cutover-guard.mjs",
+        line: 1,
+        message: `Allowlist entry ${pattern} of rule \`${rule.id}\` matches no reference; remove it.`,
+        excerpt: "",
+      })),
+  );
 }
 
 export function checkTerminalVtExports(root = REPO_ROOT) {
@@ -195,6 +208,7 @@ export function runPostCutoverGuard(root = REPO_ROOT) {
 
   violations.push(...checkTerminalVtExports(root));
 
+  const usedAllowlist = new Set();
   for (const repoPath of listTrackedFiles(root)) {
     if (isScanExempt(repoPath) || BINARY_EXTENSIONS.test(repoPath)) continue;
     const full = join(root, repoPath);
@@ -205,8 +219,9 @@ export function runPostCutoverGuard(root = REPO_ROOT) {
     } catch {
       continue;
     }
-    violations.push(...scanFileContent(repoPath, content));
+    violations.push(...scanFileContent(repoPath, content, usedAllowlist));
   }
+  violations.push(...staleAllowlistViolations(usedAllowlist));
 
   return violations;
 }

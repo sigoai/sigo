@@ -2,8 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import {
   checkTerminalVtExports,
+  FORBIDDEN_PATHS,
+  FORBIDDEN_RULES,
   runPostCutoverGuard,
   scanFileContent,
+  staleAllowlistViolations,
 } from "./post-cutover-guard.mjs";
 
 describe("ADR-0087 section 10 post-cutover guard", () => {
@@ -60,6 +63,38 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
         'const origin = "sigo-local://workbench";',
       ).map((v) => v.ruleId),
     ).toEqual(["no-non-relay-local-workbench-origin"]);
+  });
+
+  test("keeps the retired browser Web workbench feature directories deleted", () => {
+    expect(FORBIDDEN_PATHS).toEqual(
+      expect.arrayContaining(
+        ["workbench", "terminals", "desktop", "conversations", "host", "files", "inbox"].map(
+          (dir) => `apps/web/src/features/${dir}`,
+        ),
+      ),
+    );
+  });
+
+  test("records allowlist entries that exempt a real reference and reports the rest as stale", () => {
+    const used = new Set();
+    expect(
+      scanFileContent(
+        "crates/sigo-relay-initiator/src/noise.rs",
+        'pub const DESKTOP_WORKBENCH_ORIGIN: &str = "sigo-local://workbench";',
+        used,
+      ),
+    ).toEqual([]);
+    expect(
+      scanFileContent("apps/server/test/mobile-sign-in.test.ts", "no origin here", used),
+    ).toEqual([]);
+    expect([...used].map(String)).toEqual([String(/^crates\/sigo-relay-initiator\//)]);
+
+    const stale = staleAllowlistViolations(used);
+    expect(stale.map((v) => v.ruleId)).toEqual(["stale-allowlist-entry", "stale-allowlist-entry"]);
+    expect(stale.map((v) => v.message).join("\n")).toContain("mobile-sign-in");
+    expect(
+      staleAllowlistViolations(new Set(FORBIDDEN_RULES.flatMap((r) => r.allowlist ?? []))),
+    ).toEqual([]);
   });
 
   test("allows Relay peer pool origin and Better Auth desktop token endpoint per ADR-0087", () => {

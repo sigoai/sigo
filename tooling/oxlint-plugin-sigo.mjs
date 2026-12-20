@@ -27,7 +27,6 @@ import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
-import { webWorkbenchBoundaryRule } from "./web-workbench-boundary-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -59,9 +58,8 @@ const disableReasonRule = {
 /**
  * Visual-literal regression gate (SIGO-91; SIGO-84 review merged shell-hex-color). Single scope table,
  * excluding component library `ui/` and tests:
- * - web: ts/tsx under `apps/web/src`. Legacy px values in `apps/web/src/styles.css` (header, table,
- *   legacy workbench styles) are cleaned up when rebuilding the Main workbench from design boards;
- *   CSS is also not linted by oxlint.
+ * - web: ts/tsx under `apps/web/src`. Stylesheets such as `apps/web/src/styles.css` are not linted
+ *   by oxlint, so their px values are outside this rule.
  * - mobile: ts/tsx under `apps/mobile/src`, also excluding generated `platform/theme/`. NativeWind
  *   layout arbitrary values like `h-[52px]` in mobile shell code are outside this rule.
  * Checks colors and typography only (plus px on web); icon props like `size={18}` are not flagged.
@@ -265,7 +263,6 @@ export default {
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
-    "web-workbench-boundary": webWorkbenchBoundaryRule,
     ...designDecisionRules,
   },
 };

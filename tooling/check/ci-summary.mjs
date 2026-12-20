@@ -9,7 +9,7 @@ const DEFAULT_API_URL = "https://api.github.com";
 const DEFAULT_PER_PAGE = 100;
 const MAX_PAGES = 20;
 const DEFAULT_TIMEOUT_MS = 15_000;
-const EXCLUDED_JOB_PREFIXES = ["ci-ok", "verification-shadow"];
+const EXCLUDED_JOB_PREFIXES = ["ci-ok"];
 const PREFIX_BOUNDARY_RE = /^[\s(/:]/;
 
 export const DEFAULT_CI_JOB_BUDGETS = Object.freeze({

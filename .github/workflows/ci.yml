@@ -1,6 +1,5 @@
 name: CI
-# The compatibility tier remains the default during plan validation (ADR-0047).
-# SIGO_CI_PLAN=incremental enables the dependency plan on regular PR and main runs.
+# PRs and pushes to main run the required tier; docs-only changes run formatting and docs checks (ADR-0047).
 # Nightly, manual dispatch, and PRs labeled ci:full execute the full matrix.
 # `ci-ok` gates release. A green code push to main releases to staging, then production (ADR-0040).
 on:
@@ -53,7 +52,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
           CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
         run: node tooling/check/ci-scope.mjs
   static:
@@ -830,50 +828,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tooling/check/ci-summary.mjs
-  verification-shadow:
-    # Report proposed checks while preserving the workflow conclusion used by manual release.
-    if: ${{ !cancelled() }}
-    continue-on-error: true
-    needs:
-      [
-        plan,
-        static,
-        types,
-        rust,
-        test,
-        test-discovery,
-        test-web,
-        test-integration,
-        test-browser,
-        mobile-bundle,
-        sigo-bin,
-        e2e,
-        cli-binary,
-        gallery-linux,
-        e2e-real-core,
-        desktop,
-      ]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Compare the proposed plan with CI results
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          CI_RESULTS: ${{ toJSON(needs) }}
-        run: node tooling/check/verification-shadow.mjs > verification-shadow.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: verification-shadow
-          path: verification-shadow.json
-          if-no-files-found: error
   release:
     # Continuous deployment: a green push to main releases to staging, then production (ADR-0040, ADR-0041).
     # Documentation-only pushes do not release. Set the repository variable RELEASE_PAUSED=true to hold releases.

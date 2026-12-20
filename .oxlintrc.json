@@ -78,7 +78,7 @@
     // Forbid CJK characters and CJK/full-width punctuation in code comments (ADR-0029).
     "sigo/english-comments": "error",
     // Forbid literal colors and hardcoded font sizes in shell code (plus px on web); see plugin scope table.
-    // Legacy px values in styles.css are cleaned up with Main workbench board rebuild and are outside this rule.
+    // oxlint does not lint stylesheets, so px values in apps/web/src/**/*.css are outside this rule.
     "sigo/shell-visual-literal": "error",
     // Motion must enter through apps/web/src/ui/motion and avoid literal timing values in transitions (ADR-0010).
     "sigo/motion": "error",
@@ -99,8 +99,6 @@
     "sigo/terminology": "error",
     // ADR-0068: open SQLite for reads with openSqliteReader; Bun cannot open a closed WAL database read-only.
     "sigo/sqlite-reader": "error",
-    // ADR-0087 / SIGO-1067: retained Web features must not import features/{workbench,terminals,desktop,conversations}.
-    "sigo/web-workbench-boundary": "error",
     "react/exhaustive-deps": "error",
     // Disabled: web and mobile use the automatic react-jsx runtime without React in scope.
     "react/react-in-jsx-scope": "off",
