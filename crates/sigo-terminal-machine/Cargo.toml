@@ -9,9 +9,5 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
-sigo-types = { workspace = true }
-thiserror = { workspace = true }
-
 [dev-dependencies]
 proptest = { workspace = true }

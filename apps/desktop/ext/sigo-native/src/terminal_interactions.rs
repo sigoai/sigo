@@ -11,8 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use sigo_terminal_client::{
     DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, FileDropPlan, LinkTarget, OptionAsAlt,
-    TerminalFontSettings, TerminalImageType, TerminalPane, detect_image_type,
-    is_allowed_external_url, plan_file_drop,
+    TerminalFontSettings, TerminalImageType, TerminalPane, is_allowed_external_url, plan_file_drop,
 };
 
 use crate::state::{ShellError, ShellIntent, ShellStore};
@@ -329,7 +328,8 @@ impl TerminalInteractionController {
                 }
                 crate::appkit::pane::clipboard::NativePasteboardContent::ImagePng(bytes) => {
                     ClipboardPayload::Image {
-                        image_type: detect_image_type(&bytes).unwrap_or(TerminalImageType::Png),
+                        image_type: sigo_terminal_client::detect_image_type(&bytes)
+                            .unwrap_or(TerminalImageType::Png),
                         bytes,
                     }
                 }

@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { startCore } from "./core-fixture.ts";
 import { runHostDaemon, runSigo, runSigoCapture } from "./host-daemon-fixture.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
 // Public CLI contract exercised against the standalone executable.
 
@@ -108,7 +109,7 @@ test("device configuration has versioned output and requires confirmation outsid
   expect(runSigoCapture(env, ["devices", "--json"]).stdout).toBe(list.stdout);
 });
 
-test("foreground daemon serves assets, reports the real core, and releases its lock", async () => {
+test("foreground daemon serves its Unix socket, reports the real core, and releases its lock", async () => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core (set SIGO_TEST_HC).");
   const core = await startCore(join(root, "core"), "sigo-cli-probe");
   const hostDaemonEnv = {
@@ -122,17 +123,23 @@ test("foreground daemon serves assets, reports the real core, and releases its l
   };
   const hostDaemon = runHostDaemon(hostDaemonEnv, 10_000, true);
   try {
-    const origin = await hostDaemon.origin;
-    const response = await fetch(origin);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('<div id="root">');
-    expect((await fetch(new URL("/appearance-boot.js", origin))).status).toBe(200);
+    const socket = await hostDaemon.origin;
     expect(JSON.parse(hostDaemon.output())).toMatchObject({
       schemaVersion: 1,
       type: "daemon_ready",
-      origin,
+      socket,
       core: { state: "reachable", source: { kind: "explicit" } },
     });
+    const client = await connectProtoLocalDaemon(join(root, "state"), { socketPath: socket });
+    let environmentId: string;
+    try {
+      const { daemon } = await client.hello();
+      expect(daemon?.pid).toBe(hostDaemon.pid);
+      environmentId = daemon?.environmentId ?? "";
+      expect(environmentId).toBeTruthy();
+    } finally {
+      client.close();
+    }
     const status = runSigoCapture(hostDaemonEnv, ["status", "--json"]);
     expect(status.code).toBe(0);
     expect(JSON.parse(status.stdout)).toMatchObject({
@@ -145,7 +152,7 @@ test("foreground daemon serves assets, reports the real core, and releases its l
     expect(JSON.parse(open.stdout)).toMatchObject({
       schemaVersion: 1,
       type: "open",
-      url: expect.stringContaining(origin),
+      url: `sigo://workbench/computers/${encodeURIComponent(environmentId)}`,
     });
     const contender = runSigoCapture(hostDaemonEnv, ["daemon", "run", "--json"]);
     expect(contender.code).toBe(1);

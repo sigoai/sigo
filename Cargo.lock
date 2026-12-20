@@ -3160,11 +3160,9 @@ dependencies = [
  "serde",
  "sigo-environment-client",
  "sigo-protocol",
- "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -3193,7 +3191,6 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
- "futures-util",
  "herdr-client",
  "proptest",
  "prost",
@@ -3222,7 +3219,6 @@ dependencies = [
  "sigo-workspace-replica",
  "thiserror",
  "tokio",
- "tokio-tungstenite",
  "tokio-util",
  "tracing",
  "url",
@@ -3259,7 +3255,6 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "sigo-types",
- "thiserror",
 ]
 
 [[package]]
@@ -3324,7 +3319,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -3378,7 +3372,6 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sigo-types",
  "thiserror",
 ]
 
@@ -3485,7 +3478,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "prost",
- "serde",
  "serde_json",
  "sigo-channel",
  "sigo-host-core",
@@ -3676,11 +3668,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "sigo-account-client",
- "sigo-conversation-client",
  "sigo-environment-client",
  "sigo-layout-client",
- "sigo-layout-machine",
  "sigo-service-client",
  "thiserror",
  "tokio",
@@ -3736,8 +3725,6 @@ name = "sigo-terminal-machine"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "sigo-types",
- "thiserror",
 ]
 
 [[package]]
@@ -3793,7 +3780,6 @@ name = "sigo-vt"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "serde_json",
  "sigo-vt-sys",
  "thiserror",
 ]

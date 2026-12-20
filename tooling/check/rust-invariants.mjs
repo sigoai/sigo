@@ -1130,15 +1130,14 @@ function checkResolvedDependencies({ metadata, root }) {
 }
 
 /**
- * Runs `cargo metadata` once for every rule: resolved when `Cargo.lock` exists, else `--no-deps`
- * (fixture workspaces without a lockfile cannot resolve registry crates offline).
+ * Resolves the locked workspace graph, allowing Cargo to fetch dependencies on a fresh checkout.
+ * Fixtures without a lockfile only need declared dependencies and can run offline.
  * @returns {{metadata: object} | {error: string}}
  */
 function loadCargoMetadata(root) {
   const args = [
     "metadata",
-    ...(existsSync(join(root, "Cargo.lock")) ? [] : ["--no-deps"]),
-    "--offline",
+    ...(existsSync(join(root, "Cargo.lock")) ? ["--locked"] : ["--no-deps", "--offline"]),
     "--format-version",
     "1",
   ];

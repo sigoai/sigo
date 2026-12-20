@@ -27,7 +27,7 @@ The QR path removes credential entry. The Computer's approval setting still give
 ## Superseded decisions
 
 - [0005](./0005-qr-scan-accelerator.md) specified immediate device trust after scanning. This decision keeps QR scanning as a shortcut and applies New-device approval to the resulting enrollment.
-- [0158](./0158-desktop-native-settings-sections.md) and [0160](./0160-macos-settings-window.md) provide the Desktop presentation. [ADR-0091](../../adr/0091-one-enrollment-policy-for-new-devices.md) defines ownership and enrollment outcomes.
+- [0158](./0158-desktop-native-settings-sections.md) and [0160](./0160-macos-settings-window.md) provide the Desktop presentation. [ADR-0092](../../adr/0092-one-enrollment-policy-for-new-devices.md) defines ownership and enrollment outcomes.
 
 ## Corresponding check rules
 

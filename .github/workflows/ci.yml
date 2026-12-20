@@ -269,8 +269,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust: "false"
           playwright-cache: "false"
+      - name: Fetch locked Cargo dependencies for tooling tests
+        run: cargo fetch --locked
       - run: pnpm test:unit:run --lane=ordinary
   test-discovery:
     needs: plan

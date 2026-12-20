@@ -2,16 +2,12 @@
 //! (`sigo open`, `sigo space open`, `sigo terminal view --open`, `sigo agent view --open`,
 //! `sigo computer view --open`; ADR-0087 §1 & §6).
 
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
-
 use serde::Serialize;
 use url::form_urlencoded;
 
 use crate::codes::ErrorCode;
 use crate::output::CliError;
 
-const DESKTOP_LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
 const DESKTOP_SCHEME: &str = "sigo";
 
 /// Shared JSON record emitted when a CLI workbench command launches or prints a Desktop deep link.
@@ -123,6 +119,11 @@ pub fn launch_desktop_uri(uri: &str) -> Result<(), CliError> {
 
 #[cfg(target_os = "macos")]
 fn run_open_command(args: &[&str]) -> bool {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const DESKTOP_LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
+
     let Ok(mut child) = Command::new("open")
         .args(args)
         .stdin(Stdio::null())
