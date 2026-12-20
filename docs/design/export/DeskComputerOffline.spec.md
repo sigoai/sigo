@@ -3,7 +3,7 @@
 # Desktop · Settings while offline (DeskComputerOffline)
 
 - Source: [DeskComputerOffline.dc.html](../DeskComputerOffline.dc.html)
-- Source hash: `sha256:05e277c59e20c5de`
+- Source hash: `sha256:a287f6324d5626d8`
 - Page title: Desktop · Settings while offline
 - Group: Desktop / Web
 - Preview size: 1280 × 900
@@ -45,7 +45,7 @@ State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/desig
 
 ## Token
 
-`--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`, `--surface-group`
+`--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fill-faint`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--surface-pane`
 
 ## Structure
 
@@ -56,17 +56,15 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **DeskComputerService**
   - section
     - h2 “Updates”
-    - “Version 0.4.0”
-    - “Check for the latest Sigo desktop release.”
+    - “Sigo 0.4.0”
     - button type=“button” “Check for updates”
     - label “Download updates automatically”
-    - “Verified updates download in the background”
     - button role=“switch” aria-checked=“true” type=“button”
   - section
     - h2 “Advanced”
     - “Remove Sigo from this computer”
-    - “Stops the computer service and removes its system registration”
-    - button type=“button” “Remove Sigo...”
+    - “Stops it running in the background and disconnects your other devices”
+    - button type=“button” “Remove…”
 
 ## Copy
 
@@ -74,15 +72,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Settings”
 - “Updates”
-- “Version 0.4.0”
-- “Check for the latest Sigo desktop release.”
+- “Sigo 0.4.0”
 - “Check for updates”
 - “Download updates automatically”
-- “Verified updates download in the background”
 - “Advanced”
 - “Remove Sigo from this computer”
-- “Stops the computer service and removes its system registration”
-- “Remove Sigo...”
+- “Stops it running in the background and disconnects your other devices”
+- “Remove…”
 
 ### Script (default data and state-switched copy)
 

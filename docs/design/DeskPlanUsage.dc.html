@@ -20,79 +20,85 @@ body{margin:0}
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: color-mix(in oklch, transparent, var(--fill-scrim) 55%)"></div>
 
   <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
+    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 880px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-pane); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <aside style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 0 16px; border-right: .5px solid var(--line-hair)">
+        <h2 style="margin: 0; padding: 0 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">Settings</h2>
         <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
           <dc-import name="DeskSettingsNav" theme="{{theme}}" page="plan" platform="{{platform}}" plan-tag="{{navPlanTag}}" hint-size="100%,100%"></dc-import>
         </div>
       </aside>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Plan and usage</h3>
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 20px 14px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">Plan and usage</h3>
           <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Form pattern (decision 0143). One primary action for the page: the plan row's main button (Upgrade, Keep Pro, Update payment); Manage billing is secondary; Compare plans is a quiet link -->
-          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
+          <!-- Pass 3 B: the plan is the one filled block on the page; usage is a two-column grid of meters, one line each;
+               what the plan lacks is a short group with Compare plans; the fine print closes the page. One primary action: the plan's main button -->
+          <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 32px">
 
-            <!-- Current plan: name, status tag, billing line; a note row only when something is about to change -->
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Current plan</h2></div>
-              <div style="{{group}}">
-                <div style="{{rowFirst}} min-height: 60px">
-                  <span style="{{text}}">
-                    <span style="display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 600">{{planName}}<span style="{{planTagStyle}}">{{planTag}}</span></span>
-                    <span style="{{sub}}">{{planDesc}}</span>
-                  </span>
+            <section aria-label="Current plan" style="display: flex; flex-direction: column; margin: 0 -18px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
+              <div style="display: flex; align-items: center; gap: 16px">
+                <span style="{{text}} gap: 4px">
+                  <span style="display: flex; align-items: center; gap: 8px; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">{{planName}}<span style="{{planTagStyle}}">{{planTag}}</span></span>
+                  <span style="{{sub}}">{{planDesc}}</span>
+                </span>
+                <sc-if value="{{compareInPlan}}" hint-placeholder-val="{{ false }}">
                   <a href="DeskPlans.dc.html" style="{{quietBtn}}">Compare plans</a>
-                  <button type="button" style="{{mainBtnStyle}}">{{mainBtn}}</button>
-                </div>
-                <sc-if value="{{showNote}}" hint-placeholder-val="{{ false }}">
-                  <div style="{{rowNext}}">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; align-self: flex-start; margin-top: 3px; color: var(--fg-subtle)"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2 1.6"></path></svg>
-                    <span style="{{sub}} flex: 1; color: var(--fg-muted)">{{noteText}}</span>
-                  </div>
                 </sc-if>
+                <button type="button" style="{{mainBtnStyle}}">{{mainBtn}}</button>
               </div>
+              <sc-if value="{{showNote}}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: .5px solid var(--line-hair)">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; align-self: flex-start; margin-top: 1px; color: var(--fg-subtle)"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2 1.6"></path></svg>
+                  <span style="{{sub}} flex: 1; color: var(--fg-muted)">{{noteText}}</span>
+                </div>
+              </sc-if>
             </section>
 
-            <!-- Usage: plain counts; a meter appears only at 80% or more of a limit (billing stays quiet until it matters). The old Good to know rows become this description and the Models row -->
+            <!-- Usage grid: name and count on one line, a full-width meter under it. Meters stay neutral; only use that grows on its own turns status-attention, from 80% -->
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">Usage</h2></div>
-              <p style="{{desc}}">Workspaces you own and join count here. Inviting people is free; guests never count.</p>
-              <div style="{{group}}">
-                <sc-for list="{{limits}}" as="l" hint-placeholder-count="8">
-                  <div style="{{l.rowStyle}}">
-                    <span style="{{text}}">
-                      <span style="{{title}}">{{l.name}}</span>
-                      <span style="{{sub}} white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.sub}}</span>
-                    </span>
+              <sc-if value="{{hasUnlimited}}" hint-placeholder-val="{{ true }}">
+                <p style="{{desc}}">No limit on {{planShort}}: {{unlimitedLine}}</p>
+              </sc-if>
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px">
+                <sc-for list="{{limits}}" as="l" hint-placeholder-count="7">
+                  <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0 14px; border-top: .5px solid var(--line-hair)">
+                    <div style="display: flex; align-items: baseline; gap: 8px">
+                      <span style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span>
+                      <span style="{{l.valueStyle}}">{{l.value}}</span>
+                    </div>
                     <span role="meter" aria-label="{{l.name}}" aria-valuemin="0" aria-valuemax="{{l.max}}" aria-valuenow="{{l.now}}" aria-valuetext="{{l.value}}" style="{{l.trackStyle}}"><span style="{{l.barStyle}}"></span></span>
-                    <span style="{{l.valueStyle}}">{{l.value}}</span>
                   </div>
                 </sc-for>
               </div>
             </section>
 
-            <!-- Models are not sold with a plan (ADR-0052): one link row to the Models page -->
+            <sc-if value="{{hasExcluded}}" hint-placeholder-val="{{ true }}">
             <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">AI models</h2></div>
+              <div style="{{head}}"><h2 style="{{label}}">Not included on {{planShort}}</h2><a href="DeskPlans.dc.html" style="color: var(--accent); text-decoration: none; font-weight: 500; font-size: 12px; line-height: 16px">Compare plans</a></div>
               <div style="{{group}}">
-                <a href="DeskModels.dc.html" style="{{rowFirst}} text-decoration: none">
-                  <span style="{{text}}">
-                    <span style="{{title}}">Not included in a plan</span>
-                    <span style="{{sub}}">You're on {{modelSource}}. Change it in Models.</span>
-                  </span>
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 3l5 5-5 5"></path></svg>
-                </a>
+                <sc-for list="{{excluded}}" as="x" hint-placeholder-count="1">
+                  <div style="{{rowFirst}}">
+                    <span style="{{text}}"><span style="{{title}}">{{x.name}}</span><span style="{{sub}}">{{x.sub}}</span></span>
+                    <span style="flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap">{{x.where}}</span>
+                  </div>
+                </sc-for>
               </div>
             </section>
+            </sc-if>
+
+            <!-- Fine print closes the page: who never counts, and where models live (ADR-0052) -->
+            <div style="display: flex; flex-direction: column; gap: 4px; margin-top: -8px">
+              <p style="{{note}}">Guests never count toward a limit, and inviting people is free</p>
+              <p style="{{note}}">{{modelNote}} <a href="DeskModels.dc.html" style="color: var(--accent); text-decoration: none; font-weight: 500">Open Models</a></p>
+            </div>
 
           </div>
         </main>
@@ -108,19 +114,19 @@ class Component extends DCLogic {
     const plan = this.props.plan ?? 'free';
     const free = plan === 'free';
 
-    // Settings form kit (decision 0143), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
-    // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
-    // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
-    const section = 'display: flex; flex-direction: column; gap: 8px;';
-    const head = 'display: flex; align-items: center; gap: 12px; min-height: 18px; padding: 0 12px;';
-    const label = 'flex: 1; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg);';
-    const desc = 'margin: -4px 0 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const group = 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;';
-    const rowAt = (first) => 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 8px 0;' + (first ? '' : ' border-top: .5px solid var(--line-hair);');
+    // Settings form kit (decisions 0143, 0158), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
+    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
+    // A row's second line is 12/16 fg-muted and only says what the title does not
+    const section = 'display: flex; flex-direction: column; gap: 10px;';
+    const head = 'display: flex; align-items: center; gap: 12px; min-height: 20px;';
+    const label = 'flex: 1; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
+    const desc = 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const group = 'display: flex; flex-direction: column;';
+    const rowAt = () => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
     const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
     const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
     const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
-    const note = 'margin: 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const note = 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
     // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
     const field = 'display: flex; flex-direction: column; gap: 6px;';
     const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
@@ -130,7 +136,7 @@ class Component extends DCLogic {
     const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
     // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
     const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
-    const btn = capsule + ' background: var(--fill-regular); color: var(--fg);';
+    const btn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
     const ghostBtn = btn;
     const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
     const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
@@ -140,63 +146,67 @@ class Component extends DCLogic {
     const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
     const secondaryBtn = btn;
 
-    // [name, sub, used, limit (null = unlimited, 0 = not on this plan), unit]
+    // [name, what is counted, used, limit (null = no limit, 0 = not on this plan), unit, kind]
+    // kind: 'slot' = things you add one at a time (a full one only means the next needs an upgrade); 'use' = grows on its own and can stop work
     const freeRows = [
-      ['Workspaces you own', 'Payments', 1, 1, ''],
-      ['Workspaces you joined', 'Platform · as a Member', 1, 1, ''],
-      ['Active Tasks', 'Across Workspaces you own', 212, 250, ''],
-      ['Bots', 'Iris', 1, 1, ''],
-      ['Routines', 'Need your own model · connect one in Models', 0, 5, ''],
-      ['Custom MCP servers', 'None added', 0, 1, ''],
-      ['Storage', 'Docs, Designs and attachments', 0.3, 1, ' GB'],
-      ['Cloud computer', 'Run Bots while this Mac sleeps', 0, 0, '']
+      ['Workspaces you own', 'Payments', 1, 1, '', 'slot'],
+      ['Workspaces you joined', 'Platform', 1, 1, '', 'slot'],
+      ['Active Tasks', 'In Workspaces you own', 212, 250, '', 'use'],
+      ['Bots', 'Iris', 1, 1, '', 'slot'],
+      ['Routines', 'None yet', 0, 5, '', 'slot'],
+      ['Custom MCP servers', 'None yet', 0, 1, '', 'slot'],
+      ['Storage', 'Docs, Designs and attachments', 0.3, 1, ' GB', 'use'],
+      ['Cloud computer', 'Keeps Bots working while this computer sleeps', 0, 0, '', 'use']
     ];
     const proRows = [
-      ['Workspaces you own', 'Ops, Payments, Side project and 4 more', 7, null, ''],
-      ['Workspaces you joined', 'Platform, Design guild and Infra', 3, null, ''],
-      ['Active Tasks', 'Across Workspaces you own', 1284, null, ''],
-      ['Bots', 'Iris, PR acceptance, Sentry on-call', 3, 5, ''],
-      ['Routines', 'Running on your Anthropic key', 18, 50, ''],
-      ['Custom MCP servers', 'Linear, Postgres (staging)', 2, 10, ''],
-      ['Storage', 'Docs, Designs and attachments', 6.4, 50, ' GB'],
-      ['Cloud computer today', 'Resets at 8:00 · fair use, not sold separately', 0.4, 1, ' h']
+      ['Workspaces you own', 'Ops, Payments, Side project and 4 more', 7, null, '', 'slot'],
+      ['Workspaces you joined', 'Platform, Design guild and Infra', 3, null, '', 'slot'],
+      ['Active Tasks', 'In Workspaces you own', 1284, null, '', 'use'],
+      ['Bots', 'Iris, PR acceptance, Sentry on-call', 3, 5, '', 'slot'],
+      ['Routines', 'Across your Bots', 18, 50, '', 'slot'],
+      ['Custom MCP servers', 'Linear, Postgres (staging)', 2, 10, '', 'slot'],
+      ['Storage', 'Docs, Designs and attachments', 6.4, 50, ' GB', 'use'],
+      ['Cloud computer time', 'Today · resets at 8:00', 0.4, 1, ' h', 'use']
     ];
     const maxRows = [
-      ['Workspaces you own', 'Ops, Payments, Platform and 9 more', 12, null, ''],
-      ['Workspaces you joined', 'Design guild, Infra and 3 more', 5, null, ''],
-      ['Active Tasks', 'Across Workspaces you own', 3410, null, ''],
-      ['Bots', 'Iris, PR acceptance and 5 more', 7, 20, ''],
-      ['Routines', 'Running on your Anthropic key', 164, 200, ''],
-      ['Custom MCP servers', 'Linear, Postgres and 4 more', 6, 50, ''],
-      ['Storage', 'Docs, Designs and attachments', 41, 250, ' GB'],
-      ['Cloud computer today', 'Resets at 8:00 · fair use, not sold separately', 1.2, 4, ' h']
+      ['Workspaces you own', 'Ops, Payments, Platform and 9 more', 12, null, '', 'slot'],
+      ['Workspaces you joined', 'Design guild, Infra and 3 more', 5, null, '', 'slot'],
+      ['Active Tasks', 'In Workspaces you own', 3410, null, '', 'use'],
+      ['Bots', 'Iris, PR acceptance and 5 more', 7, 20, '', 'slot'],
+      ['Routines', 'Across your Bots', 164, 200, '', 'slot'],
+      ['Custom MCP servers', 'Linear, Postgres and 4 more', 6, 50, '', 'slot'],
+      ['Storage', 'Docs, Designs and attachments', 41, 250, ' GB', 'use'],
+      ['Cloud computer time', 'Today · resets at 8:00', 1.2, 4, ' h', 'use']
     ];
     const isMax = plan === 'max';
     const rows = free ? freeRows : isMax ? maxRows : proRows;
     const fmt = (n) => (n >= 1000 ? n.toLocaleString('en-US') : String(n));
-    const limits = rows.map(([name, sub, used, limit, unit], i) => {
-      const notIncluded = limit === 0, unlimited = limit === null;
-      const ratio = unlimited || notIncluded ? 0 : Math.min(1, used / limit);
-      const full = ratio >= 1, near = ratio >= 0.8;
-      const value = notIncluded ? 'Not on Free' : unlimited ? fmt(used) + unit + ' · Unlimited' : fmt(used) + unit + ' of ' + fmt(limit) + unit;
+    const included = rows.filter((r) => r[3] !== 0);
+    // Cloud computer time: Pro 1 hour, Max 4 hours a day (GLOSSARY)
+    const excluded = rows.filter((r) => r[3] === 0).map(([name, sub]) => ({ name, sub, where: 'Pro 1 h a day, Max 4 h' }));
+    const unlimited = included.filter((r) => r[3] === null);
+    const unlimitedLine = unlimited.map(([name, , used]) => fmt(used) + ' ' + name.replace('Workspaces you joined', 'joined').replace('Active Tasks', 'active Tasks')).join(' · ');
+    const limits = included.filter((r) => r[3] !== null).map(([name, sub, used, limit, unit, kind]) => {
+      const ratio = Math.min(1, used / limit);
+      // Pass 3 rule: only 'use' warns, from 80% (the code's NEAR_LIMIT); a full 'slot' stays neutral
+      const warn = kind === 'use' && ratio >= 0.8;
       return {
-        name, sub, value, now: String(used), max: String(limit ?? used),
-        rowStyle: rowAt(i === 0),
-        valueStyle: 'flex: none; min-width: 96px; text-align: right; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: ' + (near ? '600; color: var(--status-attention);' : '400; color: ' + (notIncluded ? 'var(--fg-subtle);' : 'var(--fg-muted);')),
-        // Meter only near or at the limit; below that a plain count is enough
-        trackStyle: near ? 'width: 64px; height: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden;' : 'display: none;',
-        barStyle: 'display: block; height: 100%; width: ' + Math.round(ratio * 100) + '%; border-radius: var(--radius-capsule); background: var(--status-attention);'
+        name, sub, value: fmt(used) + unit + ' of ' + fmt(limit) + unit, now: String(used), max: String(limit),
+        rowStyle: rowAt() + ' min-height: 44px; padding: 6px 0;',
+        valueStyle: 'flex: none; text-align: right; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: ' + (warn ? '600; color: var(--status-attention);' : '400; color: var(--fg-muted);'),
+        trackStyle: 'display: block; width: 100%; height: 4px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden;',
+        barStyle: 'display: block; height: 100%; min-width: ' + (used > 0 ? '3px' : '0') + '; width: ' + Math.round(ratio * 100) + '%; border-radius: var(--radius-capsule); background: ' + (warn ? 'var(--status-attention);' : 'var(--fg-subtle);')
       };
     });
 
     const card = 'Visa ending 4242';
     const states = {
-      free: { name: 'Free', tag: '', desc: 'For one person getting started. Own one Workspace and join one more.', btn: 'Upgrade to Pro', primary: true, note: '' },
+      free: { name: 'Free', tag: '', desc: 'For one person getting started', btn: 'Upgrade to Pro', primary: true, note: '' },
       pro: { name: 'Pro', tag: '', desc: '$10 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
       proYearly: { name: 'Pro', tag: '', desc: '$96 per year · renews Dec 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
       max: { name: 'Max', tag: '', desc: '$25 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
       canceling: { name: 'Pro', tag: 'Ends Jan 9', desc: '$10 per month · canceled, no further charges', btn: 'Keep Pro', primary: true,
-        note: 'Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over Free limits turns read-only, and you choose what stays active.' },
+        note: 'Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over the Free limits is frozen, and you choose what stays active.' },
       pastDue: { name: 'Pro', tag: 'Payment failed', desc: '$10 per month · ' + card + ' was declined on Dec 9', btn: 'Update payment', primary: true,
         note: 'Pro stays on until Dec 16 while we retry. If payment still fails, this account moves to Free; nothing is deleted.' },
       appStore: { name: 'Pro', tag: '', desc: 'Billed through the App Store · renews Jan 9, 2027', btn: 'Manage in App Store', primary: false,
@@ -207,15 +217,16 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
-      section, head, label, desc, group, text, title, sub, quietBtn,
+      section, head, label, desc, group, text, title, sub, note, quietBtn,
       rowFirst: rowAt(true), rowNext: rowAt(false),
       planName: data.name, planTag: data.tag, planDesc: data.desc,
       planTagStyle: data.tag ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--status-attention);' : 'display: none;',
       mainBtn: data.btn, mainBtnStyle: data.primary ? primaryBtn : secondaryBtn,
       showNote: !!data.note, noteText: data.note,
       navPlanTag: free ? 'Free' : isMax ? 'Max' : 'Pro',
-      limits,
-      modelSource: free ? "Sigo's free model" : 'your own Anthropic key'
+      limits, hasUnlimited: unlimited.length > 0, unlimitedLine, planShort: data.name,
+      excluded, hasExcluded: excluded.length > 0, compareInPlan: excluded.length === 0 && !data.primary,
+      modelNote: free ? "AI models aren't part of any plan. Bots use Sigo's free model; Routines need your own" : "AI models aren't part of any plan. Bots use your own Anthropic key"
     };
   }
 }

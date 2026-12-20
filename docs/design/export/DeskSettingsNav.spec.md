@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:2c1dfd2349d2d3c6`
+- Source hash: `sha256:0dbbfa803d17d2cc`
 - Page title: Component · Settings nav
 - Group: Shared components
 - Preview size: 208 × 300
@@ -72,7 +72,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--status-attention`, `--surface-card-dim`
+`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--status-attention`
 
 ## Structure
 
@@ -112,4 +112,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Personal access tokens”
 - “Pro”
 - “Free”
-- “Not Signed In”
+- “Not signed in”

@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:4f9417728d5934a1`
+- Source hash: `sha256:4f6ad6289caa4982`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -177,7 +177,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -225,22 +225,21 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{pausedBotsLabel}}”
       - section aria-label=“Spaces”
         - button aria-expanded=“{{spacesSec.expanded}}” type=“button” “Spaces”
-        - button aria-label=“Filter by computer” type=“button”
-          - “All computers”
+        - button aria-label=“Filter by computer” type=“button” title=“All computers”
           - svg
         - if `{{spacesSec.open}}`
           - each `{{machines}}` as `m`
             - section aria-label=“{{m.name}}”
-              - “{{m.name}}”
-              - if `{{m.offline}}` “{{m.offlineFor}}”
-              - button aria-label=“New Space on this computer” type=“button”
+              - div role=“button” aria-expanded=“true”
+                - svg
+                - “{{m.name}}”
+                - if `{{m.offline}}` “{{m.offlineFor}}”
                 - svg
               - each `{{m.spaces}}` as `s`
-                - a aria-current=“{{s.current}}”
-                  - “{{s.letter}}”
+                - a aria-current=“{{s.current}}” title=“{{s.tip}}”
+                  - svg
                   - “{{s.name}}”
                   - “{{s.branch}}”
-                  - if `{{s.hasSync}}` “{{s.sync}}”
                 - each `{{s.worktrees}}` as `w`
                   - a title=“{{w.branch}}”
                     - svg
@@ -327,7 +326,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main
   - header
     - if `{{sidebarCollapsed}}`
-      - “H”
+      - svg
       - “sigo”
     - div role=“tablist” aria-label=“sigo tabs”
       - each `{{tabs}}` as `t`
@@ -432,8 +431,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “Filter by computer”
 - “All computers”
-- “New Space on this computer”
-- “Behind remote”
 - “Inbox”
 - “Next needs you”
 - “Next”
@@ -448,7 +445,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “This computer needs attention”
 - “Account and devices”
-- “H”
 - “sigo”
 - “sigo tabs”
 - “Close {{t.name}}”
@@ -529,12 +525,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remind in 1 hour”
 - “Mute”
 - “Turn off push only”
+- “commits behind remote”
 - “MacBook Pro”
 - “Offline 12 min”
-- “H”
-- “E”
-- “B”
-- “S”
 - “claude · sigo-13 · feat/sigo-13”
 - “Desktop white-screen check”
 - “claude · desktop-fix”

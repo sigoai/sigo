@@ -16,95 +16,91 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings sit over the workbench: DeskShell adds fill-scrim, same as DeskAddPhone and DeskPalette -->
+  <!-- Settings sit over the workbench behind a lighter scrim (decision 0158), so it reads as a panel over the work, not a takeover -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
     <dc-import name="DeskShell" theme="{{theme}}" computer-notice="{{degraded}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: color-mix(in oklch, transparent, var(--fill-scrim) 55%)"></div>
 
   <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="position: relative; width: 100%; max-width: 960px; height: 680px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
+    <section role="dialog" aria-modal="true" aria-label="Settings" style="position: relative; width: 100%; max-width: 880px; height: 620px; display: flex; border-radius: var(--radius-panel); background: var(--surface-pane); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+      <aside style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 0 16px; border-right: .5px solid var(--line-hair)">
+        <h2 style="margin: 0; padding: 0 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">Settings</h2>
         <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
           <!-- General exists wherever a local environment does (desktop and local browser), so the nav always shows it here --><dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" platform="desktop" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
         </div>
       </aside>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">General</h3>
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 20px 14px 4px 32px">
+          <h3 style="flex: 1; margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">General</h3>
           <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- General (desktop and local browser; decision 0143). Sections in the order people change them: Startup, Updates, This computer; rarely changed and destructive items sit under Advanced. Changes apply at once, no Save -->
-          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
+          <!-- General (desktop and local browser; decisions 0143, 0158). This computer comes first: whether your other devices can reach it is what people open General to check,
+               and Start at login sits with it because it is the same idea. Then Updates; rarely changed and destructive items sit under Advanced. Changes apply at once, no Save -->
+          <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 36px">
 
-            <!-- Startup: desktop only (the local browser has no Host) -->
-            <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Startup</h2></div>
-              <div style="{{group}}">
-                <div style="{{rowFirst}}">
-                  <span style="{{text}}">
-                    <label for="login-item" style="{{title}}">Start in the background at login</label>
-                    <span style="{{sub}}">Keeps this computer online for your phone, with no window open</span>
-                  </span>
-                  <button id="login-item" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
-                </div>
-              </div>
-            </section>
-
-            <!-- Updates: one row says where this copy stands and holds its one action; when an update is ready that row becomes the update, with Restart to update as the page's primary action -->
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Updates</h2></div>
-              <div style="{{group}}">
-                <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
-                  <div style="{{rowFirst}}">
-                    <span style="{{text}}">
-                      <span style="{{title}}">Version 0.2.0</span>
-                      <span style="{{sub}}">Sigo is up to date.</span>
-                    </span>
-                    <button type="button" style="{{btn}}">Check for updates</button>
-                  </div>
-                </sc-if>
-                <sc-if value="{{updateReady}}" hint-placeholder-val="{{ false }}">
-                  <div style="{{rowFirst}}">
-                    <span style="{{text}}">
-                      <span style="{{title}} font-weight: 600">Version 0.3.0 is ready</span>
-                      <span style="{{sub}}">You have 0.2.0. Running terminals stay untouched.</span>
-                    </span>
-                    <button type="button" style="{{quietBtn}}">Release notes</button>
-                    <button type="button" style="{{primaryBtn}}">Restart to update</button>
-                  </div>
-                </sc-if>
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <label for="auto-update" style="{{title}}">Download updates automatically</label>
-                    <span style="{{sub}}">Verified updates download in the background</span>
-                  </span>
-                  <button id="auto-update" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
-                </div>
-              </div>
-            </section>
-            </sc-if>
-
-            <!-- This computer: the computer service status and its one action (DeskComputerService) -->
-            <!-- Degraded modules: the service keeps running, and DeskComputerService lists each module (decision 0152) -->
+            <!-- This computer: the status and its one action (DeskComputerService), then Start at login (desktop only: the local browser has no Host).
+                 Degraded modules: the computer stays online and DeskComputerService lists each module (decision 0152) -->
             <sc-if value="{{degraded}}" hint-placeholder-val="{{ false }}">
-              <div style="height: 236px; display: grid; margin-top: -12px"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
+              <div style="height: 290px; display: grid"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
             </sc-if>
             <sc-if value="{{plainService}}" hint-placeholder-val="{{ true }}">
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">This computer</h2></div>
               <div style="{{group}}">
-                <div style="{{rowFirst}}">
+                <div role="status" style="{{row}}">
                   <span style="{{text}}">
-                    <span style="{{serviceTitle}}">{{serviceLabel}}</span>
+                    <span style="{{serviceTitle}} display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="{{serviceDot}}"></span>{{serviceLabel}}</span>
                     <span style="{{sub}}">{{serviceBody}}</span>
                   </span>
                   <button type="button" style="{{serviceBtn}}">{{serviceAction}}</button>
+                </div>
+                <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+                  <div style="{{row}}">
+                    <span style="{{text}}">
+                      <label for="login-item" style="{{title}}">Start at login</label>
+                      <span style="{{sub}}">Starts in the background when you log in, with no window</span>
+                    </span>
+                    <button id="login-item" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
+                  </div>
+                </sc-if>
+              </div>
+            </section>
+            </sc-if>
+
+            <!-- Updates: desktop only. One row says where this copy stands and holds its one action; when an update is ready that row becomes the update, with Restart to update as the page's primary action -->
+            <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+            <section style="{{section}}">
+              <div style="{{head}}"><h2 style="{{label}}">Updates</h2></div>
+              <div style="{{group}}">
+                <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
+                  <div style="{{row}}">
+                    <span style="{{text}}">
+                      <span style="{{title}}">Sigo 0.2.0</span>
+                      <span style="{{sub}}">Up to date</span>
+                    </span>
+                    <button type="button" style="{{btn}}">Check for updates</button>
+                  </div>
+                </sc-if>
+                <sc-if value="{{updateReady}}" hint-placeholder-val="{{ false }}">
+                  <div style="{{row}}">
+                    <span style="{{text}}">
+                      <span style="{{title}} font-weight: 600">Sigo 0.3.0 is ready</span>
+                      <span style="{{sub}}">You have 0.2.0. Your terminals keep running</span>
+                    </span>
+                    <button type="button" style="{{quietBtn}}">Release notes</button>
+                    <button type="button" style="{{primaryBtn}}">Restart to update</button>
+                  </div>
+                </sc-if>
+                <!-- Self-explaining switch: no second line (decision 0158) -->
+                <div style="{{row}}">
+                  <span style="{{text}}">
+                    <label for="auto-update" style="{{title}}">Download updates automatically</label>
+                  </span>
+                  <button id="auto-update" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
                 </div>
               </div>
             </section>
@@ -114,16 +110,16 @@ body{margin:0}
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">Advanced</h2></div>
               <div style="{{group}}">
-                <div style="{{rowFirst}}">
+                <div style="{{row}}">
                   <span style="{{text}}">
                     <span style="{{title}}">Local core</span>
                     <span style="{{sub}} display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="{{coreDot}}"></span>{{coreBody}}</span>
                   </span>
                   <sc-if value="{{coreOk}}" hint-placeholder-val="{{ true }}">
-                    <button type="button" aria-haspopup="dialog" style="{{btn}}">Change...</button>
+                    <button type="button" aria-haspopup="dialog" style="{{btn}}">Change…</button>
                   </sc-if>
                   <sc-if value="{{coreDown}}" hint-placeholder-val="{{ false }}">
-                    <button type="button" aria-haspopup="dialog" style="{{quietBtn}}">Choose core</button>
+                    <button type="button" aria-haspopup="dialog" style="{{quietBtn}}">Choose core…</button>
                     <button type="button" style="{{btn}}">Find again</button>
                   </sc-if>
                 </div>
@@ -131,9 +127,9 @@ body{margin:0}
                   <div style="{{row}}">
                     <span style="{{text}}">
                       <span style="{{title}}">Remove Sigo from this computer</span>
-                      <span style="{{sub}}">Stops the computer service and removes its system registration</span>
+                      <span style="{{sub}}">Stops it running in the background and disconnects your other devices</span>
                     </span>
-                    <button type="button" aria-haspopup="dialog" style="{{btn}} color: var(--danger)">Remove Sigo...</button>
+                    <button type="button" aria-haspopup="dialog" style="{{btn}} color: var(--danger)">Remove…</button>
                   </div>
                 </sc-if>
               </div>
@@ -149,7 +145,7 @@ body{margin:0}
     <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
     <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="{{dialog}}">
       <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove Sigo from this computer?</h2>
-      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">This stops the computer service, removes its system registration, and turns off launch at login. You can then uninstall the app as usual.</p>
+      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.</p>
       <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
         <button type="button" style="{{btn}}">Cancel</button>
         <button type="button" style="{{dangerBtn}}">Remove Sigo</button>
@@ -164,19 +160,19 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const view = this.props.view ?? 'default';
     const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
-    // Settings form kit (decision 0143), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
-    // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
-    // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
-    const section = 'display: flex; flex-direction: column; gap: 8px;';
-    const head = 'display: flex; align-items: center; gap: 12px; min-height: 18px; padding: 0 12px;';
-    const label = 'flex: 1; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg);';
-    const desc = 'margin: -4px 0 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const group = 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;';
-    const rowAt = (first) => 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 8px 0;' + (first ? '' : ' border-top: .5px solid var(--line-hair);');
+    // Settings form kit (decisions 0143, 0158), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
+    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
+    // A row's second line is 12/16 fg-muted and only says what the title does not
+    const section = 'display: flex; flex-direction: column; gap: 10px;';
+    const head = 'display: flex; align-items: center; gap: 12px; min-height: 20px;';
+    const label = 'flex: 1; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
+    const desc = 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const group = 'display: flex; flex-direction: column;';
+    const rowAt = () => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
     const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
     const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
     const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
-    const note = 'margin: 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const note = 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
     // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
     const field = 'display: flex; flex-direction: column; gap: 6px;';
     const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
@@ -186,7 +182,7 @@ class Component extends DCLogic {
     const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
     // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
     const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
-    const btn = capsule + ' background: var(--fill-regular); color: var(--fg);';
+    const btn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
     const ghostBtn = btn;
     const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
     const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
@@ -204,19 +200,20 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: isDesktop ? 'desktop' : 'web', isDesktop,
       section, head, label, group, text, title, sub,
-      rowFirst: rowAt(true), row: rowAt(false),
+      row: rowAt(),
       btn, quietBtn, primaryBtn, dangerBtn, switchOn, thumbOn, dialog,
       upToDate: view !== 'updateReady', updateReady: view === 'updateReady',
-      // Computer service (DeskComputerService): the title is the status; attention colours it
+      // This computer (DeskComputerService): the title is the Computer's state, never the service (GLOSSARY: Host daemon); attention colours it
       serviceTitle: title + (attention ? ' color: var(--status-attention);' : ''),
-      serviceLabel: attention ? 'Computer service needs attention' : 'Computer service is running',
-      serviceBody: attention ? 'Try again to restore access from your other devices.' : 'Sigo stays running on this computer after you quit the app.',
+      serviceLabel: attention ? "Can't go online" : 'Online',
+      serviceDot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + (attention ? 'var(--status-attention);' : 'var(--status-done);'),
+      serviceBody: attention ? "Your other devices can't reach it. Go online to try again" : 'Your other devices can reach it, even after you quit Sigo',
       serviceAction: attention ? 'Go online' : 'Go offline',
       serviceBtn: attention ? primaryBtn : btn,
       degraded: view === 'degraded', plainService: view !== 'degraded',
       coreOk: !attention, coreDown: attention,
       coreDot: attention ? dot('var(--status-attention)') : dot('var(--status-done)'),
-      coreBody: attention ? 'herdr-core not responding · start it, or choose another core' : 'Connected to herdr-core · 14 terminals',
+      coreBody: attention ? 'Not responding · start it or choose another core' : 'Connected · 14 terminals',
       removing: view === 'removeConfirm' && isDesktop
     };
   }
