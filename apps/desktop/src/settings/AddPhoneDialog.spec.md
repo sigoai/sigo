@@ -27,9 +27,9 @@ Rust checks prerequisites before showing `Create QR code`. The waiting state ren
 
 ## Props mapping
 
-| Board prop | Component prop     | Notes                                                 |
-| ---------- | ------------------ | ----------------------------------------------------- |
-| `state`    | `pairing.snapshot` | Maps `waiting`, `approval`, and `added` render states |
+| Board prop | Component prop     | Notes                                                |
+| ---------- | ------------------ | ---------------------------------------------------- |
+| `state`    | `pairing.snapshot` | Maps `waiting`, `pending`, and `added` render states |
 
 ## Tokens
 
