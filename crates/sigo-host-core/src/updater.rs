@@ -1862,7 +1862,7 @@ mod tests {
             ),
         );
 
-        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123))
+        let new_pid = hand_off_or_relaunch(&state_dir, old_pid, &candidate, Some(4123), false)
             .await
             .unwrap();
         server.await.unwrap();
@@ -1892,7 +1892,7 @@ mod tests {
         let candidate = root.join("sigo");
         write_script(&candidate, "#!/bin/sh\nexit 0\n");
 
-        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None)
+        let error = hand_off_or_relaunch(&state_dir, old_pid, &candidate, None, false)
             .await
             .unwrap_err();
         assert!(matches!(error, CutoverError::Connect(_)), "{error}");
