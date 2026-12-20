@@ -127,13 +127,16 @@ async function link({ service, requests, behavior }: Stub, scenario: Partial<Stu
   return loadEnvironmentId(stateDirectory);
 }
 
-function writeToken(token = generatePersonalAccessToken()) {
-  writeFileSync(join(root, ".env.local"), `SIGO_TOKEN=${token}\n`);
+function writeToken(token = generatePersonalAccessToken(), service?: string) {
+  writeFileSync(
+    join(root, ".env.local"),
+    `SIGO_TOKEN=${token}\n${service ? `SIGO_SERVICE_ORIGIN=${service}\n` : ""}`,
+  );
   return token;
 }
 
 async function run(signal: AbortSignal) {
-  const { SIGO_TOKEN: _token, ...env } = process.env;
+  const { SIGO_TOKEN: _token, SIGO_SERVICE_ORIGIN: _service, ...env } = process.env;
   const child = spawn(process.execPath, ["--import", hooks, cli, root], {
     env,
     signal,
@@ -146,29 +149,47 @@ async function run(signal: AbortSignal) {
   return { code, output };
 }
 
-test("unlinks the linked computer with SIGO_TOKEN and If-Match, without printing the token", async ({
+test.for(["state", "login"])(
+  "unlinks the computer in the %s profile",
+  async (profile, { signal }) => {
+    stateDirectory = join(root, ".scratch/dev", profile);
+    const stub = await startStub();
+    const { requests } = stub;
+    const environmentId = await link(stub);
+    const token = writeToken(generatePersonalAccessToken(), stub.service);
+
+    const { code, output } = await run(signal);
+
+    expect(code).toBe(0);
+    const deletes = requests.filter((request) => request.method === "DELETE");
+    expect(deletes).toEqual([
+      {
+        method: "DELETE",
+        path: `/v1/account/environments/${environmentId}`,
+        authorization: `Bearer ${token}`,
+        ifMatch: ETAG,
+      },
+    ]);
+    expect(output).toContain(`Unlinked computer ${environmentId}`);
+    expect(output).not.toContain(token);
+    expect(loadAccountLink(stateDirectory)?.unlinkedAt).toBeInstanceOf(Date);
+  },
+);
+
+test("does not send the PAT to a linked Service that differs from the configured origin", async ({
   signal,
 }) => {
+  stateDirectory = join(root, ".scratch/dev/login");
   const stub = await startStub();
-  const { requests } = stub;
-  const environmentId = await link(stub);
-  const token = writeToken();
+  await link(stub);
+  const token = writeToken(generatePersonalAccessToken(), "https://api.sigo.sh");
 
   const { code, output } = await run(signal);
 
   expect(code).toBe(0);
-  const deletes = requests.filter((request) => request.method === "DELETE");
-  expect(deletes).toEqual([
-    {
-      method: "DELETE",
-      path: `/v1/account/environments/${environmentId}`,
-      authorization: `Bearer ${token}`,
-      ifMatch: ETAG,
-    },
-  ]);
-  expect(output).toContain(`Unlinked computer ${environmentId}`);
+  expect(stub.requests).toEqual([]);
+  expect(output).toContain("the linked Service differs from SIGO_SERVICE_ORIGIN");
   expect(output).not.toContain(token);
-  expect(loadAccountLink(stateDirectory)?.unlinkedAt).toBeInstanceOf(Date);
 });
 
 test("skips with a notice when there is no SIGO_TOKEN", async ({ signal }) => {

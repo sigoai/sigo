@@ -49,6 +49,14 @@ test("without agent mode an inherited SIGO_TOKEN never reaches Desktop", () => {
   expect(devDesktopEnvironment(options, { SIGO_TOKEN: "inherited" })["SIGO_TOKEN"]).toBeUndefined();
 });
 
+test("signed-out startup uses the isolated Keychain and drops inherited credentials", () => {
+  const env = { SIGO_DEV_NO_LOGIN: "1", SIGO_TOKEN: "inherited" };
+  const signedOut = devDesktopEnvironment({ ...options, signedOut: true }, env);
+  expect(signedOut["SIGO_DEV_NO_LOGIN"]).toBe("1");
+  expect(signedOut["SIGO_TOKEN"]).toBeUndefined();
+  expect(devDesktopEnvironment(options, env)["SIGO_DEV_NO_LOGIN"]).toBeUndefined();
+});
+
 test("agent mode launches NSH Desktop with --agent", () => {
   expect(devDesktopArguments("/repo/apps/desktop/scripts/nsh-cli.mjs", { token: "t" })).toEqual([
     "/repo/apps/desktop/scripts/nsh-cli.mjs",

@@ -310,6 +310,8 @@ export interface TokenUnlinkOptions {
   /** Personal access token (ADR-0050) for the linked Account; used only for this request, never persisted. */
   token: string;
   stateDirectory: string;
+  /** Service origin observed by the caller before choosing its token. */
+  expectedServiceOrigin?: string;
   signal?: AbortSignal;
 }
 
@@ -321,9 +323,11 @@ export interface TokenUnlinkOptions {
 export async function unlinkEnvironmentWithToken(
   options: TokenUnlinkOptions,
 ): Promise<TokenUnlinkOutcome> {
-  const { stateDirectory, token, signal } = options;
+  const { stateDirectory, token, expectedServiceOrigin, signal } = options;
   const link = loadAccountLink(stateDirectory);
   if (!link || link.unlinkedAt) return { kind: "not_linked" };
+  if (expectedServiceOrigin !== undefined && link.service !== expectedServiceOrigin)
+    return { kind: "link_changed" };
   const parsed = parsePersonalAccessToken(token);
   if (!parsed.ok) return { kind: "invalid_token", reason: parsed.error };
   const service = readRelayOrigin(link.service);

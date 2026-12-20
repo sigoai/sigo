@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { loadEnvironmentId } from "@sigo/environment/server";
@@ -15,7 +16,7 @@ import {
   type DevHome,
 } from "./dev-core.ts";
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
-import { readEnvLocal } from "./dev-environment.ts";
+import { devStateDirectory, readEnvLocal } from "./dev-environment.ts";
 import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
 import { registerInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
@@ -112,9 +113,14 @@ async function connectCore(choice: CoreChoice, home: DevHome): Promise<Connected
 }
 
 async function main(): Promise<number> {
+  const args = process.argv.slice(2);
+  if (args.includes("--help") || args.includes("-h")) {
+    console.log(DEV_USAGE);
+    return 0;
+  }
   let parsed;
   try {
-    parsed = parseDevArguments(process.argv.slice(2));
+    parsed = parseDevArguments(args);
   } catch (error: unknown) {
     if (!(error instanceof DevUsageError)) throw error;
     console.error(`${error.message}\n\n${DEV_USAGE}`);
@@ -122,21 +128,19 @@ async function main(): Promise<number> {
   }
   const home = devHome();
   const instance = basename(repositoryRoot);
-  // Agent mode (SIGO-538): SIGO_TOKEN comes from the shell or this worktree's .env.local and is handed to Desktop only.
-  const agentEnv = parsed.agent ? readEnvLocal(repositoryRoot, process.env) : undefined;
+  const signedOut = parsed.login === "none";
+  const agentEnv =
+    parsed.agent || parsed.login === "pat" ? readEnvLocal(repositoryRoot, process.env) : undefined;
+  // Only the Desktop launch receives this credential, including when it came from the shell.
+  delete process.env["SIGO_TOKEN"];
   const agentToken = agentEnv?.["SIGO_TOKEN"]?.trim();
   if (agentEnv && !agentToken) {
     console.error(
-      "ERROR --agent needs SIGO_TOKEN (a personal access token) in the environment or .env.local.",
+      `ERROR ${parsed.agent ? "--agent" : "--login"} needs SIGO_TOKEN (a personal access token) in the environment or .env.local.`,
     );
     return 2;
   }
   const branch = currentBranch();
-  // State directory inside the worktree (`.scratch/` is gitignored): Access, Inbox markers, and local credentials are isolated per instance.
-  const stateDirectory = join(repositoryRoot, ".scratch/dev/state");
-  mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-
-  // Desktop runs the built main-process bundle (which also runs `//#proto:gen` via turbo); browser-only `pnpm dev` ensures generated TS proto schemas are fresh directly.
   if (parsed.desktop) buildDesktop();
   else ensureProtoGenerated();
   const core = await connectCore(parsed.core, home);
@@ -158,14 +162,19 @@ async function main(): Promise<number> {
   process.once("SIGHUP", exitAfterCleanup);
 
   try {
+    const stateDirectory = signedOut
+      ? mkdtempSync(join(tmpdir(), "sigo-dev-"))
+      : devStateDirectory(repositoryRoot, parsed.login === "pat" ? "login" : "default");
+    if (signedOut) cleanups.push(() => rmSync(stateDirectory, { recursive: true, force: true }));
+    else mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+
     const vitePort = await freePort(5173);
     const hostDaemon = new DevHostDaemon(
       {
         stateDirectory,
         coreSocket: core.socket,
       },
-      // Agent mode: each worktree is its own computer in "My computers", named after the worktree.
-      { computerName: parsed.agent ? instance : undefined },
+      { computerName: agentEnv ? instance : undefined },
     );
     cleanups.push(() => hostDaemon.stop());
     const ready = await hostDaemon.start();
@@ -183,13 +192,17 @@ async function main(): Promise<number> {
     const desktop = parsed.desktop
       ? startDevDesktop({
           ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
+          signedOut,
           webOrigin: `http://127.0.0.1:${vitePort}`,
           stateDirectory,
-          userData: join(repositoryRoot, ".scratch/dev/desktop"),
+          userData:
+            signedOut || parsed.login === "pat"
+              ? join(stateDirectory, "desktop")
+              : join(repositoryRoot, ".scratch/dev/desktop"),
           coreSocket: core.socket,
           onExit: (code) => {
-            // Agent mode: Desktop exiting (e.g. a rejected token) ends this instance with the same status.
-            if (parsed.agent && !cleaning) {
+            // Explicit login modes and agent mode end when the Desktop window closes.
+            if ((agentEnv || signedOut) && !cleaning) {
               void cleanup().then(() => process.exit(code ?? 1));
               return;
             }

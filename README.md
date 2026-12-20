@@ -334,6 +334,23 @@ pnpm dev
 
 Multiple worktrees can run `pnpm dev` in parallel: Vite picks the next free port starting at 5173, and each worktree keeps its own state directory under `.scratch/dev/state` so Access, Inbox marks, and local credentials never collide, while instances sharing a core see the same terminals and Spaces. `Ctrl+C` cleans up only the current instance. Test newer core versions with `--isolated` or `--core`. Use `pnpm dev:desktop` on Apple Silicon macOS when editing `apps/desktop` (title bar, menus, shortcuts, menu bar) or previewing Web surfaces inside Desktop: the app loads Web surfaces from this instance's Vite and connects to this instance's Host daemon over `daemon.sock` (restart after `sigo-native` edits; see the `verify-desktop` skill). When instance A types and takes control, instance B sees only the resize and cannot identify the other instance—matching the product boundary for direct `hc` CLI input.
 
+### Desktop sign-in during development
+
+| Command                                  | Desktop session                                                                                                |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:desktop --dev-core --no-login` | Start signed out with temporary Host daemon state and an in-memory Keychain.                                   |
+| `pnpm dev:desktop --dev-core --login`    | Sign in with a personal access token and link the dev Computer in the worktree's `.scratch/dev/login` profile. |
+| `pnpm dev:desktop --dev-core`            | Restore a saved session or test browser sign-in under **Account and devices** in **Settings**.                 |
+
+For `--login`, set the token and its Service in the worktree's gitignored `.env.local` or in the shell. This example selects production:
+
+```dotenv
+SIGO_SERVICE_ORIGIN=https://api.sigo.sh
+SIGO_TOKEN=<your production personal access token>
+```
+
+PAT sign-in defaults to staging when `SIGO_SERVICE_ORIGIN` is unset. Shell values override `.env.local`. Use the regular Desktop command to test signing in manually. Existing automation can keep using `--agent` with its original worktree profile.
+
 ## Verification
 
 ```sh
