@@ -164,9 +164,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
             }`}
             onPress={() => recordingMode.set(mode)}
           >
-            <Text class="text-fg">
-              {mode === "character" ? "Character" : "Physical position"}
-            </Text>
+            <Text class="text-fg">{mode === "character" ? "Character" : "Physical position"}</Text>
           </View>
         ))}
         <Text class="text-fg-muted">Scope</Text>
@@ -178,9 +176,7 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
             }`}
             onPress={() => editScope.set(scope)}
           >
-            <Text class="text-fg">
-              {scope === "workbench" ? "Workbench" : "Terminal input"}
-            </Text>
+            <Text class="text-fg">{scope === "workbench" ? "Workbench" : "Terminal input"}</Text>
           </View>
         ))}
       </View>
@@ -306,18 +302,10 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
           >
             <Text class="text-fg">Pass to terminal</Text>
           </View>
-          <View
-            role="button"
-            class="bg-fill-regular px-2 py-1"
-            onPress={disableSingleAction}
-          >
+          <View role="button" class="bg-fill-regular px-2 py-1" onPress={disableSingleAction}>
             <Text class="text-fg">Disable shortcut</Text>
           </View>
-          <View
-            role="button"
-            class="bg-fill-regular px-2 py-1"
-            onPress={resetSingleAction}
-          >
+          <View role="button" class="bg-fill-regular px-2 py-1" onPress={resetSingleAction}>
             <Text class="text-fg">Reset action to default</Text>
           </View>
         </View>

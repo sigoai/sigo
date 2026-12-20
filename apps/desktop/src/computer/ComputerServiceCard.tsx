@@ -41,7 +41,10 @@ export function ComputerServiceCard(props: ComputerServiceCardProps) {
                   testID="desktop-computer-startup-failure"
                   class="flex-col gap-1 rounded-md bg-surface-group p-2"
                 >
-                  <Text testID="desktop-computer-failure-headline" class="font-semibold text-danger">
+                  <Text
+                    testID="desktop-computer-failure-headline"
+                    class="font-semibold text-danger"
+                  >
                     {formatStartupFailureHeadline(snap)}
                   </Text>
                   <Text testID="desktop-computer-failure-message" class="text-fg-muted">

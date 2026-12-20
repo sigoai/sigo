@@ -27,7 +27,9 @@ export function TerminalSettingsControls(props: TerminalSettingsControlsProps) {
             testID={`terminal-font-family-${family.toLowerCase().replace(/\s+/g, "-")}`}
             role="button"
             class={`rounded-full px-2 py-1 ${
-              props.snapshot().terminalFontFamily === family ? "bg-fill-selected" : "bg-fill-regular"
+              props.snapshot().terminalFontFamily === family
+                ? "bg-fill-selected"
+                : "bg-fill-regular"
             }`}
             onPress={() => {
               void SigoShell.dispatch(

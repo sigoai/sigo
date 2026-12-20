@@ -362,9 +362,7 @@ export function SplitTree(props: SplitTreeProps) {
             class="absolute inset-0 flex-1 items-center justify-center gap-2"
           >
             <Text class="text-fg">No open terminals</Text>
-            <Text class="text-fg-muted">
-              Create a terminal or Space from the header menu.
-            </Text>
+            <Text class="text-fg-muted">Create a terminal or Space from the header menu.</Text>
           </View>
         ) : null
       }

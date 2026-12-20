@@ -190,9 +190,7 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
       {snap.state === "readyToRestart" ? (
         <View class="flex-row items-center justify-between gap-3">
           <View class="flex-col gap-1">
-            <Text class="font-semibold text-fg">
-              {`Version ${snap.availableVersion} is ready`}
-            </Text>
+            <Text class="font-semibold text-fg">{`Version ${snap.availableVersion} is ready`}</Text>
             <Text class="text-fg-muted">
               {`You have ${snap.currentVersion}. Running terminals stay untouched.`}
             </Text>
