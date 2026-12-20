@@ -562,7 +562,7 @@ fn qr_modules(
             login.token.expose_secret(),
         ]
         .into_iter()
-        .all(|token| is_token(token))
+        .all(is_token)
     {
         return None;
     }
