@@ -6,7 +6,7 @@ test("Settings opens from the workbench and keyboard, remembers the section, and
   await app.press("id:desk-sidebar-settings-button");
   await app.waitFor("id:desk-settings-page-general");
   expect(app.windowIds()).toEqual(["main", "settings"]);
-  expect(app.window("settings").state()?.contentBounds.size.width).toBe(780);
+  expect(app.window("settings").state()?.contentBounds.size).toEqual({ width: 740, height: 570 });
 
   await app.press("id:desk-settings-nav-terminal");
   await app.waitFor("id:desk-settings-page-terminal");

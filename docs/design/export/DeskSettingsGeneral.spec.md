@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:d66f62dc64fb450b`
+- Source hash: `sha256:2c8de036ae5b5f9d`
 - Page title: Sigo general settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -63,14 +63,12 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **DeskShell**
 - if `{{isWeb}}`
 - section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
-  - if `{{isDesktop}}`
-    - header
+  - aside
+    - if `{{isDesktop}}`
       - div aria-label=“Window controls”
         - button aria-label=“Close Settings” type=“button”
         - button aria-label=“Minimize” type=“button”
         - button aria-label=“Zoom” type=“button”
-      - “Settings”
-  - aside
     - if `{{isWeb}}`
       - h2 “Settings”
     - component **DeskSettingsNav**

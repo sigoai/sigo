@@ -1,17 +1,20 @@
-import { type Accessor, computed, effect, signal } from "nsh";
-import { currentWindow, displays, Window } from "nsh/desktop";
+import { type Accessor, computed, effect } from "nsh";
+import { displays, Window } from "nsh/desktop";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import { SensitiveActionDialog } from "../account/index.ts";
 import {
   type DesktopSettingsSection,
   normalizeDesktopSettingsSection,
-  visibleSettingsNavItems,
 } from "./settings-sections.ts";
-import { SettingsContent, type SettingsContentProps } from "./SettingsDialog.tsx";
+import {
+  SETTINGS_WINDOW_HEADER_HEIGHT,
+  SettingsContent,
+  type SettingsContentProps,
+} from "./SettingsDialog.tsx";
 
 export const SETTINGS_WINDOW_ID = "settings";
-export const SETTINGS_WINDOW_WIDTH = 780;
+const SETTINGS_WINDOW_SIZE = { width: 740, height: 570 };
 
 /** Open the app's Settings window, remembering the current section on ordinary entry. */
 export function openSettings(section?: DesktopSettingsSection): void {
@@ -20,59 +23,32 @@ export function openSettings(section?: DesktopSettingsSection): void {
 
 type SettingsWindowProps = Omit<
   SettingsContentProps,
-  "activeSection" | "onSelectSection" | "onClose" | "onContentHeight" | "shortcuts"
+  "activeSection" | "onSelectSection" | "onClose" | "shortcuts"
 > & {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly confirmationActive?: Accessor<boolean>;
 };
 
-function navigationHeight(signedIn: boolean): number {
-  // Sidebar padding, account card and gap, followed by 30-point section rows and 2-point gaps.
-  return 20 + 46 + 8 + visibleSettingsNavItems(signedIn).length * 32;
-}
+function settingsWindowPlacement() {
+  const main = Window.get("main")?.state();
+  const workbench = main?.visible && main.display ? main : undefined;
+  const screens = displays();
+  const display = workbench?.display ?? screens.find((screen) => screen.primary) ?? screens[0];
+  if (!display) return { size: SETTINGS_WINDOW_SIZE, position: "center" as const };
 
-function SettingsWindowBody(
-  props: SettingsWindowProps & {
-    readonly activeSection: Accessor<DesktopSettingsSection>;
-  },
-) {
-  const window = currentWindow();
-  const pageHeight = signal(0);
-  const signedIn = () => props.account?.().phase === "signedIn";
-
-  effect(() => {
-    const state = window.state();
-    if (!state) return;
-    const { bounds, contentBounds } = state;
-    const displayId = typeof state.display === "string" ? state.display : state.display?.id;
-    const display = displays().find((candidate) => candidate.id === displayId);
-    if (!display) return;
-    const available = display.visibleBounds;
-    const titleBarHeight = bounds.size.height - contentBounds.size.height;
-    const minimumHeight = navigationHeight(signedIn());
-    const idealHeight = Math.max(minimumHeight, 38 + Math.ceil(pageHeight()));
-    const desiredHeight = Math.min(idealHeight, 632, available.size.height - titleBarHeight);
-    const height = desiredHeight + titleBarHeight;
-    const bottom = available.origin.y + available.size.height;
-    const top = Math.max(available.origin.y, Math.min(bounds.origin.y, bottom - height));
-    if (Math.abs(height - bounds.size.height) > 1) {
-      window.setBounds({ origin: { y: top }, size: { height } });
-    }
-  });
-
-  return (
-    <>
-      <SettingsContent
-        {...props}
-        activeSection={props.activeSection}
-        onSelectSection={openSettings}
-        onContentHeight={(height) => pageHeight.set(height)}
-      />
-      {props.account && props.confirmationActive ? (
-        <SensitiveActionDialog account={props.account} active={props.confirmationActive} />
-      ) : null}
-    </>
+  const area = display.visibleBounds;
+  const anchor = workbench?.bounds ?? area;
+  const width = Math.min(SETTINGS_WINDOW_SIZE.width, area.size.width);
+  const height = Math.min(SETTINGS_WINDOW_SIZE.height, area.size.height);
+  const x = Math.min(
+    Math.max(anchor.origin.x + (anchor.size.width - width) / 2, area.origin.x),
+    area.origin.x + area.size.width - width,
   );
+  const y = Math.min(
+    Math.max(anchor.origin.y + (anchor.size.height - height) / 2, area.origin.y),
+    area.origin.y + area.size.height - height,
+  );
+  return { size: { width, height }, position: { x, y } };
 }
 
 /** One nonmodal, application-level window. Existing page controllers remain app-scoped. */
@@ -81,6 +57,7 @@ export function SettingsWindow(props: SettingsWindowProps) {
   const activeSection = computed(() =>
     normalizeDesktopSettingsSection(props.shortcuts().settingsSection, signedIn()),
   );
+  const placement = computed(settingsWindowPlacement);
   let lastOpenRequest = -1;
   effect(() => {
     const snap = props.shortcuts();
@@ -107,18 +84,32 @@ export function SettingsWindow(props: SettingsWindowProps) {
       onOpenChange={({ open }) => {
         if (!open) void SigoShortcuts.setSettingsState(false, "");
       }}
-      titleBar={{ style: "default" }}
-      defaultSize={{ width: SETTINGS_WINDOW_WIDTH, height: navigationHeight(signedIn()) }}
-      defaultPosition="center"
+      titleBar={{
+        style: "hidden",
+        height: SETTINGS_WINDOW_HEADER_HEIGHT,
+        controlsOffset: { x: 18, y: 19 },
+      }}
+      defaultSize={placement().size}
+      defaultPosition={placement().position}
       resizable={false}
       minimizable={false}
       maximizable={false}
       movable
       closable
       closeOnPress
-      restoreBounds
     >
-      {() => <SettingsWindowBody {...props} activeSection={activeSection} />}
+      {() => (
+        <>
+          <SettingsContent
+            {...props}
+            activeSection={activeSection}
+            onSelectSection={openSettings}
+          />
+          {props.account && props.confirmationActive ? (
+            <SensitiveActionDialog account={props.account} active={props.confirmationActive} />
+          ) : null}
+        </>
+      )}
     </Window>
   );
 }

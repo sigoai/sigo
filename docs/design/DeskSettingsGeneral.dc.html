@@ -16,15 +16,16 @@ body{margin:0}
 /* Decision 0160: two independently focused macOS windows on one desktop. */
 .macos-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
 .macos-workbench{position:absolute;top:48px;left:36px;width:1380px;height:900px;display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well)}
-.macos-settings{position:absolute;top:104px;left:612px;width:780px;display:flex;flex-direction:column;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well);overflow:hidden}
-.macos-settings-titlebar{position:relative;display:grid;place-items:center;height:38px;flex:none;border-bottom:1px solid var(--line-hair);font-size:13px;font-weight:600;background:var(--surface-card-dim)}
-.macos-settings-controls{position:absolute;left:16px;display:flex;gap:8px}
+.macos-settings{position:absolute;top:159px;left:273px;width:740px;height:570px;display:flex;flex-direction:column;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 1px var(--line-well);overflow:hidden}
+.macos-settings-controls{height:52px;display:flex;align-items:center;gap:8px;padding:0 18px;flex:none}
 .macos-settings-controls button{display:grid;place-items:center;width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
 .macos-settings-controls button:first-child{background:var(--danger);color:var(--fg-on-danger)}
-.macos-settings-body{display:grid;grid-template-columns:208px minmax(0,1fr);max-height:min(632px,calc(100vh - 156px));min-height:0}
-.macos-settings-sidebar{box-sizing:border-box;min-width:0;padding:12px 0 8px;background:var(--surface-card-dim);border-right:1px solid var(--line-hair)}
+.macos-settings-body{display:grid;grid-template-columns:208px minmax(0,1fr);flex:1;min-height:0}
+.macos-settings-sidebar{box-sizing:border-box;min-width:0;display:flex;flex-direction:column;padding-bottom:8px;background:var(--surface-card-dim);border-right:1px solid var(--line-hair)}
+.macos-settings-nav{min-height:0;padding-top:4px;overflow:auto}
 .macos-settings-section{display:flex;flex-direction:column;min-height:0;min-width:0}
-.macos-settings-heading{margin:0;padding:16px 24px 0;font-size:16px;line-height:22px;font-weight:600}
+.general-heading{height:52px;display:flex;align-items:center;flex:none;padding:0 24px}
+.macos-settings-heading{margin:0;font-size:16px;line-height:22px;font-weight:600}
 .macos-settings-scroll{min-height:0;overflow:auto}
 .macos-general-form{padding:12px 24px 20px;display:flex;flex-direction:column;gap:16px}
 .macos-general-service #computer-title{display:none}
@@ -36,7 +37,8 @@ body{margin:0}
 .browser-settings .macos-settings-body{height:100%;max-height:none}
 .browser-settings .macos-settings-sidebar{display:flex;flex-direction:column;gap:12px;padding:16px 0;border:0}
 .browser-settings .macos-settings-sidebar h2{margin:0;padding:0 18px;font-size:14px;line-height:20px;font-weight:600}
-.browser-settings .general-heading{display:flex;align-items:center;padding:12px 12px 4px 32px}
+.browser-settings .macos-settings-nav{padding-top:0}
+.browser-settings .general-heading{height:auto;padding:12px 12px 4px 32px}
 .browser-settings .macos-settings-heading{flex:1;padding:0;font-size:15px;line-height:20px;font-weight:700}
 .browser-settings .macos-general-form{max-width:720px;margin:0 auto;padding:16px 32px 32px;gap:24px}
 .browser-settings .macos-settings-scroll{overflow:hidden}
@@ -50,21 +52,19 @@ body{margin:0}
     <div aria-hidden="true" style="position:absolute;inset:0;background:var(--fill-scrim)"></div>
   </sc-if>
   <section class="macos-settings {{windowClass}}" role="dialog" aria-modal="{{modal}}" aria-label="Settings">
-    <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-    <!-- The system provides the draggable title bar and the window controls. -->
-    <header class="macos-settings-titlebar">
-      <div class="macos-settings-controls" aria-label="Window controls">
-        <button type="button" aria-label="Close Settings"></button>
-        <button type="button" aria-label="Minimize" disabled></button>
-        <button type="button" aria-label="Zoom" disabled></button>
-      </div>
-      Settings
-    </header>
-    </sc-if>
     <div class="macos-settings-body">
       <aside class="macos-settings-sidebar">
+        <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+          <div class="macos-settings-controls" aria-label="Window controls">
+            <button type="button" aria-label="Close Settings"></button>
+            <button type="button" aria-label="Minimize" disabled></button>
+            <button type="button" aria-label="Zoom" disabled></button>
+          </div>
+        </sc-if>
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><h2>Settings</h2></sc-if>
-        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="{{navPage}}" platform="{{navPlatform}}" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
+        <div class="macos-settings-nav">
+          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="{{navPage}}" platform="{{navPlatform}}" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
+        </div>
       </aside>
       <div class="macos-settings-section">
         <header class="general-heading">

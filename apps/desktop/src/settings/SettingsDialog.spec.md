@@ -10,9 +10,10 @@ Decision 0160 presents app-level Settings in one independent native macOS window
 
 ## Structure
 
-- System title bar with close and move enabled, zoom and minimize disabled. The window uses ID `settings` and fixed 780-point content width.
-- Left column is 208 points wide with `DeskSettingsNav`.
-- Right column is 572 points wide with the section heading and an independently scrollable content pane. Page and sidebar height determine window height, capped at 632 points and by the available display height. Size changes preserve the top edge when space allows.
+- The `settings` window is 740 by 570 points, limited by the display work area, and keeps its size across sections.
+- NSH places each new window over the workbench's center and keeps it within that display's work area. When the workbench is unavailable, Settings opens centered on the primary display. An open window keeps its position when focused.
+- The 208-point sidebar places native macOS window controls above the scrollable `DeskSettingsNav`. Close is enabled. Minimize and zoom are disabled.
+- The right column aligns the current section heading with the window controls and scrolls independently. The heading and window control areas support dragging.
 
 ## Navigation and integration
 
