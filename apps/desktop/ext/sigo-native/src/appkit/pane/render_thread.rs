@@ -15,8 +15,9 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use nsh_core::JsonValue;
 use sigo_terminal_client::{TerminalPane, WakeSink};
-use sigo_terminal_renderer::color::Theme;
+use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::gpu::GpuRenderer;
 use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
@@ -97,6 +98,7 @@ pub(crate) struct PaneRenderShared {
     cell_height_css_bits: AtomicU32,
     glyphs_ready: Arc<AtomicBool>,
     glyphs_pending: Arc<AtomicU64>,
+    theme: Mutex<Theme>,
     preedit: Mutex<Option<PreeditComposition>>,
     preedit_gen: AtomicU64,
     cursor_metrics: Mutex<CursorMetricsSnapshot>,
@@ -119,6 +121,7 @@ impl PaneRenderShared {
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
             glyphs_ready: Arc::new(AtomicBool::new(false)),
             glyphs_pending: Arc::new(AtomicU64::new(0)),
+            theme: Mutex::new(Theme::default()),
             preedit: Mutex::new(None),
             preedit_gen: AtomicU64::new(0),
             cursor_metrics: Mutex::new(CursorMetricsSnapshot::default()),
@@ -137,6 +140,30 @@ impl PaneRenderShared {
             width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
             height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
         }
+    }
+
+    pub(crate) fn set_palette(&self, palette: &JsonValue) {
+        let Some(theme) = terminal_theme(palette) else {
+            return;
+        };
+        {
+            let mut current = self
+                .theme
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *current == theme {
+                return;
+            }
+            *current = theme;
+        }
+        self.signal();
+    }
+
+    fn theme(&self) -> Theme {
+        self.theme
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub(crate) fn set_preedit(&self, preedit: Option<PreeditComposition>) {
@@ -219,6 +246,35 @@ impl PaneRenderShared {
             && self.width.load(Ordering::Acquire) > 0
             && self.height.load(Ordering::Acquire) > 0
     }
+}
+
+fn terminal_theme(palette: &JsonValue) -> Option<Theme> {
+    fn rgb(value: &JsonValue) -> Option<Rgb> {
+        let hex = value.as_str()?.strip_prefix('#')?;
+        if hex.len() != 6 {
+            return None;
+        }
+        u32::from_str_radix(hex, 16).ok().map(Rgb::from_u32)
+    }
+
+    let foreground = rgb(palette.get("foreground")?)?;
+    let background = rgb(palette.get("background")?)?;
+    let ansi: &[JsonValue; 16] = palette
+        .get("ansi")?
+        .as_array()?
+        .as_slice()
+        .try_into()
+        .ok()?;
+    let mut colors = [Rgb::BLACK; 16];
+    for (color, value) in colors.iter_mut().zip(ansi) {
+        *color = rgb(value)?;
+    }
+    Some(Theme {
+        foreground,
+        background,
+        cursor: foreground,
+        palette: colors,
+    })
 }
 
 struct SharedWakeSink(Arc<PaneRenderShared>);
@@ -361,7 +417,7 @@ fn render_loop(
 
     let mode = present_mode();
     let epoch = *PACE_EPOCH;
-    let theme = Theme::default();
+    let mut last_rendered_theme = shared.theme();
     let mut overlay = Overlay::default();
     let initial_dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
     let initial_font = pane.font();
@@ -409,6 +465,7 @@ fn render_loop(
                     && shared.glyphs_pending.load(Ordering::Acquire) == 0;
                 let dirty = pane.dirty_generation() != last_rendered_gen
                     || shared.preedit_generation() != last_preedit_gen
+                    || shared.theme() != last_rendered_theme
                     || glyphs_batch_ready
                     || was_hidden;
                 if *wake && visible && dirty {
@@ -557,6 +614,8 @@ fn render_loop(
             }
         }
 
+        let theme = shared.theme();
+        let theme_changed = theme != last_rendered_theme;
         let force_full = was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
         let mut sync_active = false;
@@ -715,6 +774,10 @@ fn render_loop(
             );
             last_preedit_gen = preedit_gen;
             last_preedit_cursor = captured_cursor;
+        }
+
+        if theme_changed {
+            grid.invalidate();
         }
 
         if shared.glyphs_ready.swap(false, Ordering::AcqRel) {
@@ -896,6 +959,7 @@ fn render_loop(
         shared.presented_seq.fetch_add(1, Ordering::Release);
         last_present = Some(Instant::now());
         last_rendered_gen = captured_gen;
+        last_rendered_theme = theme;
         was_hidden = false;
         if (tw, th) != (width, height) {
             configured = (0, 0);
@@ -905,4 +969,46 @@ fn render_loop(
     // Drain any in-flight submitted frame before dropping `wgpu::Surface` so the process-wide
     // queue submitter never presents a `SurfaceTexture` whose `CAMetalLayer` was deallocated.
     ack.wait_for(submitted_frames);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_terminal_renderer::grid::{Cell, Color};
+
+    #[test]
+    fn light_palette_wakes_an_idle_pane_and_colors_default_and_ansi_cells() {
+        let shared = PaneRenderShared::new();
+        let mut palette = serde_json::json!({
+            "background": "#FCFCFD",
+            "foreground": "#27272A",
+            "ansi": [
+                "#27272A", "#B91C1C", "#15803D", "#B45309", "#1D4ED8", "#A21CAF", "#0E7490",
+                "#A1A1AA", "#6B6B75", "#991B1B", "#166534", "#92400E", "#1E40AF", "#86198F",
+                "#155E75", "#D4D4D8"
+            ]
+        });
+
+        shared.set_palette(&palette);
+        assert!(*shared.wake.lock().unwrap());
+        let light = shared.theme();
+        let paint = light.paint(&Cell::BLANK);
+        assert_eq!(paint.background, Rgb(252, 252, 253));
+        assert_eq!(paint.text, Rgb(39, 39, 42));
+        assert_eq!(light.cursor, paint.text);
+        let red = Cell {
+            fg: Color::Palette(1),
+            ..Cell::BLANK
+        };
+        assert_eq!(light.paint(&red).text, Rgb(185, 28, 28));
+
+        *shared.wake.lock().unwrap() = false;
+        shared.set_palette(&palette);
+        assert!(!*shared.wake.lock().unwrap());
+
+        palette["foreground"] = serde_json::json!("invalid");
+        shared.set_palette(&palette);
+        assert_eq!(shared.theme(), light);
+        assert!(!*shared.wake.lock().unwrap());
+    }
 }

@@ -1,3 +1,4 @@
+export { TerminalSurface, type PaneSurfaceHandle } from "./TerminalSurface.tsx";
 export { TerminalSettingsControls } from "./font_settings/TerminalSettingsControls.tsx";
 export { TerminalSearchBar, ViewportScrollPill } from "./search/TerminalSearchBar.tsx";
 export {

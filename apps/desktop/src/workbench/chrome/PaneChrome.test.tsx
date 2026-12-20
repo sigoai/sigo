@@ -100,3 +100,24 @@ test("PaneChrome renders 3-state focus, real Inbox status, conditional Chat togg
   expect(app.shows("id:pane-offline-bar-p1")).toBe(true);
   expect(app.shows("id:pane-offline-retry-p1")).toBe(true);
 });
+
+test("mounted terminal panes receive the light palette when the appearance changes", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+    colorScheme: "dark",
+  });
+  const surface = "id:pane-surface-p1";
+  await app.setColorScheme("light");
+  expect(app.nativeProps(surface)).toMatchObject({
+    name: "sigo.pane",
+    props: { palette: { background: "#FCFCFD", foreground: "#27272A" } },
+  });
+
+  await app.setColorScheme("dark");
+  expect(app.nativeProps(surface)).toMatchObject({
+    name: "sigo.pane",
+    props: { palette: { background: "#0B0B0D", foreground: "#D4D4D9" } },
+  });
+});

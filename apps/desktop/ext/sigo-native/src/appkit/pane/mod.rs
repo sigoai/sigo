@@ -219,6 +219,11 @@ impl NativeComponent for PaneComponent {
                     self.pane_id = None;
                 }
             }
+            "palette" => {
+                if let Some(value) = value {
+                    self.shared.set_palette(value);
+                }
+            }
             "visible" => {
                 let visible = value.and_then(JsonValue::as_bool).unwrap_or(true);
                 self.shared.set_prop_visible(visible);

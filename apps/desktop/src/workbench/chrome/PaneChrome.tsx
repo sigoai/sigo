@@ -13,6 +13,7 @@ import {
 } from "sigo-native";
 
 import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import {
@@ -26,7 +27,7 @@ import {
   resolvePaneFocusSurface,
   shouldShowAttentionRing,
 } from "./pane-chrome-model.ts";
-import { PaneChromeBody, type PaneSurfaceHandle } from "./PaneChromeBody.tsx";
+import { PaneChromeBody } from "./PaneChromeBody.tsx";
 import { PaneChromeHeader } from "./PaneChromeHeader.tsx";
 import {
   PaneBottomBar,

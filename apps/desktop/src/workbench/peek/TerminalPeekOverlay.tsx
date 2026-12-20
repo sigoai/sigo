@@ -5,7 +5,6 @@ import {
   createAnimatedValue,
   effect,
   keymap,
-  nativeComponent,
   reduceMotion,
   signal,
   Text,
@@ -18,6 +17,7 @@ import {
   SigoLayout,
 } from "sigo-native";
 
+import { TerminalSurface } from "../../terminal/index.ts";
 import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
@@ -26,12 +26,6 @@ import {
   resolvePeekFooterHints,
   resolvePeekStrip,
 } from "./peek-model.ts";
-
-const PeekSurface = nativeComponent<{
-  readonly paneId: string;
-  readonly visible?: boolean;
-  readonly focused?: boolean;
-}>("sigo.pane", { props: ["paneId", "visible", "focused"] });
 
 export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
@@ -339,12 +333,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   </View>
                 ) : (
                   <>
-                    <PeekSurface
+                    <TerminalSurface
                       paneId={current.paneId}
                       visible={current.open}
                       focused={controlled}
-                      style={{ minHeight: 240 }}
-                      class="flex-1"
+                      minHeight={240}
                     />
                     {canFit ? (
                       <View

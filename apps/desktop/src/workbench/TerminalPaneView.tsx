@@ -1,4 +1,4 @@
-import { type Accessor, computed, nativeComponent, signal, Text, View } from "nsh";
+import { type Accessor, computed, signal, Text, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type PaneSummarySnapshot,
@@ -8,17 +8,12 @@ import {
 } from "sigo-native";
 
 import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../chat/index.ts";
-import { TerminalSearchBar, ViewportScrollPill } from "../terminal/index.ts";
-
-interface PaneSurfaceHandle {
-  command(name: string, args?: Record<string, unknown>): void;
-}
-
-const PaneSurface = nativeComponent<{
-  readonly paneId: string;
-  readonly visible?: boolean;
-  readonly focused?: boolean;
-}>("sigo.pane", { props: ["paneId", "visible", "focused"] });
+import {
+  TerminalSearchBar,
+  TerminalSurface,
+  type PaneSurfaceHandle,
+  ViewportScrollPill,
+} from "../terminal/index.ts";
 
 export interface TerminalPaneViewProps {
   readonly paneId: string;
@@ -158,8 +153,8 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             pointerEvents: showTerminal() ? "auto" : "none",
           }}
         >
-          <PaneSurface
-            ref={(node: PaneSurfaceHandle) => {
+          <TerminalSurface
+            onSurface={(node) => {
               surfaceRef.set(node);
               if (focused() && showTerminal()) {
                 node.command("focus", {});
@@ -168,7 +163,6 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             paneId={props.paneId}
             visible={showTerminal()}
             focused={focused() && showTerminal()}
-            class="flex-1"
           />
           <TerminalSearchBar pane={pane} onFocusTerminal={focusSurface} />
           <ViewportScrollPill pane={pane} />
