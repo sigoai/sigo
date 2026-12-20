@@ -25,8 +25,8 @@ function spaceInitial(name: string): string {
  * - Each TitleBar lets NSH reserve space where it overlaps the native window controls.
  * - Full-screen mode drops traffic-light clearance so the sidebar toggle aligns cleanly with
  *   Search (`x=18`) without swallowing clicks or touching `closable` (`longbridge/nsh#6743`).
- * - Blank regions opt into native `windowDrag` (double-click follows macOS system setting);
- *   interactive controls explicitly opt out (`windowDrag: false`).
+ * - Blank regions inherit native window dragging, including the pane drop area after the tabs.
+ *   NSH keeps presses on the tab and Create controls in the app.
  * - When the sidebar is collapsed, exposes the leading Space letter tile + name slot before tabs.
  */
 export function DeskTitleBar(props: DeskTitleBarProps) {
@@ -99,7 +99,6 @@ export function DeskTitleBar(props: DeskTitleBarProps) {
           <View
             testID="desk-titlebar-tabs-slot"
             class="flex-1 h-full flex-row items-center overflow-hidden"
-            desktop={{ windowDrag: false }}
           >
             {props.slots?.tabs ? props.slots.tabs(props.context) : null}
           </View>
