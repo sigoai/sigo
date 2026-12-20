@@ -63,12 +63,18 @@ export interface SettingsDialogProps {
   readonly pageSlots?: DesktopSettingsPageSlots;
 }
 
+export interface SettingsContentProps extends Omit<
+  SettingsDialogProps,
+  "open" | "onOpenChange" | "initialSection" | "restorePaneId"
+> {
+  readonly activeSection: Accessor<DesktopSettingsSection>;
+  readonly onSelectSection: (section: DesktopSettingsSection) => void;
+  readonly onContentHeight?: (height: number) => void;
+  readonly onClose?: () => void;
+}
+
 /**
- * Native 960x680 modal Settings dialog (`DeskSettingsNav.dc.html`, Decisions 0039 & 0158,
- * `DU-014`, `SIGO-1119`).
- *
- * Fully native NSH UI: never creates, loads, or moves `sigo.webview`, so active Web tabs in the
- * main stage remain untouched underneath. All changes apply immediately with no Save button.
+ * Fixture presentation for the native Settings pages. The app uses SettingsWindow (Decision 0160).
  */
 export function SettingsDialog(props: SettingsDialogProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
@@ -95,14 +101,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
       activeSection.set("account");
     }
   });
-
-  const computerNotice = computed(() => {
-    const snap = props.computerSnapshot?.();
-    if (!snap) return false;
-    return snap.degradedCount > 0 || Boolean(snap.startupFailureCode);
-  });
-
-  const accountName = computed(() => props.account?.().accountName ?? "");
 
   function selectSection(next: DesktopSettingsSection) {
     activeSection.set(next);
@@ -141,142 +139,168 @@ export function SettingsDialog(props: SettingsDialogProps) {
       testID="desk-settings-dialog"
       class="p-0 overflow-hidden bg-surface-ground rounded-(--radius-panel)"
     >
-      <View class="flex-1 flex-row bg-surface-ground overflow-hidden">
-        <View
-          testID="desk-settings-sidebar"
-          class="w-[208px] shrink-0 flex-col gap-3 py-4 bg-surface-card-dim border-r border-line-hair"
-        >
+      <SettingsContent
+        {...props}
+        activeSection={activeSection}
+        onSelectSection={selectSection}
+        onClose={() => handleOpenChange(false)}
+      />
+    </Dialog>
+  );
+}
+
+/** Shared native Settings pages. The application window owns presentation and navigation. */
+export function SettingsContent(props: SettingsContentProps) {
+  const activeSection = props.activeSection;
+  const selectSection = props.onSelectSection;
+  const signedIn = computed(() => props.account?.().phase === "signedIn");
+  const computerNotice = computed(() => {
+    const snap = props.computerSnapshot?.();
+    return Boolean(snap && (snap.degradedCount > 0 || snap.startupFailureCode));
+  });
+  const accountName = computed(() => props.account?.().accountName ?? "");
+
+  return (
+    <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-card overflow-hidden">
+      <View
+        testID="desk-settings-sidebar"
+        class="w-[208px] shrink-0 flex-col pt-3 pb-2 bg-surface-card-dim border-r border-line-hair"
+      >
+        {props.onClose ? (
           <Text
             testID="desk-settings-dialog-title"
             class="px-[18px] text-(--text-body-lg) font-semibold text-fg select-none"
           >
             Settings
           </Text>
-          <DeskSettingsNav
-            activeSection={activeSection}
-            onSelectSection={selectSection}
-            signedIn={signedIn}
-            accountName={accountName}
-            computerNotice={computerNotice}
-            {...(props.planTag ? { planTag: props.planTag } : {})}
-          />
-        </View>
+        ) : null}
+        <DeskSettingsNav
+          activeSection={activeSection}
+          onSelectSection={selectSection}
+          signedIn={signedIn}
+          accountName={accountName}
+          computerNotice={computerNotice}
+          {...(props.planTag ? { planTag: props.planTag } : {})}
+        />
+      </View>
 
-        <View class="flex-1 min-w-0 flex-col bg-surface-ground">
-          <View
-            testID="desk-settings-header"
-            class="h-[48px] shrink-0 flex-row items-center justify-between gap-3 pl-8 pr-3 border-b border-line-hair"
+      <View class="flex-1 min-w-0 flex-col bg-surface-card">
+        <View
+          testID="desk-settings-header"
+          class="h-[38px] shrink-0 flex-row items-end justify-between gap-3 px-6 pt-4"
+        >
+          <Text
+            testID="desk-settings-section-title"
+            class="flex-1 text-(--text-title) font-semibold text-fg select-none"
           >
-            <Text
-              testID="desk-settings-section-title"
-              class="flex-1 text-(--text-title) font-semibold text-fg select-none"
-            >
-              {() => DESKTOP_SETTINGS_SECTION_TITLES[activeSection()]}
-            </Text>
+            {() => DESKTOP_SETTINGS_SECTION_TITLES[activeSection()]}
+          </Text>
+          {props.onClose ? (
             <IconButton
               testID="desk-settings-dialog-close"
               icon="x"
               size="sm"
               variant="ghost"
               accessibilityLabel="Close settings"
-              onPress={() => handleOpenChange(false)}
+              onPress={props.onClose}
             />
-          </View>
-
-          <Scroll testID="desk-settings-dialog-scroll" class="flex-1">
-            <View class="w-full max-w-[720px] mx-auto px-8 pt-4 pb-8 flex-col">
-              {() => {
-                const section = activeSection();
-                switch (section) {
-                  case "general":
-                    return (
-                      <GeneralSettingsPage
-                        {...(props.computerSnapshot
-                          ? { computerSnapshot: props.computerSnapshot }
-                          : {})}
-                        onNavigateSection={(target) => selectSection(target)}
-                      />
-                    );
-                  case "appearance":
-                    return (
-                      <AppearanceSettingsPage
-                        theme={props.theme}
-                        {...(props.webSurface ? { webSurface: props.webSurface } : {})}
-                        {...(props.layout ? { layout: props.layout } : {})}
-                        {...(props.onThemeChange ? { onThemeChange: props.onThemeChange } : {})}
-                      />
-                    );
-                  case "shortcuts":
-                    return (
-                      <ShortcutsSettingsPage
-                        theme={props.theme}
-                        {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
-                      />
-                    );
-                  case "terminal":
-                    return <TerminalSettingsPage snapshot={props.snapshot} theme={props.theme} />;
-                  case "computer":
-                    return (
-                      <ThisComputerSettingsPage
-                        theme={props.theme}
-                        {...(props.computerSnapshot
-                          ? { computerSnapshot: props.computerSnapshot }
-                          : {})}
-                      />
-                    );
-                  case "updates":
-                    return (
-                      <UpdatesSettingsPage
-                        theme={props.theme}
-                        {...(props.updaterSnapshot
-                          ? { updaterSnapshot: props.updaterSnapshot }
-                          : {})}
-                      />
-                    );
-                  case "account":
-                    return (
-                      <AccountDevicesSettingsPage
-                        theme={props.theme}
-                        {...(props.account ? { account: props.account } : {})}
-                        {...(props.computers ? { computers: props.computers } : {})}
-                      />
-                    );
-                  case "plan":
-                    return props.pageSlots?.plan ? (
-                      props.pageSlots.plan()
-                    ) : (
-                      <PlanAndUsageSettingsPage
-                        {...(props.account ? { account: props.account } : {})}
-                        {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
-                        onNavigateSection={(target) => selectSection(target)}
-                      />
-                    );
-                  case "models":
-                    return props.pageSlots?.models ? (
-                      props.pageSlots.models()
-                    ) : (
-                      <ModelsSettingsPage
-                        {...(props.account ? { account: props.account } : {})}
-                        {...(props.computers ? { computers: props.computers } : {})}
-                        {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
-                        onNavigateSection={(target) => selectSection(target)}
-                      />
-                    );
-                  case "tokens":
-                    return props.pageSlots?.tokens ? (
-                      props.pageSlots.tokens()
-                    ) : (
-                      <AccessTokensSettingsPage
-                        {...(props.account ? { account: props.account } : {})}
-                        onNavigateSection={(target) => selectSection(target)}
-                      />
-                    );
-                }
-              }}
-            </View>
-          </Scroll>
+          ) : null}
         </View>
+
+        <Scroll testID="desk-settings-dialog-scroll" class="flex-1">
+          <View
+            class="w-full shrink-0 px-6 pt-3 pb-5 flex-col"
+            onLayout={(event) => props.onContentHeight?.(event.bounds.size.height)}
+          >
+            {() => {
+              const section = activeSection();
+              switch (section) {
+                case "general":
+                  return (
+                    <GeneralSettingsPage
+                      {...(props.computerSnapshot
+                        ? { computerSnapshot: props.computerSnapshot }
+                        : {})}
+                      onNavigateSection={(target) => selectSection(target)}
+                    />
+                  );
+                case "appearance":
+                  return (
+                    <AppearanceSettingsPage
+                      theme={props.theme}
+                      {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+                      {...(props.layout ? { layout: props.layout } : {})}
+                      {...(props.onThemeChange ? { onThemeChange: props.onThemeChange } : {})}
+                    />
+                  );
+                case "shortcuts":
+                  return (
+                    <ShortcutsSettingsPage
+                      theme={props.theme}
+                      {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
+                    />
+                  );
+                case "terminal":
+                  return <TerminalSettingsPage snapshot={props.snapshot} theme={props.theme} />;
+                case "computer":
+                  return (
+                    <ThisComputerSettingsPage
+                      theme={props.theme}
+                      {...(props.computerSnapshot
+                        ? { computerSnapshot: props.computerSnapshot }
+                        : {})}
+                    />
+                  );
+                case "updates":
+                  return (
+                    <UpdatesSettingsPage
+                      theme={props.theme}
+                      {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+                    />
+                  );
+                case "account":
+                  return (
+                    <AccountDevicesSettingsPage
+                      theme={props.theme}
+                      {...(props.account ? { account: props.account } : {})}
+                      {...(props.computers ? { computers: props.computers } : {})}
+                    />
+                  );
+                case "plan":
+                  return props.pageSlots?.plan ? (
+                    props.pageSlots.plan()
+                  ) : (
+                    <PlanAndUsageSettingsPage
+                      {...(props.account ? { account: props.account } : {})}
+                      {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+                      onNavigateSection={(target) => selectSection(target)}
+                    />
+                  );
+                case "models":
+                  return props.pageSlots?.models ? (
+                    props.pageSlots.models()
+                  ) : (
+                    <ModelsSettingsPage
+                      {...(props.account ? { account: props.account } : {})}
+                      {...(props.computers ? { computers: props.computers } : {})}
+                      {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
+                      onNavigateSection={(target) => selectSection(target)}
+                    />
+                  );
+                case "tokens":
+                  return props.pageSlots?.tokens ? (
+                    props.pageSlots.tokens()
+                  ) : (
+                    <AccessTokensSettingsPage
+                      {...(props.account ? { account: props.account } : {})}
+                      onNavigateSection={(target) => selectSection(target)}
+                    />
+                  );
+              }
+            }}
+          </View>
+        </Scroll>
       </View>
-    </Dialog>
+    </View>
   );
 }

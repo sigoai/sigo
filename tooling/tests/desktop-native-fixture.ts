@@ -25,6 +25,7 @@ import {
   paneImeSnapshotSchema,
   paneMetricsSchema,
   scratchSnapshotSchema,
+  settingsWindowSnapshotSchema,
   shellSnapshotSchema,
   traySnapshotSchema,
   updateHandoffSchema,
@@ -42,6 +43,7 @@ import {
   type PaneImeSnapshot,
   type PaneMetrics,
   type ScratchSnapshot,
+  type SettingsWindowSnapshot,
   type ShellSnapshot,
   type TraySnapshot,
   type UpdateHandoff,
@@ -456,6 +458,10 @@ export class NativeDesktopClient {
 
   async windowPlacement(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.placement"));
+  }
+
+  async settingsWindowSnapshot(): Promise<SettingsWindowSnapshot> {
+    return settingsWindowSnapshotSchema.parse(await this.call("window.settingsSnapshot"));
   }
 
   async windowClose(): Promise<WindowPlacementSnapshot> {

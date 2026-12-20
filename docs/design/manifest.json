@@ -9051,18 +9051,18 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/settings/SettingsDialog.tsx#SettingsDialog"
+        "component": "apps/desktop/src/settings/SettingsWindow.tsx#SettingsWindow"
       },
-      "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
+      "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
           "state": {
             "platform": "desktop",
-            "view": "default|updates|updateReady|attention|degraded|removeConfirm"
+            "view": "removeConfirm"
           },
-          "what": "App-level Settings uses an independent macOS window with native controls and section-sized content",
-          "reason": "Current Desktop settings use in-window surfaces. Decision 0160 specifies the native window design."
+          "what": "Remove Sigo confirmation is a native macOS alert",
+          "reason": "Desktop retains the existing native destructive confirmation instead of drawing a custom confirmation scrim."
         }
       ]
     },

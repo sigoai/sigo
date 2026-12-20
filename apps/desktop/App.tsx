@@ -1,4 +1,4 @@
-import { mount, signal } from "nsh";
+import { computed, mount, signal } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import {
   SigoAccount,
@@ -15,6 +15,8 @@ import {
 
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { NativeTrayBridge } from "./src/platform/index.ts";
+import { openSettings, SettingsWindow } from "./src/settings/index.ts";
+import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
@@ -37,6 +39,7 @@ const webSurface = await SigoWebSurface.snapshot();
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
+const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" : "dark"));
 
 Application.setQuitMode("platform");
 Application.on("reopen", () => {
@@ -49,63 +52,76 @@ Application.on("reopen", () => {
 });
 
 mount(() => (
-  <Window
-    id="main"
-    open={mainWindowOpen()}
-    onOpenChange={(event) => {
-      mainWindowOpen.set(event.open);
-    }}
-    title={windowChrome().windowTitle || snapshot().windowTitle}
-    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
-    defaultSize={{ width: 1280, height: 900 }}
-    defaultPosition="center"
-    minSize={{ width: 640, height: 420 }}
-    restoreBounds
-    onBoundsChange={(event) => {
-      windowWidth.set(event.bounds.size.width);
-    }}
-    onModeChange={(event) => {
-      // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
-      const nextFullScreen = event.mode === "fullScreen";
-      isFullScreen.set(nextFullScreen);
-      void SigoLayout.dispatch(
-        JSON.stringify({ type: "setFullScreen", fullScreen: nextFullScreen }),
-      );
-    }}
-  >
-    {() => (
-      <>
-        <NativeTrayBridge
-          computerSnapshot={computerSnapshot}
-          updaterSnapshot={updaterSnapshot}
-          account={account}
-          onOpenWindow={() => mainWindowOpen.set(true)}
-          onOpenSettings={() => {
-            void SigoShortcuts.setSettingsState(true, "general");
-          }}
-        />
-        <DesktopShell
-          snapshot={snapshot}
-          windowChrome={windowChrome}
-          sidebarSpaces={sidebarSpaces}
-          sidebarBots={sidebarBots}
-          sidebarInbox={sidebarInbox}
-          tabBar={tabBar}
-          paletteIndex={paletteIndex}
-          filesRail={filesRail}
-          filePeek={filePeek}
-          layout={layout}
-          account={account}
-          computers={computers}
-          updaterSnapshot={updaterSnapshot}
-          computerSnapshot={computerSnapshot}
-          shortcuts={shortcuts}
-          scratch={scratch}
-          webSurface={webSurface}
-          windowWidth={windowWidth}
-          fullScreen={isFullScreen}
-        />
-      </>
-    )}
-  </Window>
+  <>
+    <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
+    <Window
+      id="main"
+      open={mainWindowOpen()}
+      onOpenChange={(event) => {
+        mainWindowOpen.set(event.open);
+      }}
+      title={windowChrome().windowTitle || snapshot().windowTitle}
+      titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+      defaultSize={{ width: 1280, height: 900 }}
+      defaultPosition="center"
+      minSize={{ width: 640, height: 420 }}
+      restoreBounds
+      onBoundsChange={(event) => {
+        windowWidth.set(event.bounds.size.width);
+      }}
+      onModeChange={(event) => {
+        // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
+        const nextFullScreen = event.mode === "fullScreen";
+        isFullScreen.set(nextFullScreen);
+        void SigoLayout.dispatch(
+          JSON.stringify({ type: "setFullScreen", fullScreen: nextFullScreen }),
+        );
+      }}
+    >
+      {() => (
+        <>
+          <NativeTrayBridge
+            computerSnapshot={computerSnapshot}
+            updaterSnapshot={updaterSnapshot}
+            account={account}
+            onOpenWindow={() => mainWindowOpen.set(true)}
+            onOpenSettings={() => openSettings()}
+          />
+          <DesktopShell
+            snapshot={snapshot}
+            windowChrome={windowChrome}
+            sidebarSpaces={sidebarSpaces}
+            sidebarBots={sidebarBots}
+            sidebarInbox={sidebarInbox}
+            tabBar={tabBar}
+            paletteIndex={paletteIndex}
+            filesRail={filesRail}
+            filePeek={filePeek}
+            layout={layout}
+            account={account}
+            computers={computers}
+            updaterSnapshot={updaterSnapshot}
+            computerSnapshot={computerSnapshot}
+            shortcuts={shortcuts}
+            scratch={scratch}
+            webSurface={webSurface}
+            windowWidth={windowWidth}
+            fullScreen={isFullScreen}
+          />
+        </>
+      )}
+    </Window>
+    <SettingsWindow
+      theme={theme}
+      snapshot={snapshot}
+      layout={layout}
+      account={account}
+      computers={computers}
+      sidebarBots={sidebarBots}
+      updaterSnapshot={updaterSnapshot}
+      computerSnapshot={computerSnapshot}
+      shortcuts={shortcuts}
+      webSurface={webSurface}
+    />
+  </>
 ));

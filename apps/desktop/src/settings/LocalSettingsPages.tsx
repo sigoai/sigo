@@ -1,4 +1,5 @@
 import { type Accessor, setColorScheme, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import {
   type ComputerSnapshot,
   type LayoutShellSnapshot,
@@ -44,12 +45,20 @@ async function handleRemoveSigo() {
  */
 export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
   const openAtLogin = () => Boolean(props.computerSnapshot?.().openAtLogin);
+  const coreConnected = () => props.computerSnapshot?.().corePhase === "connected";
+  const choosingCore = signal(false);
+  const coreSocket = signal("");
+
+  function chooseCore() {
+    coreSocket.set(props.computerSnapshot?.().coreSocket ?? "");
+    choosingCore.set(true);
+  }
 
   return (
-    <View testID="desk-settings-page-general" class="flex-col gap-6">
+    <View testID="desk-settings-page-general" class="flex-col gap-4">
       <View class="flex-col gap-2">
         <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">Startup</Text>
-        <View class="rounded-(--radius-card) bg-surface-card border border-line-hair px-3 py-2.5 flex-row items-center justify-between gap-3">
+        <View class="rounded-(--radius-card) bg-surface-group px-3 py-2 flex-row items-center justify-between gap-3">
           <View class="flex-1 flex-col gap-0.5">
             <Text class="text-(--text-body) text-fg select-none">
               Start in the background at login
@@ -65,7 +74,7 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
             accessibilityLabel="Start in the background at login"
             accessibilityState={{ checked: openAtLogin() }}
             class={`w-[36px] h-[20px] rounded-(--radius-capsule) p-0.5 flex-row items-center cursor-default ${
-              openAtLogin() ? "bg-accent justify-end" : "bg-fill-strong justify-start"
+              openAtLogin() ? "bg-fill-switch-on justify-end" : "bg-fill-switch-off justify-start"
             }`}
             onPress={() => {
               void SigoComputer.setOpenAtLogin(!openAtLogin());
@@ -76,28 +85,90 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
               }
             }}
           >
-            <View class="w-4 h-4 rounded-(--radius-capsule) bg-surface-card" />
+            <View class="w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb" />
           </View>
         </View>
       </View>
 
       <View class="flex-col gap-2">
         <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">Advanced</Text>
-        <View class="rounded-(--radius-card) bg-surface-card border border-line-hair px-3 py-2.5 flex-row items-center justify-between gap-3">
-          <View class="flex-1 flex-col gap-0.5">
-            <Text class="text-(--text-body) text-fg select-none">Remove Sigo</Text>
-            <Text class="text-(--text-label) text-fg-muted select-none">
-              Stops the local service and clears launch-at-login registration
-            </Text>
+        <View class="rounded-(--radius-card) bg-surface-group px-3">
+          <View class="py-2 flex-row items-center justify-between gap-3">
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) text-fg select-none">Local core</Text>
+              <View class="flex-row gap-1.5 items-center">
+                <View
+                  class={
+                    coreConnected()
+                      ? "w-[7px] h-[7px] rounded-full bg-status-done"
+                      : "w-[7px] h-[7px] rounded-full border border-status-attention"
+                  }
+                />
+                <Text class="text-(--text-label) text-fg-muted select-none">
+                  {() =>
+                    coreConnected() ? "Connected to herdr-core" : "herdr-core not responding"
+                  }
+                </Text>
+              </View>
+            </View>
+            <Button
+              testID="desk-settings-general-choose-core"
+              size="sm"
+              label={coreConnected() ? "Change..." : "Choose core"}
+              onPress={chooseCore}
+            />
+            {() =>
+              coreConnected() ? null : (
+                <Button size="sm" label="Find again" onPress={() => void SigoComputer.retry()} />
+              )
+            }
           </View>
-          <Button
-            testID="desk-settings-general-remove-sigo"
-            variant="danger"
-            size="sm"
-            label="Remove Sigo"
-            accessibilityLabel="Remove Sigo from this computer"
-            onPress={() => void handleRemoveSigo()}
-          />
+          {() =>
+            choosingCore() ? (
+              <View class="flex-col gap-2 pb-3">
+                <Text class="text-(--text-label) text-fg-muted">Core socket path</Text>
+                <Input
+                  testID="desk-settings-general-core-path"
+                  class="h-[30px] px-2 rounded-(--radius-row) bg-fill-regular text-fg"
+                  value={coreSocket()}
+                  autoCorrect={false}
+                  accessibilityLabel="Core socket path"
+                  onChange={({ value }) => coreSocket.set(value)}
+                />
+                <View class="flex-row justify-end gap-2">
+                  <Button size="sm" label="Cancel" onPress={() => choosingCore.set(false)} />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    label="Choose core"
+                    disabled={!coreSocket().trim()}
+                    onPress={() => {
+                      void SigoComputer.selectCore(coreSocket().trim());
+                      choosingCore.set(false);
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null
+          }
+          <View class="border-t border-line-hair py-2 flex-row items-center justify-between gap-3">
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) text-fg select-none">
+                Remove Sigo from this computer
+              </Text>
+              <Text class="text-(--text-label) text-fg-muted select-none">
+                Stops the computer service and removes its system registration
+              </Text>
+            </View>
+            <Button
+              testID="desk-settings-general-remove-sigo"
+              variant="danger"
+              size="sm"
+              label="Remove Sigo..."
+              accessibilityLabel="Remove Sigo from this computer"
+              onPress={() => void handleRemoveSigo()}
+            />
+          </View>
         </View>
       </View>
     </View>

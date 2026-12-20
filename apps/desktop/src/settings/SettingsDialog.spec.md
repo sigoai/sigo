@@ -1,20 +1,26 @@
 ---
 board: DeskSettingsGeneral
-component: apps/desktop/src/settings/SettingsDialog.tsx#SettingsDialog
-ticket: SIGO-1119
+component: apps/desktop/src/settings/SettingsWindow.tsx#SettingsWindow
+ticket: SIGO-1122
 ---
 
-# SettingsDialog (Native Desktop)
+# Settings window (Native Desktop)
 
-Centered 960x680 native NSH modal `Dialog` hosting Desktop Settings without creating or moving `sigo.webview` (`Decision 0039`, `Decision 0158`, `DU-014`).
-
-Decision 0160 specifies an independent macOS Settings window. The current implementation uses the modal presentation until that window is implemented.
+Decision 0160 presents app-level Settings in one independent native macOS window. The workbench stays mounted, visible, and interactive.
 
 ## Structure
 
-- Centered modal `Dialog` (`960x680`, capped at viewport height minus 64px / 90%, `radius-panel`, `surface-ground`, `fill-scrim`).
-- Left column: `208px` wide (`surface-card-dim`, `border-r border-line-hair`) with `Settings` heading and `DeskSettingsNav`.
-- Right column: `48px` header with active section title and `Close settings` icon button (`border-b border-line-hair`), above an independently scrollable `720px` max-width content column.
+- System title bar with close and move enabled, zoom and minimize disabled. The window uses ID `settings` and fixed 780-point content width.
+- Left column is 208 points wide with `DeskSettingsNav`.
+- Right column is 572 points wide with the section heading and an independently scrollable content pane. Page and sidebar height determine window height, capped at 632 points and by the available display height. Size changes preserve the top edge when space allows.
+
+## Navigation and integration
+
+- Call `openSettings()` to open the last selected section (General on first entry), or `openSettings(section)` to select a target. Both use `SigoShortcuts.setSettingsState` and increment `settingsRequest` on every open request, so repeated requests focus the same window.
+- `SettingsContent` renders existing native pages with application-owned snapshot accessors. Use the supplied `onNavigateSection` or `openSettings(section)` for directed entries.
+- SIGO-1123 and SIGO-1124 own remaining page-specific migration and legacy entries. SIGO-1125 can open Settings from the recovery view without creating another presenter.
+- The old `SettingsDialog` is used by the existing page fixtures. The application root has a single `SettingsWindow` presenter.
+- Native automation exposes `settingsWindowSnapshot()` (RPC `window.settingsSnapshot`), reporting the real AppKit window number, bounds, content bounds, visibility, focus, and control states.
 
 ## Variants
 
@@ -26,7 +32,7 @@ Decision 0160 specifies an independent macOS Settings window. The current implem
 - `platform`: desktop / web
 - `view`: default / updates / updateReady / attention / degraded / removeConfirm
 
-Desktop-native dialog hosts Startup, This computer, Updates, Terminal, Shortcuts, Appearance, and Account sections; `host: "desktop"` suppresses Web Settings. `view` reflects startup switch, update readiness in `Updates`, degraded module dot on `This computer`, and native `AlertDialog` confirmation for `Remove Sigo`.
+The native window hosts ten settings sections. General uses SigoComputer for Startup and Advanced, including the core socket chooser, retry, and native Remove Sigo confirmation.
 
 ## Props mapping
 
@@ -41,8 +47,7 @@ Desktop-native dialog hosts Startup, This computer, Updates, Terminal, Shortcuts
 
 ## Accessibility
 
-- `Dialog` carries `accessibilityLabel="Settings"`, `closeOnEscape`, and `closeOnBackdropPress`.
-- Close button has `accessibilityLabel="Close settings"`; dismissing restores focus to `restorePaneId`.
+- System close controls and Command-W close the focused Settings window. Closing retains the selected section.
 - All switches, radio groups, and buttons expose explicit `role`, `accessibilityLabel`, `accessibilityState`, and keyboard activation.
 
 ## Do not

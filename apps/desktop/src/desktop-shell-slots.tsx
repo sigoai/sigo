@@ -24,12 +24,7 @@ import { SensitiveActionDialog } from "./account/index.ts";
 import { FilePeekOverlay, FilesRail } from "./files/index.ts";
 import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
-import {
-  AddPhoneDialog,
-  type DesktopSettingsPageSlots,
-  type DesktopSettingsSection,
-  SettingsDialog,
-} from "./settings/index.ts";
+import { AddPhoneDialog } from "./settings/index.ts";
 import {
   type CoreLostPhase,
   type DeskShellMainStageSlots,
@@ -41,7 +36,6 @@ import {
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
-import { DesktopShortcutsBootstrap } from "./shortcuts/index.ts";
 import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
 import { SpacesSection } from "./sidebar/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
@@ -251,15 +245,10 @@ export interface DeskOverlayRootProps {
   readonly coreLost: Accessor<boolean>;
   readonly newTerminalOpen: Accessor<boolean>;
   readonly onNewTerminalOpenChange: (open: boolean) => void;
-  readonly settingsOpen: Accessor<boolean>;
-  readonly onSettingsOpenChange: (open: boolean) => void;
-  readonly settingsSection: Accessor<DesktopSettingsSection>;
-  readonly settingsRestorePaneId: Accessor<string>;
   readonly addPhoneOpen: Accessor<boolean>;
   readonly onAddPhoneOpenChange: (open: boolean) => void;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly windowWidth: Accessor<number>;
-  readonly settingsPageSlots?: DesktopSettingsPageSlots | undefined;
 }
 
 export function DeskOverlayRoot(props: DeskOverlayRootProps) {
@@ -299,31 +288,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         />
       ) : null}
 
-      {props.overlays?.settingsDialog ? (
-        props.overlays.settingsDialog({
-          open: props.settingsOpen,
-          onOpenChange: props.onSettingsOpenChange,
-        })
-      ) : (
-        <SettingsDialog
-          open={props.settingsOpen}
-          onOpenChange={props.onSettingsOpenChange}
-          initialSection={props.settingsSection}
-          restorePaneId={props.settingsRestorePaneId}
-          theme={props.resolvedTheme}
-          snapshot={props.snapshot}
-          {...(props.layout ? { layout: props.layout } : {})}
-          {...(props.account ? { account: props.account } : {})}
-          {...(props.computerSnapshot ? { computerSnapshot: props.computerSnapshot } : {})}
-          {...(props.computers ? { computers: props.computers } : {})}
-          {...(props.sidebarBots ? { sidebarBots: props.sidebarBots } : {})}
-          {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-          {...(props.shortcuts ? { shortcuts: props.shortcuts } : {})}
-          {...(props.webSurface ? { webSurface: props.webSurface } : {})}
-          {...(props.settingsPageSlots ? { pageSlots: props.settingsPageSlots } : {})}
-        />
-      )}
-
       <AddPhoneDialog
         open={props.addPhoneOpen}
         onOpenChange={props.onAddPhoneOpenChange}
@@ -339,13 +303,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           snapshot={props.updaterSnapshot}
           theme={props.resolvedTheme}
           showSettings={() => false}
-        />
-      ) : null}
-
-      {props.shortcuts ? (
-        <DesktopShortcutsBootstrap
-          shortcuts={props.shortcuts}
-          {...(props.layout ? { layout: props.layout } : {})}
         />
       ) : null}
     </View>

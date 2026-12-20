@@ -229,6 +229,7 @@ export interface ShortcutsSnapshot {
   readonly paletteRestorePaneId: string;
   readonly settingsOpen: boolean;
   readonly settingsSection: string;
+  readonly settingsRequest: number;
   readonly scratchOpen: boolean;
   readonly newTerminalDialogOpen: boolean;
   readonly newTerminalTargetSpaceId: string;

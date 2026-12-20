@@ -183,6 +183,7 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   paletteRestorePaneId: "",
   settingsOpen: true,
   settingsSection: boot.section,
+  settingsRequest: 0,
   scratchOpen: false,
   newTerminalDialogOpen: false,
   newTerminalTargetSpaceId: "",

@@ -1,6 +1,6 @@
 import type { DesktopCommandId } from "@sigo/keymap";
 import { type Accessor, effect, keymap } from "nsh";
-import { Menu, type MenuItem } from "nsh/desktop";
+import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
   type NativeMenuItemVm,
@@ -11,6 +11,7 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
@@ -34,6 +35,13 @@ export function runDesktopCommand(
   action: DesktopCommandId,
   layoutSnap: LayoutShellSnapshot | undefined,
 ): void {
+  const focused = focusedWindow();
+  if (focused?.id === SETTINGS_WINDOW_ID) {
+    if (action === "close-pane" || action === "close-window") focused.close();
+    else if (action === "settings") openSettings();
+    else if (action === "keyboard-settings") openSettings("shortcuts");
+    return;
+  }
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
   switch (action) {
     case "command-palette":
@@ -46,10 +54,10 @@ export function runDesktopCommand(
       void SigoShortcuts.openPalette("spaces", focusedPaneId);
       return;
     case "keyboard-settings":
-      void SigoShortcuts.setSettingsState(true, "keyboard");
+      openSettings("shortcuts");
       return;
     case "settings":
-      void SigoShortcuts.setSettingsState(true, "general");
+      openSettings();
       return;
     case "toggle-sidebar":
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" }));

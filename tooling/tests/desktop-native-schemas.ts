@@ -354,6 +354,22 @@ export const windowPlacementSnapshotSchema = z.object({
 
 export type WindowPlacementSnapshot = z.infer<typeof windowPlacementSnapshotSchema>;
 
+export const settingsWindowSnapshotSchema = z
+  .object({
+    windowNumber: z.number(),
+    visible: z.boolean(),
+    focused: z.boolean(),
+    bounds: screenRectSchema,
+    contentBounds: screenRectSchema,
+    closable: z.boolean(),
+    minimizable: z.boolean(),
+    maximizable: z.boolean(),
+    movable: z.boolean(),
+  })
+  .nullable();
+
+export type SettingsWindowSnapshot = z.infer<typeof settingsWindowSnapshotSchema>;
+
 export const windowSizeSnapshotSchema = z.object({
   visible: z.boolean(),
   contentWidth: z.number(),

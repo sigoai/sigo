@@ -113,6 +113,7 @@ const CAPABILITIES: &[&str] = &[
     "shortcuts",
     "scratch",
     "window.placement",
+    "window.settingsSnapshot",
     "window.setSize",
     "window.screenshot",
     "chat",
@@ -1570,6 +1571,24 @@ async fn dispatch_method(
             match scratch.finish_held_paste(text.to_owned()) {
                 Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
                 Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "window.settingsSnapshot" => {
+            #[cfg(target_os = "macos")]
+            {
+                RpcResponse::ok(
+                    id,
+                    json!(crate::appkit::window_placement::settings_snapshot().await),
+                )
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.settingsSnapshot is only available on macOS",
+                    None,
+                )
             }
         }
         "window.placement" => {
