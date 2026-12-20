@@ -329,9 +329,13 @@ impl WorkbenchManager {
             .store(locked, Ordering::Release);
     }
 
-    /// Returns whether PTY presize is temporarily locked for an `Observing` viewer drag (`DP-073`).
+    /// Returns whether a divider preview currently owns the terminal viewport.
     #[must_use]
     pub fn is_viewer_fit_locked(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if crate::appkit::divider::is_drag_active() {
+            return true;
+        }
         self.inner.viewer_fit_locked.load(Ordering::Acquire)
     }
 

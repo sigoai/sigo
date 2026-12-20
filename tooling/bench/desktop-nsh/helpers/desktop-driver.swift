@@ -21,7 +21,7 @@ func usage() -> Never {
       desktop-driver click <x> <y>
       desktop-driver key <keycode> [modifiers-csv]
       desktop-driver resize-sweep <pid> <x> <y> <w0> <h0> <w1> <h1 > <steps> <interval-ms>
-      desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms>
+      desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms> [--one-way]
       desktop-driver inertial-scroll <x> <y> <v0-pt-per-frame> <decay> <frames> <interval-ms>
       desktop-driver capture-frames <pid> <duration-ms> <fps> <outdir> [--display] [--timestamps-only]
       desktop-driver audit-resize <frames-dir> [--out report.json]
@@ -246,25 +246,28 @@ func cmdDragDivider(_ args: [String]) {
         prev = p
         usleep(sleepUs)
     }
-    for i in 1...steps {
-        let t = Double(i) / Double(steps)
-        let p = CGPoint(x: x1 + (x0 - x1) * t, y: y1 + (y0 - y1) * t)
-        if let drag = CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left) {
-            drag.setIntegerValueField(.mouseEventClickState, value: 1)
-            drag.setIntegerValueField(.mouseEventNumber, value: dragEventNumber)
-            drag.setIntegerValueField(.mouseEventDeltaX, value: Int64((p.x - prev.x).rounded()))
-            drag.setIntegerValueField(.mouseEventDeltaY, value: Int64((p.y - prev.y).rounded()))
-            drag.post(tap: .cghidEventTap)
+    let oneWay = args.contains("--one-way")
+    if !oneWay {
+        for i in 1...steps {
+            let t = Double(i) / Double(steps)
+            let p = CGPoint(x: x1 + (x0 - x1) * t, y: y1 + (y0 - y1) * t)
+            if let drag = CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left) {
+                drag.setIntegerValueField(.mouseEventClickState, value: 1)
+                drag.setIntegerValueField(.mouseEventNumber, value: dragEventNumber)
+                drag.setIntegerValueField(.mouseEventDeltaX, value: Int64((p.x - prev.x).rounded()))
+                drag.setIntegerValueField(.mouseEventDeltaY, value: Int64((p.y - prev.y).rounded()))
+                drag.post(tap: .cghidEventTap)
+            }
+            prev = p
+            usleep(sleepUs)
         }
-        prev = p
-        usleep(sleepUs)
     }
-    if let up = CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: p0, mouseButton: .left) {
+    if let up = CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: prev, mouseButton: .left) {
         up.setIntegerValueField(.mouseEventClickState, value: 1)
         up.setIntegerValueField(.mouseEventNumber, value: dragEventNumber)
         up.post(tap: .cghidEventTap)
     }
-    print("drag-divider done steps=\(steps * 2)")
+    print("drag-divider done steps=\(oneWay ? steps : steps * 2)")
 }
 
 func cmdInertialScroll(_ args: [String]) {
@@ -456,6 +459,40 @@ func loadPngRGBA(_ url: URL) -> (Int, Int, [UInt8])? {
     return (w, h, buf)
 }
 
+/// Finds a narrow, contrasting vertical strip in the lower half of a two-pane workbench.
+func dividerPosition(_ w: Int, _ h: Int, _ pixels: [UInt8]) -> Int? {
+    let rows = Array(stride(from: h * 4 / 5, to: h * 9 / 10, by: max(1, h / 160)))
+    let scale = max(1, w / 1200)
+    func terminalBackground(from start: Int, to end: Int) -> Int {
+        var histogram = [Int](repeating: 0, count: 256)
+        for x in stride(from: start, to: end, by: max(1, w / 80)) {
+            for y in rows {
+                histogram[Int(pixels[(y * w + x) * 4 + 1])] += 1
+            }
+        }
+        return histogram.indices.max(by: { histogram[$0] < histogram[$1] }) ?? 0
+    }
+    let leftBackground = terminalBackground(from: w / 10, to: w / 5)
+    let rightBackground = terminalBackground(from: w * 4 / 5, to: w * 9 / 10)
+    var hits: [Int] = []
+    for x in (w / 5)..<(w * 4 / 5) {
+        let color = Int(pixels[(h * 4 / 5 * w + x) * 4 + 1])
+        if abs(color - leftBackground) < 18 || abs(color - rightBackground) < 18 {
+            continue
+        }
+        let matchingRows = rows.count {
+            abs(Int(pixels[($0 * w + x) * 4 + 1]) - color) <= 4
+        }
+        if matchingRows * 10 >= rows.count * 9 {
+            hits.append(x)
+        }
+    }
+    guard let first = hits.first, let last = hits.last,
+          hits.count >= 2 * scale, hits.count <= 10 * scale,
+          last - first + 1 == hits.count else { return nil }
+    return (first + last) / 2
+}
+
 func cmdAuditResize(_ args: [String]) {
     guard let dirPath = args.first else { usage() }
     let dir = URL(fileURLWithPath: dirPath)
@@ -466,43 +503,15 @@ func cmdAuditResize(_ args: [String]) {
     var blankDetails: [[String: Any]] = []
     var staleDetails: [[String: Any]] = []
     var sizeChanges = 0
+    let leftwardDrag = args.contains("--leftward-drag")
     var dividerXs: [Int] = []
     var prevDims: (Int, Int)? = nil
     var prevSig: UInt64? = nil
 
     for url in files {
         guard let (w, h, buf) = loadPngRGBA(url) else { continue }
-        // Track vertical split gap / pane border column strictly inside the terminal viewport band
-        // (above the bottom Updates panel, y = 20%..72%, x = 3%..97%).
-        let divY0 = Int(Double(h) * 0.20)
-        let divY1 = Int(Double(h) * 0.72)
-        let divStepY = max(1, (divY1 - divY0) / 30)
-        var bestDivX: Int? = nil
-        var bestDivScore = 0
-        let scanX0 = Int(Double(w) * 0.03)
-        let scanX1 = Int(Double(w) * 0.97)
-        var sx = scanX0
-        while sx < scanX1 {
-            var hits = 0
-            var sy = divY0
-            while sy < divY1 {
-                let off = (sy * w + sx) * 4
-                let r = Int(buf[off]), g = Int(buf[off + 1]), b = Int(buf[off + 2])
-                let maxDiff = max(abs(r - g), max(abs(g - b), abs(r - b)))
-                // Match either the dark split gutter (RGB <= 12) or neutral hairline border (RGB 50..120).
-                if maxDiff <= 8 && (r <= 12 || (r >= 50 && r <= 120)) {
-                    hits += 1
-                }
-                sy += divStepY
-            }
-            if hits > bestDivScore {
-                bestDivScore = hits
-                bestDivX = sx
-            }
-            sx += 2
-        }
-        if bestDivScore >= 24, let dx = bestDivX {
-            dividerXs.append(dx)
+        if leftwardDrag, let position = dividerPosition(w, h, buf) {
+            dividerXs.append(position)
         }
 
         let y0 = min(Int(Double(h) * 0.16), max(h - 20, 0))
@@ -551,6 +560,12 @@ func cmdAuditResize(_ args: [String]) {
 
     let divMin = dividerXs.min() ?? 0
     let divMax = dividerXs.max() ?? 0
+    var furthestLeft = dividerXs.first ?? 0
+    var reversal = 0
+    for x in dividerXs {
+        furthestLeft = min(furthestLeft, x)
+        reversal = max(reversal, x - furthestLeft)
+    }
     let report: [String: Any] = [
         "mode": "resize",
         "frames_total": files.count,
@@ -558,7 +573,8 @@ func cmdAuditResize(_ args: [String]) {
         "divider_frames_detected": dividerXs.count,
         "divider_x_min_px": divMin,
         "divider_x_max_px": divMax,
-        "divider_span_px": dividerXs.isEmpty ? 0 : (divMax - divMin),
+        "divider_span_px": leftwardDrag ? max(0, (dividerXs.first ?? 0) - divMin) : 0,
+        "divider_reversal_px": reversal,
         "blank_frames": blankDetails.count,
         "blank_details": Array(blankDetails.prefix(10)),
         "stale_after_size_change": staleDetails.count,

@@ -214,15 +214,42 @@ impl LayoutClient {
         &self,
         intent: LayoutIntent,
     ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit(intent, None).await
+    }
+
+    /// Applies an edit only to the document from which the user started the gesture.
+    pub async fn edit_at_version(
+        &self,
+        version: u64,
+        intent: LayoutIntent,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
+        self.edit(intent, Some(version)).await
+    }
+
+    async fn edit(
+        &self,
+        intent: LayoutIntent,
+        version: Option<u64>,
+    ) -> Result<LayoutEditResult, LayoutClientError> {
         if self.inner.shutdown.is_cancelled() {
             return Err(LayoutClientError::Closed);
         }
         let _serial = self.inner.edit_lock.lock().await;
-        let max_attempts = self.inner.config.max_cas_retries.max(1);
+        let max_attempts = if version.is_some() {
+            1
+        } else {
+            self.inner.config.max_cas_retries.max(1)
+        };
         let mut last_version = self.current_version();
 
         for _attempt in 0..max_attempts {
             let expected_version = self.current_version();
+            if version.is_some_and(|version| version != expected_version) {
+                return Err(LayoutClientError::ConflictExhausted {
+                    attempts: 0,
+                    latest_version: expected_version,
+                });
+            }
             let outcome = self
                 .inner
                 .transport
@@ -1498,6 +1525,53 @@ mod tests {
                 }]
             }]
         })
+    }
+
+    #[tokio::test]
+    async fn isolated_divider_preview_does_not_publish_or_overwrite_a_concurrent_edit() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
+            Arc::new(MemoryClosedHistoryStore::default()),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let receiver = client.subscribe();
+        let scene = client.snapshot();
+        let tab = scene.model.tab("sp-1", "tb-1").unwrap();
+        let mut drag =
+            DividerDragSession::for_split("sp-1", "tb-1", &tab.root, "row-1", 0, true).unwrap();
+        for step in [0.05, 0.1, 0.15, 0.2] {
+            drag.apply_delta(step);
+        }
+        assert!(!receiver.has_changed().unwrap());
+        assert_eq!(client.snapshot().edit_write_count, 0);
+
+        server.inject_conflict_once();
+        let intent = drag.into_resize_intent().unwrap();
+        let error = client
+            .edit_at_version(scene.version, intent.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            LayoutClientError::ConflictExhausted {
+                attempts: 1,
+                latest_version: 2
+            }
+        ));
+        assert_eq!(client.snapshot().edit_write_count, 0);
+
+        let settled_version = client.snapshot().version;
+        client
+            .edit_at_version(settled_version, intent)
+            .await
+            .unwrap();
+        assert_eq!(client.snapshot().edit_write_count, 1);
+        client.shutdown().await;
     }
 
     #[tokio::test]

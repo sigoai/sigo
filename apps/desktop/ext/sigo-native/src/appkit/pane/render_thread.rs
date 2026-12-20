@@ -94,6 +94,8 @@ pub(crate) struct PaneRenderShared {
     period_us: AtomicU32,
     /// Incremented after each submitted frame for `CATransaction` live-resize handshakes (`SIGO-1053`).
     pub(crate) presented_seq: AtomicU64,
+    pub(crate) viewport_generation: AtomicU64,
+    pub(crate) rendered_viewport_generation: AtomicU64,
     cell_width_css_bits: AtomicU32,
     cell_height_css_bits: AtomicU32,
     glyphs_ready: Arc<AtomicBool>,
@@ -117,6 +119,8 @@ impl PaneRenderShared {
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
             period_us: AtomicU32::new(8_333),
             presented_seq: AtomicU64::new(0),
+            viewport_generation: AtomicU64::new(0),
+            rendered_viewport_generation: AtomicU64::new(0),
             cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
             glyphs_ready: Arc::new(AtomicBool::new(false)),
@@ -229,14 +233,27 @@ impl PaneRenderShared {
     }
 
     pub(crate) fn set_geometry(&self, width: u32, height: u32, scale: f32, period_us: u32) {
-        self.width.store(width, Ordering::Release);
-        self.height.store(height, Ordering::Release);
-        self.scale_bits.store(scale.to_bits(), Ordering::Release);
+        let old_width = self.width.swap(width, Ordering::AcqRel);
+        let old_height = self.height.swap(height, Ordering::AcqRel);
+        let old_scale = self.scale_bits.swap(scale.to_bits(), Ordering::AcqRel);
         self.period_us
             .store(period_us.max(1_000), Ordering::Release);
-        if width > 0 && height > 0 {
-            self.signal();
+        if width > 0
+            && height > 0
+            && (old_width != width || old_height != height || old_scale != scale.to_bits())
+        {
+            self.request_viewport_frame();
         }
+    }
+
+    pub(crate) fn request_viewport_frame(&self) {
+        self.viewport_generation.fetch_add(1, Ordering::AcqRel);
+        self.signal();
+    }
+
+    fn viewport_frame_pending(&self) -> bool {
+        self.viewport_generation.load(Ordering::Acquire)
+            != self.rendered_viewport_generation.load(Ordering::Acquire)
     }
 
     pub(crate) fn effective_visible(&self, pane: &TerminalPane) -> bool {
@@ -467,6 +484,7 @@ fn render_loop(
                     || shared.preedit_generation() != last_preedit_gen
                     || shared.theme() != last_rendered_theme
                     || glyphs_batch_ready
+                    || shared.viewport_frame_pending()
                     || was_hidden;
                 if *wake && visible && dirty {
                     break;
@@ -504,6 +522,7 @@ fn render_loop(
             || shared.preedit_generation() != last_preedit_gen
             || batch_ready;
         if !was_hidden
+            && !shared.viewport_frame_pending()
             && let Some(last) = last_present
             && let Some(deadline) =
                 aligned_pacing_deadline(Instant::now(), last, period, epoch, focused, has_key)
@@ -517,6 +536,7 @@ fn render_loop(
                 let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
                     && shared.glyphs_pending.load(Ordering::Acquire) == 0;
                 if now >= deadline
+                    || shared.viewport_frame_pending()
                     || shared.quit.load(Ordering::Acquire)
                     || !shared.effective_visible(&pane)
                     || (!focused && pane.is_focused())
@@ -552,6 +572,9 @@ fn render_loop(
             }
         }
 
+        let viewport_generation = shared.viewport_generation.load(Ordering::Acquire);
+        let viewport_changed =
+            viewport_generation != shared.rendered_viewport_generation.load(Ordering::Acquire);
         let width = shared.width.load(Ordering::Acquire);
         let height = shared.height.load(Ordering::Acquire);
         if width == 0 || height == 0 {
@@ -947,7 +970,8 @@ fn render_loop(
             cmd: encoder.finish(),
             frame,
             ack: Arc::clone(&ack),
-            immediate: focused,
+            immediate: focused || viewport_changed,
+            viewport: viewport_changed.then(|| (Arc::clone(&shared), viewport_generation)),
             started_at: t0,
             metrics: Arc::clone(&metrics_sink),
         };

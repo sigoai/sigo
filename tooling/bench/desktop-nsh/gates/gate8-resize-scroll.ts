@@ -1,6 +1,6 @@
 // Gate 8: Live window resize, native sigo.divider drag, windowed & native fullscreen tearing,
 // and smooth 120 Hz inertial scrollback on packaged production Sigo.app (ADR-0087, SIGO-1058).
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { twoPaneDividerDragPoints } from "../lib/geometry.ts";
@@ -235,11 +235,18 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
 
       const capture = spawnDriverCapture({
         pid: app.pid,
-        durationMs: 3_200,
+        durationMs: 4_200,
         fps: 120,
         outDir: framesDir,
       });
-      await new Promise((r) => setTimeout(r, 300));
+      const firstFrame = join(framesDir, "frame-0000.png");
+      for (let attempts = 0; attempts < 60 && !existsSync(firstFrame); attempts++) {
+        await new Promise((resolveFrame) => setTimeout(resolveFrame, 25));
+      }
+      if (!existsSync(firstFrame)) {
+        capture.kill();
+        throw new Error("Screen capture did not start before the divider drag.");
+      }
       runDriver([
         "drag-divider",
         String(drag.start.x),
@@ -248,6 +255,7 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
         String(drag.target.y),
         "110",
         "8",
+        "--one-way",
       ]);
       await waitForChild(capture);
       const presentSamplesMs = await poller.stop();
@@ -265,7 +273,18 @@ async function runDividerDrag(options: Gate8Options, gateDir: string): Promise<R
           );
         }
       }
-      const audit = auditResizeFrames(framesDir, join(dir, "audit.json"));
+      const audit = auditResizeFrames(framesDir, join(dir, "audit.json"), true);
+      if (audit.divider_frames_detected < 8 || audit.divider_span_px < 120) {
+        throw new Error(
+          `Divider drag tracked ${audit.divider_frames_detected} frames over ${audit.divider_span_px} px.`,
+        );
+      }
+      if (audit.divider_reversal_px > 3) {
+        throw new Error(`Divider reversed ${audit.divider_reversal_px} px during a leftward drag.`);
+      }
+      if (beforeDrag && afterDrag && afterDrag.editWriteCount - beforeDrag.editWriteCount !== 1) {
+        throw new Error("Divider drag must persist exactly one layout edit after release.");
+      }
       const p50 = Math.round(percentileRank(presentSamplesMs, 0.5) * 100) / 100;
       const p95 = Math.round(percentileRank(presentSamplesMs, 0.95) * 100) / 100;
 

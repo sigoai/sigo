@@ -5,6 +5,7 @@
 //! Reserves the live-resize `CATransaction` extension point for `SIGO-1053` (`pane/resize_tx.rs`).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
@@ -189,10 +190,23 @@ impl SigoPaneSurfaceView {
         self.sync_geometry_inner(false);
     }
 
-    /// Synchronizes geometry during an active `CATransaction` live resize or `sigo.divider` drag.
-    pub(crate) fn sync_geometry_for_live_resize(&self) {
-        self.sync_geometry_inner(false);
-        resize_tx::present_for_live_resize(self, &self.ivars().shared, true);
+    pub(crate) fn viewport_generation(&self) -> u64 {
+        self.ivars()
+            .shared
+            .viewport_generation
+            .load(Ordering::Acquire)
+    }
+
+    pub(crate) fn has_rendered_viewport(&self, generation: u64) -> bool {
+        self.ivars()
+            .shared
+            .rendered_viewport_generation
+            .load(Ordering::Acquire)
+            >= generation
+    }
+
+    pub(crate) fn request_viewport_frame(&self) {
+        self.ivars().shared.request_viewport_frame();
     }
 
     fn sync_geometry_inner(&self, check_occlusion: bool) {

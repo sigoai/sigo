@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{
@@ -21,7 +22,10 @@ use nsh_platform_macos::objc2_app_kit::{NSCursor, NSEvent, NSView};
 use nsh_platform_macos::objc2_foundation::NSPoint;
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 
+use sigo_layout_client::StageSize;
+
 use crate::appkit::pane::resize_tx;
+use crate::layout::NativeDividerDrag;
 
 /// Registered NSH native component tag consumed by `nativeComponent("sigo.divider", ...)`.
 pub const NAME: &str = "sigo.divider";
@@ -77,9 +81,8 @@ struct DividerDragState {
     split_id: String,
     vertical_split: bool,
     divider_index: usize,
-    dragging: bool,
     start_point: NSPoint,
-    container_extent: f64,
+    drag: Option<NativeDividerDrag>,
 }
 
 pub(crate) struct DividerIvars {
@@ -122,7 +125,7 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let split_id = self.ivars().state.borrow().split_id.clone();
-            if split_id.is_empty() {
+            if split_id.is_empty() || is_drag_active() {
                 return;
             }
 
@@ -142,70 +145,92 @@ define_class!(
             let Ok((_, layout)) = crate::layout_handles() else {
                 return;
             };
-            let Some(solved_extent) = layout.handle_native_divider_drag_start(
+            let Some(drag) = layout.begin_native_divider_drag(
                 &split_id,
                 divider_index,
-                stage_size.width,
-                stage_size.height,
+                StageSize::new(stage_size.width, stage_size.height),
             ) else {
                 return;
             };
 
-            {
-                let mut st = self.ivars().state.borrow_mut();
-                st.dragging = true;
-                st.start_point = event.locationInWindow();
-                st.container_extent = solved_extent.max(1.0);
-            }
+            let mut state = self.ivars().state.borrow_mut();
+            state.start_point = event.locationInWindow();
+            state.drag = Some(drag);
             DIVIDER_DRAG_ACTIVE.store(true, Ordering::Release);
         }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            let point = event.locationInWindow();
-            let delta_fraction = {
-                let st = self.ivars().state.borrow();
-                if !st.dragging || st.container_extent <= 0.0 {
-                    return;
-                }
-                let delta_px = if st.vertical_split {
-                    // Window coordinates increase upward in AppKit; invert for flipped top-down splits.
-                    st.start_point.y - point.y
-                } else {
-                    point.x - st.start_point.x
-                };
-                delta_px / st.container_extent
-            };
-
-            if let Some(stage) = self.stage_view()
-                && let Ok((_, layout)) = crate::layout_handles()
-                && let Some(solved) = layout.handle_native_divider_drag_update(delta_fraction)
-            {
-                resize_tx::apply_solved_geometry_for_live_resize(&solved, &stage);
-            }
+            self.apply_pointer_position(event.locationInWindow());
         }
 
         #[unsafe(method(mouseUp:))]
-        fn mouse_up(&self, _event: &NSEvent) {
-            let was_dragging = {
-                let mut st = self.ivars().state.borrow_mut();
-                let was = st.dragging;
-                st.dragging = false;
-                was
+        fn mouse_up(&self, event: &NSEvent) {
+            self.apply_pointer_position(event.locationInWindow());
+            let (drag, split_id, index) = {
+                let mut state = self.ivars().state.borrow_mut();
+                let Some(drag) = state.drag.take() else {
+                    return;
+                };
+                (drag, state.split_id.clone(), state.divider_index)
             };
-            if !was_dragging {
-                return;
-            }
-            DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
+            self.release_resize_cursor(event.locationInWindow());
 
-            if let Ok((spawner, layout)) = crate::layout_handles() {
-                layout.handle_native_divider_drag_end(&spawner);
-            }
+            let Ok((spawner, layout)) = crate::layout_handles() else {
+                DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
+                return;
+            };
+
+            spawner.spawn_tracked(async move {
+                layout.finish_native_divider_drag(&drag).await;
+                DispatchQueue::main().exec_async(move || {
+                    DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
+                    if let Some(solved) = layout.settled_divider_geometry(&drag)
+                        && let Some(slot) = live_divider_slot(&split_id, index)
+                        // SAFETY: This callback runs on the AppKit main queue.
+                        && let Some(stage) = (unsafe { slot.superview() })
+                    {
+                        resize_tx::apply_solved_geometry_for_live_resize(&solved, &stage);
+                        resize_tx::resume_grid_sync(&solved, &stage);
+                    }
+                });
+            });
         }
     }
 );
 
 impl SigoDividerView {
+    fn release_resize_cursor(&self, point_in_window: NSPoint) {
+        if let Some(window) = self.window() {
+            window.invalidateCursorRectsForView(self);
+        }
+        // A clamped divider can end up away from the pointer. AppKit does not
+        // deliver a cursor-rect exit during the captured mouse gesture.
+        let point = self.convertPoint_fromView(point_in_window, None);
+        if !self.mouse_inRect(point, self.bounds()) {
+            NSCursor::arrowCursor().set();
+        }
+    }
+
+    fn apply_pointer_position(&self, point: NSPoint) {
+        let Some(stage) = self.stage_view() else {
+            return;
+        };
+        let solved = {
+            let mut state = self.ivars().state.borrow_mut();
+            let delta = if state.vertical_split {
+                state.start_point.y - point.y
+            } else {
+                point.x - state.start_point.x
+            };
+            let Some(drag) = state.drag.as_mut() else {
+                return;
+            };
+            drag.update(delta)
+        };
+        resize_tx::apply_solved_geometry_for_live_resize(&solved, &stage);
+    }
+
     fn slot_view(&self) -> Option<Retained<NSView>> {
         // SAFETY: The view is main-thread-only.
         unsafe { self.superview() }
@@ -239,8 +264,7 @@ impl Drop for DividerComponent {
     fn drop(&mut self) {
         let (split_id, divider_index, was_dragging) = {
             let mut st = self.view.ivars().state.borrow_mut();
-            let was = st.dragging;
-            st.dragging = false;
+            let was = st.drag.take().is_some();
             (st.split_id.clone(), st.divider_index, was)
         };
         if was_dragging {

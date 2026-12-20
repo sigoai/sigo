@@ -214,8 +214,8 @@ pub(crate) fn handle_mouse_moved(
     event: &NSEvent,
     cell: CellMetricsCss,
 ) {
-    // Suppress adjacent pane hover while a native `sigo.divider` drag is active (SIGO-1117).
-    if crate::appkit::divider::is_drag_active() {
+    // The layout can still be settling after the primary mouse button is up.
+    if crate::appkit::divider::is_drag_active() && NSEvent::pressedMouseButtons() & 1 != 0 {
         return;
     }
     let mods = mods_from_flags(event.modifierFlags());

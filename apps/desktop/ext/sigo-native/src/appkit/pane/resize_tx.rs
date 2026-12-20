@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::CATransaction;
+use objc2_quartz_core::{CAMetalLayer, CATransaction};
 use sigo_layout_client::SolvedLayoutGeometry;
 
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
@@ -56,13 +56,12 @@ pub(crate) fn present_for_live_resize(
     shared: &PaneRenderShared,
     in_live_resize: bool,
 ) {
+    if !in_live_resize {
+        return;
+    }
     let Some(layer) = surface.metal_layer() else {
         return;
     };
-    if !in_live_resize {
-        layer.setPresentsWithTransaction(false);
-        return;
-    }
 
     let before_seq = shared.presented_seq.load(Ordering::Acquire);
     CATransaction::begin();
@@ -90,102 +89,138 @@ pub(crate) fn apply_solved_geometry_for_live_resize(
     solved: &SolvedLayoutGeometry,
     stage_view: &NSView,
 ) {
-    let surfaces: Vec<(String, Retained<SigoPaneSurfaceView>)> = LIVE_SURFACES.with(|cell| {
-        cell.borrow()
-            .iter()
-            .filter(|(_, v)| !v.isHiddenOrHasHiddenAncestor())
-            .map(|(id, v)| (id.clone(), v.clone()))
-            .collect()
-    });
-    if surfaces.is_empty() {
-        return;
-    }
-
+    let deadline = Instant::now() + LIVE_RESIZE_WAIT_BUDGET;
     let stage_ptr = stage_view as *const NSView as usize;
 
     CATransaction::begin();
     CATransaction::setDisableActions(true);
+    let mut pending = Vec::new();
+    let mut moved = false;
 
     for pane_rect in &solved.panes {
         if !pane_rect.visible {
             continue;
         }
-        if let Some((_, surface)) = surfaces.iter().find(|(id, _)| id == &pane_rect.pane_id) {
+        let surface = LIVE_SURFACES.with(|cell| cell.borrow().get(&pane_rect.pane_id).cloned());
+        if let Some(surface) = surface
+            && !surface.isHiddenOrHasHiddenAncestor()
+        {
             let target_frame = NSRect::new(
                 NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
                 NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
             );
-            resize_pane_slot_chain(surface, stage_ptr, target_frame);
+            if let Some(chain) = pane_slot_chain(&surface, stage_ptr)
+                && let Some(slot) = chain.last()
+            {
+                let old_frame = slot.frame();
+                if old_frame == target_frame {
+                    continue;
+                }
+                moved = true;
+                let layer = if old_frame.size != target_frame.size {
+                    surface.metal_layer()
+                } else {
+                    None
+                };
+                if let Some(layer) = &layer {
+                    layer.setPresentsWithTransaction(true);
+                }
+                resize_pane_slot_chain(&chain, old_frame, target_frame);
+                if let Some(layer) = layer {
+                    pending.push(PendingPresent {
+                        generation: surface.viewport_generation(),
+                        surface,
+                        layer,
+                    });
+                }
+            }
         }
     }
 
     for div_rect in &solved.dividers {
         if let Some(slot) =
             crate::appkit::divider::live_divider_slot(&div_rect.split_id, div_rect.divider_index)
+            // SAFETY: The slot is accessed on the AppKit main thread.
+            && (unsafe { slot.superview() })
+                .is_some_and(|parent| Retained::as_ptr(&parent) as usize == stage_ptr)
         {
             let frame = NSRect::new(
                 NSPoint::new(div_rect.rect.x, div_rect.rect.y),
                 NSSize::new(div_rect.rect.width, div_rect.rect.height),
             );
-            slot.setFrame(frame);
+            if slot.frame() != frame {
+                slot.setFrame(frame);
+                moved = true;
+            }
         }
     }
 
-    for (_, view) in &surfaces {
-        if let Some(layer) = view.metal_layer() {
-            layer.setPresentsWithTransaction(true);
-        }
-        view.sync_geometry_for_live_resize();
+    // All resized surfaces can draw concurrently. Bound the wait for the whole transaction.
+    while pending
+        .iter()
+        .any(|p| !p.surface.has_rendered_viewport(p.generation))
+        && Instant::now() < deadline
+    {
+        std::thread::yield_now();
     }
-
     CATransaction::commit();
 
-    for (_, view) in &surfaces {
-        if let Some(layer) = view.metal_layer() {
-            layer.setPresentsWithTransaction(false);
-        }
+    for present in pending {
+        present.layer.setPresentsWithTransaction(false);
     }
 
-    if let Ok((_, layout)) = crate::layout_handles() {
+    if moved && let Ok((_, layout)) = crate::layout_handles() {
         let _ = layout.record_live_resize_present();
     }
 }
 
-/// Walks from `surface` up to the direct child of `stage_view` (the flat pane slot `NSView`) and
-/// updates the slot frame plus full-span intermediate wrappers synchronously on the main thread.
-fn resize_pane_slot_chain(
+/// Wakes the renderers once at release so they can resize their PTYs from actual viewport dimensions.
+pub(crate) fn resume_grid_sync(solved: &SolvedLayoutGeometry, stage_view: &NSView) {
+    let stage_ptr = stage_view as *const NSView as usize;
+    LIVE_SURFACES.with(|cell| {
+        let surfaces = cell.borrow();
+        for pane in solved.panes.iter().filter(|pane| pane.visible) {
+            if let Some(surface) = surfaces.get(&pane.pane_id)
+                && pane_slot_chain(surface, stage_ptr).is_some()
+            {
+                surface.request_viewport_frame();
+            }
+        }
+    });
+}
+
+struct PendingPresent {
+    surface: Retained<SigoPaneSurfaceView>,
+    layer: Retained<CAMetalLayer>,
+    generation: u64,
+}
+
+/// Collects the native view and its wrappers up to the flat pane slot.
+fn pane_slot_chain(
     surface: &Retained<SigoPaneSurfaceView>,
     stage_ptr: usize,
-    new_slot_frame: NSRect,
-) {
+) -> Option<Vec<Retained<NSView>>> {
     let surface_ns: Retained<NSView> = Retained::into_super(surface.clone());
-    let mut chain: Vec<Retained<NSView>> = vec![surface_ns];
-    let mut found_slot = false;
-
+    let mut chain = vec![surface_ns];
     for _ in 0..MAX_STAGE_ANCESTOR_HOPS {
-        let Some(current) = chain.last() else {
-            break;
-        };
         // SAFETY: Called on the AppKit main thread on a live `NSView` hierarchy.
-        let Some(parent) = (unsafe { current.superview() }) else {
-            break;
-        };
-        let parent_ptr = Retained::as_ptr(&parent) as usize;
-        if parent_ptr == stage_ptr {
-            found_slot = true;
-            break;
+        let parent = unsafe { chain.last()?.superview() }?;
+        if Retained::as_ptr(&parent) as usize == stage_ptr {
+            return Some(chain);
         }
         chain.push(parent);
     }
+    None
+}
 
-    if !found_slot {
-        return;
-    }
-
+fn resize_pane_slot_chain(
+    chain: &[Retained<NSView>],
+    old_slot_frame: NSRect,
+    new_slot_frame: NSRect,
+) {
     let Some(slot_view) = chain.last() else {
         return;
     };
-    let old_slot_frame = slot_view.frame();
     let dw = new_slot_frame.size.width - old_slot_frame.size.width;
     let dh = new_slot_frame.size.height - old_slot_frame.size.height;
 

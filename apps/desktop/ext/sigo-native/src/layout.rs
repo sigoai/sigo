@@ -16,6 +16,8 @@ use sigo_environment_client::{
     WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo,
     WorktreeSourceInfo,
 };
+#[cfg(target_os = "macos")]
+use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
     LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone, PeekFitMode,
@@ -621,6 +623,29 @@ enum ActiveTreeNodeJson {
     },
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) struct NativeDividerDrag {
+    preview: DividerDragSession,
+    root: SplitNode,
+    extent: f64,
+    stage_size: StageSize,
+    version: u64,
+    core_id: String,
+}
+
+#[cfg(target_os = "macos")]
+impl NativeDividerDrag {
+    pub(crate) fn update(&mut self, delta_points: f64) -> SolvedLayoutGeometry {
+        self.preview.apply_delta(delta_points / self.extent);
+        solve_layout_geometry_with_overrides(
+            &self.root,
+            self.stage_size,
+            None,
+            Some((&self.preview.split_id, &self.preview.preview_weights)),
+        )
+    }
+}
+
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
     client: RwLock<Option<LayoutClient>>,
@@ -879,53 +904,75 @@ impl LayoutController {
         )
     }
 
-    /// Called directly from native AppKit `sigo.divider` on `mouseDown:` (0 JS commits).
-    ///
-    /// Returns the parent split container's usable extent along the divider axis when drag starts.
-    pub fn handle_native_divider_drag_start(
+    /// Captures the active split for an AppKit-only drag preview.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn begin_native_divider_drag(
         &self,
         split_id: &str,
         divider_index: usize,
-        stage_width: f64,
-        stage_height: f64,
-    ) -> Option<f64> {
-        let _ = self.set_stage_size_internal(stage_width, stage_height);
-        let client = self.current_client()?;
-        let view = client.snapshot();
-        let writer_mode = self.infer_writer_mode(&view);
-        self.inner.workbench.set_viewer_fit_locked(!writer_mode);
-        let ok = client.begin_divider_drag(split_id, divider_index, writer_mode);
-        if !ok {
+        stage_size: StageSize,
+    ) -> Option<NativeDividerDrag> {
+        let view = self.current_client()?.snapshot();
+        let space_id = view.active_space_id.as_deref()?;
+        let tab_id = view.active_tab_id.as_deref()?;
+        let tab = view.model.tab(space_id, tab_id)?;
+        let preview = DividerDragSession::for_split(
+            space_id,
+            tab_id,
+            &tab.root,
+            split_id,
+            divider_index,
+            self.infer_writer_mode(&view),
+        )?;
+        let geometry = solve_layout_geometry_with_overrides(
+            &tab.root,
+            stage_size,
+            view.zoomed_pane_id.as_deref(),
+            None,
+        );
+        let extent = geometry.divider(split_id, divider_index)?.container_extent;
+        if extent <= 0.0 {
             return None;
         }
-        let solved = self.solve_active_geometry(&client.snapshot());
-        Some(
-            solved
-                .divider(split_id, divider_index)
-                .map_or(stage_width.max(1.0), |d| d.container_extent.max(1.0)),
-        )
+        let _ = self.set_stage_size_internal(stage_size.width, stage_size.height);
+        Some(NativeDividerDrag {
+            preview,
+            root: tab.root.clone(),
+            extent,
+            stage_size,
+            version: view.version,
+            core_id: view.core_id,
+        })
     }
 
-    /// Called directly from native AppKit `sigo.divider` on `mouseDragged:` (0 JS commits per frame).
-    ///
-    /// Solves the updated flat pane & divider rectangles in Rust so `sigo.divider` can apply them
-    /// directly to AppKit `NSView` frames inside a single main-thread `CATransaction`.
-    pub fn handle_native_divider_drag_update(
+    /// Persists the final preview against the version observed at pointer down.
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn finish_native_divider_drag(&self, drag: &NativeDividerDrag) {
+        let Some(client) = self.current_client() else {
+            return;
+        };
+        if client.core_id() != drag.core_id {
+            return;
+        }
+        if let Some(intent) = drag.preview.into_resize_intent()
+            && let Err(error) = client.edit_at_version(drag.version, intent).await
+        {
+            tracing::debug!(%error, "Divider resize did not commit");
+        }
+        let _ = self.publish_if_changed(&client.snapshot());
+    }
+
+    /// Gets the authoritative geometry at the point where AppKit hands back the viewport.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn settled_divider_geometry(
         &self,
-        delta_fraction: f64,
+        drag: &NativeDividerDrag,
     ) -> Option<SolvedLayoutGeometry> {
-        let client = self.current_client()?;
-        let _ = client.update_divider_drag(delta_fraction)?;
-        Some(self.solve_active_geometry(&client.snapshot()))
-    }
-
-    /// Called directly from native AppKit `sigo.divider` on `mouseUp:` — persists layout ONCE
-    /// and triggers PTY presize ONCE (`DP-074`, SIGO-1117).
-    pub fn handle_native_divider_drag_end(&self, spawner: &crate::runtime::RuntimeSpawner) {
-        let controller = self.clone();
-        spawner.spawn_tracked(async move {
-            let _ = controller.finish_divider_drag_async().await;
-        });
+        let view = self.current_client()?.snapshot();
+        (view.core_id == drag.core_id
+            && view.active_space_id.as_deref() == Some(drag.preview.space_id.as_str())
+            && view.active_tab_id.as_deref() == Some(drag.preview.tab_id.as_str()))
+        .then(|| self.solve_active_geometry(&view))
     }
 
     /// Called directly from native AppKit `sigo.divider` on double-click — equalizes split weights.

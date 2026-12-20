@@ -130,11 +130,42 @@ pub struct DividerDragSession {
     /// `true` when the dragged pane is controlled (writer resizes real PTY); `false` when `Observing`
     /// viewer (preserves font size, fixed fit ratio, and underlying PTY size per `DP-073`).
     pub writer_mode: bool,
-    /// `true` once `preview_weights` diverged from `initial_weights`.
+    /// Whether the current preview differs from its initial weights.
     pub dirty: bool,
 }
 
 impl DividerDragSession {
+    /// Captures an isolated preview from the current split without mutating the scene.
+    #[must_use]
+    pub fn for_split(
+        space_id: &str,
+        tab_id: &str,
+        root: &SplitNode,
+        split_id: &str,
+        divider_index: usize,
+        writer_mode: bool,
+    ) -> Option<Self> {
+        let (axis, children) = find_split_children(root, split_id)?;
+        if divider_index >= children.len().saturating_sub(1) {
+            return None;
+        }
+        let weights: Vec<(String, f64)> = children
+            .iter()
+            .map(|c| (c.id().to_owned(), normalize_weight(c.weight())))
+            .collect();
+        Some(Self {
+            space_id: space_id.to_owned(),
+            tab_id: tab_id.to_owned(),
+            split_id: split_id.to_owned(),
+            axis,
+            divider_index,
+            initial_weights: weights.clone(),
+            preview_weights: weights,
+            writer_mode,
+            dirty: false,
+        })
+    }
+
     /// Updates `preview_weights` by applying a normalized `delta_fraction` across the container.
     ///
     /// Preserves the sum of the adjacent pair's weights and clamps both sides to at least
@@ -172,9 +203,7 @@ impl DividerDragSession {
         if let Some(slot) = self.preview_weights.get_mut(right_idx) {
             slot.1 = next_right;
         }
-        if (next_left - init_left).abs() > 1e-4 {
-            self.dirty = true;
-        }
+        self.dirty = (next_left - init_left).abs() > 1e-4;
     }
 
     /// Converts the finished drag into a single `LayoutIntent::ResizeSplit` if weights changed.
@@ -580,36 +609,20 @@ impl WorkbenchSceneMachine {
         divider_index: usize,
         writer_mode: bool,
     ) -> bool {
-        let Some(space_id) = self.active_space_id.clone() else {
+        let (Some(space_id), Some(tab)) = (self.active_space_id(), self.active_tab()) else {
             return false;
         };
-        let Some(tab_id) = self.active_tab_id().map(str::to_owned) else {
-            return false;
-        };
-        let Some(tab) = self.document.model.tab(&space_id, &tab_id) else {
-            return false;
-        };
-        let Some((axis, children)) = find_split_children(&tab.root, split_id) else {
-            return false;
-        };
-        if divider_index + 1 >= children.len() {
-            return false;
-        }
-        let weights: Vec<(String, f64)> = children
-            .iter()
-            .map(|c| (c.id().to_owned(), normalize_weight(c.weight())))
-            .collect();
-        self.divider_drag = Some(DividerDragSession {
+        let Some(drag) = DividerDragSession::for_split(
             space_id,
-            tab_id,
-            split_id: split_id.to_owned(),
-            axis,
+            &tab.id,
+            &tab.root,
+            split_id,
             divider_index,
-            initial_weights: weights.clone(),
-            preview_weights: weights,
             writer_mode,
-            dirty: false,
-        });
+        ) else {
+            return false;
+        };
+        self.divider_drag = Some(drag);
         true
     }
 

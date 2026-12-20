@@ -18,6 +18,7 @@ export const resizeAuditJsonSchema = z.object({
   divider_x_min_px: z.number().nonnegative(),
   divider_x_max_px: z.number().nonnegative(),
   divider_span_px: z.number().nonnegative(),
+  divider_reversal_px: z.number().nonnegative(),
   blank_frames: z.number().int().nonnegative(),
   stale_after_size_change: z.number().int().nonnegative(),
   pass: z.boolean(),
@@ -119,8 +120,15 @@ export function spawnDriverCapture(params: {
   return spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
 }
 
-export function auditResizeFrames(framesDir: string, outPath: string): ResizeAuditJson {
-  const raw = runDriver(["audit-resize", framesDir, "--out", outPath], 120_000);
+export function auditResizeFrames(
+  framesDir: string,
+  outPath: string,
+  leftwardDrag = false,
+): ResizeAuditJson {
+  const raw = runDriver(
+    ["audit-resize", framesDir, "--out", outPath, ...(leftwardDrag ? ["--leftward-drag"] : [])],
+    120_000,
+  );
   return resizeAuditJsonSchema.parse(JSON.parse(raw) as unknown);
 }
 

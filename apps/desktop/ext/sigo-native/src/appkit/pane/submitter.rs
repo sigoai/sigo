@@ -90,6 +90,7 @@ pub(crate) struct SubmitJob {
     pub(crate) frame: wgpu::SurfaceTexture,
     pub(crate) ack: Arc<FrameAck>,
     pub(crate) immediate: bool,
+    pub(crate) viewport: Option<(Arc<super::render_thread::PaneRenderShared>, u64)>,
     pub(crate) started_at: Instant,
     pub(crate) metrics: Arc<PaneRenderMetrics>,
 }
@@ -255,11 +256,22 @@ fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>) {
     let mut pending = Vec::with_capacity(batch.len());
     for job in batch {
         cmds.push(job.cmd);
-        pending.push((job.frame, job.ack, job.started_at, job.metrics));
+        pending.push((
+            job.frame,
+            job.ack,
+            job.started_at,
+            job.metrics,
+            job.viewport,
+        ));
     }
     queue.submit(cmds);
-    for (frame, ack, started_at, metrics) in pending {
+    for (frame, ack, started_at, metrics, viewport) in pending {
         queue.present(frame);
+        if let Some((shared, generation)) = viewport {
+            shared
+                .rendered_viewport_generation
+                .store(generation, std::sync::atomic::Ordering::Release);
+        }
         let elapsed_us = u32::try_from(started_at.elapsed().as_micros()).unwrap_or(u32::MAX);
         metrics.record_present(elapsed_us);
         ack.complete_one();
