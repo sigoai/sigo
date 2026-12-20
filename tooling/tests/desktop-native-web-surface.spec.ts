@@ -177,6 +177,26 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       )
       .toBe("true");
 
+    // Legacy setting targets open the same native window without creating a Web tab.
+    const settingsState = z.object({ settingsSection: z.string(), settingsOpen: z.boolean() });
+    const beforeSettingsTabs = (await session.client.webviewState()).openTabs;
+    let windowNumber: number | undefined;
+    for (const section of ["appearance", "account", "plan", "models", "tokens"]) {
+      await session.client.webviewOpenTab({ route: `/?settings=${section}` });
+      await expect
+        .poll(async () => settingsState.parse(await session!.client.call("shortcuts.snapshot")))
+        .toMatchObject({ settingsSection: section, settingsOpen: true });
+      await expect
+        .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible)
+        .toBe(true);
+      const current = await session.client.settingsWindowSnapshot();
+      windowNumber ??= current?.windowNumber;
+      expect(current?.windowNumber).toBe(windowNumber);
+      expect((await session.client.webviewState()).openTabs).toEqual(beforeSettingsTabs);
+      expect((await session.client.accountSnapshot()).accountId).toBe(signedIn.accountId);
+    }
+    await session.client.call("shortcuts.setSettingsState", { open: true, section: "appearance" });
+
     // Switch Appearance to Compact + Light via native sync; both native layout & WKWebView DOM update.
     const afterAppearance = await session.client.webviewSetAppearance({
       theme: "light",
@@ -197,6 +217,23 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         { timeout: 15_000 },
       )
       .toEqual({ dark: false, density: "compact", reduced: "true" });
+
+    await session.client.call("shortcuts.setSettingsState", { open: false, section: "" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible ?? false)
+      .toBe(false);
+    await session.client.call("shortcuts.setSettingsState", { open: true, section: "" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible)
+      .toBe(true);
+    expect(
+      settingsState.parse(await session.client.call("shortcuts.snapshot")).settingsSection,
+    ).toBe("appearance");
+    expect((await session.client.accountSnapshot()).accountId).toBe(signedIn.accountId);
+    expect(await session.client.webviewState()).toMatchObject({
+      theme: "light",
+      density: "compact",
+    });
 
     // Seed per-account localStorage/IndexedDB marker inside WKWebView before restart.
     await session.client.webviewEval(
@@ -236,8 +273,23 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       )
       .toEqual({ dark: false, density: "compact" });
 
+    // Sign out while Personal access tokens is visible redirects to Account and withdraws its content.
+    await session.client.call("shortcuts.setSettingsState", { open: true, section: "tokens" });
+    await expect
+      .poll(async () => (await session!.client.settingsWindowSnapshot())?.visible)
+      .toBe(true);
+    const tokensWindow = await session.client.settingsWindowSnapshot();
     // Sign out destroys WKWebView and removes per-account WKWebsiteDataStore with deterministic UUIDv5.
     await session.client.accountSignOut("user_action");
+    await expect
+      .poll(
+        async () =>
+          settingsState.parse(await session!.client.call("shortcuts.snapshot")).settingsSection,
+      )
+      .toBe("account");
+    expect((await session.client.settingsWindowSnapshot())?.windowNumber).toBe(
+      tokensWindow?.windowNumber,
+    );
     await expect
       .poll(async () => (await session!.client.webviewState()).storeWipeCount, { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1);

@@ -21,9 +21,6 @@ import { ShortcutDiagnosticCard } from "./ShortcutDiagnosticCard.tsx";
 
 export interface KeyboardSettingsViewProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
-  readonly theme?: string;
-  /** When true, renders inline inside the native Settings dialog without an outer modal frame. */
-  readonly embedded?: boolean;
 }
 
 /**
@@ -65,32 +62,10 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   return (
     <View
       testID="keyboard-settings-dialog"
-      role={props.embedded ? "region" : "dialog"}
-      accessibilityLabel={props.embedded ? "Shortcuts settings" : "Settings"}
-      class={
-        props.embedded
-          ? "flex-col gap-3"
-          : "absolute inset-4 z-30 gap-3 rounded-(--radius-panel) border border-line-hair bg-surface-card p-5"
-      }
+      role="region"
+      accessibilityLabel="Shortcuts settings"
+      class="flex-col gap-3"
     >
-      {props.embedded ? null : (
-        <View class="flex-row items-center justify-between gap-2">
-          <Text testID="keyboard-settings-heading" class="font-semibold text-fg">
-            Shortcuts
-          </Text>
-          <View
-            testID="keyboard-settings-close"
-            role="button"
-            class="rounded-(--radius-capsule) bg-fill-regular px-3 py-1"
-            onPress={() => {
-              void SigoShortcuts.setSettingsState(false, "");
-            }}
-          >
-            <Text class="text-fg">Close settings</Text>
-          </View>
-        </View>
-      )}
-
       {() =>
         statusBanner() ? (
           <Text testID="keyboard-settings-status" role="status" class="text-accent">
@@ -108,73 +83,70 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
             onChange={({ value }) => searchQuery.set(value)}
             onKeyPress={({ key }) => {
               if (key === "Escape") {
-                void SigoShortcuts.setSettingsState(false, "");
+                searchQuery.set("");
               }
             }}
           />
         </View>
       </View>
 
+      <Text class="px-3 text-(--text-body) font-semibold text-fg">Actions</Text>
       <View
         testID="keyboard-settings-list"
-        class="flex-1 gap-1 rounded-(--radius-card) bg-surface-group p-2"
+        class="shrink-0 rounded-(--radius-card) bg-surface-group px-3"
       >
         {() =>
-          visibleActions()
-            .slice(0, 6)
-            .map((action) => {
-              const copy = SHORTCUT_COMMAND_COPY[action];
-              const prefs = preferences();
-              const override = prefs.bindings.find((b) => b.action === action);
-              const bound = effective().bindings.filter((b) => b.action === action);
-              const badge =
-                override?.kind === "terminal"
-                  ? "Passed to terminal · No app key"
-                  : override?.kind === "disabled"
-                    ? "No key"
-                    : bound.length > 0
-                      ? bound.map((b) => shortcutTriggerLabel(b.trigger, true)).join(" or ")
-                      : "Unbound";
-              const fixed = isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT);
-              const isOpen = editingAction() === action;
+          visibleActions().map((action, index) => {
+            const copy = SHORTCUT_COMMAND_COPY[action];
+            const prefs = preferences();
+            const override = prefs.bindings.find((b) => b.action === action);
+            const bound = effective().bindings.filter((b) => b.action === action);
+            const badge =
+              override?.kind === "terminal"
+                ? "Passed to terminal · No app key"
+                : override?.kind === "disabled"
+                  ? "No key"
+                  : bound.length > 0
+                    ? bound.map((b) => shortcutTriggerLabel(b.trigger, true)).join(" or ")
+                    : "Unbound";
+            const fixed = isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT);
+            const isOpen = editingAction() === action;
 
-              return (
-                <View
-                  testID={`keyboard-row-${action}`}
-                  class="gap-2 rounded-(--radius-row) border border-line-hair px-2 py-1"
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <View class="flex-1">
-                      <Text class="text-fg">{copy[0]}</Text>
-                      <Text class="text-fg-muted">
-                        {`${bindingScopeLabel(action)} · ${copy[1]}`}
-                      </Text>
-                    </View>
-                    <Text class="text-fg-subtle">{badge}</Text>
-                    {!fixed ? (
-                      <View
-                        testID={`keyboard-edit-${action}`}
-                        role="button"
-                        class="rounded-(--radius-capsule) bg-fill-regular px-2 py-1"
-                        onPress={() => editingAction.set(isOpen ? null : action)}
-                      >
-                        <Text class="text-fg">{isOpen ? "Close" : "Edit"}</Text>
-                      </View>
-                    ) : null}
+            return (
+              <View
+                testID={`keyboard-row-${action}`}
+                class={`gap-2 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
+              >
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="flex-1">
+                    <Text class="text-fg">{copy[0]}</Text>
+                    <Text class="text-fg-muted">{`${bindingScopeLabel(action)} · ${copy[1]}`}</Text>
                   </View>
-
-                  {isOpen ? (
-                    <ShortcutBindingEditor
-                      action={action}
-                      preferences={prefs}
-                      effective={effective()}
-                      onSave={persistPreferences}
-                      onClose={() => editingAction.set(null)}
-                    />
+                  <Text class="text-fg-subtle">{badge}</Text>
+                  {!fixed ? (
+                    <View
+                      testID={`keyboard-edit-${action}`}
+                      role="button"
+                      class="rounded-(--radius-capsule) bg-fill-regular px-2 py-1"
+                      onPress={() => editingAction.set(isOpen ? null : action)}
+                    >
+                      <Text class="text-fg">{isOpen ? "Close" : "Edit"}</Text>
+                    </View>
                   ) : null}
                 </View>
-              );
-            })
+
+                {isOpen ? (
+                  <ShortcutBindingEditor
+                    action={action}
+                    preferences={prefs}
+                    effective={effective()}
+                    onSave={persistPreferences}
+                    onClose={() => editingAction.set(null)}
+                  />
+                ) : null}
+              </View>
+            );
+          })
         }
       </View>
 

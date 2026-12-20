@@ -2,6 +2,7 @@ import { mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { SigoShortcuts } from "sigo-native";
 
+import { Scroll } from "../ui/index.ts";
 import { DesktopShortcutsBootstrap } from "./DesktopShortcutsBootstrap.tsx";
 import { KeyboardSettingsView } from "./KeyboardSettingsView.tsx";
 
@@ -13,7 +14,9 @@ mount(() => (
     {() => (
       <View class="flex-1">
         <DesktopShortcutsBootstrap shortcuts={shortcuts} />
-        <KeyboardSettingsView shortcuts={shortcuts} />
+        <Scroll testID="keyboard-fixture-scroll" class="flex-1">
+          <KeyboardSettingsView shortcuts={shortcuts} />
+        </Scroll>
       </View>
     )}
   </Window>
