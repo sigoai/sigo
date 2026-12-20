@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
+import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../../contexts/bots/src/contract.ts";
 import {
   BotsService,
   decodeOpenHeader,
@@ -15,7 +16,6 @@ import {
   AccountTokenStatus,
   decodeWebToNativeBase64,
   encodeNativeToWebBase64,
-  SensitiveActionErrorCode,
   type NativeToWebInit,
   type WebToNative,
 } from "../../packages/desktop-bridge/src/index.ts";
@@ -23,8 +23,8 @@ import { startAccountSite } from "./account-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
 
 // S4 browser fake-bridge verification (ADR-0087 §5, SIGO-1060):
-// Verifies `createDesktopHostCarrierOpener` and `OwnerAccessActionRequest` against real `apps/web`
-// in Chromium while proving plain browser mode remains unchanged.
+// Verifies the Desktop Environment carrier against real apps/web in Chromium.
+// Settings belong to native Desktop, and the plain browser still uses its sign-in page.
 
 async function mintAccountJwt(service: TestService, sessionToken: string): Promise<string> {
   const response = await service.fetch("/api/auth/token", {
@@ -101,7 +101,7 @@ async function installS4Bridge(
 }
 
 test.describe("S4 browser fake-bridge Environment carrier", () => {
-  test("routes Models RPC over fake carrier and OwnerAccess over typed bridge while browser mode stays unchanged", async ({
+  test("routes Bot RPC over fake carrier, reserves Settings for native Desktop, and preserves browser mode", async ({
     browser,
   }) => {
     test.setTimeout(90_000);
@@ -114,7 +114,9 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
         email: "ada@sigo.test",
       });
       const jwt = await mintAccountJwt(site.service, account.sessionToken);
-      const deviceId = "b".repeat(64);
+      const botId = "bot_123456abcdef";
+      const environmentId = "env-local";
+      const botName = "Carrier Test Bot";
       const carrierMethods: string[] = [];
       const ownerActions: string[] = [];
       const wsDialed: string[] = [];
@@ -145,7 +147,37 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
             requestId: "",
             payload: { case: "carrierStreamOpened", value: { streamId } },
           });
-          if (header.method === ModelAccessService.method.getOverview.path) {
+          if (header.method === BotsService.method.streamBots.path) {
+            // Leave the live stream open so the unary conversation read supplies the initial view.
+            return;
+          }
+          if (header.method === BotsService.method.getBot.path) {
+            await deliver({
+              requestId: "",
+              payload: {
+                case: "carrierStreamData",
+                value: {
+                  streamId,
+                  data: encodeMessageFrame(BotsService.method.getBot.output, {
+                    protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+                    bot: {
+                      id: botId,
+                      environmentId,
+                      name: botName,
+                      preset: "blank",
+                      avatar: { seed: 5, tone: 2 },
+                      runtime: "local",
+                      agentDriver: "claude-code",
+                      status: "active",
+                      soulUpdatedBy: "user",
+                      memoryUpdatedBy: "user",
+                      autonomyLevel: "routine_questions",
+                    },
+                  }),
+                },
+              },
+            });
+          } else if (header.method === ModelAccessService.method.getOverview.path) {
             await deliver({
               requestId: "",
               payload: {
@@ -191,77 +223,37 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
             payload: { case: "carrierStreamClosed", value: { streamId } },
           });
         } else if (msg.payload.case === "ownerAccessAction") {
-          const actionCase = msg.payload.value.action.case ?? "none";
-          ownerActions.push(actionCase);
-          if (actionCase === "listOwnerDevices") {
-            await deliver({
-              requestId: msg.requestId,
-              payload: {
-                case: "ownerAccessAction",
-                value: {
-                  outcome: {
-                    case: "payloadJson",
-                    value: new TextEncoder().encode(
-                      JSON.stringify({
-                        policy: "approve",
-                        approvals: [
-                          {
-                            deviceId,
-                            name: "iPad Pro",
-                            kind: "tablet",
-                            code: "WXYZ-2345",
-                            expiresAt: Date.now() + 300_000,
-                          },
-                        ],
-                        devices: [],
-                        revoked: [],
-                      }),
-                    ),
-                  },
-                },
-              },
-            });
-          } else {
-            await deliver({
-              requestId: msg.requestId,
-              payload: {
-                case: "ownerAccessAction",
-                value: {
-                  outcome: {
-                    case: "error",
-                    value: {
-                      code: SensitiveActionErrorCode.CANCELLED,
-                      message: "Action cancelled by user.",
-                      httpStatus: 0,
-                    },
-                  },
-                },
-              },
-            });
-          }
+          ownerActions.push(msg.payload.value.action.case ?? "none");
         }
       });
 
-      // 1. Models settings routes through fake carrier with zero WebSockets.
-      await page.goto(`${site.entry}&settings=models`, { waitUntil: "domcontentloaded" });
-      await expect(page.locator('[data-slot="models-settings-page"]')).toBeVisible({
+      // 1. Read the Bot conversation over the carrier with zero WebSockets.
+      await page.goto(`${site.entry}&bot=${botId}&env=${environmentId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(page.locator('[data-slot="desktop-bot-surface"]')).toBeVisible({
         timeout: 15_000,
       });
       await expect
-        .poll(() => carrierMethods.includes(ModelAccessService.method.getOverview.path), {
+        .poll(() => carrierMethods.includes(BotsService.method.getBot.path), {
           timeout: 10_000,
         })
         .toBe(true);
+      await expect(page.getByText(botName, { exact: true })).toBeVisible();
       expect(wsDialed).toEqual([]);
 
-      // 2. Account & Devices routes OwnerAccess via typed bridge (never raw carrier) and surfaces cancel.
-      await page.goto(`${site.entry}&settings=account`, { waitUntil: "domcontentloaded" });
-      await expect(page.getByText("iPad Pro requests access")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText("WXYZ-2345")).toBeVisible();
-      await page.getByRole("button", { name: "Approve", exact: true }).click();
-      await expect
-        .poll(() => ownerActions.includes("approveOwnerDevice"), { timeout: 10_000 })
-        .toBe(true);
+      // 2. Legacy Settings routes fall back to My computers without starting Settings requests.
+      carrierMethods.length = 0;
+      for (const section of ["models", "account"]) {
+        await page.goto(`${site.entry}&settings=${section}`, { waitUntil: "domcontentloaded" });
+        await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible({
+          timeout: 15_000,
+        });
+        await expect(page.locator('[data-slot="models-settings-page"]')).toHaveCount(0);
+        await expect(page.locator('[data-layout="settings"]')).toHaveCount(0);
+      }
+      expect(ownerActions).toEqual([]);
+      expect(carrierMethods).not.toContain(ModelAccessService.method.getOverview.path);
       expect(carrierMethods.some((m) => m.includes("OwnerAccessService"))).toBe(false);
 
       // 3. Plain browser mode (no sigoDesktopBridge) stays completely unchanged.
