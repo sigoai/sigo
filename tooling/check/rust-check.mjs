@@ -129,7 +129,6 @@ function fullWorkspacePlan(reasons = []) {
   return {
     scope: "all",
     crates: [],
-    includesWasmRenderer: true,
     reasons,
     cargoPackages: "workspace",
     runChannelInterop: true,
@@ -369,7 +368,7 @@ async function main() {
     }
     if (plan.scope === "partial") {
       console.error(
-        `Scoped Rust check (${options.affectedBase}): crates=[${plan.crates.join(", ")}] wasm=${plan.includesWasmRenderer}`,
+        `Scoped Rust check (${options.affectedBase}): crates=[${plan.crates.join(", ")}]`,
       );
       if (packages.length === 0) packages = plan.crates;
     }

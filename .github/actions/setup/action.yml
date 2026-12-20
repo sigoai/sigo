@@ -1,16 +1,16 @@
 name: Setup workspace
 description: >-
-  pnpm, Node, dependencies, and the Rust toolchain the terminal renderer build needs (ADR-0018). Run after checkout.
+  pnpm, Node, dependencies, the pinned Rust toolchain, and Zig for libghostty-vt. Run after checkout.
   Export the runner and compiler identities for Turbo task hashing.
 inputs:
   rust:
-    description: Install Rust with the wasm32 target and the cached wasm-bindgen CLI.
+    description: Install the pinned Rust toolchain.
     default: "true"
   rust-components:
     description: Extra rustup components (for example "rustfmt, clippy").
     default: ""
   terminal-vt:
-    description: Install Zig for the terminal VT Wasm build.
+    description: Install the pinned Zig that builds the native libghostty-vt archive for sigo-vt-sys.
     default: "true"
   playwright-cache:
     description: Cache Playwright browser downloads (off inside the Playwright image, which ships them).
@@ -43,13 +43,6 @@ runs:
       uses: dtolnay/rust-toolchain@1.99.1
       with:
         components: ${{ inputs.rust-components }}
-        targets: wasm32-unknown-unknown
-    # wasm-bindgen-cli matching Cargo.lock, so it is not recompiled on every run.
-    - if: inputs.rust == 'true'
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/sigo/wasm-bindgen
-        key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
     # Playwright browser downloads, keyed by the lockfile that pins Playwright.
     - if: inputs.playwright-cache == 'true'
       uses: actions/cache@v4

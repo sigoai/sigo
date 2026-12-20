@@ -148,8 +148,6 @@ export function rustAffected({ cwd, files }) {
 
 const DEFAULT_WORKSPACE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-export const WASM_RENDERER_CRATE = "sigo-terminal-renderer";
-
 // Global inputs that affect compiled Rust binaries as well as workspace checks.
 const RUST_BUILD_GLOBAL_INPUT_PATTERNS = [
   /^Cargo\.toml$/,
@@ -411,7 +409,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
     return {
       scope: "all",
       crates: allCrates,
-      includesWasmRenderer: memberNames.has(WASM_RENDERER_CRATE),
       reasons: [...globalReasons].sort(compareStrings),
     };
   }
@@ -420,7 +417,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
     return {
       scope: "none",
       crates: [],
-      includesWasmRenderer: false,
       reasons: [],
     };
   }
@@ -441,7 +437,6 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
   return {
     scope: "partial",
     crates,
-    includesWasmRenderer: affected.has(WASM_RENDERER_CRATE),
     reasons: [...reasons].sort(compareStrings),
   };
 }

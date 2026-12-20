@@ -82,7 +82,7 @@
     "sigo/shell-visual-literal": "error",
     // Motion must enter through apps/web/src/ui/motion and avoid literal timing values in transitions (ADR-0010).
     "sigo/motion": "error",
-    // Contract phase (ADR-0029 / SIGO-337): forbid CJK characters in non-test Web/Mobile UI copy (font-warmup exempted in plugin).
+    // Contract phase (ADR-0029 / SIGO-337): forbid CJK characters in non-test Web/Mobile UI copy.
     "sigo/ui-copy": "error",
     // Machine-checkable design decisions (docs/design/decisions 0008, 0009, 0023, 0019); see tooling/design-decision-rules.mjs.
     "sigo/blue-in-progress-only": "error",

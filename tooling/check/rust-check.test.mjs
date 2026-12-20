@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { WASM_RENDERER_CRATE } from "./rust-affected.mjs";
 import {
   buildRustCheckCommands,
   formatGithubOutputs,
@@ -16,6 +15,7 @@ import {
   resolveRustCheckPlan,
 } from "./rust-check.mjs";
 
+const RENDERER_CRATE = "sigo-terminal-renderer";
 const RUST_CHECK = fileURLToPath(new URL("rust-check.mjs", import.meta.url));
 const roots = [];
 // Each test spawns about ten short processes, which is slow on a loaded machine.
@@ -45,10 +45,6 @@ function rustCheck({ missing = [], failing = [], args = [], ci = false } = {}) {
   writeFileSync(log, "");
   if (!missing.includes("cargo")) {
     writeFileSync(join(bin, "cargo"), FAKE_CARGO, { mode: 0o755 });
-  }
-  writeFileSync(join(bin, "rustc"), `#!/bin/sh\necho "${root}"\n`, { mode: 0o755 });
-  if (!missing.includes("wasm32")) {
-    mkdirSync(join(root, "lib", "rustlib", "wasm32-unknown-unknown"), { recursive: true });
   }
   const result = spawnSync(process.execPath, [RUST_CHECK, ...args], {
     encoding: "utf8",
@@ -160,15 +156,6 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
   ]);
 });
 
-test("sigo-terminal-renderer runs as a pure native crate without wasm32 target", () => {
-  const result = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo-terminal-renderer"] });
-  assert.equal(result.status, 0, result.output);
-  assert.equal(
-    result.commands.some((command) => command.includes("wasm32-unknown-unknown")),
-    false,
-  );
-});
-
 test("a scoped run falls back to scoped cargo test without cargo-nextest", () => {
   const { status, output, commands } = rustCheck({ missing: ["nextest"], args: ["-p", "sigo"] });
   assert.equal(status, 0, output);
@@ -222,7 +209,7 @@ function syntheticMetadata() {
     pkg("sigo", "crates/sigo", [
       { name: "sigo-daemon", kind: null, path: `${root}/crates/sigo-daemon` },
     ]),
-    pkg(WASM_RENDERER_CRATE, "crates/sigo-terminal-renderer"),
+    pkg(RENDERER_CRATE, "crates/sigo-terminal-renderer"),
   ];
   return {
     workspace_root: root,
@@ -269,7 +256,6 @@ describe("resolveRustCheckPlan", () => {
     expect(plan).toEqual({
       scope: "all",
       crates: [],
-      includesWasmRenderer: true,
       reasons: [],
       cargoPackages: "workspace",
       runChannelInterop: true,
@@ -303,7 +289,6 @@ describe("resolveRustCheckPlan", () => {
     });
     expect(channelPlan.scope).toBe("partial");
     expect(channelPlan.crates).toEqual(["sigo", "sigo-channel", "sigo-daemon"]);
-    expect(channelPlan.includesWasmRenderer).toBe(false);
     expect(channelPlan.cargoPackages).toBe("sigo,sigo-channel,sigo-daemon");
     expect(channelPlan.runChannelInterop).toBe(true);
     expect(channelPlan.runWorkerContract).toBe(false);
@@ -326,8 +311,7 @@ describe("resolveRustCheckPlan", () => {
       workspaceRoot: "/workspace",
     });
     expect(rendererPlan.scope).toBe("partial");
-    expect(rendererPlan.crates).toEqual([WASM_RENDERER_CRATE]);
-    expect(rendererPlan.includesWasmRenderer).toBe(true);
+    expect(rendererPlan.crates).toEqual([RENDERER_CRATE]);
     expect(rendererPlan.runChannelInterop).toBe(false);
     expect(rendererPlan.runWorkerContract).toBe(false);
   });
@@ -375,15 +359,15 @@ describe("resolveRustCheckPlan", () => {
 describe("buildRustCheckCommands", () => {
   test("returns no commands when scope is none", () => {
     const cmds = buildRustCheckCommands(
-      { scope: "none", crates: [], includesWasmRenderer: false },
-      { ci: true, hasNextest: true, hasWasmTarget: true, hasDeny: true },
+      { scope: "none", crates: [] },
+      { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(cmds).toEqual([]);
   });
 
   test("runs full workspace commands when scope is all", () => {
     const cmds = buildRustCheckCommands(
-      { scope: "all", crates: [], includesWasmRenderer: true },
+      { scope: "all", crates: [] },
       { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(cmds.map((cmd) => cmd.args)).toEqual([
@@ -397,7 +381,7 @@ describe("buildRustCheckCommands", () => {
 
   test("prunes commands to -p crates as native targets", () => {
     const nativeOnly = buildRustCheckCommands(
-      { scope: "partial", crates: ["sigo", "sigo-daemon"], includesWasmRenderer: false },
+      { scope: "partial", crates: ["sigo", "sigo-daemon"] },
       { ci: true, hasNextest: true, hasDeny: true },
     );
     expect(nativeOnly.map((cmd) => cmd.args)).toEqual([
@@ -420,34 +404,28 @@ describe("buildRustCheckCommands", () => {
     ]);
 
     const rendererCrate = buildRustCheckCommands(
-      { scope: "partial", crates: [WASM_RENDERER_CRATE], includesWasmRenderer: true },
+      { scope: "partial", crates: [RENDERER_CRATE] },
       { ci: false, hasNextest: false, hasDeny: true },
     );
     expect(rendererCrate.map((cmd) => cmd.args)).toEqual([
-      ["fmt", "-p", WASM_RENDERER_CRATE, "--check"],
-      ["clippy", "--locked", "-p", WASM_RENDERER_CRATE, "--all-targets", "--", "-D", "warnings"],
-      ["test", "--locked", "-p", WASM_RENDERER_CRATE],
+      ["fmt", "-p", RENDERER_CRATE, "--check"],
+      ["clippy", "--locked", "-p", RENDERER_CRATE, "--all-targets", "--", "-D", "warnings"],
+      ["test", "--locked", "-p", RENDERER_CRATE],
       ["deny", "check"],
     ]);
   });
 
-  test("enforces CI tool requirements without requiring wasm32 target", () => {
+  test("enforces CI tool requirements", () => {
     expect(() =>
       buildRustCheckCommands(
-        { scope: "partial", crates: ["sigo"], includesWasmRenderer: false },
+        { scope: "partial", crates: ["sigo"] },
         { ci: true, hasNextest: false, hasDeny: true },
       ),
     ).toThrow(/CI requires cargo-nextest/);
 
-    const noWasmNeeded = buildRustCheckCommands(
-      { scope: "partial", crates: [WASM_RENDERER_CRATE], includesWasmRenderer: true },
-      { ci: true, hasNextest: true, hasDeny: true },
-    );
-    expect(noWasmNeeded.some((cmd) => cmd.name === "clippy-wasm")).toBe(false);
-
     expect(() =>
       buildRustCheckCommands(
-        { scope: "partial", crates: ["sigo"], includesWasmRenderer: false },
+        { scope: "partial", crates: ["sigo"] },
         { ci: true, hasNextest: true, hasDeny: false },
       ),
     ).toThrow(/CI requires cargo-deny/);

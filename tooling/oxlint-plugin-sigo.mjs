@@ -166,14 +166,12 @@ const shellVisualLiteralRule = {
 
 /**
  * Contract phase (ADR-0029 / SIGO-337): forbid CJK characters in non-test Web and Mobile UI
- * source files (including `ui/**`), while exempting font warmup and legitimate CJK/IME utility
- * modules. Comments and RegExp literals are never checked here (comments are checked by
- * `sigo/english-comments`).
+ * source files (including `ui/**`). Comments and RegExp literals are never checked here
+ * (comments are checked by `sigo/english-comments`).
  */
 const UI_COPY_SCOPE = /^apps\/(?:web|mobile|desktop)\/src\/.*\.tsx?$/;
 const UI_COPY_EXCLUDED =
   /(?:\.test\.|\.spec\.|\/test\/|\/testing\/|\.generated\.|^apps\/mobile\/src\/platform\/theme\/)/;
-const UI_COPY_EXEMPT_FILES = new Set(["apps/web/src/features/workbench/font-warmup.ts"]);
 const cjkCharacter = /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/;
 
 /** Return a violation message when a comment contains CJK characters or full-width punctuation, or null when allowed. */
@@ -207,8 +205,7 @@ const englishCommentsRule = {
 export function uiCopyScope(cwd, filename) {
   const path = relative(cwd, filename).split(sep).join("/");
   if (!UI_COPY_SCOPE.test(path)) return false;
-  if (UI_COPY_EXCLUDED.test(path)) return false;
-  return !UI_COPY_EXEMPT_FILES.has(path);
+  return !UI_COPY_EXCLUDED.test(path);
 }
 
 /** Return a violation message when UI copy contains CJK characters, or null when allowed. */

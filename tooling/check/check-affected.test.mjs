@@ -908,7 +908,6 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
     rust: {
       scope: "all",
       crates: ["sigo", "sigo-daemon"],
-      includesWasmRenderer: true,
       reasons: ["Global Rust input: Cargo.toml"],
     },
   });
@@ -923,7 +922,6 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
       rust: {
         scope: "partial",
         crates: ["sigo", "sigo-protocol"],
-        includesWasmRenderer: false,
         reasons: ["External Rust input (sigo-protocol): proto/sigo/v1/daemon.proto"],
       },
     },
@@ -959,20 +957,19 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
     },
   ]);
 
-  const partialFallbackWasmSteps = buildAffectedSteps(
+  const partialFallbackSteps = buildAffectedSteps(
     repo,
     {
       ...basePlan,
       rust: {
         scope: "partial",
         crates: ["sigo-terminal-renderer"],
-        includesWasmRenderer: true,
         reasons: ["sigo-terminal-renderer: crates/sigo-terminal-renderer/src/lib.rs"],
       },
     },
     { hasNextest: false },
   );
-  assert.deepEqual(partialFallbackWasmSteps, [
+  assert.deepEqual(partialFallbackSteps, [
     { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
     {
       name: "rust:clippy",
@@ -992,21 +989,6 @@ test("check:affected schedules full rust:check for scope all and scoped cargo st
       name: "rust:test",
       command: "cargo",
       args: ["test", "--locked", "-p", "sigo-terminal-renderer"],
-    },
-    {
-      name: "rust:clippy:wasm",
-      command: "cargo",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo-terminal-renderer",
-        "--target",
-        "wasm32-unknown-unknown",
-        "--",
-        "-D",
-        "warnings",
-      ],
     },
   ]);
 });
