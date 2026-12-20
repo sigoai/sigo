@@ -543,7 +543,7 @@ time.sleep(600)
       process.env.SIGO_TEST_MISMATCH_FIXTURE ??
       fileURLToPath(new URL("../../target/debug/examples/local_version_mismatch", import.meta.url));
     const sigoBin = resolveSigoBin();
-    test.skip(!sigoBin, "Requires the compiled Host daemon.");
+    test.skip(!hc || !sigoBin, "Requires real hc and the compiled Host daemon.");
     expect(
       existsSync(fixture),
       "Build cargo build -p sigo-environment-client --example local_version_mismatch",
@@ -630,7 +630,7 @@ time.sleep(600)
       process.env.SIGO_TEST_MISMATCH_FIXTURE ??
       fileURLToPath(new URL("../../target/debug/examples/local_version_mismatch", import.meta.url));
     const sigoBin = resolveSigoBin();
-    test.skip(!sigoBin, "Requires the compiled Host daemon.");
+    test.skip(!hc || !sigoBin, "Requires real hc and the compiled Host daemon.");
     expect(
       existsSync(fixture),
       "Build cargo build -p sigo-environment-client --example local_version_mismatch",
