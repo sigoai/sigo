@@ -1,7 +1,7 @@
 ---
 board: DeskAddPhone
 component: apps/desktop/src/settings/AddPhoneDialog.tsx#AddPhoneDialog
-ticket: SIGO-1119
+ticket: SIGO-1128
 ---
 
 # AddPhoneDialog (Native Desktop)
@@ -11,8 +11,8 @@ Native phone-pairing flow aligned with `DeskAddPhone.dc.html` (`DP-039`, `Decisi
 ## Structure
 
 - Header row with `Add phone` title and close button (standalone modal) or `Account and devices` back button (inline Settings expansion).
-- Two-column body: `212px` left column with `212x212` QR code container (or connected confirmation box) and expiry countdown; flexible right column with numbered steps and an account summary card. The modal body switches to one column in compact windows and scrolls when it exceeds the available height.
-- The close button stays above the scroll body and status or actions stay below it. A footer row is separated by `border-t border-line-hair` with manual sign-in fallback hint.
+- Two-column body: `212px` left column with `212x212` QR code container (or connected confirmation box) and expiry countdown; flexible right column with in-app scanning instructions and an Account, Service, and Computer summary. The modal body switches to one column in compact windows and scrolls when it exceeds the available height.
+- The close button stays above the scroll body and status or actions stay below it.
 
 ## Variants
 
@@ -23,13 +23,13 @@ Native phone-pairing flow aligned with `DeskAddPhone.dc.html` (`DP-039`, `Decisi
 
 - `state`: waiting / connected
 
-`waiting` renders the high-contrast 21x21 QR matrix on white background, countdown, single-use note, and waiting indicator (with internal loading/error retry handling); `connected` renders the green confirmation icon, connected device name, and `Add another` / `Done` actions.
+Rust checks prerequisites before showing `Create QR code`. The waiting state renders the encoded QR modules with a four-module quiet zone and a countdown to the earlier credential expiry. Access-confirmed trust unlocks `Phone added`, the phone name when known, and `Add another` and `Done`. Recovery actions are available for sign-in, linking, service availability, and expired codes.
 
 ## Props mapping
 
-| Board prop | Component prop              | Notes                                       |
-| ---------- | --------------------------- | ------------------------------------------- |
-| `state`    | `initialPhase` / live phase | Maps `waiting` and `connected` board states |
+| Board prop | Component prop     | Notes                                    |
+| ---------- | ------------------ | ---------------------------------------- |
+| `state`    | `pairing.snapshot` | Maps `waiting` and `added` render states |
 
 ## Tokens
 
@@ -39,7 +39,7 @@ Native phone-pairing flow aligned with `DeskAddPhone.dc.html` (`DP-039`, `Decisi
 
 - Standalone `Dialog` has `accessibilityLabel="Add phone"`. NSH scopes focus and input to the modal, handles Escape, and restores prior focus after dismissal. Escape and the close button close the same controlled dialog.
 - QR matrix has `role="image"` and `accessibilityLabel="QR code for adding a phone"`.
-- Close, Back, Retry, Add another, and Done controls all carry explicit `accessibilityLabel`s.
+- Close and Back have explicit accessible labels. Text buttons use the visible label by default.
 
 ## Do not
 

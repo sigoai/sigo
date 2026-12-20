@@ -45,3 +45,24 @@ describe("添加设备二维码", () => {
     expect(readAddDeviceLink("https://sigo.example/add")).toBeUndefined();
   });
 });
+
+test("accepts the independently decoded Desktop pairing fixture", () => {
+  const fingerprint = "b".repeat(43);
+  const ticket = "a".repeat(43);
+  const login = "c".repeat(43);
+  const environmentId = "01234567-89ab-cdef-0123-456789abcdef";
+  const payload =
+    `sigo://add?s=https%3A%2F%2Fpair.example.com&e=${environmentId}&k=${fingerprint}&t=${ticket}&l=${login}` +
+    "&a=A+%26+B&c=%E5%B0%8F%E6%98%8E+%2B+Mac&p=github";
+
+  expect(readAddDeviceLink(payload)).toEqual({
+    service: "https://pair.example.com",
+    environmentId,
+    fingerprint,
+    code: ticket,
+    login,
+    account: "A & B",
+    computer: "\u5c0f\u660e + Mac",
+    provider: "github",
+  });
+});

@@ -10,6 +10,7 @@ import { AddPhoneContent } from "./AddPhoneDialog.tsx";
 export interface AccountDevicesSettingsPageProps {
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
+  readonly windowOpen?: Accessor<boolean>;
   readonly theme: Accessor<"dark" | "light">;
 }
 
@@ -21,12 +22,14 @@ export interface AccountDevicesSettingsPageProps {
  */
 export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProps) {
   const addingPhone = signal(false);
+  effect(() => {
+    if (props.windowOpen?.() === false) addingPhone.set(false);
+  });
   const deviceCode = signal("");
   const actionStatus = signal("");
   const signedIn = () => props.account?.().phase === "signedIn";
   effect(() => {
     if (signedIn()) return;
-    addingPhone.set(false);
     deviceCode.set("");
     actionStatus.set("");
   });
@@ -56,7 +59,7 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
   return (
     <View testID="desk-settings-page-account" class="flex-col gap-5">
       {() => {
-        if (signedIn() && addingPhone()) {
+        if (addingPhone()) {
           return (
             <View class="rounded-(--radius-card) border border-line-hair overflow-hidden">
               <AddPhoneContent
@@ -72,67 +75,66 @@ export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProp
           <View class="flex-col gap-5">
             {props.account ? <AccountPanel account={props.account} theme={props.theme} /> : null}
 
-            {signedIn() ? (
-              <View class="flex-col gap-2">
-                <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">
-                  Devices
-                </Text>
-                <View class="rounded-(--radius-card) bg-surface-card border border-line-hair p-3 flex-col gap-3">
-                  <View class="flex-row items-center justify-between gap-3">
-                    <View class="flex-1 flex-col gap-0.5">
-                      <Text class="text-(--text-body) text-fg select-none">Add a phone</Text>
-                      <Text class="text-(--text-label) text-fg-muted select-none">
-                        Scan a single-use QR code to connect your phone to this account
-                      </Text>
-                    </View>
-                    <Button
-                      testID="desk-settings-account-add-phone"
-                      variant="secondary"
-                      size="sm"
-                      icon="smartphone"
-                      label="Add phone"
-                      accessibilityLabel="Add phone inline"
-                      onPress={() => addingPhone.set(true)}
-                    />
-                  </View>
-
-                  <View class="h-[1px] bg-line-hair" />
-
-                  <View class="flex-col gap-2">
+            <View class="flex-col gap-2">
+              <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">Devices</Text>
+              <View class="rounded-(--radius-card) bg-surface-card border border-line-hair p-3 flex-col gap-3">
+                <View class="flex-row items-center justify-between gap-3">
+                  <View class="flex-1 flex-col gap-0.5">
+                    <Text class="text-(--text-body) text-fg select-none">Add a phone</Text>
                     <Text class="text-(--text-label) text-fg-muted select-none">
-                      Approve a pending device code
+                      Scan a single-use QR code to connect your phone to this account
                     </Text>
-                    <View class="flex-row items-center gap-2">
-                      <View class="flex-1 px-2.5 py-1.5 rounded-(--radius-row) bg-fill-regular border border-line-hair">
-                        <Input
-                          testID="desk-settings-device-code-input"
-                          value={deviceCode()}
-                          placeholder="Enter verification code"
-                          accessibilityLabel="Device verification code"
-                          onChange={(event) => deviceCode.set(event.value)}
+                  </View>
+                  <Button
+                    testID="desk-settings-account-add-phone"
+                    variant="secondary"
+                    size="sm"
+                    icon="smartphone"
+                    label="Add phone"
+                    accessibilityLabel="Add phone inline"
+                    onPress={() => addingPhone.set(true)}
+                  />
+                </View>
+
+                {signedIn() ? (
+                  <>
+                    <View class="h-[1px] bg-line-hair" />
+                    <View class="flex-col gap-2">
+                      <Text class="text-(--text-label) text-fg-muted select-none">
+                        Approve a pending device code
+                      </Text>
+                      <View class="flex-row items-center gap-2">
+                        <View class="flex-1 px-2.5 py-1.5 rounded-(--radius-row) bg-fill-regular border border-line-hair">
+                          <Input
+                            testID="desk-settings-device-code-input"
+                            value={deviceCode()}
+                            placeholder="Enter verification code"
+                            accessibilityLabel="Device verification code"
+                            onChange={(event) => deviceCode.set(event.value)}
+                          />
+                        </View>
+                        <Button
+                          testID="desk-settings-device-code-approve"
+                          variant="primary"
+                          size="sm"
+                          label="Approve"
+                          accessibilityLabel="Approve device code"
+                          onPress={() => void decideDeviceCode(true)}
+                        />
+                        <Button
+                          testID="desk-settings-device-code-decline"
+                          variant="ghost"
+                          size="sm"
+                          label="Decline"
+                          accessibilityLabel="Decline device code"
+                          onPress={() => void decideDeviceCode(false)}
                         />
                       </View>
-                      <Button
-                        testID="desk-settings-device-code-approve"
-                        variant="primary"
-                        size="sm"
-                        label="Approve"
-                        accessibilityLabel="Approve device code"
-                        onPress={() => void decideDeviceCode(true)}
-                      />
-                      <Button
-                        testID="desk-settings-device-code-decline"
-                        variant="ghost"
-                        size="sm"
-                        label="Decline"
-                        accessibilityLabel="Decline device code"
-                        onPress={() => void decideDeviceCode(false)}
-                      />
                     </View>
-                  </View>
-                </View>
+                  </>
+                ) : null}
               </View>
-            ) : null}
+            </View>
 
             {props.computers ? (
               <ComputersPanel computers={props.computers} theme={props.theme} />

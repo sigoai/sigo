@@ -1324,6 +1324,18 @@
           "what": "Completion actions occupy a persistent row below the scrollable body",
           "reason": "Decision 0161 keeps primary actions visible in short windows while pairing content scrolls",
           "ticket": "SIGO-1127"
+        },
+        {
+          "state": { "state": "waiting" },
+          "what": "Shows the Account, Service and Computer, real code expiry, and in-app scanning instructions. Includes prerequisite recovery and explicit creation",
+          "reason": "Decision 0161 supersedes the board's automatic sign-in, deferred install and QR placeholder copy. SIGO-1131 owns the integrated board and physical comparison.",
+          "ticket": "SIGO-1128"
+        },
+        {
+          "state": { "state": "connected" },
+          "what": "Shows Phone added and the phone name after Access confirms trust",
+          "reason": "Decision 0161 defines the completion wording.",
+          "ticket": "SIGO-1128"
         }
       ]
     },

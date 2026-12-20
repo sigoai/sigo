@@ -136,18 +136,16 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     if (service?.origin !== target.origin && !serviceChoice.choose(target)) {
       throw new Error("Could not save the Service selection.");
     }
-    try {
-      await addThisPhone(code, AbortSignal.timeout(60_000));
-    } finally {
+    const connection = await addThisPhone(code, AbortSignal.timeout(60_000)).finally(async () => {
       // The handoff can replace the Account session even if the computer rejects the ticket.
       await resetServiceAccountQueries(accountCache, target.origin);
-    }
+    });
     setNav((current) => resetMobileNavigationToTab(current, "spaces"));
     setInlineReply(undefined);
     setVerification(undefined);
     setPairing(undefined);
     setPaired((current) => ({
-      computer: { id: code.environmentId, name: code.computer },
+      computer: { id: connection.environmentId, name: code.computer },
       nonce: (current?.nonce ?? 0) + 1,
     }));
   }

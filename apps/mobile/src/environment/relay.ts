@@ -96,6 +96,12 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   return target.restoration;
 }
 
+/** Emitted only when the phone can open the target Computer over an admitted Access session. */
+export interface PhoneConnectionComplete {
+  readonly serviceOrigin: string;
+  readonly environmentId: string;
+}
+
 /** Redeem one Add-device code, using only the environment identity verified from its QR code. */
 export async function redeemAddDeviceCode(
   service: URL,
@@ -103,7 +109,7 @@ export async function redeemAddDeviceCode(
   pin: string,
   redemption: AddDeviceCodeRedemption,
   signal: AbortSignal,
-) {
+): Promise<PhoneConnectionComplete> {
   const id = channelKey(service, environmentId);
   manager.disconnect(id);
   const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
@@ -111,7 +117,10 @@ export async function redeemAddDeviceCode(
   target.addDeviceCode = redemption;
   targets.set(id, target);
   try {
-    await verifyRestored(target, signal);
+    const connection = await verifyRestored(target, signal);
+    await connection.join(signal);
+    signal.throwIfAborted();
+    return { serviceOrigin: service.origin, environmentId };
   } catch (error) {
     if (error instanceof AccessRefused && error.reason === "device_revoked")
       throw new AddDeviceRefused("device_revoked");

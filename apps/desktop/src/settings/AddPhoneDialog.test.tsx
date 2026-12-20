@@ -65,3 +65,18 @@ test("Escape and the close button return keyboard focus to the Add phone trigger
   await app.keyboard.press("return");
   await app.waitFor("id:desk-add-phone-dialog");
 });
+
+for (const state of ["ready", "expired"]) {
+  test(`Add phone only displays a QR after the ${state} action`, async () => {
+    const app = await open(fixture, {
+      platform: "macos",
+      storage: { sigo_fixture_state: JSON.stringify({ state }) },
+    });
+
+    const action = state === "ready" ? "id:desk-add-phone-create" : "id:desk-add-phone-retry";
+    await app.waitFor(action);
+    expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+    await app.press(action);
+    await app.waitFor("id:desk-add-phone-qr");
+  });
+}

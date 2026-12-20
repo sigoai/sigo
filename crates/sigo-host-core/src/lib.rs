@@ -22,7 +22,7 @@ mod service;
 mod supervisor;
 mod updater;
 
-pub use client::{LocalClientError, LocalDaemonClient};
+pub use client::{IssuedAddDeviceCode, LocalClientError, LocalDaemonClient, OwnerAddDeviceStatus};
 pub use environment_store::{
     AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN,
     EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkedEnvironmentSigner,

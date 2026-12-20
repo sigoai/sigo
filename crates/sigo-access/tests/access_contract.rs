@@ -403,6 +403,40 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unwrap();
     assert_eq!(expired.state, AddDeviceCodeState::Expired as i32);
 
+    let issued: IssueAddDeviceCodeResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+            &IssueAddDeviceCodeRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let phone = device_id('a');
+    assert_eq!(
+        access.redeem_channel_ticket(&phone, &issued.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+    let status_request = GetAddDeviceCodeStatusRequest { code: issued.code };
+    let redeemed: GetAddDeviceCodeStatusResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+            &status_request,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(redeemed.state, AddDeviceCodeState::Redeemed as i32);
+    assert!(access.revoke_known_device(&phone).unwrap());
+    let revoked: GetAddDeviceCodeStatusResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+            &status_request,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoked.state, AddDeviceCodeState::Expired as i32);
+
     // The approval gate port is invoked by owner policy changes.
     let policy: SetOwnerPolicyResponse = owner_rpc
         .unary(

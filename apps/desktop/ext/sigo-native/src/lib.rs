@@ -8,6 +8,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod account;
+mod add_phone;
 pub mod agent_mode;
 #[cfg(target_os = "macos")]
 mod appkit;
@@ -118,6 +119,7 @@ struct CompositionRoot {
     layout: LayoutController,
     chat: ChatController,
     account: AccountController,
+    add_phone: add_phone::PhonePairing,
     computers: ComputersManager,
     updater: UpdaterStore,
     computer: ComputerController,
@@ -321,6 +323,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         Ok(CompositionRoot {
             runtime,
             store,
+            add_phone: add_phone::PhonePairing::new(account.clone(), workbench.clone()),
             workbench,
             layout,
             chat,
@@ -467,6 +470,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoLayout>();
     registry.module::<SigoChat>();
     registry.module::<SigoAccount>();
+    registry.module::<SigoAddPhone>();
     registry.module::<SigoComputers>();
     registry.module::<SigoUpdater>();
     registry.module::<SigoComputer>();
@@ -658,6 +662,60 @@ impl SigoLayout {
     }
 }
 
+/// Shared Add phone controller for the workbench and Settings.
+#[module]
+pub struct SigoAddPhone;
+
+#[module]
+impl SigoAddPhone {
+    /// Observe the shared attempt and render its current state.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<add_phone::PhonePairingSnapshot> {
+        match root() {
+            Ok(active) => {
+                let receiver = active.add_phone.subscribe();
+                let initial = receiver.borrow().clone();
+                watch_signal(initial, receiver)
+            }
+            Err(_) => signal(add_phone::PhonePairingSnapshot::HostUnavailable),
+        }
+    }
+
+    /// Attach an Add phone view.
+    pub fn open(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.open(&active.runtime);
+        }
+    }
+
+    /// Detach an Add phone view and cancel the attempt when the last view closes.
+    pub fn close(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.close();
+        }
+    }
+
+    /// Recheck the Account and Computer prerequisites.
+    pub fn refresh(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.refresh(&active.runtime);
+        }
+    }
+
+    /// Link this Computer to the signed-in Account.
+    pub fn link_computer(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.link(&active.runtime);
+        }
+    }
+
+    /// Create a code for the confirmed Account and Computer.
+    pub fn create_code(_cx: &mut ModuleCx) {
+        if let Ok(active) = root() {
+            active.add_phone.create(&active.runtime);
+        }
+    }
+}
+
 /// Native desktop account bridge exposed to TSX via `import { SigoAccount } from "sigo-native"`.
 ///
 /// Exposes only acyclic, secret-free snapshots and typed intent dispatchers (never bearer tokens
@@ -764,50 +822,6 @@ impl SigoAccount {
         let active = root()?;
         let updated = active.account.clear_service_switch_error();
         Ok(updated)
-    }
-
-    /// Issues a single-use Add phone QR login token through the native confirmation broker (`DP-039`, SIGO-1119).
-    pub async fn issue_add_device_login() -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(
-                        crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
-                            cancel: false,
-                            token: None,
-                        },
-                    )
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize add-device response: {err}"))
-        })
-    }
-
-    /// Cancels an active Add phone QR login token (`DP-039`, SIGO-1119).
-    pub async fn cancel_add_device_login(token: String) -> Result<String, ShellError> {
-        let active = root()?;
-        let account = active.account.clone();
-        let value = active
-            .runtime
-            .run_tracked(async move {
-                account
-                    .execute_sensitive_action(
-                        crate::account::SensitiveActionRequest::IssueAddDeviceLogin {
-                            cancel: true,
-                            token: Some(token),
-                        },
-                    )
-                    .await
-            })
-            .await??;
-        serde_json::to_string(&value).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize cancel-add-device response: {err}"))
-        })
     }
 
     /// Approves or declines a pending device pairing code via native confirmation (`DP-048`, SIGO-1119).

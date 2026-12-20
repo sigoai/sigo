@@ -1,0 +1,44 @@
+import type { Accessor } from "../nsh/index.d.ts";
+
+export interface PhonePairingTarget {
+  readonly account: string;
+  readonly service: string;
+  readonly computer: string;
+}
+
+export type PhonePairingSnapshot =
+  | {
+      readonly phase:
+        | "checking"
+        | "signedOut"
+        | "sessionExpired"
+        | "linkRequired"
+        | "accountMismatch"
+        | "hostUnavailable"
+        | "serviceUnavailable"
+        | "approvalRequired"
+        | "failed";
+    }
+  | { readonly phase: "expired"; readonly target: PhonePairingTarget }
+  | { readonly phase: "ready"; readonly target: PhonePairingTarget }
+  | { readonly phase: "creating"; readonly target: PhonePairingTarget }
+  | {
+      readonly phase: "waiting";
+      readonly target: PhonePairingTarget;
+      readonly modules: readonly string[];
+      readonly expiresAtMs: number;
+    }
+  | {
+      readonly phase: "added";
+      readonly target: PhonePairingTarget;
+      readonly deviceName: string;
+    };
+
+export interface SigoAddPhoneModule {
+  snapshot(): Promise<Accessor<PhonePairingSnapshot>>;
+  open(): void;
+  close(): void;
+  refresh(): void;
+  linkComputer(): void;
+  createCode(): void;
+}

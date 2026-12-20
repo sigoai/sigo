@@ -3,13 +3,16 @@ import { AddDeviceRefused } from "@sigo/access/client";
 import { environmentKeyFingerprint, type AddDeviceCode } from "@sigo/access/contract";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { redeemAddDeviceCode } from "../environment/relay.ts";
+import { type PhoneConnectionComplete, redeemAddDeviceCode } from "../environment/relay.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
 import { readBearer, signInWithAddDeviceLogin } from "./account-client.ts";
 
 /** Sign in via Add phone, then redeem the ticket on the Computer authenticated by the QR fingerprint. */
-export async function addThisPhone(code: AddDeviceCode, signal: AbortSignal): Promise<void> {
+export async function addThisPhone(
+  code: AddDeviceCode,
+  signal: AbortSignal,
+): Promise<PhoneConnectionComplete> {
   const service = new URL(code.service);
   const previous = await readBearer(service);
   signal.throwIfAborted();
@@ -33,7 +36,7 @@ export async function addThisPhone(code: AddDeviceCode, signal: AbortSignal): Pr
   if ((await environmentKeyFingerprint(pin, sha256)) !== code.fingerprint)
     throw new AddDeviceRefused("key_mismatch");
   signal.throwIfAborted();
-  await redeemAddDeviceCode(
+  return redeemAddDeviceCode(
     service,
     code.environmentId,
     pin,

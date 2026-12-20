@@ -45,12 +45,18 @@ beforeEach(() => {
     environments: [{ id: code.environmentId, publicKey: pin }],
   });
   fixture.signIn.mockResolvedValue(true);
-  fixture.redeem.mockResolvedValue(undefined);
+  fixture.redeem.mockResolvedValue({
+    serviceOrigin: code.service,
+    environmentId: code.environmentId,
+  });
 });
 
 test("redeems the ticket using only the signed-in Computer whose pin matches the QR fingerprint", async () => {
   const signal = new AbortController().signal;
-  await addThisPhone(code, signal);
+  await expect(addThisPhone(code, signal)).resolves.toEqual({
+    serviceOrigin: code.service,
+    environmentId: code.environmentId,
+  });
   expect(fixture.signIn).toHaveBeenCalledExactlyOnceWith(new URL(code.service), code.login);
   expect(fixture.redeem).toHaveBeenCalledExactlyOnceWith(
     new URL(code.service),

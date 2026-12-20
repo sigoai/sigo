@@ -1,0 +1,663 @@
+//! Rust-owned coordination between the Account Service and this Computer's Access authority.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use nsh_core::prelude::JsObject;
+use qrcodegen::{QrCode, QrCodeEcc};
+use sigo_host_core::{IssuedAddDeviceCode, LocalDaemonClient, OwnerAddDeviceStatus};
+use sigo_service_client::account::AddDeviceLogin;
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock, UnixMs};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use unicode_general_category::{GeneralCategory, get_general_category};
+
+use crate::{AccountController, ShellRuntime, WorkbenchManager};
+
+const HOST_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Clone, PartialEq, JsObject)]
+pub struct PhonePairingTarget {
+    pub account: String,
+    pub service: String,
+    pub computer: String,
+}
+
+#[derive(Clone, Default, PartialEq, JsObject)]
+#[prop(tag = "phase")]
+pub enum PhonePairingSnapshot {
+    #[default]
+    Checking,
+    SignedOut,
+    SessionExpired,
+    LinkRequired,
+    AccountMismatch,
+    HostUnavailable,
+    ServiceUnavailable,
+    ApprovalRequired,
+    Failed,
+    Expired {
+        target: PhonePairingTarget,
+    },
+    Ready {
+        target: PhonePairingTarget,
+    },
+    Creating {
+        target: PhonePairingTarget,
+    },
+    Waiting {
+        target: PhonePairingTarget,
+        modules: Vec<String>,
+        expires_at_ms: i64,
+    },
+    Added {
+        target: PhonePairingTarget,
+        device_name: String,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Scope {
+    account_id: String,
+    origin: ServiceOrigin,
+    state_dir: PathBuf,
+    environment_id: String,
+}
+
+struct AccountSession {
+    id: String,
+    name: String,
+    provider: String,
+    origin: ServiceOrigin,
+    client: ServiceClient,
+    bearer: SecretString,
+}
+
+struct PairingContext {
+    scope: Scope,
+    target: PhonePairingTarget,
+    session: AccountSession,
+    host: PairingHost,
+}
+
+// This flow owns its socket. Even a cancelled prerequisite check must retire the session.
+struct PairingHost {
+    client: LocalDaemonClient,
+}
+
+impl Drop for PairingHost {
+    fn drop(&mut self) {
+        self.client.close();
+    }
+}
+
+struct Active {
+    views: usize,
+    generation: u64,
+    stop: CancellationToken,
+    ready: Option<Scope>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PhonePairing {
+    state: Arc<Mutex<Active>>,
+    updates: watch::Sender<PhonePairingSnapshot>,
+    account: AccountController,
+    workbench: WorkbenchManager,
+}
+
+enum Intent {
+    Refresh,
+    Link,
+    Create,
+}
+
+impl PhonePairing {
+    pub fn new(account: AccountController, workbench: WorkbenchManager) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(Active {
+                views: 0,
+                generation: 0,
+                stop: CancellationToken::new(),
+                ready: None,
+            })),
+            updates: watch::channel(PhonePairingSnapshot::Checking).0,
+            account,
+            workbench,
+        }
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<PhonePairingSnapshot> {
+        self.updates.subscribe()
+    }
+
+    pub fn open(&self, runtime: &ShellRuntime) {
+        let first = {
+            let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            active.views += 1;
+            active.views == 1
+        };
+        if first {
+            self.start(runtime, Intent::Refresh);
+        }
+    }
+
+    pub fn close(&self) {
+        let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        active.views = active.views.saturating_sub(1);
+        if active.views == 0 {
+            active.stop.cancel();
+            active.ready = None;
+            self.updates.send_replace(PhonePairingSnapshot::Checking);
+        }
+    }
+
+    pub fn refresh(&self, runtime: &ShellRuntime) {
+        self.start(runtime, Intent::Refresh);
+    }
+
+    pub fn link(&self, runtime: &ShellRuntime) {
+        self.start(runtime, Intent::Link);
+    }
+
+    pub fn create(&self, runtime: &ShellRuntime) {
+        self.start(runtime, Intent::Create);
+    }
+
+    fn start(&self, runtime: &ShellRuntime, intent: Intent) {
+        let (generation, stop, confirmed) = {
+            let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            if active.views == 0 {
+                return;
+            }
+            let confirmed = match (&intent, &*self.updates.borrow()) {
+                (
+                    Intent::Create,
+                    PhonePairingSnapshot::Ready { target }
+                    | PhonePairingSnapshot::Expired { target },
+                ) => {
+                    let Some(scope) = active.ready.take() else {
+                        return;
+                    };
+                    Some((scope, target.clone()))
+                }
+                (Intent::Create, _) => return,
+                (Intent::Link, PhonePairingSnapshot::LinkRequired) | (Intent::Refresh, _) => None,
+                (Intent::Link, _) => return,
+            };
+            active.stop.cancel();
+            active.generation += 1;
+            active.stop = CancellationToken::new();
+            active.ready = None;
+            let snapshot =
+                confirmed
+                    .as_ref()
+                    .map_or(PhonePairingSnapshot::Checking, |(_, target)| {
+                        PhonePairingSnapshot::Creating {
+                            target: target.clone(),
+                        }
+                    });
+            self.updates.send_replace(snapshot);
+            (active.generation, active.stop.clone(), confirmed)
+        };
+
+        let flow = self.clone();
+        runtime.spawn_tracked(async move {
+            let result = tokio::select! {
+                _ = stop.cancelled() => return,
+                result = flow.context(matches!(intent, Intent::Link)) => result,
+            };
+            match (result, confirmed) {
+                (Ok(context), Some((scope, target)))
+                    if context.scope == scope && context.target == target =>
+                {
+                    flow.issue(generation, &stop, context).await;
+                }
+                (Ok(context), _) => flow.ready(generation, &context),
+                (Err(snapshot), _) => flow.publish(generation, snapshot, None),
+            }
+        });
+    }
+
+    fn publish(&self, generation: u64, snapshot: PhonePairingSnapshot, scope: Option<Scope>) {
+        let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if active.generation == generation && !active.stop.is_cancelled() {
+            active.ready = scope;
+            self.updates.send_replace(snapshot);
+        }
+    }
+
+    fn ready(&self, generation: u64, context: &PairingContext) {
+        self.publish(
+            generation,
+            PhonePairingSnapshot::Ready {
+                target: context.target.clone(),
+            },
+            Some(context.scope.clone()),
+        );
+    }
+
+    async fn session(&self) -> Result<AccountSession, PhonePairingSnapshot> {
+        use PhonePairingSnapshot as View;
+        let snapshot = self.account.snapshot();
+        if snapshot.phase != "signedIn" {
+            return Err(View::SignedOut);
+        }
+        let origin =
+            ServiceOrigin::parse(&snapshot.service_origin).map_err(|_| View::ServiceUnavailable)?;
+        let bearer = self
+            .account
+            .session_bearer()
+            .await
+            .map_err(|_| View::SessionExpired)?;
+        let client = ServiceClient::new(origin.clone()).map_err(|_| View::ServiceUnavailable)?;
+        let signed_in = client
+            .get_session(bearer.expose_secret())
+            .await
+            .map_err(account_failure)?
+            .filter(|session| session.user.id == snapshot.account_id)
+            .ok_or(View::SessionExpired)?;
+        Ok(AccountSession {
+            id: signed_in.user.id,
+            name: signed_in.user.name,
+            provider: snapshot.provider,
+            origin,
+            client,
+            bearer,
+        })
+    }
+
+    async fn context(&self, link: bool) -> Result<PairingContext, PhonePairingSnapshot> {
+        use PhonePairingSnapshot as View;
+        let session = self.session().await?;
+        let state_dir = self.workbench.state_dir();
+        let host = PairingHost {
+            client: LocalDaemonClient::connect(&state_dir, HOST_TIMEOUT)
+                .await
+                .map_err(|_| View::HostUnavailable)?,
+        };
+        host.client
+            .hello(env!("CARGO_PKG_VERSION"), Vec::new(), HOST_TIMEOUT)
+            .await
+            .map_err(|_| View::HostUnavailable)?;
+        let local = host
+            .client
+            .local_computer_identity(HOST_TIMEOUT)
+            .await
+            .map_err(|_| View::HostUnavailable)?;
+        let link_status = host
+            .client
+            .local_account_link(HOST_TIMEOUT)
+            .await
+            .map_err(|_| View::HostUnavailable)?;
+        let linked = if link && link_status.is_none() {
+            host.client
+                .link_local_account(
+                    session.origin.as_str(),
+                    session.bearer.expose_secret(),
+                    Duration::from_secs(25),
+                )
+                .await
+                .map_err(|_| View::ServiceUnavailable)?
+        } else {
+            link_status
+        }
+        .ok_or(if link {
+            View::Failed
+        } else {
+            View::LinkRequired
+        })?;
+        if linked.service != session.origin.as_str() || linked.account_id != session.id {
+            return Err(View::AccountMismatch);
+        }
+        // SIGO-1129 applies this policy transactionally at redemption and enables approval here.
+        if !host
+            .client
+            .allows_immediate_device_trust(HOST_TIMEOUT)
+            .await
+            .map_err(|_| View::HostUnavailable)?
+        {
+            return Err(View::ApprovalRequired);
+        }
+        let scope = Scope {
+            account_id: session.id.clone(),
+            origin: session.origin.clone(),
+            state_dir,
+            environment_id: local.id,
+        };
+        let target = PhonePairingTarget {
+            account: display_label(&session.name, "Sigo account"),
+            service: session.origin.host().to_owned(),
+            computer: display_label(&local.name, "This computer"),
+        };
+        if !self.is_current(&scope) {
+            return Err(View::Failed);
+        }
+        Ok(PairingContext {
+            scope,
+            target,
+            session,
+            host,
+        })
+    }
+
+    fn is_current(&self, scope: &Scope) -> bool {
+        let active = self.account.snapshot();
+        active.phase == "signedIn"
+            && active.account_id == scope.account_id
+            && active.service_origin == scope.origin.as_str()
+            && self.workbench.state_dir() == scope.state_dir
+    }
+
+    async fn issue(&self, generation: u64, stop: &CancellationToken, context: PairingContext) {
+        use PhonePairingSnapshot as View;
+        let confirmed = tokio::select! {
+            _ = stop.cancelled() => return,
+            confirmed = self.account.confirm_phone_pairing(&context.scope.account_id, &context.scope.origin) => confirmed,
+        };
+        if !confirmed {
+            self.ready(generation, &context);
+            return;
+        }
+
+        // Revalidate the confirmed scope after waiting for the native confirmation sheet.
+        let fresh = tokio::select! {
+            _ = stop.cancelled() => return,
+            result = self.context(false) => result,
+        };
+        let context = match fresh {
+            Ok(fresh) if fresh.scope == context.scope && fresh.target == context.target => fresh,
+            Ok(fresh) => {
+                self.ready(generation, &fresh);
+                return;
+            }
+            Err(snapshot) => {
+                self.publish(generation, snapshot, None);
+                return;
+            }
+        };
+        let session = &context.session;
+        // Once a credential can have been issued, await the responses even after dismissal.
+        // Each credential is cancelled using the original client and authority.
+        let login = match session
+            .client
+            .issue_add_device_login(session.bearer.expose_secret())
+            .await
+        {
+            Ok(login) => login,
+            Err(error) => {
+                self.publish(generation, account_failure(error), None);
+                return;
+            }
+        };
+        if !stop.is_cancelled() && self.is_current(&context.scope) {
+            match context
+                .host
+                .client
+                .issue_add_device_code(HOST_TIMEOUT)
+                .await
+            {
+                Ok(ticket) => {
+                    let result = self
+                        .wait_for_access(generation, stop, &context, &login, &ticket)
+                        .await;
+                    let added = matches!(result, Some(View::Added { .. }));
+                    if let Some(result) = result {
+                        let scope =
+                            matches!(result, View::Expired { .. }).then(|| context.scope.clone());
+                        self.publish(generation, result, scope);
+                    }
+                    if !added {
+                        let _ = context
+                            .host
+                            .client
+                            .cancel_add_device_code(&ticket.code, HOST_TIMEOUT)
+                            .await;
+                    }
+                }
+                Err(_) => self.publish(generation, View::HostUnavailable, None),
+            }
+        } else if !stop.is_cancelled() {
+            self.publish(generation, View::Failed, None);
+        }
+        let _ = session
+            .client
+            .cancel_add_device_login(session.bearer.expose_secret(), login.token.expose_secret())
+            .await;
+    }
+
+    async fn wait_for_access(
+        &self,
+        generation: u64,
+        stop: &CancellationToken,
+        context: &PairingContext,
+        login: &AddDeviceLogin,
+        ticket: &IssuedAddDeviceCode,
+    ) -> Option<PhonePairingSnapshot> {
+        use PhonePairingSnapshot as View;
+        let expires = UnixMs(login.expires_at.min(ticket.expires_at_ms));
+        if stop.is_cancelled() {
+            return None;
+        }
+        if !self.is_current(&context.scope) {
+            return Some(View::Failed);
+        }
+        if expires <= SystemClock.now() {
+            return Some(View::Expired {
+                target: context.target.clone(),
+            });
+        }
+        let Some(modules) = qr_modules(
+            &context.scope,
+            &context.target,
+            &context.session.provider,
+            login,
+            ticket,
+        ) else {
+            return Some(View::Failed);
+        };
+        self.publish(
+            generation,
+            View::Waiting {
+                target: context.target.clone(),
+                modules,
+                expires_at_ms: expires.0,
+            },
+            None,
+        );
+
+        loop {
+            let remaining = expires.saturating_duration_since(SystemClock.now());
+            tokio::select! {
+                _ = stop.cancelled() => return None,
+                _ = tokio::time::sleep(remaining.min(Duration::from_secs(1))) => {}
+            }
+            if !self.is_current(&context.scope) {
+                return Some(View::Failed);
+            }
+            let status = tokio::select! {
+                _ = stop.cancelled() => return None,
+                status = context.host.client.get_add_device_code_status(&ticket.code, HOST_TIMEOUT) => status,
+            };
+            let Ok(status) = status else {
+                return Some(View::HostUnavailable);
+            };
+            if !self.is_current(&context.scope) {
+                return Some(View::Failed);
+            }
+            match status {
+                OwnerAddDeviceStatus::Redeemed { device_name } => {
+                    return Some(View::Added {
+                        target: context.target.clone(),
+                        device_name,
+                    });
+                }
+                OwnerAddDeviceStatus::Waiting if SystemClock.now() < expires => continue,
+                OwnerAddDeviceStatus::Waiting | OwnerAddDeviceStatus::Expired => {
+                    return Some(View::Expired {
+                        target: context.target.clone(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn account_failure(error: ServiceError) -> PhonePairingSnapshot {
+    match error {
+        ServiceError::Unauthorized => PhonePairingSnapshot::SessionExpired,
+        ServiceError::Http(_)
+        | ServiceError::Status {
+            status: 500..=599, ..
+        } => PhonePairingSnapshot::ServiceUnavailable,
+        _ => PhonePairingSnapshot::Failed,
+    }
+}
+
+fn display_label(raw: &str, fallback: &str) -> String {
+    let mut length = 0;
+    let safe: String = raw
+        .chars()
+        .filter(|ch| {
+            !matches!(
+                get_general_category(*ch),
+                GeneralCategory::Control | GeneralCategory::Format
+            )
+        })
+        .take_while(|ch| {
+            length += ch.len_utf16();
+            length <= 64
+        })
+        .collect();
+    let label = safe.trim();
+    if label.is_empty() {
+        fallback.to_owned()
+    } else {
+        label.to_owned()
+    }
+}
+
+fn qr_modules(
+    scope: &Scope,
+    target: &PhonePairingTarget,
+    provider: &str,
+    login: &AddDeviceLogin,
+    ticket: &IssuedAddDeviceCode,
+) -> Option<Vec<String>> {
+    let is_token = |token: &str| {
+        token.len() == 43
+            && token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    };
+    let id = uuid::Uuid::parse_str(&ticket.environment_id).ok()?;
+    if id.to_string() != ticket.environment_id
+        || ticket.environment_id != scope.environment_id
+        || ![
+            &ticket.code,
+            &ticket.fingerprint,
+            login.token.expose_secret(),
+        ]
+        .into_iter()
+        .all(|token| is_token(token))
+    {
+        return None;
+    }
+
+    let mut link = url::Url::parse("sigo://add").ok()?;
+    let mut query = link.query_pairs_mut();
+    query.extend_pairs([
+        ("s", scope.origin.as_str()),
+        ("e", &ticket.environment_id),
+        ("k", &ticket.fingerprint),
+        ("t", &ticket.code),
+        ("l", login.token.expose_secret()),
+        ("a", &target.account),
+        ("c", &target.computer),
+    ]);
+    if matches!(provider, "github" | "google" | "apple") {
+        query.append_pair("p", provider);
+    }
+    drop(query);
+    let qr = QrCode::encode_text(link.as_str(), QrCodeEcc::Medium).ok()?;
+    Some(
+        (0..qr.size())
+            .map(|y| {
+                (0..qr.size())
+                    .map(|x| if qr.get_module(x, y) { '1' } else { '0' })
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_matrix_decodes_to_the_mobile_link_contract() {
+        let scope = Scope {
+            account_id: "account".into(),
+            origin: ServiceOrigin::parse("https://pair.example.com").unwrap(),
+            state_dir: PathBuf::new(),
+            environment_id: "01234567-89ab-cdef-0123-456789abcdef".into(),
+        };
+        let target = PhonePairingTarget {
+            account: "A & B".into(),
+            service: scope.origin.host().into(),
+            computer: "\u{5c0f}\u{660e} + Mac".into(),
+        };
+        let login = AddDeviceLogin {
+            token: SecretString::new("c".repeat(43)),
+            expires_at: 300_000,
+        };
+        let mut ticket = IssuedAddDeviceCode {
+            code: "a".repeat(43),
+            fingerprint: "b".repeat(43),
+            expires_at_ms: 300_000,
+            environment_id: scope.environment_id.clone(),
+        };
+        let modules = qr_modules(&scope, &target, "github", &login, &ticket).unwrap();
+        let scale = 6;
+        let quiet = 4;
+        let size = (modules.len() + 2 * quiet) * scale;
+        let mut pixels = vec![255; size * size];
+        for (y, row) in modules.iter().enumerate() {
+            for (x, module) in row.bytes().enumerate() {
+                if module == b'1' {
+                    let top = (y + quiet) * scale;
+                    let left = (x + quiet) * scale;
+                    for dy in 0..scale {
+                        let start = (top + dy) * size + left;
+                        pixels[start..start + scale].fill(0);
+                    }
+                }
+            }
+        }
+        let mut decoder = quircs::Quirc::default();
+        let payload = decoder
+            .identify(size, size, &pixels)
+            .next()
+            .unwrap()
+            .unwrap()
+            .decode()
+            .unwrap()
+            .payload;
+        assert_eq!(
+            String::from_utf8(payload).unwrap(),
+            format!(
+                "sigo://add?s=https%3A%2F%2Fpair.example.com&e=01234567-89ab-cdef-0123-456789abcdef&k={}&t={}&l={}&a=A+%26+B&c=%E5%B0%8F%E6%98%8E+%2B+Mac&p=github",
+                "b".repeat(43),
+                "a".repeat(43),
+                "c".repeat(43),
+            ),
+        );
+
+        ticket.environment_id = "another-computer".into();
+        assert!(qr_modules(&scope, &target, "github", &login, &ticket).is_none());
+    }
+}

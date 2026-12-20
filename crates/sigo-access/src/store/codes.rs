@@ -99,12 +99,13 @@ impl AccessStore {
         struct TicketStatusRow {
             expires_at_ms: i64,
             redeemed_at: Option<i64>,
+            trusted: bool,
             name: Option<String>,
             kind: Option<String>,
         }
         let row: Option<TicketStatusRow> = conn
             .query_row(
-                "SELECT t.expires_at, t.redeemed_at, d.name, d.kind
+                "SELECT t.expires_at, t.redeemed_at, COALESCE(d.confirmed AND d.added_at <= t.redeemed_at, 0), d.name, d.kind
                  FROM add_device_tickets t
                  LEFT JOIN devices d ON d.id = t.device_id
                  WHERE t.digest = ?1",
@@ -113,8 +114,9 @@ impl AccessStore {
                     Ok(TicketStatusRow {
                         expires_at_ms: r.get(0)?,
                         redeemed_at: r.get(1)?,
-                        name: r.get(2)?,
-                        kind: r.get(3)?,
+                        trusted: r.get(2)?,
+                        name: r.get(3)?,
+                        kind: r.get(4)?,
                     })
                 },
             )
@@ -124,6 +126,7 @@ impl AccessStore {
         let Some(TicketStatusRow {
             expires_at_ms,
             redeemed_at,
+            trusted,
             name,
             kind,
         }) = row
@@ -131,6 +134,9 @@ impl AccessStore {
             return AddDeviceCodePollStatus::Expired;
         };
         if redeemed_at.is_some() {
+            if !trusted {
+                return AddDeviceCodePollStatus::Expired;
+            }
             return AddDeviceCodePollStatus::Redeemed {
                 device_name: name,
                 device_kind: kind.filter(|k| is_valid_device_kind(k)),

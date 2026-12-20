@@ -40,8 +40,6 @@ export interface SigoAccountModule {
   switchServiceOrigin(address: string): Promise<AccountSnapshot>;
   restoreOfficialServer(): Promise<AccountSnapshot>;
   clearServiceSwitchError(): Promise<AccountSnapshot>;
-  issueAddDeviceLogin(): Promise<string>;
-  cancelAddDeviceLogin(token: string): Promise<string>;
   approveDeviceCode(userCode: string, approve: boolean): Promise<string>;
   deleteAccount(): Promise<string>;
   fetchCloudUsage(): Promise<string>;

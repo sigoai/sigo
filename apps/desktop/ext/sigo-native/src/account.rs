@@ -585,6 +585,37 @@ impl AccountController {
         self.publish_now(&self.client.view_model())
     }
 
+    pub(crate) async fn confirm_phone_pairing(
+        &self,
+        expected_account: &str,
+        origin: &ServiceOrigin,
+    ) -> bool {
+        use sigo_account_client::{ConfirmationPort, build_confirmation_prompt};
+
+        let view = self.client.view_model();
+        let Some(account) = view
+            .account
+            .filter(|account| account.id == expected_account)
+        else {
+            return false;
+        };
+        if view.service_origin != origin.as_str() {
+            return false;
+        }
+        let prompt = build_confirmation_prompt(
+            &SensitiveAction::IssueAddDeviceLogin {
+                cancel: false,
+                token: None,
+            },
+            &account,
+            origin.host(),
+        );
+        matches!(
+            self.confirmation.confirm(prompt).await,
+            Ok(ConfirmationDecision::Confirmed)
+        )
+    }
+
     /// Returns the Keychain-held session bearer for native composition-root operations
     /// (BootstrapGrant requests and local Host daemon Account linking). Never expose to JS/TSX.
     pub async fn session_bearer(&self) -> Result<sigo_types::secret::SecretString, ShellError> {

@@ -65,6 +65,7 @@ export interface DesktopShellProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
+  readonly windowOpen?: Accessor<boolean>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
 }
@@ -83,6 +84,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
   const addPhoneOpen = signal(false);
+  effect(() => {
+    if (props.windowOpen?.() === false) addPhoneOpen.set(false);
+  });
   const newTerminalOpen = signal(false);
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
