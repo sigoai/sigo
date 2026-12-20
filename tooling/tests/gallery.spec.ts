@@ -17,7 +17,7 @@ import { galleryOrigin } from "./gallery-server.ts";
 
 // Component Gallery screenshot regression and axe checks (SIGO-136). Guards two classes of regressions:
 // 1. Accidental visual changes to components (token references, classes, structure) -- per-page toHaveScreenshot against baselines;
-// 2. Accessibility regressions -- run axe on every page with zero WCAG 2.x A/AA violations (existing tracked violations in gallery-known-violations.ts).
+// 2. Accessibility regressions -- run axe on every page with zero WCAG 2.x A/AA violations (existing tracked violations in gallery-known-violations.ts,\n//    where an entry that no longer fires also fails so the list only shrinks).
 // Gallery uses fixed fixtures only, pins the page clock, bundles fonts, and suppresses animations via reducedMotion and screenshot options.
 // Screenshot baselines are split by platform: macOS hosts generate *-web-darwin.png; CI and Docker generate *-web-linux.png via the
 // official Playwright image (linux/amd64). Linux comparison is enabled only when SIGO_GALLERY_SCREENSHOTS=linux is explicitly set
@@ -65,6 +65,11 @@ const axeViolationsSchema = z.array(
   }),
 );
 
+/**
+ * Runs axe and splits the outcome against KNOWN_VIOLATIONS for this page and theme: `unexpected` lists violations
+ * no known entry covers, and `stale` lists known entries whose rule no longer fires, so fixed issues must be removed
+ * from the list (like unused lint disable directives).
+ */
 async function axeViolations(page: Page, entry: GalleryId, theme: GalleryTheme) {
   await page.addScriptTag({ content: axeSource });
   const violations = await page.evaluate(async (tags) => {
@@ -74,17 +79,14 @@ async function axeViolations(page: Page, entry: GalleryId, theme: GalleryTheme) 
     const result = await axe.run(document, { runOnly: { type: "tag", values: tags } });
     return result.violations;
   }, AXE_TAGS);
-  return axeViolationsSchema
-    .parse(violations)
+  const found = axeViolationsSchema.parse(violations);
+  const known = KNOWN_VIOLATIONS.filter(
+    (candidate) => candidate.entry === entry && candidate.themes.includes(theme),
+  );
+  const unexpected = found
     .filter(
       ({ id, nodes }) =>
-        !KNOWN_VIOLATIONS.some(
-          (known) =>
-            known.entry === entry &&
-            known.rule === id &&
-            known.themes.includes(theme) &&
-            nodes.length <= known.nodes,
-        ),
+        !known.some((candidate) => candidate.rule === id && nodes.length <= candidate.nodes),
     )
     .map(({ id, impact, help, nodes }) => ({
       id,
@@ -94,6 +96,13 @@ async function axeViolations(page: Page, entry: GalleryId, theme: GalleryTheme) 
         ({ target, failureSummary }) => `${target.join(" ")} — ${failureSummary ?? ""}`,
       ),
     }));
+  const stale = known
+    .filter((candidate) => !found.some(({ id }) => id === candidate.rule))
+    .map(
+      ({ rule }) =>
+        `${entry} ${rule} (${theme}) no longer fires; remove it from gallery-known-violations.ts`,
+    );
+  return { unexpected, stale };
 }
 
 async function openEntry(
@@ -166,7 +175,7 @@ for (const entry of GALLERY_ENTRIES) {
         await expect.poll(() => pageSettled(page)).toBe(true);
       }
 
-      expect(await axeViolations(page, entry.id, theme)).toEqual([]);
+      expect(await axeViolations(page, entry.id, theme)).toEqual({ unexpected: [], stale: [] });
     });
   }
 }

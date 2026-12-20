@@ -19,6 +19,7 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
+import { quickCheckSteps, RUST_CHECK_NOTICES } from "./quick-check.mjs";
 import { rustAffected } from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
@@ -319,8 +320,36 @@ function buildDesignStep(cwd, design, graph) {
   };
 }
 
+/**
+ * Quick-gate steps that run unchanged when their inputs changed (see `quickCheckSteps`). Steps listed
+ * before the first scoped step (proto generation) run first; the rest run after the scoped checks.
+ */
+export function gateStepsForChanges(cwd, plan) {
+  const all = quickCheckSteps(cwd);
+  const firstScoped = all.findIndex((step) => step.affected === "scoped");
+  const available = ({ script, packageScript, requires }) => {
+    if (script) return Boolean(plan.graph.rootScripts?.[script]);
+    if (packageScript) {
+      const [name, task] = packageScript;
+      return Boolean(plan.graph.scriptsByName.get(name)?.[task]);
+    }
+    return !requires || existsSync(join(cwd, requires));
+  };
+  const before = [];
+  const after = [];
+  all.forEach((entry, index) => {
+    const { affected, unit: _unit, quick: _quick, ...rest } = entry;
+    const { script: _script, packageScript: _packageScript, requires: _requires, ...step } = rest;
+    if (!(affected instanceof RegExp) || !available(entry)) return;
+    if (!plan.allPackages && !plan.changedFiles.some((file) => affected.test(file))) return;
+    (index < firstScoped ? before : after).push(step);
+  });
+  return { before, after };
+}
+
 export function buildAffectedSteps(cwd, plan, { hasNextest } = {}) {
-  const steps = [];
+  const gate = gateStepsForChanges(cwd, plan);
+  const steps = [...gate.before];
   const oxfmtBin = resolveToolBin(cwd, "oxfmt");
   const oxlintBin = resolveToolBin(cwd, "oxlint");
   const tscBin = resolveToolBin(cwd, "tsc");
@@ -405,9 +434,12 @@ export function buildAffectedSteps(cwd, plan, { hasNextest } = {}) {
         RUST_CHECK,
         ...(plan.rust.all ? [] : plan.rust.crates.flatMap((name) => ["-p", name])),
       ],
-      notices: /^(?:\[(?:WARNING|SKIP)\]| {2}Install:) /,
+      notices: RUST_CHECK_NOTICES,
     });
   }
+
+  // 7. Unscoped quick-gate steps whose inputs changed
+  steps.push(...gate.after);
 
   return steps;
 }

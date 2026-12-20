@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "dependsOn": ["$TURBO_EXTENDS$", "//#proto:gen"] },
+    "build:static": { "dependsOn": ["$TURBO_EXTENDS$", "//#proto:gen"] },
+    "types:check": { "dependsOn": ["$TURBO_EXTENDS$", "//#proto:gen"] },
+    "test": { "dependsOn": ["$TURBO_EXTENDS$", "//#proto:gen"] }
+  }
+}

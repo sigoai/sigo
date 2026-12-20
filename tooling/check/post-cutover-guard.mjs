@@ -3,7 +3,7 @@
 // packages/terminal-view, packages/terminal-renderer, the daemon loopback workbench) stay deleted,
 // and that tracked files carry zero references to them. Every allowlist entry must still cover a
 // real reference, so a stale exemption fails the guard.
-// Wired into `pnpm check` (`package.json` -> `check:run`).
+// Runs inside `pnpm check` through `post-cutover-guard.test.mjs` in the tooling Vitest project.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

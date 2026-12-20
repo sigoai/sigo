@@ -840,10 +840,12 @@ test("facade guard does not restrict Layer 1 or Layer 4 crate roots", () => {
 // ---------------------------------------------------------------------------
 // ADR-0087 section 10 guardrails (Desktop NSH skeleton, client & machine crates)
 
-const WORKSPACE_WITH_NATIVE = `${WORKSPACE_MANIFEST.replace(
+/** Workspace with registry dependencies but no `apps/desktop/ext` member, so `cargo metadata` succeeds. */
+const WORKSPACE_WITH_REGISTRY_DEPS = `${WORKSPACE_MANIFEST}nsh-core = "0.10.1"\ntokio = "1"\nreqwest = "0.12"\n`;
+const WORKSPACE_WITH_NATIVE = WORKSPACE_WITH_REGISTRY_DEPS.replace(
   'members = ["crates/*"]',
   'members = ["crates/*", "apps/desktop/ext/*"]',
-)}nsh-core = "0.10.1"\ntokio = "1"\nreqwest = "0.12"\n`;
+);
 
 test("sigo-native in apps/desktop/ext is scanned for root denies, unsafe quarantine, and manifest governance", () => {
   // Missing unsafe hygiene denies on sigo-native root fails.
@@ -921,7 +923,7 @@ test("sigo-vt-sys requires unsafe hygiene denies while sigo-terminal-client forb
 
 test("nsh* crates are rejected outside apps/desktop/ext/sigo-native (direct and transitive)", async () => {
   const direct = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "Cargo.toml": WORKSPACE_WITH_REGISTRY_DEPS,
     "crates/sigo-terminal-client/Cargo.toml": crateManifest(
       "sigo-terminal-client",
       "[dependencies]\nnsh-core = { workspace = true }\n",
@@ -930,8 +932,28 @@ test("nsh* crates are rejected outside apps/desktop/ext/sigo-native (direct and 
   });
   assert.equal(direct.status, 1);
   assert.ok(
-    direct.stderr.includes("nsh crate 'nsh-core' may only appear in apps/desktop/ext/sigo-native"),
+    direct.stderr.includes(
+      "crates/sigo-terminal-client/Cargo.toml:6: nsh crate 'nsh-core' may only appear in apps/desktop/ext/sigo-native",
+    ),
     direct.stderr,
+  );
+  assert.doesNotMatch(direct.stderr, /cargo metadata/);
+
+  // A renamed dev-dependency still resolves to the nsh package through cargo metadata
+  // (Cargo rejects `package` with `workspace = true`, so this one also fails manifest governance).
+  const renamedDev = check({
+    "Cargo.toml": WORKSPACE_WITH_REGISTRY_DEPS,
+    "crates/sigo-terminal-client/Cargo.toml": crateManifest(
+      "sigo-terminal-client",
+      '[dev-dependencies]\nshell = { package = "nsh-core", version = "0.10.1" }\n',
+    ),
+    "crates/sigo-terminal-client/src/lib.rs": FORBID,
+  });
+  assert.ok(
+    renamedDev.stderr.includes(
+      "crates/sigo-terminal-client/Cargo.toml:6: nsh crate 'nsh-core' may only appear",
+    ),
+    renamedDev.stderr,
   );
 
   const { validateResolvedDependencyInvariants } = await import("./rust-invariants.mjs");
@@ -1051,7 +1073,7 @@ test("ADR-0087 client and machine crates respect layer allowlists and daemon iso
 
 test("machine crates reject async/IO dependencies and std I/O or wall-clock calls", async () => {
   const asyncDep = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
+    "Cargo.toml": WORKSPACE_WITH_REGISTRY_DEPS,
     "crates/sigo-terminal-machine/Cargo.toml": crateManifest(
       "sigo-terminal-machine",
       "[dependencies]\ntokio = { workspace = true }\n",
@@ -1061,10 +1083,11 @@ test("machine crates reject async/IO dependencies and std I/O or wall-clock call
   assert.equal(asyncDep.status, 1);
   assert.ok(
     asyncDep.stderr.includes(
-      "machine crate 'sigo-terminal-machine' must stay sans-IO and cannot depend on 'tokio'",
+      "crates/sigo-terminal-machine/Cargo.toml:6: machine crate 'sigo-terminal-machine' must stay sans-IO and cannot depend on 'tokio'",
     ),
     asyncDep.stderr,
   );
+  assert.doesNotMatch(asyncDep.stderr, /cargo metadata/);
 
   for (const [label, snippet] of [
     ["std::fs", 'pub fn load() { let _ = std::fs::read("x"); }\n'],
