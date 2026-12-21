@@ -207,7 +207,7 @@ impl AccountRelayCredentials {
         *self
             .signer_cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let _ = self
             .account
             .keychain()
@@ -218,7 +218,7 @@ impl AccountRelayCredentials {
         *self
             .signer_cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 
@@ -275,7 +275,7 @@ impl RelayCredentialPort for AccountRelayCredentials {
         let mut guard = self
             .signer_cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((cached_key, existing)) = guard.as_ref()
             && cached_key == &key_name
         {
@@ -658,7 +658,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = true;
         }
         let _ = self.link_local_daemon_if_available().await;
@@ -671,7 +671,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = false;
             state.quota = 0;
             state.remove_confirm = None;
@@ -762,7 +762,7 @@ impl ComputersManager {
                     .inner
                     .state
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.signed_in = false;
                 if !local_env_id.is_empty() {
                     let local_name = local_catalog
@@ -793,8 +793,8 @@ impl ComputersManager {
                         });
                     entry.is_self = true;
                     entry.name = local_name;
-                    entry.status = "online".to_owned();
-                    entry.status_message = "Online".to_owned();
+                    "online".clone_into(&mut entry.status);
+                    "Online".clone_into(&mut entry.status_message);
                     entry.client = local_env;
                     if let Some(cat) = local_catalog {
                         entry.catalog = Some(cat);
@@ -835,7 +835,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = true;
             state.quota = listed.quota;
 
@@ -882,7 +882,7 @@ impl ComputersManager {
                         panes: BTreeMap::new(),
                     });
                 entry.is_self = true;
-                entry.client = local_env.clone();
+                entry.client.clone_from(&local_env);
                 if let Some(ref cat) = local_catalog {
                     entry.catalog = Some(cat.clone());
                 }
@@ -916,15 +916,15 @@ impl ComputersManager {
                             panes: BTreeMap::new(),
                         });
                     entry.is_self = true;
-                    entry.name = env_info.name.clone();
+                    entry.name.clone_from(&env_info.name);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
                     entry.latency_ms = env_info.latency_ms;
                     entry.generation = env_info.generation.clone().unwrap_or_default();
-                    entry.status = "online".to_owned();
-                    entry.status_message = "Online".to_owned();
-                    entry.client = local_env.clone();
+                    "online".clone_into(&mut entry.status);
+                    "Online".clone_into(&mut entry.status_message);
+                    entry.client.clone_from(&local_env);
                     if let Some(ref cat) = local_catalog {
                         entry.catalog = Some(cat.clone());
                     }
@@ -936,7 +936,7 @@ impl ComputersManager {
                 // ADR-0066) per remote Environment!
                 let existing = state.computers.get_mut(&env_info.id);
                 if let Some(entry) = existing {
-                    entry.name = env_info.name.clone();
+                    entry.name.clone_from(&env_info.name);
                     entry.service_online = env_info.online;
                     entry.last_seen_at_ms =
                         sigo_shell_client::parse_last_seen_at_ms(env_info.last_seen_at.as_ref());
@@ -953,11 +953,11 @@ impl ComputersManager {
                     } else if env_info.online {
                         let client = self.spawn_remote_client(env_info, &relay_origin);
                         entry.client = Some(client.clone());
-                        entry.status = "connecting".to_owned();
+                        "connecting".clone_into(&mut entry.status);
                         new_watchers.push((env_info.id.clone(), client));
                     } else {
-                        entry.status = "offline".to_owned();
-                        entry.status_message = "Computer offline".to_owned();
+                        "offline".clone_into(&mut entry.status);
+                        "Computer offline".clone_into(&mut entry.status_message);
                     }
                 } else {
                     let (client_opt, status, status_message) = if env_info.online {
@@ -1036,7 +1036,7 @@ impl ComputersManager {
         };
         EnvironmentClient::start_relay(
             target,
-            Arc::clone(&self.inner.credentials) as Arc<dyn RelayCredentialPort>,
+            Arc::<AccountRelayCredentials>::clone(&self.inner.credentials),
             options,
         )
     }
@@ -1054,7 +1054,7 @@ impl ComputersManager {
                         .inner
                         .state
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(entry) = state.computers.get_mut(&env_id) {
                         let was_online = entry.status == "online";
                         apply_connection_snapshot(entry, &snap);
@@ -1087,13 +1087,13 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = state.computers.get_mut(env_id) {
                 match catalog_res {
                     Ok(cat) => {
                         entry.catalog = Some(cat);
-                        entry.status = "online".to_owned();
-                        entry.status_message = "Online".to_owned();
+                        "online".clone_into(&mut entry.status);
+                        "Online".clone_into(&mut entry.status_message);
                         entry.verification_code.clear();
                         entry.pending_expires_at_ms = 0;
                     }
@@ -1124,7 +1124,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.filter = normalized;
         }
         self.publish_snapshot()
@@ -1140,7 +1140,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state
                 .computers
                 .get(environment_id)
@@ -1156,7 +1156,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = state.computers.get_mut(environment_id) {
                 apply_connection_snapshot(entry, &snap);
             }
@@ -1177,7 +1177,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state
                 .computers
                 .get(environment_id)
@@ -1202,7 +1202,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let entry = state.computers.get(&req.environment_id).ok_or_else(|| {
                 ShellError::Workbench(format!("computer not found: {}", req.environment_id))
             })?;
@@ -1225,7 +1225,7 @@ impl ComputersManager {
                 .and_then(|pid| entry.panes.get(pid).cloned());
             let is_self = entry.is_self;
             state.opening = true;
-            state.opening_environment_id = req.environment_id.clone();
+            state.opening_environment_id.clone_from(&req.environment_id);
             (client, existing_session, existing_pane, is_self)
         };
         self.publish_snapshot();
@@ -1237,7 +1237,7 @@ impl ComputersManager {
                     .inner
                     .state
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                     entry.catalog = Some(cat.clone());
                 }
@@ -1289,7 +1289,7 @@ impl ComputersManager {
                         .inner
                         .state
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                         entry.terminal_session = Some(created.clone());
                     }
@@ -1371,7 +1371,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let prev_env = state.active_environment_id.clone();
             let prev_pane_id = state.active_pane_id.clone();
             if !prev_env.is_empty()
@@ -1390,10 +1390,10 @@ impl ComputersManager {
             if let Some(entry) = state.computers.get_mut(&req.environment_id) {
                 entry.panes.insert(pane_id.clone(), Arc::clone(&pane));
             }
-            state.active_environment_id = req.environment_id.clone();
-            state.active_space_id = resolved_space_id.clone();
-            state.active_pane_id = pane_id.clone();
-            state.active_terminal_id = resolved_terminal_id.clone();
+            state.active_environment_id.clone_from(&req.environment_id);
+            state.active_space_id.clone_from(&resolved_space_id);
+            state.active_pane_id.clone_from(&pane_id);
+            state.active_terminal_id.clone_from(&resolved_terminal_id);
             state.opening = false;
             state.opening_environment_id.clear();
 
@@ -1436,7 +1436,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.opening = false;
             state.opening_environment_id.clear();
         }
@@ -1460,7 +1460,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let next_idx = state.history_index as isize + delta;
             if next_idx < 0 || (next_idx as usize) >= state.history.len() {
                 return Err(ShellError::InvalidIntent(
@@ -1755,7 +1755,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let entry = state.computers.get(environment_id).ok_or_else(|| {
                 ShellError::Workbench(format!("computer not found: {environment_id}"))
             })?;
@@ -1781,7 +1781,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.remove_confirm = None;
         }
         self.publish_snapshot()
@@ -1798,7 +1798,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let pending = state.remove_confirm.take().ok_or_else(|| {
                 ShellError::InvalidIntent("no pending computer removal confirmation".to_owned())
             })?;
@@ -1885,7 +1885,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.computers.get(requested).map(|entry| {
                 (
                     entry.is_self,
@@ -1931,7 +1931,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
             for entry in state.computers.values_mut() {
@@ -1965,7 +1965,7 @@ impl ComputersManager {
             .inner
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = state.computers.get(environment_id).ok_or_else(|| {
             ShellError::Workbench(format!("computer not found: {environment_id}"))
         })?;
@@ -1989,7 +1989,7 @@ impl ComputersManager {
             .inner
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state
             .computers
             .get(environment_id)
@@ -2007,7 +2007,7 @@ impl ComputersManager {
             .inner
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.opening {
             return Err(ShellError::InvalidIntent(
                 "input gated while opening target computer".to_owned(),
@@ -2032,7 +2032,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.build_snapshot(next_rev)
         };
         let _ = self.inner.snapshot_tx.send_replace(snap.clone());
@@ -2045,28 +2045,28 @@ fn apply_connection_snapshot(
     snap: &EnvironmentConnectionSnapshot,
 ) {
     if snap.connected {
-        entry.status = "online".to_owned();
-        entry.status_message = "Online".to_owned();
+        "online".clone_into(&mut entry.status);
+        "Online".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else if snap.revoked {
-        entry.status = "refused".to_owned();
-        entry.status_message = "This computer refused access".to_owned();
+        "refused".clone_into(&mut entry.status);
+        "This computer refused access".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else if let Some(ref code) = snap.approval_pending_code {
-        entry.status = "pending_approval".to_owned();
-        entry.status_message = "Waiting for approval on this computer".to_owned();
-        entry.verification_code = code.clone();
+        "pending_approval".clone_into(&mut entry.status);
+        "Waiting for approval on this computer".clone_into(&mut entry.status_message);
+        entry.verification_code.clone_from(code);
         entry.pending_expires_at_ms = snap.approval_expires_at_ms;
     } else if snap.offline || !entry.service_online {
-        entry.status = "offline".to_owned();
-        entry.status_message = "Computer offline".to_owned();
+        "offline".clone_into(&mut entry.status);
+        "Computer offline".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
     } else {
-        entry.status = "connecting".to_owned();
-        entry.status_message = "Connecting...".to_owned();
+        "connecting".clone_into(&mut entry.status);
+        "Connecting...".clone_into(&mut entry.status_message);
     }
 }
 

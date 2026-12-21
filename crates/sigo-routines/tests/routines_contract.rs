@@ -121,7 +121,7 @@ fn open_state(state_dir: &Path, clock: &Arc<FakeClock>, active: bool) -> Routine
         Arc::new(FakeActivity::new()),
         Arc::new(FakeBots { active }),
     )
-    .with_clock(Arc::clone(clock) as Arc<dyn Clock>);
+    .with_clock(Arc::<FakeClock>::clone(clock));
     RoutinesServiceState::open(config).unwrap()
 }
 

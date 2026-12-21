@@ -61,11 +61,11 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
             manager.prepare_read_file(&req.root, &req.path, max_bytes, purpose, &mut prep_cancel);
         tokio::select! {
             res = prep_fut => res.map_err(FilesError::into_trailer)?,
-            _ = tokio::time::sleep_until(deadline_at) => {
+            () = tokio::time::sleep_until(deadline_at) => {
                 let _ = op_tx.send(true);
                 return Err(FilesError::timeout("Operation timed out.").into_trailer());
             }
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 let _ = op_tx.send(true);
                 return Err(cancelled_trailer(ctx));
             }
@@ -177,9 +177,9 @@ async fn recv_chunk_guarded(
     }
     tokio::select! {
         biased;
-        _ = ctx.cancelled() => Err(cancelled_trailer(ctx)),
+        () = ctx.cancelled() => Err(cancelled_trailer(ctx)),
         _ = op_rx.wait_for(|&c| c) => Err(FilesError::cancelled().into_trailer()),
-        _ = tokio::time::sleep_until(deadline_at) => {
+        () = tokio::time::sleep_until(deadline_at) => {
             Err(FilesError::timeout("Operation timed out.").into_trailer())
         }
         item = rx.recv() => match item {
@@ -252,7 +252,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
         let start_fut = manager.watch_root(&req.root, session_id, &mut start_cancel);
         tokio::select! {
             res = start_fut => res.map_err(FilesError::into_trailer)?,
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 let _ = op_tx.send(true);
                 return Err(cancelled_trailer(ctx));
             }
@@ -310,7 +310,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
     loop {
         let next_frame: Option<WatchResponse> = tokio::select! {
             biased;
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 return if ctx.is_revoked() {
                     Err(revoked_trailer())
                 } else {
@@ -447,7 +447,7 @@ pub(super) async fn handle_watch_changes_stream<C: WorkbenchCall>(
     loop {
         let snapshot = tokio::select! {
             biased;
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 return if ctx.is_revoked() {
                     Err(revoked_trailer())
                 } else {
@@ -503,11 +503,11 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
         let diff_fut = manager.read_diff(&req.root, &req.path, &mut diff_cancel);
         tokio::select! {
             res = diff_fut => res.map_err(FilesError::into_trailer)?,
-            _ = tokio::time::sleep_until(deadline_at) => {
+            () = tokio::time::sleep_until(deadline_at) => {
                 let _ = op_tx.send(true);
                 return Err(FilesError::timeout("Git diff timed out.").into_trailer());
             }
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 let _ = op_tx.send(true);
                 return Err(cancelled_trailer(ctx));
             }
@@ -592,11 +592,11 @@ pub(super) async fn handle_search_stream<C: WorkbenchCall>(
         let search_fut = manager.search(&req.root, &req.query, limit, &mut search_cancel);
         tokio::select! {
             res = search_fut => res.map_err(FilesError::into_trailer)?,
-            _ = tokio::time::sleep_until(deadline_at) => {
+            () = tokio::time::sleep_until(deadline_at) => {
                 let _ = op_tx.send(true);
                 return Err(FilesError::timeout("Search timed out.").into_trailer());
             }
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 let _ = op_tx.send(true);
                 return Err(cancelled_trailer(ctx));
             }

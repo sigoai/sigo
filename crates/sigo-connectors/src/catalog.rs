@@ -4,7 +4,7 @@
 use sigo_protocol::connectors::v1::{ConnectorManifest, ConnectorToolManifest};
 
 /// Built-in first-party connector catalog returned by `ConnectorsService/ListConnectors`.
-pub fn first_party_manifests() -> Vec<ConnectorManifest> {
+pub(crate) fn first_party_manifests() -> Vec<ConnectorManifest> {
     vec![
         github_manifest(),
         linear_manifest(),
@@ -14,7 +14,7 @@ pub fn first_party_manifests() -> Vec<ConnectorManifest> {
 }
 
 /// Looks up a built-in first-party connector manifest by id.
-pub fn get_connector_manifest(id: &str) -> Option<ConnectorManifest> {
+pub(crate) fn get_connector_manifest(id: &str) -> Option<ConnectorManifest> {
     match id {
         "github" => Some(github_manifest()),
         "linear" => Some(linear_manifest()),
@@ -25,7 +25,7 @@ pub fn get_connector_manifest(id: &str) -> Option<ConnectorManifest> {
 }
 
 /// Looks up a first-party connector tool across all built-in manifests.
-pub fn find_first_party_tool(
+pub(crate) fn find_first_party_tool(
     tool_name: &str,
 ) -> Option<(ConnectorManifest, ConnectorToolManifest)> {
     for manifest in first_party_manifests() {

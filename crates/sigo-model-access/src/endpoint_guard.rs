@@ -9,7 +9,7 @@ use url::Url;
 use super::catalog::is_listed_provider;
 use super::readiness::NormalizedModelError;
 
-pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
+pub(crate) fn is_private_ipv4(ip: Ipv4Addr) -> bool {
     let [a, b, c, _] = ip.octets();
     if a == 0 {
         return true; // 0.0.0.0/8
@@ -47,7 +47,7 @@ pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
     a >= 224 // Multicast & reserved
 }
 
-pub fn is_private_or_reserved_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_private_or_reserved_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_private_ipv4(v4),
         IpAddr::V6(v6) => is_private_ipv6(v6),
@@ -112,7 +112,7 @@ fn is_blocked_hostname(hostname: &str, allow_loopback: bool) -> bool {
 }
 
 /// Validates a custom endpoint URL against HTTPS-only and SSRF rules (literal + post-DNS).
-pub async fn validate_custom_endpoint_url(
+pub(crate) async fn validate_custom_endpoint_url(
     raw_url: &str,
     allow_loopback_for_tests: bool,
 ) -> Result<String, NormalizedModelError> {
@@ -235,7 +235,7 @@ fn is_test_override_allowed() -> bool {
 }
 
 /// Reads loopback-only provider base URL overrides (`SIGO_MODEL_PROVIDER_BASE_URLS`) in test mode.
-pub fn read_provider_base_url_overrides() -> HashMap<String, String> {
+pub(crate) fn read_provider_base_url_overrides() -> HashMap<String, String> {
     if !is_test_override_allowed() {
         return HashMap::new();
     }
@@ -254,7 +254,7 @@ pub fn read_provider_base_url_overrides() -> HashMap<String, String> {
 }
 
 /// Returns true only when test mode explicitly permits loopback HTTPS custom endpoints.
-pub fn allow_loopback_custom_endpoints() -> bool {
+pub(crate) fn allow_loopback_custom_endpoints() -> bool {
     is_test_override_allowed()
         && std::env::var("SIGO_CUSTOM_ENDPOINT_ALLOW_LOOPBACK")
             .ok()

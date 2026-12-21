@@ -27,7 +27,7 @@ const PERMISSION_COMMAND_MAX_CHARS: usize = 4096;
 const MAX_NUMBERED_OPTIONS: usize = 9;
 
 /// Inspects a snapshot of an `agy` terminal screen and classifies its input readiness.
-pub fn detect_agy_screen(screen_text: &str) -> ScreenState {
+pub(crate) fn detect_agy_screen(screen_text: &str) -> ScreenState {
     let lines = trailing_non_empty_lines(screen_text, ACTIVE_WINDOW_LINES);
     if lines.is_empty() {
         return ScreenState::NeedsTerminal {
@@ -282,9 +282,8 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
         let inline = strip_box_borders_preserve_indent(tail[0])
             .trim()
             .strip_prefix(PERMISSION_HEADER)
-            .map(str::trim)
-            .unwrap_or("");
-        command = inline.to_owned();
+            .map_or("", str::trim);
+        inline.clone_into(&mut command);
     }
     if command.is_empty() {
         return PermissionBoxOutcome::Unrecognized;
@@ -367,7 +366,7 @@ fn is_agy_placeholder(body: &str) -> bool {
 /// Extracts real user-typed draft text from Antigravity's input line, returning `None` when the
 /// screen is not at a normal input prompt or holds only empty/placeholder/dim text
 /// (ADR-0086, SIGO-1037).
-pub fn read_agy_input_draft(screen_text: &str) -> Option<String> {
+pub(crate) fn read_agy_input_draft(screen_text: &str) -> Option<String> {
     if detect_agy_screen(screen_text) != ScreenState::Ready {
         return None;
     }

@@ -183,8 +183,7 @@ pub(crate) fn display_entry_json(entry: &InboxDisplayEntry) -> serde_json::Value
         entry
             .parent
             .as_ref()
-            .map(ref_json)
-            .unwrap_or(serde_json::Value::Null),
+            .map_or(serde_json::Value::Null, ref_json),
     );
     if entry.detached {
         obj.insert("detached".to_owned(), serde_json::Value::Bool(true));
@@ -210,7 +209,7 @@ fn display_snapshot_json_bytes(entries: &[InboxDisplayEntry]) -> usize {
 }
 
 /// Projects a bounded display-only `InboxDisplaySnapshot` matching `contexts/terminals/src/offline-inbox.ts:offlineInboxValue`.
-pub fn build_display_snapshot(inbox: &TerminalInbox) -> InboxDisplaySnapshot {
+pub(crate) fn build_display_snapshot(inbox: &TerminalInbox) -> InboxDisplaySnapshot {
     let mut entries: Vec<InboxDisplayEntry> =
         inbox.entries.iter().map(sanitize_display_entry).collect();
     while entries.len() > MAX_DISPLAY_ENTRIES {

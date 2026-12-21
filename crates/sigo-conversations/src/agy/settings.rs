@@ -43,7 +43,7 @@ const MAX_MODEL_SLUG_CHARS: usize = 128;
 
 /// A single Antigravity model choice (`slug`, `display name`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgyModelChoice {
+pub(crate) struct AgyModelChoice {
     pub value: String,
     pub name: String,
 }
@@ -91,7 +91,7 @@ const AGY_EFFORTS: &[(&str, &str, &str)] = &[
 ];
 
 /// Returns the built-in agy 1.5.32 baseline model catalog.
-pub fn baseline_agy_models() -> Vec<AgyModelChoice> {
+pub(crate) fn baseline_agy_models() -> Vec<AgyModelChoice> {
     BASELINE_AGY_MODELS
         .iter()
         .map(|&(value, name)| AgyModelChoice {
@@ -103,7 +103,7 @@ pub fn baseline_agy_models() -> Vec<AgyModelChoice> {
 
 /// Settings observed from one or more `agy` read-only sources.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct AgyObservedSettings {
+pub(crate) struct AgyObservedSettings {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub agent_mode: Option<String>,
@@ -112,13 +112,13 @@ pub struct AgyObservedSettings {
 /// Shared observer updated incrementally by [`crate::agy::transcript::AgyLineParser`]
 /// as `transcript_full.jsonl` lines are parsed.
 #[derive(Debug, Default)]
-pub struct TranscriptSettingsState {
+pub(crate) struct TranscriptSettingsState {
     pub revision: u64,
     pub observed: AgyObservedSettings,
 }
 
 impl TranscriptSettingsState {
-    pub fn record_model(&mut self, model: &str) {
+    pub(crate) fn record_model(&mut self, model: &str) {
         let trimmed = model.trim();
         if trimmed.is_empty() || trimmed.len() > MAX_SETTINGS_VALUE_CHARS {
             return;
@@ -129,7 +129,7 @@ impl TranscriptSettingsState {
         }
     }
 
-    pub fn record_user_settings_change(&mut self, raw_content: &str) {
+    pub(crate) fn record_user_settings_change(&mut self, raw_content: &str) {
         const OPEN: &str = "<USER_SETTINGS_CHANGE>";
         const CLOSE: &str = "</USER_SETTINGS_CHANGE>";
         let mut rest = raw_content;
@@ -196,7 +196,7 @@ fn parse_settings_change_mode(block: &str) -> Option<String> {
 
 /// Reads `<agy_home>/settings.json` strictly read-only. Missing or malformed files yield empty
 /// settings without error.
-pub fn read_settings_json(agy_home: &Path) -> AgyObservedSettings {
+pub(crate) fn read_settings_json(agy_home: &Path) -> AgyObservedSettings {
     let path = agy_home.join("settings.json");
     let Ok(raw) = fs::read_to_string(path) else {
         return AgyObservedSettings::default();
@@ -205,7 +205,7 @@ pub fn read_settings_json(agy_home: &Path) -> AgyObservedSettings {
 }
 
 /// Parses the JSON contents of `agy`'s `settings.json`.
-pub fn parse_settings_json_str(raw: &str) -> AgyObservedSettings {
+pub(crate) fn parse_settings_json_str(raw: &str) -> AgyObservedSettings {
     let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else {
         return AgyObservedSettings::default();
     };
@@ -240,7 +240,7 @@ fn canonical_log_dir(agy_home: &Path) -> PathBuf {
 }
 
 /// Inspects live open files of `pid` and returns the newest held `<agy_home>/log/cli-*.log` file.
-pub fn find_agy_log_for_pid(pid: u32, agy_home: &Path) -> Option<PathBuf> {
+pub(crate) fn find_agy_log_for_pid(pid: u32, agy_home: &Path) -> Option<PathBuf> {
     let open_files = open_files_for_pid(pid).ok()?;
     let log_dir = canonical_log_dir(agy_home);
     select_newest_cli_log(&open_files, &log_dir)
@@ -274,7 +274,7 @@ fn select_newest_cli_log(open_files: &[PathBuf], log_dir: &Path) -> Option<PathB
 
 /// Parses a single `cli-*.log` line and updates `out` when a model, effort, or mode event appears.
 /// Returns `true` if any field changed.
-pub fn parse_agy_log_line(line: &str, out: &mut AgyObservedSettings) -> bool {
+pub(crate) fn parse_agy_log_line(line: &str, out: &mut AgyObservedSettings) -> bool {
     let mut changed = false;
     if let Some(idx) = line.find("Propagating selected model override to backend: label=\"") {
         let rest = &line[idx + "Propagating selected model override to backend: label=\"".len()..];
@@ -384,7 +384,7 @@ impl AgyLogTailer {
 
 /// Parses `agy models` stdout into `(slug, display name)` choices, stripping any ANSI/CR spinner
 /// prefix on the first line.
-pub fn parse_agy_models_output(raw: &str) -> Vec<AgyModelChoice> {
+pub(crate) fn parse_agy_models_output(raw: &str) -> Vec<AgyModelChoice> {
     let mut out = Vec::new();
     for raw_line in raw.lines() {
         let line = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim();
@@ -433,7 +433,10 @@ fn models_cache() -> &'static Mutex<HashMap<PathBuf, ModelsCacheEntry>> {
 /// When `allow_live_probe` is true (production `AgyAdapter::new()`), serves a cached `agy models`
 /// result when fresh and refreshes it asynchronously in the background without blocking Chat open;
 /// otherwise returns the deterministic baseline catalog immediately.
-pub fn resolve_agy_model_catalog(argv: &[String], allow_live_probe: bool) -> Vec<AgyModelChoice> {
+pub(crate) fn resolve_agy_model_catalog(
+    argv: &[String],
+    allow_live_probe: bool,
+) -> Vec<AgyModelChoice> {
     if !allow_live_probe {
         return baseline_agy_models();
     }
@@ -537,7 +540,7 @@ fn probe_agy_models(binary: &Path) -> Vec<AgyModelChoice> {
 }
 
 /// Validates a model slug accepted by `/model <slug>` (ASCII alphanumeric + `.` / `_` / `-`).
-pub fn is_valid_model_slug(slug: &str) -> bool {
+pub(crate) fn is_valid_model_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug.len() <= MAX_MODEL_SLUG_CHARS
         && slug
@@ -546,13 +549,13 @@ pub fn is_valid_model_slug(slug: &str) -> bool {
 }
 
 /// Returns true if `level` is one of `agy`'s supported `/effort <level>` values.
-pub fn is_valid_agy_effort(level: &str) -> bool {
+pub(crate) fn is_valid_agy_effort(level: &str) -> bool {
     AGY_EFFORTS.iter().any(|&(value, _, _)| value == level)
 }
 
 /// Maps a requested `(config_id, value)` pair to `agy`'s exact terminal slash command.
 /// Returns `None` when the setting or value is unsupported or fails validation.
-pub fn agy_setting_command(config_id: &str, value: &str) -> Option<String> {
+pub(crate) fn agy_setting_command(config_id: &str, value: &str) -> Option<String> {
     match config_id {
         "model" => {
             if value == "default" || is_valid_model_slug(value) {
@@ -710,7 +713,7 @@ fn effort_choices_for_model(
 /// Builds canonical Decision 0114 `ConfigOption`s for `agy` from observed settings and model
 /// catalog. Returns an empty list when no current model can be determined (so Chat omits selectors
 /// cleanly without error).
-pub fn build_agy_config_options(
+pub(crate) fn build_agy_config_options(
     observed: &AgyObservedSettings,
     catalog: &[AgyModelChoice],
 ) -> Vec<ConfigOption> {
@@ -800,7 +803,7 @@ pub fn build_agy_config_options(
 }
 
 /// Reads a one-shot initial config snapshot for `NotStarted` (before a transcript exists).
-pub fn read_initial_agy_config(
+pub(crate) fn read_initial_agy_config(
     pid: Option<u32>,
     agy_home: &Path,
     argv: &[String],
@@ -833,7 +836,7 @@ fn file_fingerprint(path: &Path) -> Option<FileFingerprint> {
 
 /// Stateful live tracker combining `<agy_home>/settings.json`, per-process `log/cli-*.log`, and
 /// the active conversation's [`TranscriptSettingsState`].
-pub struct AgySettingsTracker {
+pub(crate) struct AgySettingsTracker {
     pid: u32,
     agy_home: PathBuf,
     argv: Vec<String>,
@@ -849,7 +852,7 @@ pub struct AgySettingsTracker {
 
 impl AgySettingsTracker {
     /// Initializes the tracker from current disk state and the already-loaded initial transcript.
-    pub fn new(
+    pub(crate) fn new(
         pid: u32,
         agy_home: PathBuf,
         argv: Vec<String>,
@@ -903,13 +906,13 @@ impl AgySettingsTracker {
     }
 
     /// Returns the most recently built `ConfigOption` snapshot.
-    pub fn current_options(&self) -> Vec<ConfigOption> {
+    pub(crate) fn current_options(&self) -> Vec<ConfigOption> {
         self.last_emitted.clone()
     }
 
     /// Switches to a new conversation's transcript observer after `/clear` or `/resume`, returning
     /// the refreshed `ConfigOption` snapshot to emit with the reopened conversation.
-    pub fn switch_transcript(
+    pub(crate) fn switch_transcript(
         &mut self,
         next_transcript: Arc<Mutex<TranscriptSettingsState>>,
     ) -> Vec<ConfigOption> {
@@ -929,13 +932,13 @@ impl AgySettingsTracker {
         }
         let catalog = resolve_agy_model_catalog(&self.argv, self.allow_live_probe);
         let next = build_agy_config_options(&self.effective, &catalog);
-        self.last_emitted = next.clone();
+        self.last_emitted.clone_from(&next);
         next
     }
 
     /// Checks all three sources for live changes; returns `Some(options)` only when the emitted
     /// `Vec<ConfigOption>` actually changed.
-    pub fn poll_update(&mut self) -> Option<Vec<ConfigOption>> {
+    pub(crate) fn poll_update(&mut self) -> Option<Vec<ConfigOption>> {
         let mut source_changed = false;
 
         // 1. Transcript updates (`PLANNER_RESPONSE.model`, `<USER_SETTINGS_CHANGE>`).
@@ -1001,7 +1004,7 @@ impl AgySettingsTracker {
         if next == self.last_emitted {
             return None;
         }
-        self.last_emitted = next.clone();
+        self.last_emitted.clone_from(&next);
         Some(next)
     }
 }

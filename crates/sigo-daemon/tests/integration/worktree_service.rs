@@ -285,7 +285,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .expect("seed herdr-app");
 
     let state_dir = temp_dir("sigo-wt-state");
-    let daemon = match start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
@@ -299,9 +299,8 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         replica_credential_reader: None,
     })
     .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        _ => panic!("failed to start daemon"),
+    else {
+        panic!("failed to start daemon")
     };
     let env_id = daemon.streams.local_environment_id();
 

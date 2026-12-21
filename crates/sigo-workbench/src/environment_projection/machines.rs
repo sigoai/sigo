@@ -43,7 +43,7 @@ pub(super) fn reconcile_host_machines(
             if let Some(existing) = host.tracked_machines.get_mut(&bound_id) {
                 existing.identity_locked = true;
                 existing.state = MachineTargetConnectionState::IdentityMismatch;
-                existing.raw_state = "identity_mismatch".to_owned();
+                "identity_mismatch".clone_into(&mut existing.raw_state);
                 existing.freshness = DirectoryFreshness::Stale;
                 existing.since_ms = existing.since_ms.or(Some(now));
                 existing.why = Some(IDENTITY_MISMATCH_WHY.to_owned());
@@ -82,7 +82,7 @@ pub(super) fn reconcile_host_machines(
             }
             let recovered = existing.state != MachineTargetConnectionState::Connected
                 && normalized == MachineTargetConnectionState::Connected;
-            existing.name = chosen.name.clone();
+            existing.name.clone_from(&chosen.name);
             existing.state = normalized;
             existing.raw_state = raw_state;
             existing.host = (!chosen.host.is_empty()).then(|| chosen.host.clone());
@@ -106,7 +106,7 @@ pub(super) fn reconcile_host_machines(
             } else {
                 existing.freshness = DirectoryFreshness::Stale;
                 existing.since_ms = since_from_core.or(existing.since_ms).or(Some(now));
-                existing.why = chosen.why.clone();
+                existing.why.clone_from(&chosen.why);
                 // Preserve pre-disconnect terminals so UI panes do not unmount while offline.
             }
         } else {

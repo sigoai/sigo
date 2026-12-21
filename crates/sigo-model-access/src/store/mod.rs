@@ -103,7 +103,7 @@ const MODEL_ACCESS_MIGRATIONS: &[Migration] = &[Migration {
 }];
 
 /// Copy-rehearsed schema migration plan for the `model-access` namespace inside `bots.sqlite`.
-pub const MODEL_ACCESS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+pub(crate) const MODEL_ACCESS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "model-access",
     migrations: MODEL_ACCESS_MIGRATIONS,
 };
@@ -162,7 +162,7 @@ pub struct SaveCredentialInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct ReplaceCredentialSecretInput {
+pub(crate) struct ReplaceCredentialSecretInput {
     pub id: String,
     pub api_key: SecretString,
     pub status: String,
@@ -172,7 +172,7 @@ pub struct ReplaceCredentialSecretInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct UpdateCredentialCheckInput {
+pub(crate) struct UpdateCredentialCheckInput {
     pub id: String,
     pub status: String,
     pub checked_at: i64,
@@ -181,7 +181,7 @@ pub struct UpdateCredentialCheckInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct UpsertQuotaWindowInput {
+pub(crate) struct UpsertQuotaWindowInput {
     pub subscription_key: String,
     pub status: String,
     pub exhausted_at: Option<i64>,
@@ -193,7 +193,7 @@ pub struct UpsertQuotaWindowInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DisconnectCredentialOutcome {
+pub(crate) enum DisconnectCredentialOutcome {
     NotFound,
     InUse(Vec<String>),
     Disconnected(Vec<String>),
@@ -203,7 +203,7 @@ pub(crate) use crate::error::ModelAccessError as ModelStoreError;
 
 /// Thread-safe Model Access SQLite store sharing `bots.sqlite` with `BotStore`.
 #[derive(Clone)]
-pub struct ModelAccessStore {
+pub(crate) struct ModelAccessStore {
     sqlite: SqliteStore,
     environment_id: String,
     master_key: SecretKey32,
@@ -211,7 +211,7 @@ pub struct ModelAccessStore {
 
 impl ModelAccessStore {
     /// Applies rehearsed `model-access` migrations on `sqlite` and loads/creates `model-master.key`.
-    pub fn open(
+    pub(crate) fn open(
         sqlite: SqliteStore,
         state_dir: &Path,
         environment_id: String,
@@ -229,11 +229,11 @@ impl ModelAccessStore {
         })
     }
 
-    pub fn environment_id(&self) -> &str {
+    pub(crate) fn environment_id(&self) -> &str {
         &self.environment_id
     }
 
-    pub fn list_credentials(&self) -> Result<Vec<ModelCredentialSummary>, ModelStoreError> {
+    pub(crate) fn list_credentials(&self) -> Result<Vec<ModelCredentialSummary>, ModelStoreError> {
         let env_id = self.environment_id.clone();
         Ok(self.sqlite.read(move |conn| {
             let mut stmt = conn.prepare(
@@ -252,7 +252,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn get_credential(
+    pub(crate) fn get_credential(
         &self,
         id: &str,
     ) -> Result<Option<ModelCredentialSummary>, ModelStoreError> {
@@ -263,7 +263,10 @@ impl ModelAccessStore {
             .read(move |conn| query_credential_by_id(conn, &id, &env_id))?)
     }
 
-    pub fn read_decrypted_secret(&self, id: &str) -> Result<Option<SecretString>, ModelStoreError> {
+    pub(crate) fn read_decrypted_secret(
+        &self,
+        id: &str,
+    ) -> Result<Option<SecretString>, ModelStoreError> {
         let id_owned = id.to_owned();
         let env_id = self.environment_id.clone();
         let encrypted: Option<String> = self.sqlite.read(move |conn| {
@@ -284,7 +287,7 @@ impl ModelAccessStore {
         Ok(Some(secret))
     }
 
-    pub fn save_credential(
+    pub(crate) fn save_credential(
         &self,
         input: SaveCredentialInput,
     ) -> Result<ModelCredentialSummary, ModelStoreError> {
@@ -331,7 +334,7 @@ impl ModelAccessStore {
         }
     }
 
-    pub fn replace_credential_secret(
+    pub(crate) fn replace_credential_secret(
         &self,
         input: ReplaceCredentialSecretInput,
     ) -> Result<Option<ModelCredentialSummary>, ModelStoreError> {
@@ -376,7 +379,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn update_credential_check_status(
+    pub(crate) fn update_credential_check_status(
         &self,
         input: UpdateCredentialCheckInput,
     ) -> Result<Option<ModelCredentialSummary>, ModelStoreError> {
@@ -413,7 +416,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn disconnect_credential(
+    pub(crate) fn disconnect_credential(
         &self,
         credential_id: &str,
         replacement: Option<ModelSlotTarget>,
@@ -497,14 +500,17 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn get_bot_model(&self, bot_id: &str) -> Result<Option<ModelSlotConfig>, ModelStoreError> {
+    pub(crate) fn get_bot_model(
+        &self,
+        bot_id: &str,
+    ) -> Result<Option<ModelSlotConfig>, ModelStoreError> {
         let bot_id = bot_id.to_owned();
         Ok(self
             .sqlite
             .read(move |conn| query_bot_model_by_id(conn, &bot_id))?)
     }
 
-    pub fn get_routine_model_override(
+    pub(crate) fn get_routine_model_override(
         &self,
         bot_id: &str,
     ) -> Result<Option<ModelSlotTarget>, ModelStoreError> {
@@ -528,14 +534,14 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn list_bot_models(&self) -> Result<Vec<ModelSlotConfig>, ModelStoreError> {
+    pub(crate) fn list_bot_models(&self) -> Result<Vec<ModelSlotConfig>, ModelStoreError> {
         Ok(self.sqlite.read(|conn| {
             let raw = query_raw_bot_models(conn)?;
             Ok(raw.into_iter().map(raw_to_slot_config).collect())
         })?)
     }
 
-    pub fn upsert_bot_model(
+    pub(crate) fn upsert_bot_model(
         &self,
         bot_id: &str,
         brain: &ModelSlotTarget,
@@ -564,7 +570,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn list_cli_detections(&self) -> Result<Vec<DetectedCliAgent>, ModelStoreError> {
+    pub(crate) fn list_cli_detections(&self) -> Result<Vec<DetectedCliAgent>, ModelStoreError> {
         Ok(self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT agent_id, binary, display_name, status, executable_path, version, updated_at
@@ -580,7 +586,10 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn save_cli_detections(&self, agents: &[DetectedCliAgent]) -> Result<(), ModelStoreError> {
+    pub(crate) fn save_cli_detections(
+        &self,
+        agents: &[DetectedCliAgent],
+    ) -> Result<(), ModelStoreError> {
         let agents = agents.to_vec();
         Ok(self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
@@ -660,8 +669,7 @@ fn raw_to_slot_config(raw: RawBotModelRow) -> ModelSlotConfig {
     let brain = ModelSlotTarget::from(raw.brain);
     let routine_cheap = raw
         .routine_override
-        .map(ModelSlotTarget::from)
-        .unwrap_or_else(|| brain.clone());
+        .map_or_else(|| brain.clone(), ModelSlotTarget::from);
     ModelSlotConfig {
         bot_id: raw.bot_id,
         brain: Some(brain),

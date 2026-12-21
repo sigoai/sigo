@@ -3,7 +3,7 @@
 
 use super::is_default_model_placeholder;
 
-pub fn build_antigravity_args(
+pub(crate) fn build_antigravity_args(
     model_id: &str,
     effort: Option<&str>,
     mode_delta: bool,

@@ -112,7 +112,7 @@ impl Drop for PendingPaneEditGuard<'_> {
             .inner
             .state
             .write()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !state
             .pending_pane_edits
             .iter()
@@ -251,7 +251,7 @@ impl LayoutClient {
         self.inner
             .state
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .machine
             .active_copy_terminal_id()
             .map(str::to_owned)
@@ -276,7 +276,11 @@ impl LayoutClient {
     }
 
     fn apply_layout_read(&self, read: LayoutReadResult) -> LayoutSceneView {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.places = read.places;
         guard.home = read.home;
         guard.pending_repositories = read.pending_repositories;
@@ -395,7 +399,11 @@ impl LayoutClient {
                     if !obsolete {
                         self.inner.edit_write_count.fetch_add(1, Ordering::Relaxed);
                     }
-                    let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+                    let mut guard = self
+                        .inner
+                        .state
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let settled = preview_key.and_then(|key| {
                         let index = guard
                             .pending_pane_edits
@@ -443,7 +451,11 @@ impl LayoutClient {
                 }
                 LayoutEditResult::Conflict { latest } => {
                     last_version = latest.version;
-                    let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+                    let mut guard = self
+                        .inner
+                        .state
+                        .write()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if latest.version >= guard.machine.document().version {
                         guard.machine.apply_document(latest);
                         let _ = self.publish_locked(&guard);
@@ -537,7 +549,11 @@ impl LayoutClient {
         // Drop the projection before releasing the writer, including on cancellation.
         let _serial;
         let (mut intent, preview, operation_id) = {
-            let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut state = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let (scene, waiting, _) = project_pending_pane_edits(&state);
             let scene = scene.as_ref().unwrap_or(&state.machine);
             let Some(pane_id) = target_pane_id.or_else(|| scene.focused_pane_id()) else {
@@ -591,7 +607,11 @@ impl LayoutClient {
             ..
         } = &mut intent
         {
-            let state = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            let state = self
+                .inner
+                .state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let source = state
                 .machine
                 .model()
@@ -682,7 +702,11 @@ impl LayoutClient {
         let (space_id, tab_id, pane_id) = target;
         let id = Uuid::new_v4().to_string();
         let (intent, preview) = {
-            let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut state = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(target) = state
                 .machine
                 .model()
@@ -789,14 +813,22 @@ impl LayoutClient {
 
     /// Enqueues a rapid pane/tab close into the coalescer (`DP-062`).
     pub fn queue_rapid_close(&self, intent: LayoutIntent) {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.coalescer.push(intent);
     }
 
     /// Drains and commits all queued rapid closes in minimal coalesced writes (`DP-062`).
     pub async fn flush_coalesced_closes(&self) -> Result<usize, LayoutClientError> {
         let drained = {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let raw = guard.machine.document().raw.clone();
             guard.coalescer.drain_coalesced(raw.as_ref())
         };
@@ -834,7 +866,11 @@ impl LayoutClient {
     /// Single-step Reopen Closed (`⇧⌘T`, `DP-060`).
     pub async fn reopen_closed(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
         let entry = {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let popped = guard.machine.pop_closed();
             if popped.is_some() {
                 let snapshot_entries = guard.machine.closed_history().to_vec();
@@ -853,7 +889,11 @@ impl LayoutClient {
             })
             .await?;
 
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let LayoutEditResult::Settled {
             obsolete,
             ref restored,
@@ -963,7 +1003,11 @@ impl LayoutClient {
             });
         }
         let (terminal_id, pane_title, target_pane_id) = {
-            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            let guard = self
+                .inner
+                .state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let model = guard.machine.model();
             let space = model
                 .space(&space_id)
@@ -1056,7 +1100,11 @@ impl LayoutClient {
         pane_id: String,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let (space_index, tab_index, terminal_id, pane_title) = {
-            let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+            let guard = self
+                .inner
+                .state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let model = guard.machine.model();
             let (space_index, space) = model
                 .spaces
@@ -1108,7 +1156,7 @@ impl LayoutClient {
         let detach_uuid = Uuid::new_v4().to_string();
         let new_tab_id = format!("t_{}", &detach_uuid[..8]);
         let new_pane_id = format!("p_{}", &detach_uuid[..8]);
-        let mut block = serde_json::Map::new();
+        let mut block = Map::new();
         block.insert(String::from("id"), Value::String(new_pane_id.clone()));
         block.insert(String::from("type"), Value::String(String::from("block")));
         block.insert(String::from("weight"), Value::from(1.0));
@@ -1175,7 +1223,11 @@ impl LayoutClient {
         divider_index: usize,
         writer_mode: bool,
     ) -> bool {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let ok = guard
             .machine
             .begin_divider_drag(split_id, divider_index, writer_mode);
@@ -1187,7 +1239,11 @@ impl LayoutClient {
 
     /// Updates live divider preview weights during drag (zero RPCs during drag).
     pub fn update_divider_drag(&self, delta_fraction: f64) -> Option<DividerDragSession> {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let drag = guard.machine.update_divider_drag(delta_fraction)?.clone();
         let _ = self.publish_locked(&guard);
         Some(drag)
@@ -1196,7 +1252,11 @@ impl LayoutClient {
     /// Finishes the live divider drag and persists `ResizeSplit` **once** on release (`DP-074`).
     pub async fn finish_divider_drag(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
         let intent = {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let intent = guard.machine.finish_divider_drag();
             let _ = self.publish_locked(&guard);
             intent
@@ -1209,7 +1269,11 @@ impl LayoutClient {
 
     /// Local scene selection / navigation mutations (synchronous, zero RPCs).
     pub fn select_space(&self, space_id: &str) -> LayoutSceneView {
-        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.machine.select_space(space_id) {
             state.focus_revision += 1;
         }
@@ -1217,7 +1281,11 @@ impl LayoutClient {
     }
 
     pub fn select_tab(&self, space_id: &str, tab_id: &str) -> LayoutSceneView {
-        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.machine.select_tab(space_id, tab_id) {
             state.focus_revision += 1;
         }
@@ -1231,7 +1299,11 @@ impl LayoutClient {
     }
 
     pub fn focus_pane(&self, pane_id: &str) -> LayoutSceneView {
-        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let waiting = self.with_current_view(|view| {
             view.waiting_pane_ids.iter().any(|id| id == pane_id)
                 && view.active_tab_id.as_deref().is_some_and(|tab| {
@@ -1261,7 +1333,11 @@ impl LayoutClient {
 
     /// Records a pointer focus change from the visible native terminal surface.
     pub fn focus_visible_pane(&self, pane_id: &str) {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !guard
             .machine
             .visible_pane_ids()
@@ -1296,7 +1372,11 @@ impl LayoutClient {
         &self,
         navigate: impl FnOnce(&mut WorkbenchSceneMachine) -> Option<String>,
     ) -> LayoutSceneView {
-        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (projection, waiting, _) = project_pending_pane_edits(&state);
         if let Some(mut projected) = projection {
             if let Some(id) = navigate(&mut projected) {
@@ -1394,7 +1474,11 @@ impl LayoutClient {
         direction: SplitDirection,
     ) -> Result<Option<LayoutEditResult>, LayoutClientError> {
         let intent = {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let intent = guard
                 .machine
                 .pin_peek_into_workbench(Uuid::new_v4().to_string(), direction);
@@ -1444,7 +1528,7 @@ impl LayoutClient {
         self.inner
             .state
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .machine
             .document()
             .version
@@ -1456,14 +1540,22 @@ impl LayoutClient {
         tab_id: &str,
         pane_id: Option<&str>,
     ) -> Option<ClosedEntry> {
-        let guard = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+        let guard = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = guard.machine.document().raw.as_ref()?;
         capture_closed_entry(raw, Uuid::new_v4().to_string(), space_id, tab_id, pane_id)
     }
 
     fn record_closed_entry(&self, entry: ClosedEntry) {
         let entries = {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.machine.record_closed(entry);
             let _ = self.publish_locked(&guard);
             guard.machine.closed_history().to_vec()
@@ -1472,7 +1564,11 @@ impl LayoutClient {
     }
 
     fn mutate_scene(&self, f: impl FnOnce(&mut WorkbenchSceneMachine)) -> LayoutSceneView {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = selection(&guard.machine);
         f(&mut guard.machine);
         if before != selection(&guard.machine) {
@@ -1482,7 +1578,11 @@ impl LayoutClient {
     }
 
     fn preview_close(&self, intent: LayoutIntent) -> Option<PendingPaneEditGuard<'_>> {
-        let mut state = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut state = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (space_id, tab_id, pane_id) = bound_target(&intent)?;
         let pane = state
             .machine
@@ -1526,7 +1626,11 @@ impl LayoutClient {
     }
 
     fn version_for_edit(&self, preview_key: Option<&str>) -> Option<u64> {
-        let state = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+        let state = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(key) = preview_key {
             let edit = state
                 .pending_pane_edits
@@ -1540,7 +1644,11 @@ impl LayoutClient {
     }
 
     fn obsolete_edit(&self) -> LayoutEditResult {
-        let state = self.inner.state.read().unwrap_or_else(|p| p.into_inner());
+        let state = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         LayoutEditResult::Settled {
             document: state.machine.document().clone(),
             obsolete: true,
@@ -1592,7 +1700,7 @@ impl LayoutClient {
                     .inner
                     .state
                     .read()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .cursor
                     .clone();
                 let stream_res = client
@@ -1643,7 +1751,11 @@ impl LayoutClient {
     }
 
     fn apply_watch_frame(&self, frame: crate::types::LayoutWatchFrame) {
-        let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(cursor) = frame.cursor {
             guard.cursor = Some(cursor);
         }
@@ -2230,7 +2342,7 @@ mod tests {
         ) -> BoxFuture<'a, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
             let rx = self.watch_tx.subscribe();
             Box::pin(async move {
-                Ok(Box::new(FakeWatchStream { rx }) as Box<dyn LayoutWatchStreamPort>)
+                Ok::<Box<dyn LayoutWatchStreamPort>, _>(Box::new(FakeWatchStream { rx }))
             })
         }
     }
@@ -2270,7 +2382,7 @@ mod tests {
         let server = Arc::new(fixture);
         let client = LayoutClient::connect_with_transport(
             "core-1".into(),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2313,7 +2425,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             "core-1".into(),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2361,7 +2473,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(document));
         let client = LayoutClient::connect_with_transport(
             "core-1".into(),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2417,7 +2529,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2511,7 +2623,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2564,7 +2676,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2598,7 +2710,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2635,7 +2747,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2715,7 +2827,7 @@ mod tests {
             let server = Arc::new(FakeLayoutServer::new(document));
             let client = LayoutClient::connect_with_transport(
                 String::from("core-1"),
-                server.clone(),
+                Arc::<FakeLayoutServer>::clone(&server),
                 LayoutClientConfig::default(),
             )
             .await
@@ -2764,7 +2876,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await
@@ -2847,7 +2959,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_ports(
             String::from("core-1"),
-            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
+            Arc::<FakeLayoutServer>::clone(&server),
             Arc::new(MemoryClosedHistoryStore::default()),
             LayoutClientConfig::default(),
         )
@@ -2895,8 +3007,8 @@ mod tests {
         let history = Arc::new(MemoryClosedHistoryStore::default());
         let client = LayoutClient::connect_with_ports(
             String::from("core-1"),
-            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
-            Arc::clone(&history) as Arc<dyn ClosedHistoryStore>,
+            Arc::<FakeLayoutServer>::clone(&server),
+            Arc::<MemoryClosedHistoryStore>::clone(&history),
             LayoutClientConfig::default(),
         )
         .await
@@ -2976,7 +3088,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await

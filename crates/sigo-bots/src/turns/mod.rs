@@ -8,17 +8,17 @@
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
 
-pub mod adapters;
-pub mod compaction;
+pub(crate) mod adapters;
+pub(crate) mod compaction;
 mod execution;
 mod lifecycle;
-pub mod provider;
+pub(crate) mod provider;
 mod rpc;
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
-pub mod taint;
-pub mod tools;
+pub(crate) mod taint;
+pub(crate) mod tools;
 
 pub use supervisor::TurnSupervisor;
 
@@ -238,7 +238,7 @@ impl TurnEngine {
 
 // ---- JSON Projection Helpers Matching `@sigo/bots/contract` ----
 
-pub fn bot_summary_to_json(bot: &BotSummary) -> Value {
+pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
     let guardrails: Vec<Value> = bot
         .guardrails
         .iter()
@@ -294,7 +294,7 @@ pub fn bot_summary_to_json(bot: &BotSummary) -> Value {
     })
 }
 
-pub fn bot_document_to_json(doc: &BotDocument) -> Value {
+pub(crate) fn bot_document_to_json(doc: &BotDocument) -> Value {
     serde_json::json!({
         "kind": doc.kind,
         "fileName": doc.file_name,
@@ -304,7 +304,7 @@ pub fn bot_document_to_json(doc: &BotDocument) -> Value {
     })
 }
 
-pub fn bot_item_to_json(item: &BotConversationItem) -> Value {
+pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
     let mut obj = serde_json::from_str::<Value>(&item.payload_json)
         .ok()
         .filter(Value::is_object)
@@ -322,7 +322,7 @@ pub fn bot_item_to_json(item: &BotConversationItem) -> Value {
     obj
 }
 
-pub fn model_readiness_to_json(r: &ModelReadiness) -> Value {
+pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
     let fix = r.fix.as_ref().map(|f| match f.kind.as_str() {
         "install" => {
             let mut m = serde_json::json!({

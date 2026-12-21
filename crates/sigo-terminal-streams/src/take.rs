@@ -74,12 +74,11 @@ impl TerminalStreams {
             terminal: routed_address,
             size_control: None,
         };
-        let mut active_ch = match session
+        let Ok(mut active_ch) = session
             .attach_terminal(params, Some(Duration::from_secs(5)))
             .await
-        {
-            Ok(ch) => ch,
-            Err(_) => return (TakeResult::Unavailable, false),
+        else {
+            return (TakeResult::Unavailable, false);
         };
         let writer = active_ch.writer();
 

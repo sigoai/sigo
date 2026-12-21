@@ -22,27 +22,27 @@ pub(crate) use requests::{
     probe_model_provider,
 };
 
-pub const PROVIDER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-pub const CUSTOM_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
-pub const BALANCE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const PROVIDER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const CUSTOM_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const BALANCE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const PROBE_TOOL_NAME: &str = "sigo_probe_echo";
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 
 #[derive(Debug, Clone)]
-pub struct ProviderProbeSuccess {
+pub(crate) struct ProviderProbeSuccess {
     pub model_id: String,
     pub region: Option<String>,
 }
 
 #[derive(Debug, Clone)]
-pub struct ProviderProbeFailure {
+pub(crate) struct ProviderProbeFailure {
     pub error_code: String,
     pub error: Box<NormalizedModelError>,
 }
 
 impl ProviderProbeFailure {
-    pub fn new(error_code: impl Into<String>, error: NormalizedModelError) -> Self {
+    pub(crate) fn new(error_code: impl Into<String>, error: NormalizedModelError) -> Self {
         Self {
             error_code: error_code.into(),
             error: Box::new(error),
@@ -51,17 +51,17 @@ impl ProviderProbeFailure {
 }
 
 #[derive(Debug, Clone)]
-pub struct CustomDiscoverySuccess {
+pub(crate) struct CustomDiscoverySuccess {
     pub normalized_url: String,
     pub models: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
-pub struct CustomProbeSuccess {
+pub(crate) struct CustomProbeSuccess {
     pub normalized_url: String,
 }
 
-pub fn build_probe_endpoint_url(base_url: &str, protocol: &str) -> String {
+pub(crate) fn build_probe_endpoint_url(base_url: &str, protocol: &str) -> String {
     let trimmed = base_url.trim_end_matches('/');
     if protocol == "anthropic-messages" {
         if trimmed.ends_with("/v1/messages") {
@@ -79,7 +79,7 @@ pub fn build_probe_endpoint_url(base_url: &str, protocol: &str) -> String {
     }
 }
 
-pub fn build_custom_models_url(normalized_url: &str, protocol: &str) -> String {
+pub(crate) fn build_custom_models_url(normalized_url: &str, protocol: &str) -> String {
     let trimmed = normalized_url.trim_end_matches('/');
     if protocol == "anthropic-messages" {
         if trimmed.ends_with("/v1/models") {
@@ -379,7 +379,7 @@ fn is_rate_limit_code(lower: &str) -> bool {
 
 /// Classifies a non-2xx provider HTTP response into one of the 6 canonical ADR-0070 probe codes.
 /// Raw upstream body text is inspected locally and never returned to clients.
-pub fn classify_provider_probe_http_error(
+pub(crate) fn classify_provider_probe_http_error(
     http_status: u16,
     raw_json: Option<&Value>,
     raw_text: &str,
@@ -421,7 +421,7 @@ pub fn classify_provider_probe_http_error(
     "network_error"
 }
 
-pub fn build_provider_probe_error(code: &str, billing_mode: &str) -> NormalizedModelError {
+pub(crate) fn build_provider_probe_error(code: &str, billing_mode: &str) -> NormalizedModelError {
     let (kind, message, retryable) = match code {
         "invalid_key" => (
             "auth_failed",
@@ -486,7 +486,7 @@ fn build_auth_headers(
     if include_json_content_type {
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     }
-    let trimmed = api_key.map(str::trim).unwrap_or("");
+    let trimmed = api_key.map_or("", str::trim);
     if protocol == "anthropic-messages" {
         headers.insert(
             "anthropic-version",

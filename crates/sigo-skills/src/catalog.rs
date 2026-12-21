@@ -7,10 +7,10 @@ use sigo_protocol::skills::v1::{SkillCatalogEntry, SkillCatalogSnapshot, SkillSu
 use crate::model::estimate_tokens;
 
 /// Default token budget for the compact `SkillCatalog` projected into Bot prompts.
-pub const DEFAULT_SKILL_CATALOG_MAX_TOKENS: u32 = 1200;
+pub(crate) const DEFAULT_SKILL_CATALOG_MAX_TOKENS: u32 = 1200;
 
 /// Default entry cap for the compact `SkillCatalog` projected into Bot prompts.
-pub const DEFAULT_SKILL_CATALOG_MAX_ENTRIES: usize = 32;
+pub(crate) const DEFAULT_SKILL_CATALOG_MAX_ENTRIES: usize = 32;
 
 fn sanitize_catalog_line(text: &str, max_chars: usize) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -39,7 +39,7 @@ fn source_order(source_kind: &str) -> u8 {
 /// - Must be enabled globally and enabled for the target Bot.
 /// - Any tainted skill (imported or saved from a tainted turn) MUST have a
 ///   `user_authored_description` before it can enter `SkillCatalog`.
-pub fn is_skill_catalog_eligible(
+pub(crate) fn is_skill_catalog_eligible(
     enabled: bool,
     enabled_for_bot: bool,
     tainted: bool,
@@ -56,7 +56,7 @@ pub fn is_skill_catalog_eligible(
 
 /// Projects enabled skills into a compact, token-bounded `SkillCatalog` prompt section
 /// for progressive on-demand loading via `read_skill` (or `/` slash invocation).
-pub fn build_skill_catalog(
+pub(crate) fn build_skill_catalog(
     skills: &[SkillSummary],
     max_tokens: Option<u32>,
     max_entries: Option<usize>,

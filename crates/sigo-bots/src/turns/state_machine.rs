@@ -10,7 +10,7 @@ impl TurnEngine {
             .turn_store
             .load_bot_durable_state(bot_id)?
             .ok_or_else(|| {
-                TurnContextError::Store(StoreError::Io(std::io::Error::other(
+                TurnContextError::Store(StoreError::Io(io::Error::other(
                     "Bot durable state missing",
                 )))
             })
@@ -59,7 +59,7 @@ impl TurnEngine {
         }
         let _ = next;
         let record = committed.ok_or_else(|| {
-            TurnContextError::Store(StoreError::Io(std::io::Error::other(
+            TurnContextError::Store(StoreError::Io(io::Error::other(
                 "compaction machine produced no checkpoint effect",
             )))
         })?;

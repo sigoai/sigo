@@ -357,7 +357,7 @@ async fn choose_task(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selection = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selection, is_json)?;
-    let list = match workspace_request(
+    let WorkspaceReply::TaskList(list) = workspace_request(
         state_dir,
         WorkspaceOperation::TaskList {
             workspace_id: workspace.id.clone(),
@@ -365,15 +365,12 @@ async fn choose_task(
         },
     )
     .await?
-    {
-        WorkspaceReply::TaskList(data) => data,
-        _ => {
-            return Err(CliError::new(
-                ErrorCode::Failed,
-                "Could not read Tasks.",
-                next,
-            ));
-        }
+    else {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not read Tasks.",
+            next,
+        ));
     };
 
     let options: Vec<PickerOption> = list
@@ -588,7 +585,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
 
-    let result = match workspace_request(
+    let WorkspaceReply::TaskList(result) = workspace_request(
         &state_dir,
         WorkspaceOperation::TaskList {
             workspace_id: workspace.id,
@@ -601,15 +598,12 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         },
     )
     .await?
-    {
-        WorkspaceReply::TaskList(data) => data,
-        _ => {
-            return Err(CliError::new(
-                ErrorCode::Failed,
-                "Could not read Tasks.",
-                "sigo task list",
-            ));
-        }
+    else {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not read Tasks.",
+            "sigo task list",
+        ));
     };
 
     let live_statuses: Vec<TaskStatusRow> = result
@@ -628,7 +622,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         .map(|row| {
             let mut display = row.clone();
             if let Some(status) = resolve_task_status(&row.status_id, &result.statuses) {
-                display.status_id = status.id.clone();
+                display.status_id.clone_from(&status.id);
             }
             display
         })
@@ -649,8 +643,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
             let ident = row.identifier.as_deref().unwrap_or(&row.id);
             let status_name = status_names
                 .get(row.status_id.as_str())
-                .map(String::as_str)
-                .unwrap_or("");
+                .map_or("", String::as_str);
             lines.push(format!(
                 "{ident}  {}  {status_name}",
                 sanitize_display(&row.title)

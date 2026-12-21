@@ -2,13 +2,13 @@
 
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_RELATIVE_PATH_LENGTH: usize = 4096;
+pub(crate) const MAX_RELATIVE_PATH_LENGTH: usize = 4096;
 
 /// Validates a root-relative POSIX path (`""` for root directory).
 ///
 /// Rejects absolute paths, Windows drive prefixes, backslashes, `.` / `..` segments,
 /// NUL / ASCII control characters, trailing slashes, empty segments, and overly long paths.
-pub fn validate_relative_path(value: &str) -> Result<&str, &'static str> {
+pub(crate) fn validate_relative_path(value: &str) -> Result<&str, &'static str> {
     if value.len() > MAX_RELATIVE_PATH_LENGTH {
         return Err("Path exceeds maximum length.");
     }
@@ -43,7 +43,7 @@ pub fn validate_relative_path(value: &str) -> Result<&str, &'static str> {
 
 /// Sensitive files per ADR-0038: listed normally in directory trees, but never prefetched or cached.
 /// Matches `.env*`, `*.pem`, `*.key`, `id_*`, `*.p12`, `.npmrc`, and `.netrc` on the file basename.
-pub fn is_sensitive_file_path(relative_path: &str) -> bool {
+pub(crate) fn is_sensitive_file_path(relative_path: &str) -> bool {
     let base = match relative_path.rfind('/') {
         Some(idx) => &relative_path[idx + 1..],
         None => relative_path,
@@ -61,7 +61,7 @@ pub fn is_sensitive_file_path(relative_path: &str) -> bool {
 }
 
 /// Validates an absolute local or remote file path (rejecting NUL/control bytes and relative paths).
-pub fn is_valid_absolute_path(value: &str) -> bool {
+pub(crate) fn is_valid_absolute_path(value: &str) -> bool {
     if value.is_empty() || value.len() > MAX_RELATIVE_PATH_LENGTH {
         return false;
     }
@@ -80,13 +80,13 @@ pub fn is_valid_absolute_path(value: &str) -> bool {
 
 /// Component-aware containment check: returns `true` iff `candidate` equals `root_real` or
 /// lies strictly underneath `root_real`.
-pub fn is_inside_root(root_real: &Path, candidate: &Path) -> bool {
+pub(crate) fn is_inside_root(root_real: &Path, candidate: &Path) -> bool {
     candidate == root_real || candidate.starts_with(root_real)
 }
 
 /// Resolves a local file path to its canonical realpath, falling back to canonicalizing its
 /// parent directory if the file itself was deleted while pinned in layout.
-pub fn canonical_local_file_path(file_path: &Path) -> Option<PathBuf> {
+pub(crate) fn canonical_local_file_path(file_path: &Path) -> Option<PathBuf> {
     if let Ok(real) = std::fs::canonicalize(file_path) {
         return Some(real);
     }
@@ -98,7 +98,7 @@ pub fn canonical_local_file_path(file_path: &Path) -> Option<PathBuf> {
 
 /// Converts an absolute `file_path` strictly inside `root_path` into a validated non-empty
 /// root-relative POSIX path.
-pub fn to_posix_relative(root_path: &Path, file_path: &Path) -> Option<String> {
+pub(crate) fn to_posix_relative(root_path: &Path, file_path: &Path) -> Option<String> {
     let rel = file_path.strip_prefix(root_path).ok()?;
     let mut parts: Vec<String> = Vec::new();
     for component in rel.components() {
@@ -125,7 +125,7 @@ pub fn to_posix_relative(root_path: &Path, file_path: &Path) -> Option<String> {
 
 /// Converts a remote POSIX/Windows path strictly inside `root_path` into a validated non-empty
 /// root-relative POSIX path.
-pub fn remote_posix_relative(root_path: &str, file_path: &str) -> Option<String> {
+pub(crate) fn remote_posix_relative(root_path: &str, file_path: &str) -> Option<String> {
     let norm_root = root_path.replace('\\', "/");
     let norm_root = norm_root.trim_end_matches('/');
     let norm_file = file_path.replace('\\', "/");
@@ -142,7 +142,7 @@ pub fn remote_posix_relative(root_path: &str, file_path: &str) -> Option<String>
 }
 
 /// Splits an absolute path into `(parent_dir, file_name)`.
-pub fn split_parent_dir(file_path: &str, is_remote: bool) -> (String, String) {
+pub(crate) fn split_parent_dir(file_path: &str, is_remote: bool) -> (String, String) {
     if is_remote {
         let normalized = file_path.replace('\\', "/");
         if let Some(idx) = normalized.rfind('/') {

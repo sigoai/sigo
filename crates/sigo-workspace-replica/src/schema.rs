@@ -165,7 +165,7 @@ const MIG_8_MANUAL_ORDER: Migration = Migration {
     ",
 };
 
-pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
         MIG_1_CREATE_REPLICA,

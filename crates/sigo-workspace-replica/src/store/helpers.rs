@@ -54,7 +54,7 @@ pub(super) fn update_workspace_metadata(
     metadata: &WorkspaceSyncMetadata,
 ) -> Result<(), StoreError> {
     let mut updated = workspace.clone();
-    updated.key = metadata.key.clone();
+    updated.key.clone_from(&metadata.key);
     updated.role = metadata.role;
     updated.can_invite = metadata.role == WorkspaceRole::Owner
         || (metadata.role == WorkspaceRole::Member && updated.members_can_invite);

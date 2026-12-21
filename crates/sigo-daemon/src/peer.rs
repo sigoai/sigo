@@ -7,18 +7,18 @@ use std::io;
 use std::os::fd::AsFd;
 
 #[cfg(all(test, unix))]
-pub use sigo_platform::process::ProcessIdentity;
+pub(crate) use sigo_platform::process::ProcessIdentity;
 #[cfg(unix)]
 use sigo_platform::{
     host::effective_user_id,
     peer_auth::{PeerAuth, SystemPeerAuth},
 };
 
-pub use sigo_access::{PeerCredentials, PeerOrigin};
+pub(crate) use sigo_access::{PeerCredentials, PeerOrigin};
 
 /// Extracts and verifies the peer credentials and process start time of a connected `UnixStream`.
 #[cfg(unix)]
-pub fn identify_unix_peer(stream: &tokio::net::UnixStream) -> io::Result<PeerCredentials> {
+pub(crate) fn identify_unix_peer(stream: &tokio::net::UnixStream) -> io::Result<PeerCredentials> {
     identify_peer(&SystemPeerAuth, stream)
 }
 
@@ -36,14 +36,14 @@ fn identify_peer(auth: &dyn PeerAuth, socket: &impl AsFd) -> io::Result<PeerCred
 
 /// Re-verifies that the process described by `peer` is still the same live process (no PID reuse).
 #[cfg(all(test, unix))]
-pub fn still_same_process(peer: &PeerCredentials) -> bool {
+pub(crate) fn still_same_process(peer: &PeerCredentials) -> bool {
     peer.origin == PeerOrigin::UnixSocket
         && SystemPeerAuth.is_same_process(peer.pid, peer.start_time_us)
 }
 
 /// Reads the live OS process identity (`ppid`, `pgid`, `tpgid`, `uid`, start time) for `pid`.
 #[cfg(all(test, unix))]
-pub fn read_process_identity(pid: u32) -> Option<ProcessIdentity> {
+pub(crate) fn read_process_identity(pid: u32) -> Option<ProcessIdentity> {
     sigo_platform::process::inspect_process(pid)
 }
 

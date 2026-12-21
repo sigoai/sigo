@@ -154,7 +154,7 @@ impl PaneRenderShared {
             let mut current = self
                 .theme
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if *current == theme {
                 return;
             }
@@ -166,7 +166,7 @@ impl PaneRenderShared {
     fn theme(&self) -> Theme {
         self.theme
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -174,7 +174,7 @@ impl PaneRenderShared {
         let mut guard = self
             .preedit
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *guard == preedit {
             return;
         }
@@ -187,7 +187,7 @@ impl PaneRenderShared {
     pub(crate) fn preedit(&self) -> Option<PreeditComposition> {
         self.preedit
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -199,21 +199,21 @@ impl PaneRenderShared {
         *self
             .cursor_metrics
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = metrics;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = metrics;
     }
 
     pub(crate) fn cursor_metrics(&self) -> CursorMetricsSnapshot {
         *self
             .cursor_metrics
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn signal(&self) {
         let mut wake = self
             .wake
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *wake = true;
         self.cv.notify_one();
     }
@@ -479,7 +479,7 @@ fn render_loop(
             let mut wake = shared
                 .wake
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             while !shared.quit.load(Ordering::Acquire) {
                 let visible = shared.effective_visible(&pane);
                 let glyphs_batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
@@ -500,7 +500,7 @@ fn render_loop(
                 wake = shared
                     .cv
                     .wait(wake)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
             *wake = false;
         }
@@ -534,7 +534,7 @@ fn render_loop(
             let mut wake = shared
                 .wake
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 let now = Instant::now();
                 let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
@@ -554,7 +554,7 @@ fn render_loop(
                 let (guard, timeout) = shared
                     .cv
                     .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 wake = guard;
                 if timeout.timed_out() {
                     break;
@@ -602,9 +602,7 @@ fn render_loop(
             (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
         let target_rows =
             (height / u32::from(cell_h_px.max(1))).clamp(1, u32::from(u16::MAX)) as u16;
-        let fit_locked = crate::workbench_handles()
-            .map(|(_, wb)| wb.is_viewer_fit_locked())
-            .unwrap_or(false)
+        let fit_locked = crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked())
             || pane.view_model().control_state == "Observing";
         if !fit_locked && (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
             pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
@@ -622,7 +620,7 @@ fn render_loop(
             let mut wake = shared
                 .wake
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             while !shared.quit.load(Ordering::Acquire)
                 && shared.glyphs_pending.load(Ordering::Acquire) > 0
             {
@@ -633,7 +631,7 @@ fn render_loop(
                 let (guard, timeout) = shared
                     .cv
                     .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 wake = guard;
                 if timeout.timed_out() {
                     break;
@@ -766,7 +764,7 @@ fn render_loop(
             }
 
             captured_kitty_placements = state.raw_placements.to_vec();
-            captured_kitty_uploads = extras.kitty_uploads.clone();
+            captured_kitty_uploads.clone_from(&extras.kitty_uploads);
             captured_kitty_cleared = extras.kitty_cleared;
             captured_kitty_offset = extras.kitty_scroll_offset;
         });
@@ -917,7 +915,7 @@ fn render_loop(
         {
             let mut entry = shared_entry
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let SharedGlyphEntry {
                 atlas,
                 pages,

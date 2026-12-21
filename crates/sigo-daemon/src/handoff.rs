@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
-pub use sigo_terminal_streams::{
+pub(crate) use sigo_terminal_streams::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
@@ -20,7 +20,7 @@ pub use sigo_terminal_streams::{
 /// (`<stem>-<16hex>.sock`, `0600`) in the same `0700` directory and atomically `rename`s a symlink
 /// onto `stable_socket_path` (ADR-0062).
 #[cfg(unix)]
-pub fn bind_atomic_generation_socket(
+pub(crate) fn bind_atomic_generation_socket(
     stable_socket_path: &Path,
 ) -> io::Result<(std::os::unix::net::UnixListener, PathBuf)> {
     let parent = stable_socket_path

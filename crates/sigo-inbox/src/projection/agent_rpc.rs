@@ -198,7 +198,7 @@ impl AgentProjectionManager {
             return if ctx.is_revoked() {
                 Err(Trailer::error(
                     StatusCode::Unauthenticated,
-                    sigo_types::error::codes::DEVICE_REVOKED,
+                    codes::DEVICE_REVOKED,
                     "Device access was revoked.",
                 ))
             } else {
@@ -258,7 +258,7 @@ impl AgentProjectionManager {
                 return if ctx.is_revoked() {
                     Err(Trailer::error(
                         StatusCode::Unauthenticated,
-                        sigo_types::error::codes::DEVICE_REVOKED,
+                        codes::DEVICE_REVOKED,
                         "Device access was revoked.",
                     ))
                 } else {
@@ -350,7 +350,7 @@ impl AgentProjectionManager {
                         return Ok(());
                     }
                 }
-                _ = tokio::time::sleep_until(deadline) => {
+                () = tokio::time::sleep_until(deadline) => {
                     let msg = map_response(WaitAgentResponse {
                         kind: WaitAgentEventKind::Error as i32,
                         entry: None,
@@ -359,11 +359,11 @@ impl AgentProjectionManager {
                     let _ = writer.send(&msg).await;
                     return Ok(());
                 }
-                _ = ctx.cancelled() => {
+                () = ctx.cancelled() => {
                     return if ctx.is_revoked() {
                         Err(Trailer::error(
                             StatusCode::Unauthenticated,
-                            sigo_types::error::codes::DEVICE_REVOKED,
+                            codes::DEVICE_REVOKED,
                             "Device access was revoked.",
                         ))
                     } else {
@@ -821,7 +821,7 @@ where
         &self,
         _caller: A::LocalOwnerCtx,
         _request: sigo_protocol::terminals::v1::ListAgentsRequest,
-    ) -> Result<sigo_protocol::terminals::v1::ListAgentsResponse, Trailer> {
+    ) -> Result<ListAgentsResponse, Trailer> {
         Ok(self.agents.list_agents().await)
     }
 
@@ -867,8 +867,10 @@ where
                 .request
                 .as_ref()
                 .and_then(|r| r.reference.as_ref())
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Agent".to_owned());
+                .map_or_else(
+                    || "Agent".to_owned(),
+                    |r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id),
+                );
             let facts = OperationApprovalFacts {
                 action: "Reply to agent".to_owned(),
                 target: target_label,
@@ -896,7 +898,7 @@ where
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(OperationAdmissionError::into_trailer)
         } else {
             Ok(self.agents.reply_agent(request).await)
         }
@@ -924,11 +926,10 @@ where
                     "Cross-Computer writes are disabled by the Computer service.",
                 ));
             }
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Agent".to_owned());
+            let target_label = request.reference.as_ref().map_or_else(
+                || "Agent".to_owned(),
+                |r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id),
+            );
             let facts = OperationApprovalFacts {
                 action: "Stop agent".to_owned(),
                 target: target_label,
@@ -955,7 +956,7 @@ where
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(OperationAdmissionError::into_trailer)
         } else {
             Ok(self.agents.stop_agent(request).await)
         }

@@ -133,8 +133,7 @@ impl RoutinesServiceState {
             let summary = existing
                 .trigger
                 .as_ref()
-                .map(format_trigger_summary)
-                .unwrap_or_else(|| kind.to_owned());
+                .map_or_else(|| kind.to_owned(), format_trigger_summary);
             (kind.to_owned(), summary)
         };
         let model_slot = args
@@ -221,8 +220,7 @@ impl RoutinesServiceState {
         let trigger_summary = existing
             .trigger
             .as_ref()
-            .map(format_trigger_summary)
-            .unwrap_or_else(|| kind.to_owned());
+            .map_or_else(|| kind.to_owned(), format_trigger_summary);
 
         let now_ms = self.now_ms();
         let proposal_id = format!("rprop_{}", short_hex_12());
@@ -599,7 +597,7 @@ fn parse_tool_trigger_input(
                     .to_owned(),
                 args_json: src_val
                     .get("args")
-                    .map(|v| v.to_string())
+                    .map(ToString::to_string)
                     .unwrap_or_default(),
                 repo_path: src_val
                     .get("repoPath")

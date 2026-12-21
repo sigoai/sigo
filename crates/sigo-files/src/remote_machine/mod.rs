@@ -33,7 +33,7 @@ use crate::local_source::{
 };
 use crate::paths::validate_relative_path;
 
-pub const DEFAULT_REMOTE_EXEC_TIMEOUT_SECS: u32 = 10;
+pub(crate) const DEFAULT_REMOTE_EXEC_TIMEOUT_SECS: u32 = 10;
 const SNIFF_BYTES: usize = 8 * 1024;
 const OVERSIZED_PREVIEW_MAX_BYTES: usize = 2 * 1024 * 1024;
 
@@ -70,7 +70,7 @@ pub enum RemotePlatform {
 }
 
 #[derive(Clone)]
-pub struct ConnectedRemoteMachine {
+pub(crate) struct ConnectedRemoteMachine {
     pub session: CoreSession,
     pub machine_name: String,
 }
@@ -90,7 +90,7 @@ struct WireExecResult {
 }
 
 #[derive(Debug)]
-pub struct DecodedExecResult {
+pub(crate) struct DecodedExecResult {
     pub code: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -99,7 +99,7 @@ pub struct DecodedExecResult {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RemoteFileReadResult {
+pub(crate) struct RemoteFileReadResult {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
@@ -109,7 +109,7 @@ pub struct RemoteFileReadResult {
 }
 
 #[derive(Debug)]
-pub enum CoreFileReadFailure {
+pub(crate) enum CoreFileReadFailure {
     NotText,
     Error(FilesError),
 }
@@ -121,7 +121,7 @@ fn check_cancelled(cancel: &watch::Receiver<bool>) -> Result<(), FilesError> {
     Ok(())
 }
 
-pub fn is_windows_remote_path(path: &str) -> bool {
+pub(crate) fn is_windows_remote_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     if path.starts_with("\\\\") {
         return true;
@@ -132,7 +132,7 @@ pub fn is_windows_remote_path(path: &str) -> bool {
         && (bytes[2] == b'/' || bytes[2] == b'\\')
 }
 
-pub fn normalize_remote_root(raw: &str) -> String {
+pub(crate) fn normalize_remote_root(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed == "/" {
         return "/".to_owned();
@@ -148,7 +148,7 @@ pub fn normalize_remote_root(raw: &str) -> String {
     trimmed.trim_end_matches(['/', '\\']).to_owned()
 }
 
-pub fn remote_base_name(root_path: &str) -> String {
+pub(crate) fn remote_base_name(root_path: &str) -> String {
     let normalized = normalize_remote_root(root_path).replace('\\', "/");
     let base = normalized
         .rfind('/')
@@ -160,7 +160,7 @@ pub fn remote_base_name(root_path: &str) -> String {
     }
 }
 
-pub fn join_remote_path(root_path: &str, relative_path: &str) -> String {
+pub(crate) fn join_remote_path(root_path: &str, relative_path: &str) -> String {
     let norm = normalize_remote_root(root_path);
     if norm.ends_with('/') || norm.ends_with('\\') {
         format!("{norm}{relative_path}")
@@ -171,7 +171,7 @@ pub fn join_remote_path(root_path: &str, relative_path: &str) -> String {
     }
 }
 
-pub fn normalize_posix_path(path: &str) -> String {
+pub(crate) fn normalize_posix_path(path: &str) -> String {
     let absolute = path.starts_with('/');
     let mut parts: Vec<&str> = Vec::new();
     for seg in path.split('/') {
@@ -200,7 +200,7 @@ pub fn normalize_posix_path(path: &str) -> String {
     }
 }
 
-pub fn is_inside_posix_root(root_path: &str, candidate_path: &str) -> bool {
+pub(crate) fn is_inside_posix_root(root_path: &str, candidate_path: &str) -> bool {
     let norm_root = normalize_posix_path(root_path);
     let norm_cand = normalize_posix_path(candidate_path);
     if norm_cand == norm_root {
@@ -236,7 +236,7 @@ fn has_image_extension(path: &str) -> bool {
 }
 
 /// Validates read-only git subcommands and prepends ADR-0009 hardening `-c` overrides.
-pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, FilesError> {
+pub(crate) fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, FilesError> {
     let mut leading: Vec<&str> = Vec::new();
     let mut idx = 0usize;
     while idx < args.len() && args[idx] == "--no-optional-locks" {
@@ -397,7 +397,7 @@ async fn canonicalize_remote_posix_root(
     Ok(raw_root_path.to_owned())
 }
 
-pub async fn verify_posix_path_inside_root(
+pub(crate) async fn verify_posix_path_inside_root(
     machine: &ConnectedRemoteMachine,
     root_path: &str,
     abs_path: &str,
@@ -489,7 +489,7 @@ pub async fn verify_posix_path_inside_root(
 
 /// Resolves a Git repository root on a remote `hc machine`. Non-repo directories return
 /// `remote_machine_unsupported` ("Not available on remote machines").
-pub async fn resolve_remote_root(
+pub(crate) async fn resolve_remote_root(
     machine: &ConnectedRemoteMachine,
     cwd: &str,
     timeout_secs: u32,
@@ -669,7 +669,7 @@ fn parse_nul_path_list(stdout: &[u8]) -> Vec<String> {
 }
 
 /// Lists a directory inside a remote `hc machine` Git repository via hardened `git ls-files`.
-pub async fn list_remote_dir(
+pub(crate) async fn list_remote_dir(
     machine: &ConnectedRemoteMachine,
     root: &ResolvedLocalRoot,
     relative_path: &str,

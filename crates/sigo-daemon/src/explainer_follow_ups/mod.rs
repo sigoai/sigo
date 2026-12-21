@@ -41,7 +41,7 @@ use sigo_host_core::git_support::build_hardened_readonly_git_args;
 use sigo_inbox::InboxService;
 use std::sync::OnceLock;
 
-pub use ledger::record_publication;
+pub(crate) use ledger::record_publication;
 pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
 
 /// Constructor-injected host dependencies shared by the Explainer and Source Comparison
@@ -90,7 +90,7 @@ pub(crate) fn spawn(
         loop {
             tokio::select! {
                 _ = shutdown.wait_for(|&stop| stop) => return,
-                _ = tokio::time::sleep(delay) => {}
+                () = tokio::time::sleep(delay) => {}
             }
             tokio::select! {
                 _ = shutdown.wait_for(|&stop| stop) => return,
@@ -789,7 +789,7 @@ async fn launch_new_agent(
     });
     tokio::select! {
         biased;
-        _ = watcher.revoked() => {}
+        () = watcher.revoked() => {}
         _ = tokio::time::timeout(CORE_TIMEOUT, run) => {}
     }
     // Even a timed-out call might have reached Core. Reconcile its unique label; never launch again.

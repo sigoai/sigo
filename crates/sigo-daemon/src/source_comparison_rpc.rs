@@ -95,8 +95,7 @@ async fn run_cancellable<T, F>(
 where
     F: FnOnce(
         watch::Receiver<bool>,
-    )
-        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
 {
     if ctx.is_cancelled() {
         return Err(FilesError::cancelled().into_trailer());
@@ -116,7 +115,7 @@ where
                 Err(FilesError::timeout("Operation timed out.").into_trailer())
             }
         },
-        _ = ctx.cancelled() => {
+        () = ctx.cancelled() => {
             let _ = op_tx.send(true);
             Err(FilesError::cancelled().into_trailer())
         }
@@ -129,13 +128,13 @@ const DEADLINE: Duration = Duration::from_secs(10);
 
 /// Generated `sigo.files.v1.SourceComparisonService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
-pub struct SourceComparison {
+pub(crate) struct SourceComparison {
     state: Arc<ExplainerDeps>,
     limit: Arc<Semaphore>,
 }
 
 impl SourceComparison {
-    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+    pub(crate) fn new(state: Arc<ExplainerDeps>) -> Self {
         Self {
             state,
             limit: Arc::new(Semaphore::new(2)),

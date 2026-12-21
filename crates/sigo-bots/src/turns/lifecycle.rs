@@ -10,7 +10,7 @@ impl TurnEngine {
         intent_key: &str,
         payload: &Value,
         mark_read_after: bool,
-    ) -> Result<Option<DecisionCardView>, sigo_store::StoreError> {
+    ) -> Result<Option<DecisionCardView>, StoreError> {
         let now_ms = self.core.now_ms();
         let Some(outcome) = self
             .core
@@ -295,7 +295,7 @@ impl TurnEngine {
             return Ok(());
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
-        let _ = ma.refresh_host_runtimes(false).await;
+        let () = ma.refresh_host_runtimes(false).await;
         let readiness = self.model_readiness_value(&bot.id);
         if readiness
             .as_ref()

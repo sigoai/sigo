@@ -248,10 +248,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         request: SetPolicyRequest,
     ) -> Result<SetPolicyResponse, Trailer> {
         let policy = require_policy(&request.policy)?;
-        self.access
-            .store()
-            .set_policy(policy)
-            .map_err(super::internal)?;
+        self.access.store().set_policy(policy).map_err(internal)?;
         Ok(SetPolicyResponse {
             policy: policy.as_str().to_owned(),
         })
@@ -285,7 +282,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
             .access
             .store()
             .confirm_device(&device_id)
-            .map_err(super::internal)?;
+            .map_err(internal)?;
         if !confirmed {
             return Err(not_found(codes::UNKNOWN_DEVICE, "Device was not found."));
         }
@@ -305,9 +302,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
                 "A device cannot revoke itself; use Logout instead.",
             ));
         }
-        self.access
-            .revoke_device(&device_id)
-            .map_err(super::internal)?;
+        self.access.revoke_device(&device_id).map_err(internal)?;
         Ok(RevokeDeviceResponse { revoked: true })
     }
 

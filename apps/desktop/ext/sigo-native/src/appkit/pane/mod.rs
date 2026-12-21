@@ -42,7 +42,7 @@ use crate::appkit::pane::render_thread::{LayerHandle, PaneRenderHandle, PaneRend
 pub(crate) use crate::appkit::pane::submitter::GpuContext;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
-pub const NAME: &str = "sigo.pane";
+pub(crate) const NAME: &str = "sigo.pane";
 
 thread_local! {
     /// Main-thread registry of active pane IME/input responders for bidirectional focus handoff
@@ -279,7 +279,7 @@ impl NativeComponent for PaneComponent {
 }
 
 /// Registers the Sigo-owned `sigo.pane` native component with NSH's macOS backend.
-pub fn register(components: &Components) {
+pub(crate) fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|_cx: ComponentContext| -> Box<dyn NativeComponent> {

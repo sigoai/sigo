@@ -81,7 +81,7 @@ fn check_cancelled(cancel: &watch::Receiver<bool>) -> Result<(), FilesError> {
 }
 
 /// Runs a hardened read-only Git command with `kill_on_drop(true)` and optional stdin.
-pub async fn run_readonly_git(
+pub(crate) async fn run_readonly_git(
     args: &[&str],
     cwd: &Path,
     stdin_bytes: Option<&[u8]>,
@@ -99,7 +99,7 @@ pub async fn run_readonly_git(
 }
 
 /// Resolves a local working directory into its enclosing Git worktree root (or plain directory).
-pub async fn resolve_local_root(
+pub(crate) async fn resolve_local_root(
     cwd: &str,
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
@@ -155,8 +155,7 @@ pub async fn resolve_local_root(
                 .file_name()
                 .and_then(|n| n.to_str())
                 .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| root_real.to_string_lossy().into_owned());
+                .map_or_else(|| root_real.to_string_lossy().into_owned(), str::to_owned);
             return Ok(ResolvedLocalRoot {
                 root_path: root_real,
                 name,
@@ -170,8 +169,7 @@ pub async fn resolve_local_root(
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| real_cwd.to_string_lossy().into_owned());
+        .map_or_else(|| real_cwd.to_string_lossy().into_owned(), str::to_owned);
     Ok(ResolvedLocalRoot {
         root_path: real_cwd,
         name,
@@ -247,8 +245,7 @@ fn compact_single_child_chain_sync(
             }
             let is_real_dir = entry
                 .file_type()
-                .map(|ft| ft.is_dir() && !ft.is_symlink())
-                .unwrap_or(false);
+                .is_ok_and(|ft| ft.is_dir() && !ft.is_symlink());
             sole_child = Some((name, is_real_dir));
         }
         let Some((child_name, true)) = sole_child else {
@@ -279,7 +276,7 @@ fn compact_single_child_chain_sync(
 
 /// Lists a directory inside `root`, enforcing symlink/realpath confinement, `.git` exclusion,
 /// Git ignore marking, and single-child folder chain compaction (up to 10 levels).
-pub async fn list_local_dir(
+pub(crate) async fn list_local_dir(
     root: &ResolvedLocalRoot,
     relative_path: &str,
     timeout: Duration,
@@ -576,7 +573,7 @@ fn spawn_streaming_file_reader(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub async fn prepare_local_file_read(
+pub(crate) async fn prepare_local_file_read(
     root: &ResolvedLocalRoot,
     root_handle: &str,
     revision: u64,

@@ -272,7 +272,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         loop {
             let should_ping = tokio::select! {
                 () = caller.call().cancelled() => break,
-                _ = self.bot_events_notify.notified() => true,
+                () = self.bot_events_notify.notified() => true,
                 evt = rx.recv() => match evt {
                     Ok(env) => matches!(
                         env.kind.as_str(),
@@ -322,12 +322,12 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     ) -> Result<Option<RpcHandlerFuture>, Trailer> {
         let publisher = self.publisher.clone();
         let inner = self.inner.dispatch(method, authorizer, caller, call)?;
-        Ok(inner.map(|future| {
+        Ok(inner.map(|future| -> RpcHandlerFuture {
             Box::pin(async move {
                 let outcome = future.await;
                 publisher.notify();
                 outcome
-            }) as RpcHandlerFuture
+            })
         }))
     }
 }
@@ -552,10 +552,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 session.close("runtime cancelled");
             }
             _ = session.closed() => {}
-            _ = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
+            () = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
                 drained = true;
             }
-            _ = async {
+            () = async {
                 if let Some(ref mut s) = sigterm {
                     s.recv().await;
                 } else {
@@ -564,7 +564,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             } => {
                 session.close("runtime terminated");
             }
-            _ = async {
+            () = async {
                 if let Some(ref mut s) = sigint {
                     s.recv().await;
                 } else {

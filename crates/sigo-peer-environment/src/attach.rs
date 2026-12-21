@@ -310,7 +310,7 @@ pub(crate) async fn handle_attach_stream(
 
                         match admit_res {
                             Ok(ApprovalResponse::AttachTake(true)) => {}
-                            Ok(ApprovalResponse::AttachTake(false)) | Ok(_) => {
+                            Ok(ApprovalResponse::AttachTake(false) | _) => {
                                 should_close = true;
                                 break;
                             }
@@ -449,7 +449,7 @@ pub(crate) async fn handle_attach_stream(
                 let _ = tx.send(false);
             }
         }
-        _ = async {
+        () = async {
             let _ = tokio::join!(&mut up_task, &mut down_task);
         } => {}
     }

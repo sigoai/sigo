@@ -21,7 +21,7 @@ const PASSED_VARIABLES: &[&str] = &[
 
 /// Wraps `command` in the user's login shell so profiles set `PATH` identically to new terminals,
 /// keeping original stdin/stdout/stderr open on file descriptors 3, 4, and 5 (`targetLoginArgv`).
-pub fn target_login_argv(command: &str) -> Vec<String> {
+pub(crate) fn target_login_argv(command: &str) -> Vec<String> {
     vec![
         "/bin/sh".to_owned(),
         "-c".to_owned(),
@@ -33,7 +33,7 @@ pub fn target_login_argv(command: &str) -> Vec<String> {
 }
 
 /// Builds the clean login-shell environment (no inherited daemon PATH so user profiles populate PATH).
-pub fn login_shell_environment() -> HashMap<String, String> {
+pub(crate) fn login_shell_environment() -> HashMap<String, String> {
     let mut env = HashMap::new();
     env.insert("PATH".to_owned(), BASE_PATH.to_owned());
     for &var in PASSED_VARIABLES {
@@ -120,7 +120,7 @@ fn parse_probe_lines(output: &str) -> HashMap<String, ProbeLine> {
 
 /// Runs the login-shell probe for all coding agent CLIs. Returns `None` if the login shell fails
 /// or times out so callers preserve their previously persisted discovery snapshot.
-pub async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
+pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
     let argv = target_login_argv(&build_discovery_command());
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
@@ -160,9 +160,7 @@ pub async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
                 binary: binary.to_owned(),
                 display_name: setup.display_name.to_owned(),
                 detected: line.is_some(),
-                status: line
-                    .map(|entry| entry.status.clone())
-                    .unwrap_or_else(|| "not_found".to_owned()),
+                status: line.map_or_else(|| "not_found".to_owned(), |entry| entry.status.clone()),
                 executable_path: line
                     .map(|entry| entry.executable_path.clone())
                     .unwrap_or_default(),

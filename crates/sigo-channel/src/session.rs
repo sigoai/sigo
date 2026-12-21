@@ -593,13 +593,13 @@ impl MuxSession {
             inner.tasks.spawn(async move {
                 let mut rx = auth_inner.auth_tx.subscribe();
                 tokio::select! {
-                    _ = tokio::time::sleep(auth_timeout) => {
+                    () = tokio::time::sleep(auth_timeout) => {
                         let not_auth = !auth_inner.state.lock_unpoisoned().authenticated;
                         if not_auth {
                             auth_inner.fail(MuxError::AuthenticationTimeout);
                         }
                     }
-                    _ = rx.wait_for(|v| v.is_some()) => {}
+                    _ = rx.wait_for(Option::is_some) => {}
                 }
             });
         }
@@ -716,7 +716,7 @@ impl MuxSession {
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tokio::select! {
-                        _ = closed_rx.wait_for(|v| v.is_some()) => break,
+                        _ = closed_rx.wait_for(Option::is_some) => break,
                         _ = ticker.tick() => {
                             let idle = {
                                 let state = ka_inner.state.lock_unpoisoned();
@@ -765,7 +765,7 @@ impl MuxSession {
     pub async fn authenticated(&self) -> Result<(), MuxError> {
         let mut rx = self.inner.auth_tx.subscribe();
         let val = rx
-            .wait_for(|v| v.is_some())
+            .wait_for(Option::is_some)
             .await
             .map_err(|_| MuxError::SessionClosed("session dropped".into()))?;
         val.clone()
@@ -775,7 +775,7 @@ impl MuxSession {
     /// Resolves with the terminal error when the session closes.
     pub async fn closed(&self) -> MuxError {
         let mut rx = self.inner.closed_tx.subscribe();
-        match rx.wait_for(|v| v.is_some()).await {
+        match rx.wait_for(Option::is_some).await {
             Ok(val) => val
                 .clone()
                 .unwrap_or_else(|| MuxError::SessionClosed("closed".into())),
@@ -820,8 +820,7 @@ impl MuxSession {
             let max_incoming = state
                 .max_incoming_fn
                 .as_ref()
-                .map(|f| f(&normalized))
-                .unwrap_or(MAX_STREAM_MESSAGE);
+                .map_or(MAX_STREAM_MESSAGE, |f| f(&normalized));
             let stream_state = StreamState::new(id, normalized.clone(), false, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
@@ -852,7 +851,7 @@ impl MuxSession {
         tokio::select! {
             biased;
             maybe = rx.recv() => maybe,
-            _ = closed_rx.wait_for(|v| v.is_some()) => rx.try_recv().ok(),
+            _ = closed_rx.wait_for(Option::is_some) => rx.try_recv().ok(),
         }
     }
 
@@ -904,8 +903,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             let max_incoming = state
                 .max_incoming_fn
                 .as_ref()
-                .map(|f| f(&options))
-                .unwrap_or(MAX_STREAM_MESSAGE);
+                .map_or(MAX_STREAM_MESSAGE, |f| f(&options));
             let stream_state = StreamState::new(id, options.clone(), true, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
@@ -1246,14 +1244,11 @@ impl MuxStream {
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
-            let stream = match state.streams.get_mut(&self.id) {
-                Some(s) => s,
-                None => {
-                    if *self.cancel_rx.borrow() {
-                        return Err(MuxError::StreamReset);
-                    }
-                    return Ok(None);
+            let Some(stream) = state.streams.get_mut(&self.id) else {
+                if *self.cancel_rx.borrow() {
+                    return Err(MuxError::StreamReset);
                 }
+                return Ok(None);
             };
             if let Some(err) = &stream.failure {
                 return Err(err.clone());

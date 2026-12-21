@@ -52,10 +52,10 @@ pub fn optimistic_task_rows(
                         && let Some(task) = rows.get_mut(id)
                     {
                         if let Some(key) = position.get("manualOrderKey").and_then(Value::as_str) {
-                            task.manual_order_key = key.to_owned();
+                            key.clone_into(&mut task.manual_order_key);
                         }
                         if let Some(status_id) = position.get("statusId").and_then(Value::as_str) {
-                            task.status_id = status_id.to_owned();
+                            status_id.clone_into(&mut task.status_id);
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(priority) = position
@@ -274,10 +274,10 @@ pub fn optimistic_task_rows(
             && current.deleted_at.is_none()
         {
             if let Some(title) = obj.get("title").and_then(Value::as_str) {
-                current.title = title.to_owned();
+                title.clone_into(&mut current.title);
             }
             if let Some(status_id) = obj.get("statusId").and_then(Value::as_str) {
-                current.status_id = status_id.to_owned();
+                status_id.clone_into(&mut current.status_id);
             }
             if let Some(priority) = obj
                 .get("priority")
@@ -454,9 +454,8 @@ pub fn select_task_rows(
         {
             continue;
         }
-        let category = resolved_status
-            .map(|status| status.category)
-            .unwrap_or(TaskStatusCategory::Unstarted);
+        let category =
+            resolved_status.map_or(TaskStatusCategory::Unstarted, |status| status.category);
         buckets.entry(category).or_default().push(task);
     }
 

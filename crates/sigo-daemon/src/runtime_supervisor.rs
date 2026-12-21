@@ -54,23 +54,23 @@ use sigo_host_core::{
 };
 
 /// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
-pub const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
+pub(crate) const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;
 
 /// Environment variable overriding the Runtime idle exit timeout in milliseconds (for testing).
-pub const ENV_RUNTIME_IDLE_MS: &str = "SIGO_RUNTIME_IDLE_MS";
+pub(crate) const ENV_RUNTIME_IDLE_MS: &str = "SIGO_RUNTIME_IDLE_MS";
 
 /// Environment variable overriding the Runtime executable path (for crash/unavailability testing).
-pub const ENV_RUNTIME_EXECUTABLE: &str = "SIGO_RUNTIME_EXECUTABLE";
+pub(crate) const ENV_RUNTIME_EXECUTABLE: &str = "SIGO_RUNTIME_EXECUTABLE";
 
 /// Environment variables overriding ADR-0068 Runtime crash backoff bounds in milliseconds.
-pub const ENV_RUNTIME_RETRY_BASE_MS: &str = "SIGO_RUNTIME_RETRY_BASE_MS";
-pub const ENV_RUNTIME_RETRY_MAX_MS: &str = "SIGO_RUNTIME_RETRY_MAX_MS";
+pub(crate) const ENV_RUNTIME_RETRY_BASE_MS: &str = "SIGO_RUNTIME_RETRY_BASE_MS";
+pub(crate) const ENV_RUNTIME_RETRY_MAX_MS: &str = "SIGO_RUNTIME_RETRY_MAX_MS";
 
 /// Environment override for the deterministic Drain deadline in milliseconds (default 3000).
-pub const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
+pub(crate) const ENV_RUNTIME_DRAIN_MS: &str = "SIGO_RUNTIME_DRAIN_MS";
 
 /// Environment override for the SIGTERM grace window in milliseconds (default 2000).
-pub const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
+pub(crate) const ENV_RUNTIME_SIGTERM_GRACE_MS: &str = "SIGO_RUNTIME_SIGTERM_GRACE_MS";
 
 const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -80,7 +80,7 @@ const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
 
 /// Trigger source for waking the on-demand Runtime process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeWakeSource {
+pub(crate) enum RuntimeWakeSource {
     Request,
     Schedule,
     Webhook,
@@ -98,7 +98,7 @@ impl RuntimeWakeSource {
 
 /// Classified Runtime child exit categories (ADR-0068).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeExitClass {
+pub(crate) enum RuntimeExitClass {
     /// Expected idle exit or planned daemon shutdown (exit code 0).
     CleanIdle,
     /// Invalid configuration or CLI usage (exit code 2): degrade without tight retry loops.
@@ -108,7 +108,10 @@ pub enum RuntimeExitClass {
 }
 
 /// Classifies a Runtime process exit under ADR-0068 rules.
-pub fn classify_runtime_exit(expected_exit: bool, exit_code: Option<i32>) -> RuntimeExitClass {
+pub(crate) fn classify_runtime_exit(
+    expected_exit: bool,
+    exit_code: Option<i32>,
+) -> RuntimeExitClass {
     if expected_exit && exit_code == Some(0) {
         RuntimeExitClass::CleanIdle
     } else if exit_code == Some(2) {
@@ -121,7 +124,7 @@ pub fn classify_runtime_exit(expected_exit: bool, exit_code: Option<i32>) -> Run
 /// Snapshot of durable Runtime demand read from `<state_dir>/runtime-state.pb`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg(test)]
-pub struct RuntimeDemand {
+pub(crate) struct RuntimeDemand {
     pub wake_now: bool,
     pub next_wake_at_ms: Option<i64>,
 }
@@ -129,7 +132,7 @@ pub struct RuntimeDemand {
 /// Reads the Runtime demand from `<state_dir>/runtime-state.pb` (never opens SQLite and never
 /// starts the Runtime process). A missing file means no configured Bot or Routine.
 #[cfg(test)]
-pub fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeDemand {
+pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeDemand {
     let Some(snapshot) = read_runtime_state(state_dir).ok().flatten() else {
         return RuntimeDemand::default();
     };
@@ -143,7 +146,7 @@ pub fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeDemand {
 }
 
 /// Reports whether the Runtime snapshot contains any persisted Routine webhook endpoints.
-pub fn has_webhook_endpoints(state_dir: &Path) -> bool {
+pub(crate) fn has_webhook_endpoints(state_dir: &Path) -> bool {
     read_runtime_state(state_dir)
         .ok()
         .flatten()
@@ -152,13 +155,13 @@ pub fn has_webhook_endpoints(state_dir: &Path) -> bool {
 
 /// Structured error returned when the Runtime process cannot be started or reached.
 #[derive(Debug, Clone)]
-pub struct RuntimeUnavailable {
+pub(crate) struct RuntimeUnavailable {
     pub message: String,
     pub retry_after_ms: Option<u64>,
 }
 
 impl RuntimeUnavailable {
-    pub fn into_trailer(self) -> Trailer {
+    pub(crate) fn into_trailer(self) -> Trailer {
         let mut trailer = Trailer::error(
             StatusCode::Unavailable,
             codes::RUNTIME_UNAVAILABLE,
@@ -175,7 +178,7 @@ impl RuntimeUnavailable {
 
 /// Configuration for [`RuntimeSupervisor`].
 #[derive(Debug, Clone)]
-pub struct RuntimeSupervisorConfig {
+pub(crate) struct RuntimeSupervisorConfig {
     pub state_dir: PathBuf,
     pub fallback_environment_id: String,
     pub executable: Option<PathBuf>,
@@ -185,7 +188,7 @@ pub struct RuntimeSupervisorConfig {
 }
 
 impl RuntimeSupervisorConfig {
-    pub fn from_env(state_dir: PathBuf, fallback_environment_id: String) -> Self {
+    pub(crate) fn from_env(state_dir: PathBuf, fallback_environment_id: String) -> Self {
         let idle_ms = std::env::var(ENV_RUNTIME_IDLE_MS)
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
@@ -218,7 +221,7 @@ impl RuntimeSupervisorConfig {
 }
 
 /// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
-pub type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
+pub(crate) type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
 type SharedHook = Arc<Mutex<Option<BotsChangedHook>>>;
 type StateCache = Arc<Mutex<Option<RuntimeStateSnapshot>>>;
 
@@ -877,7 +880,7 @@ impl RuntimeSupervisorActor {
                 self.apply_wake_from_snapshot();
                 notify_hook(&self.hook);
             }
-            Some(Ok(None)) | Some(Err(_)) => {
+            Some(Ok(None) | Err(_)) => {
                 self.state.watch_stream = None;
             }
             None => {}
@@ -978,9 +981,8 @@ impl RuntimeSupervisorActor {
     }
 
     async fn trigger_background_wake(&mut self, source: RuntimeWakeSource) {
-        let active = match self.ensure_active(source).await {
-            Ok(active) => active,
-            Err(_) => return,
+        let Ok(active) = self.ensure_active(source).await else {
+            return;
         };
         self.begin_operation();
         let options = RpcCallOptions {
@@ -1512,18 +1514,18 @@ struct SupervisorShared {
 
 /// On-demand Runtime process supervisor shared by the Host daemon RPC and Relay servers.
 #[derive(Clone)]
-pub struct RuntimeSupervisor {
+pub(crate) struct RuntimeSupervisor {
     inner: Arc<SupervisorShared>,
 }
 
 impl RuntimeSupervisor {
     #[cfg(test)]
-    pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
+    pub(crate) fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
         Self::build(config, supervision, None)
     }
 
     /// Builds a supervisor whose Live Preview broker validates device trust against `access`.
-    pub fn with_live_preview_access(
+    pub(crate) fn with_live_preview_access(
         config: RuntimeSupervisorConfig,
         supervision: SupervisionRegistry,
         access: sigo_access::AccessManager,
@@ -1584,12 +1586,12 @@ impl RuntimeSupervisor {
     }
 
     /// Returns the Host daemon's lazily-started Live Preview broker.
-    pub fn live_preview(&self) -> &LivePreviewBroker {
+    pub(crate) fn live_preview(&self) -> &LivePreviewBroker {
         &self.inner.live_preview
     }
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.
-    pub fn runtime_state(&self) -> Option<RuntimeStateSnapshot> {
+    pub(crate) fn runtime_state(&self) -> Option<RuntimeStateSnapshot> {
         if let Some(snapshot) = self.inner.state_cache.lock_unpoisoned().clone() {
             return Some(snapshot);
         }
@@ -1598,12 +1600,12 @@ impl RuntimeSupervisor {
 
     /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
     /// change in `sigo-runtime`.
-    pub fn set_on_bots_changed(&self, hook: BotsChangedHook) {
+    pub(crate) fn set_on_bots_changed(&self, hook: BotsChangedHook) {
         *self.inner.hook.lock_unpoisoned() = Some(hook);
     }
 
     /// Flushes E2E-encrypted Bot snapshots if `sigo-runtime` is ALREADY running.
-    pub async fn flush_snapshots_if_active(&self) {
+    pub(crate) async fn flush_snapshots_if_active(&self) {
         if self.active_pid().is_none() {
             return;
         }
@@ -1620,19 +1622,19 @@ impl RuntimeSupervisor {
     }
 
     /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
-    pub fn reconcile_startup_demand(&self) {
+    pub(crate) fn reconcile_startup_demand(&self) {
         self.ensure_actor_started();
         let _ = self.inner.commands_tx.send(Command::ReconcileStartup);
     }
 
     /// Returns the PID of the currently running Runtime child process, or `None` when idle.
-    pub fn active_pid(&self) -> Option<u32> {
+    pub(crate) fn active_pid(&self) -> Option<u32> {
         let pid = self.inner.active_pid.load(Ordering::Acquire);
         (pid != 0).then_some(pid)
     }
 
     /// Returns the earliest scheduled future wake timestamp (epoch ms) without spawning Runtime.
-    pub fn next_wake_at(&self) -> Option<i64> {
+    pub(crate) fn next_wake_at(&self) -> Option<i64> {
         self.runtime_state()
             .and_then(|snapshot| snapshot.demand)
             .and_then(|demand| demand.next_wake_at_ms)
@@ -1657,7 +1659,7 @@ impl RuntimeSupervisor {
 
     /// Test-only wake entry point; production wakes go through the typed operations below.
     #[cfg(test)]
-    pub async fn wake(
+    pub(crate) async fn wake(
         &self,
         source: RuntimeWakeSource,
         detail: Option<String>,
@@ -1672,7 +1674,7 @@ impl RuntimeSupervisor {
     }
 
     /// Wakes Runtime (if stopped) and delivers a Relay `webhook:deliver` JSON payload.
-    pub async fn deliver_relay_webhook(
+    pub(crate) async fn deliver_relay_webhook(
         &self,
         delivery_json: &str,
     ) -> Result<WebhookDeliverResponse, RuntimeUnavailable> {
@@ -1686,14 +1688,16 @@ impl RuntimeSupervisor {
     }
 
     /// Wakes Runtime (if stopped) on Relay reconnect to register unsynced webhook routes.
-    pub async fn sync_relay_webhooks(&self) -> Result<RelaySyncResponse, RuntimeUnavailable> {
+    pub(crate) async fn sync_relay_webhooks(
+        &self,
+    ) -> Result<RelaySyncResponse, RuntimeUnavailable> {
         self.send_command(|reply| Command::SyncRelayWebhooks { reply })
             .await
             .unwrap_or_else(|| Err(Self::stopped_error()))
     }
 
     /// Wakes Runtime (if stopped) to validate a Delivery Proof before a Live Preview grant.
-    pub async fn prepare_live_preview(
+    pub(crate) async fn prepare_live_preview(
         &self,
         bot_id: &str,
         proof_id: &str,
@@ -1712,7 +1716,7 @@ impl RuntimeSupervisor {
     }
 
     /// Variant of [`Self::forward_rpc_stream`] bound to a per-call [`CancellationToken`].
-    pub async fn forward_rpc_stream_with_token(
+    pub(crate) async fn forward_rpc_stream_with_token(
         &self,
         incoming: MuxStream,
         mut header: OpenHeader,
@@ -1749,7 +1753,7 @@ impl RuntimeSupervisor {
     }
 
     /// Gracefully drains and stops the active Runtime process (if any) and cancels timers.
-    pub async fn shutdown(&self) {
+    pub(crate) async fn shutdown(&self) {
         self.inner.live_preview.close().await;
         self.ensure_actor_started();
         let (reply_tx, reply_rx) = oneshot::channel();
@@ -1766,7 +1770,7 @@ impl RuntimeSupervisor {
             }
             Err(_) => {
                 self.inner.tracker.close();
-                let _ = self.inner.tracker.wait().await;
+                let () = self.inner.tracker.wait().await;
             }
         }
     }

@@ -254,7 +254,7 @@ async fn load_agents(
                     } else {
                         list_remote_agents(state_dir, acct, entry, AGENT_REQUEST_TIMEOUT)
                             .await
-                            .map_err(|err| err.into_cli_error())
+                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)
                             .and_then(|r| {
                                 if !r.error_code.is_empty() {
                                     Err(agent_failure(&r.error_code))
@@ -455,10 +455,10 @@ fn choose_agent<'a>(
             format!("{command} --help"),
         )),
         ReferenceResolution::Missing { candidates } => {
-            let next = candidates
-                .first()
-                .map(|c| format!("{command} {}", c.selector))
-                .unwrap_or_else(|| "sigo agent list".to_owned());
+            let next = candidates.first().map_or_else(
+                || "sigo agent list".to_owned(),
+                |c| format!("{command} {}", c.selector),
+            );
             Err(CliError::new(
                 ErrorCode::Usage,
                 "Specify an Agent reference.",
@@ -467,10 +467,10 @@ fn choose_agent<'a>(
         }
         ReferenceResolution::Ambiguous { candidates } => {
             let list: Vec<&str> = candidates.iter().map(|c| c.selector.as_str()).collect();
-            let next = candidates
-                .first()
-                .map(|c| format!("{command} {}", c.selector))
-                .unwrap_or_else(|| "sigo agent list".to_owned());
+            let next = candidates.first().map_or_else(
+                || "sigo agent list".to_owned(),
+                |c| format!("{command} {}", c.selector),
+            );
             Err(CliError::new(
                 ErrorCode::Usage,
                 format!("Ambiguous Agent reference. Matches: {}.", list.join(", ")),
@@ -778,7 +778,7 @@ pub fn run_reply(
             }
             reply_remote_agent(&state_dir, acct, entry, &reply_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|err| err.into_cli_error())?
+                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
         };
         if !resp.error_code.is_empty() {
             return Err(agent_failure(&resp.error_code));
@@ -918,7 +918,7 @@ pub fn run_stop(
             }
             stop_remote_agent(&state_dir, acct, entry, &stop_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|err| err.into_cli_error())?
+                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
         };
         if !resp.error_code.is_empty() {
             return Err(agent_failure(&resp.error_code));
@@ -1063,8 +1063,7 @@ pub fn run_wait(
                                 let title = resp
                                     .entry
                                     .and_then(entry_from_proto)
-                                    .map(|e| e.title)
-                                    .unwrap_or_else(|| row.name.clone());
+                                    .map_or_else(|| row.name.clone(), |e| e.title);
                                 output.result(
                                     &AgentWaitRecord {
                                         record_type: "agent_wait",
@@ -1189,8 +1188,7 @@ pub fn run_wait(
                                     )));
                                     break;
                                 }
-                                let title =
-                                    parsed.map(|e| e.title).unwrap_or_else(|| row.name.clone());
+                                let title = parsed.map_or_else(|| row.name.clone(), |e| e.title);
                                 output.result(
                                     &AgentWaitRecord {
                                         record_type: "agent_wait",

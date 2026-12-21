@@ -121,8 +121,8 @@ async fn add_device_code_issue_redeem_replay_revocation_and_events() {
     let dir = temp_state_dir("sigo-access-ticket");
     let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
     let env = Arc::new(TestEnvironment::default());
-    let access = manager(&dir, clock.clone(), env);
-    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+    let access = manager(&dir, Arc::clone(&clock), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
 
     let issued = access.issue_add_device_code().unwrap();
     assert_eq!(issued.code.len(), 43);
@@ -253,8 +253,8 @@ async fn add_device_code_expiry_cancel_and_offline_mutations() {
     let dir = temp_state_dir("sigo-access-expiry");
     let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
     let env = Arc::new(TestEnvironment::default());
-    let access = manager(&dir, clock.clone(), env);
-    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+    let access = manager(&dir, Arc::clone(&clock), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
 
     let expiring = access.issue_add_device_code().unwrap();
     clock.advance(Duration::from_millis(5 * 60 * 1000 + 1));
@@ -382,7 +382,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         "https://example.com",
         "owner",
     ));
-    let access = manager(&dir, clock.clone(), env.clone());
+    let access = manager(&dir, Arc::clone(&clock), Arc::clone(&env));
     let router = Arc::new(
         RpcRouter::new(DaemonAuthorizer::new(access.clone(), false))
             .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
@@ -570,7 +570,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
     assert_eq!(owner_list.devices.len(), 1);
     assert_eq!(owner_list.devices[0].id, id.to_string());
 
-    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(Arc::<FakeClock>::clone(&clock)));
     offline.set_policy(AccessPolicy::Approve).unwrap();
     for (id, decision) in [
         (device_id('1'), AddDeviceCodeState::Redeemed),
@@ -591,7 +591,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         let status_request = GetAddDeviceCodeStatusRequest {
             code: issued.code.clone(),
         };
-        let (mobile, session, task) = relay_session(router.clone(), id.clone());
+        let (mobile, session, task) = relay_session(Arc::clone(&router), id.clone());
         let cap: GetApprovalStatusResponse = mobile
             .unary(
                 device_access_service::methods::GET_APPROVAL_STATUS,
@@ -640,7 +640,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         // A disconnected attempt resumes only for the same authenticated device.
         session.close("reconnecting");
         task.abort();
-        let (mobile, session, task) = relay_session(router.clone(), id.clone());
+        let (mobile, session, task) = relay_session(Arc::clone(&router), id.clone());
         let resumed: RedeemAddDeviceCodeResponse = mobile
             .unary(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,

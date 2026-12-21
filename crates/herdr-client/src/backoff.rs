@@ -47,8 +47,7 @@ impl ReconnectBackoff {
     pub fn delay(&self, attempt: u32) -> Duration {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0);
+            .map_or(0, |d| d.subsec_nanos());
         // Mix nanoseconds with attempt index so rapid consecutive calls spread across [0, 1].
         let mixed = nanos
             .wrapping_mul(2_654_435_761)

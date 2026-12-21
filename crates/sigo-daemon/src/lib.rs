@@ -178,7 +178,7 @@ mod tests {
         let corrupt_bots = state.join("bots.sqlite");
         fs::write(&corrupt_bots, b"corrupt-sqlite-bytes-not-a-db").unwrap();
 
-        let daemon = match start_daemon(DaemonOptions {
+        let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -192,9 +192,8 @@ mod tests {
             replica_credential_reader: None,
         })
         .await
-        {
-            DaemonRestartOutcome::Started(d) => d,
-            _ => panic!("daemon must stay alive when a non-core store is corrupt"),
+        else {
+            panic!("daemon must stay alive when a non-core store is corrupt")
         };
 
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))

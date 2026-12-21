@@ -113,7 +113,7 @@ impl LoginItemStore {
         let guard = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         snapshot_from_inner(&guard)
     }
 
@@ -123,7 +123,7 @@ impl LoginItemStore {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let changed = guard.machine.on_account_signed_in();
             (
                 snapshot_from_inner(&guard),
@@ -144,7 +144,7 @@ impl LoginItemStore {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let changed = guard.machine.on_account_signed_out();
             (
                 snapshot_from_inner(&guard),
@@ -165,7 +165,7 @@ impl LoginItemStore {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = guard.machine.set_manual(enabled);
             (
                 snapshot_from_inner(&guard),
@@ -194,7 +194,7 @@ impl LoginItemStore {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = guard.machine.on_remove_sigo();
             (
                 snapshot_from_inner(&guard),
@@ -211,7 +211,7 @@ impl LoginItemStore {
         let mut guard = self
             .inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.window_open = true;
         snapshot_from_inner(&guard)
     }
@@ -221,7 +221,7 @@ impl LoginItemStore {
         let mut guard = self
             .inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.window_open = false;
         snapshot_from_inner(&guard)
     }
@@ -273,10 +273,7 @@ fn resolve_persist_path(state_dir: &Path) -> (PathBuf, bool) {
 }
 
 fn detect_started_hidden() -> bool {
-    if std::env::var(START_HIDDEN_ENV)
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false)
-    {
+    if std::env::var(START_HIDDEN_ENV).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
         return true;
     }
     std::env::args().any(|arg| arg == "--hidden")

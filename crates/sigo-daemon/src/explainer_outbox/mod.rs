@@ -1,7 +1,7 @@
 //! Durable explicit Explainer publications scoped to a linked Computer and Account.
 
 mod rpc;
-pub mod store;
+pub(crate) mod store;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutco
 use crate::daemon::ReplicaCredentialReader;
 use crate::relay_link::read_environment_snapshot;
 
-pub use self::rpc::ExplainerPublicationRpc;
+pub(crate) use self::rpc::ExplainerPublicationRpc;
 
 const RETRY_MS: i64 = 30_000;
 const DRAIN_INTERVAL: Duration = Duration::from_secs(5);
@@ -44,7 +44,7 @@ enum PublicationStatus {
 }
 
 #[derive(Clone)]
-pub struct ExplainerOutbox(Arc<Inner>);
+pub(crate) struct ExplainerOutbox(Arc<Inner>);
 
 struct Inner {
     state_dir: PathBuf,
@@ -56,7 +56,7 @@ struct Inner {
 }
 
 impl ExplainerOutbox {
-    pub fn start(
+    pub(crate) fn start(
         state_dir: &Path,
         credential: Option<ReplicaCredentialReader>,
         shutdown: watch::Receiver<bool>,
@@ -74,7 +74,7 @@ impl ExplainerOutbox {
     }
 
     /// Stops the outbox loop and explicitly closes its SQLite writer thread.
-    pub async fn shutdown(&self) {
+    pub(crate) async fn shutdown(&self) {
         self.0.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(2), self.0.tasks.wait()).await;
         self.0.store.close();
@@ -181,8 +181,8 @@ impl ExplainerOutbox {
                 }
             }
             tokio::select! {
-                _ = self.0.wake.notified() => {},
-                _ = tokio::time::sleep(DRAIN_INTERVAL) => {},
+                () = self.0.wake.notified() => {},
+                () = tokio::time::sleep(DRAIN_INTERVAL) => {},
                 _ = shutdown.changed() => break,
             }
         }

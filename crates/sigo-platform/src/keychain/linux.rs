@@ -8,7 +8,7 @@ use super::{KeychainError, SecretString};
 
 fn run_async<F, T>(fut: F) -> Result<T, KeychainError>
 where
-    F: std::future::Future<Output = Result<T, KeychainError>> + Send,
+    F: Future<Output = Result<T, KeychainError>> + Send,
     T: Send,
 {
     // Callers may already be inside a current-thread Tokio runtime (CLI account and workspace commands),
@@ -72,7 +72,7 @@ fn attrs<'a>(service: &'a str, name: &'a str) -> HashMap<&'a str, &'a str> {
     ])
 }
 
-pub fn get(service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
+pub(super) fn get(service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await
@@ -96,7 +96,7 @@ pub fn get(service: &str, name: &str) -> Result<Option<SecretString>, KeychainEr
     })
 }
 
-pub fn set(service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+pub(super) fn set(service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await
@@ -122,7 +122,7 @@ pub fn set(service: &str, name: &str, value: &str) -> Result<(), KeychainError> 
     })
 }
 
-pub fn delete(service: &str, name: &str) -> Result<bool, KeychainError> {
+pub(super) fn delete(service: &str, name: &str) -> Result<bool, KeychainError> {
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await

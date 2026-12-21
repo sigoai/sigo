@@ -306,7 +306,7 @@ impl AgentProjectionManager {
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
-                                tracked.terminal.title = new_title.to_owned();
+                                new_title.clone_into(&mut tracked.terminal.title);
                                 tracked.seq = tracked.seq.max(seq);
                                 true
                             } else {
@@ -325,7 +325,7 @@ impl AgentProjectionManager {
             CoreEventType::Created => {
                 if let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data.clone()) {
                     if parsed.address.is_empty() {
-                        parsed.address = address.clone();
+                        parsed.address.clone_from(&address);
                     }
                     let inserted = {
                         let mut hosts = self.inner.hosts.lock_unpoisoned();
@@ -376,7 +376,7 @@ impl AgentProjectionManager {
         match backfill {
             Ok(mut terminal) => {
                 if terminal.address.is_empty() {
-                    terminal.address = address.clone();
+                    terminal.address.clone_from(&address);
                 }
                 let updated = {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();

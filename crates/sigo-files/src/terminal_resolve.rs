@@ -46,7 +46,7 @@ const REMOTE_RESOLVE_SH: &str = concat!(
 );
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedTerminalFile {
+pub(crate) struct ResolvedTerminalFile {
     pub path: String,
     pub matched_literal: bool,
 }
@@ -59,7 +59,7 @@ struct ParsedCandidate {
 }
 
 fn has_control_chars(value: &str) -> bool {
-    value.chars().any(|c| c.is_control())
+    value.chars().any(char::is_control)
 }
 
 fn normalize_expected_host(raw: &str) -> String {
@@ -262,7 +262,7 @@ fn resolve_local_candidate_sync(candidate: Option<ParsedCandidate>) -> Option<St
 }
 
 /// Resolves an existing regular file on the local computer for a local terminal target.
-pub async fn resolve_local_terminal_path(
+pub(crate) async fn resolve_local_terminal_path(
     target: &FilesTerminalPathTarget,
     cancel: &watch::Receiver<bool>,
 ) -> Result<Option<ResolvedTerminalFile>, FilesError> {
@@ -295,7 +295,7 @@ pub async fn resolve_local_terminal_path(
 }
 
 /// Resolves an existing regular file strictly on a connected remote `hc machine` via `machine_exec`.
-pub async fn resolve_remote_terminal_path(
+pub(crate) async fn resolve_remote_terminal_path(
     session: &CoreSession,
     machine_name: &str,
     cwd: &str,

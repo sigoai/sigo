@@ -117,7 +117,7 @@ fn unix_ms_arithmetic_saturates() {
 #[test]
 fn clocks_are_shareable_and_the_fake_only_moves_when_told() {
     let fake = Arc::new(FakeClock::new(UnixMs(10)));
-    let clock: Arc<dyn Clock> = fake.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&fake);
     assert_eq!(clock.now(), UnixMs(10));
     std::thread::spawn({
         let fake = Arc::clone(&fake);

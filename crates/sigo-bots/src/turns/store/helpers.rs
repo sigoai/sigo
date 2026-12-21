@@ -299,8 +299,7 @@ pub(crate) fn validate_card_answer(
                 let instr = obj
                     .get("instruction")
                     .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or("");
+                    .map_or("", str::trim);
                 if instr.is_empty() {
                     Err(CardAnswerError::Invalid(
                         "retry_direction requires a non-empty instruction.",
@@ -328,8 +327,7 @@ pub(crate) fn validate_card_answer(
                 let text = obj
                     .get("text")
                     .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or("");
+                    .map_or("", str::trim);
                 if text.is_empty() {
                     Err(CardAnswerError::Invalid(
                         "Question text answer must be non-empty.",

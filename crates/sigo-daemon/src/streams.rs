@@ -253,13 +253,16 @@ impl TerminalStreamManager {
 }
 
 /// Daemon approval port adapter for the Layer 3 generated `TerminalService` implementation.
-pub struct DaemonTerminalApprovalPort {
+pub(crate) struct DaemonTerminalApprovalPort {
     approvals: sigo_inbox::OperationApprovals,
     allow_remote_writes: bool,
 }
 
 impl DaemonTerminalApprovalPort {
-    pub fn new(approvals: sigo_inbox::OperationApprovals, allow_remote_writes: bool) -> Self {
+    pub(crate) fn new(
+        approvals: sigo_inbox::OperationApprovals,
+        allow_remote_writes: bool,
+    ) -> Self {
         Self {
             approvals,
             allow_remote_writes,
@@ -291,19 +294,17 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         peer: Arc<dyn std::any::Any + Send + Sync>,
         streams: TerminalStreams,
         request: SendInputRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<SendInputResponse, sigo_rpc::Trailer>> + Send>,
-    > {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<SendInputResponse, sigo_rpc::Trailer>> + Send>>
+    {
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let Some(peer) = peer_from_port(peer) else {
                 return Err(unavailable_peer_trailer());
             };
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
+            let target_label = request.reference.as_ref().map_or_else(
+                || "Terminal".to_owned(),
+                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal send".to_owned(),
                 target: target_label,
@@ -330,7 +331,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
         })
     }
 
@@ -340,20 +341,17 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         streams: TerminalStreams,
         request: ExecProgramRequest,
     ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = Result<ExecProgramResponse, sigo_rpc::Trailer>> + Send,
-        >,
+        Box<dyn Future<Output = Result<ExecProgramResponse, sigo_rpc::Trailer>> + Send>,
     > {
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let Some(peer) = peer_from_port(peer) else {
                 return Err(unavailable_peer_trailer());
             };
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
+            let target_label = request.reference.as_ref().map_or_else(
+                || "Terminal".to_owned(),
+                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
                 target: target_label,
@@ -380,7 +378,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
         })
     }
 }

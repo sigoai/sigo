@@ -227,9 +227,10 @@ fn cram_config(dir: &Path, clock: Arc<FakeClock>, tasks: TaskTracker) -> Config 
 async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_ports() {
     let dir = temp_state_dir("sigo-replica-service");
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
-    seed_replica(&dir, clock.clone());
+    seed_replica(&dir, Arc::clone(&clock));
     let tracker = TaskTracker::new();
-    let manager = WorkspaceReplicaManager::new(cram_config(&dir, clock.clone(), tracker.clone()));
+    let manager =
+        WorkspaceReplicaManager::new(cram_config(&dir, Arc::clone(&clock), tracker.clone()));
     let rpc = WorkspaceReplicaRpc::new(manager.clone());
 
     let credential = ReplicaScopeCredential {
@@ -334,7 +335,8 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
     let dir = temp_state_dir("sigo-replica-resume");
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
     {
-        let store = WorkspaceReplicaStore::open_with_clock(&dir, clock.clone()).unwrap();
+        let store =
+            WorkspaceReplicaStore::open_with_clock(&dir, Arc::<FakeClock>::clone(&clock)).unwrap();
         let scope = scope();
         let workspace = Workspace {
             id: "ws-sim".to_owned(),

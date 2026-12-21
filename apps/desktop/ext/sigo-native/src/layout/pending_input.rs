@@ -15,7 +15,10 @@ pub(super) struct SplitRegistration<'a> {
 
 impl<'a> SplitRegistration<'a> {
     pub(super) fn new(input: &'a Mutex<PendingInput>, id: &str) -> Self {
-        input.lock().unwrap_or_else(|p| p.into_inner()).register(id);
+        input
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .register(id);
         Self {
             input,
             id: id.to_owned(),
@@ -43,7 +46,7 @@ impl<'a> SplitRegistration<'a> {
         {
             self.input
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .confirm(
                     &self.id,
                     TerminalAddress {
@@ -58,7 +61,10 @@ impl<'a> SplitRegistration<'a> {
 
 impl Drop for SplitRegistration<'_> {
     fn drop(&mut self) {
-        let mut input = self.input.lock().unwrap_or_else(|p| p.into_inner());
+        let mut input = self
+            .input
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if input.is_layout_pending(&self.id) {
             input.fail(&self.id);
         }

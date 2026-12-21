@@ -596,7 +596,11 @@ mod tests {
         let reqs = captured.lock().unwrap();
         let hib_json: serde_json::Value = serde_json::from_str(&reqs[1].body).unwrap();
         assert_eq!(hib_json["runtimeSecondsDelta"], 12);
-        assert!(hib_json.get("nextWakeAt").is_some_and(|v| v.is_null()));
+        assert!(
+            hib_json
+                .get("nextWakeAt")
+                .is_some_and(serde_json::Value::is_null)
+        );
     }
 
     #[tokio::test]

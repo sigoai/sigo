@@ -240,7 +240,7 @@ impl TerminalInteractionController {
         let next_family = family.unwrap_or_else(|| guard.settings.font_family.clone());
         let next_size = size_px.unwrap_or(guard.settings.font_size_px);
         let normalized = TerminalFontSettings::normalized(next_family, next_size);
-        guard.settings.font_family = normalized.family.clone();
+        guard.settings.font_family.clone_from(&normalized.family);
         guard.settings.font_size_px = normalized.size_px;
         persist_settings_locked(&guard);
         normalized
@@ -255,7 +255,7 @@ impl TerminalInteractionController {
             d if d < 0 => current.zoom_out(),
             _ => current.reset_size(),
         };
-        guard.settings.font_family = next.family.clone();
+        guard.settings.font_family.clone_from(&next.family);
         guard.settings.font_size_px = next.size_px;
         persist_settings_locked(&guard);
         next
@@ -265,7 +265,7 @@ impl TerminalInteractionController {
     pub fn set_option_as_alt(&self, raw: &str) -> OptionAsAlt {
         let mode = parse_option_as_alt(raw);
         let mut guard = self.lock();
-        guard.settings.option_as_alt = format_option_as_alt(mode).to_owned();
+        format_option_as_alt(mode).clone_into(&mut guard.settings.option_as_alt);
         persist_settings_locked(&guard);
         mode
     }
@@ -350,7 +350,7 @@ impl TerminalInteractionController {
     /// Writes UTF-8 text to the active clipboard (`NSPasteboard` on macOS, or isolated test clipboard).
     pub fn write_clipboard_text(&self, text: &str) -> bool {
         let mut guard = self.lock();
-        guard.last_copied_text = text.to_owned();
+        text.clone_into(&mut guard.last_copied_text);
         if guard.test_clipboard.is_some() {
             guard.test_clipboard = Some(ClipboardPayload::Text(text.to_owned()));
             return true;
@@ -598,7 +598,7 @@ impl TerminalInteractionController {
     fn lock(&self) -> std::sync::MutexGuard<'_, InteractionInner> {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

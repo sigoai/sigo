@@ -20,7 +20,7 @@ impl WorktreeRpcService {
 impl<A> WorktreeService<A> for WorktreeRpcService
 where
     A: RpcAuthorizer,
-    A::WorkbenchCtx: sigo_rpc::WorkbenchCall,
+    A::WorkbenchCtx: WorkbenchCall,
 {
     async fn get_worktree_catalog(
         &self,

@@ -11,7 +11,7 @@ use tokio::sync::watch;
 
 /// Detailed outcome from running a hardened read-only Git subprocess.
 #[derive(Debug)]
-pub enum GitRunOutcome {
+pub(crate) enum GitRunOutcome {
     Success { stdout: Vec<u8> },
     Failed { stderr: Vec<u8> },
     MaxBufferExceeded,
@@ -42,7 +42,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
 
 /// Runs a hardened read-only Git command with `kill_on_drop(true)`, bounded stdout/stderr,
 /// explicit cancellation, and deadline enforcement.
-pub async fn run_readonly_git_full(
+pub(crate) async fn run_readonly_git_full(
     args: &[&str],
     cwd: &Path,
     stdin_bytes: Option<&[u8]>,
@@ -103,9 +103,8 @@ pub(crate) async fn run_local_git_full(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => return GitRunOutcome::SpawnFailed,
+    let Ok(mut child) = cmd.spawn() else {
+        return GitRunOutcome::SpawnFailed;
     };
 
     let stdin_pipe = child.stdin.take();
@@ -140,7 +139,7 @@ pub(crate) async fn run_local_git_full(
                 None => Ok(Vec::new()),
             }
         };
-        let (_, stdout, stderr) = match tokio::try_join!(stdin_fut, stdout_fut, stderr_fut) {
+        let ((), stdout, stderr) = match tokio::try_join!(stdin_fut, stdout_fut, stderr_fut) {
             Ok(pair) => pair,
             Err(true) => {
                 let _ = child.start_kill();

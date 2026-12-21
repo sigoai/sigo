@@ -322,7 +322,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             session.set_font_all(font);
@@ -337,7 +337,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             session.set_font_all(font);
@@ -352,7 +352,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             session.set_option_as_alt_all(mode);
@@ -443,7 +443,7 @@ impl WorkbenchManager {
             .inner
             .catalog
             .write()
-            .unwrap_or_else(|p| p.into_inner()) = Some(catalog);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(catalog);
         self.inner.connected_core_tx.send_replace(Some(handle));
     }
 
@@ -453,7 +453,7 @@ impl WorkbenchManager {
         self.inner
             .catalog
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(|c| c.terminals.clone())
             .unwrap_or_default()
@@ -466,9 +466,8 @@ impl WorkbenchManager {
     /// (`App.test.tsx`, `desktop-native-smoke.spec.ts`) see initial defaults cleanly.
     pub fn start_auto_connect(&self, runtime: &ShellRuntime) {
         let state_dir = self.state_dir();
-        let socket_exists = resolve_local_socket_endpoint(&state_dir)
-            .map(|ep| ep.path.exists())
-            .unwrap_or(false);
+        let socket_exists =
+            resolve_local_socket_endpoint(&state_dir).is_ok_and(|ep| ep.path.exists());
         let can_spawn_daemon = should_manage_daemon() && configured_daemon_bin().is_some();
         if !socket_exists && !can_spawn_daemon {
             return;
@@ -493,7 +492,7 @@ impl WorkbenchManager {
         self.inner
             .state_dir
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -503,7 +502,7 @@ impl WorkbenchManager {
         self.inner
             .environment
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -519,7 +518,7 @@ impl WorkbenchManager {
         self.inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(ManagedDaemon::pid)
     }
@@ -533,7 +532,7 @@ impl WorkbenchManager {
         self.inner
             .local_protocol_mismatch
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -561,7 +560,7 @@ impl WorkbenchManager {
             .inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let managed = guard.as_mut()?;
         if u64::from(managed.child.id()) == pid {
             if managed.child.try_wait().ok().flatten().is_some() {
@@ -581,7 +580,7 @@ impl WorkbenchManager {
             .inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(managed) = guard.as_mut() {
             managed.replacement_pid = Some(new_pid);
         }
@@ -593,7 +592,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             session.set_all_input_gated(gated);
@@ -607,7 +606,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .is_some_and(|session| session.pane(pane_id).is_some());
         if exact_live {
@@ -621,7 +620,7 @@ impl WorkbenchManager {
                 .inner
                 .pane_order
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(mapped) = order
                 .iter()
                 .filter(|id| id.as_str() != "__sigo_peek__")
@@ -656,7 +655,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(session) = session.filter(|session| force || session.needs_reconnect()) {
             session
@@ -676,7 +675,7 @@ impl WorkbenchManager {
             .inner
             .session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(session) = session {
             session.shutdown().await;
@@ -685,7 +684,7 @@ impl WorkbenchManager {
             .inner
             .environment
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(env) = env {
             env.shutdown().await;
@@ -694,7 +693,7 @@ impl WorkbenchManager {
             .inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(mut child) = daemon {
             child.stop();
@@ -711,7 +710,7 @@ impl WorkbenchManager {
             .inner
             .session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(session) = session {
             session.shutdown().await;
@@ -720,7 +719,7 @@ impl WorkbenchManager {
             .inner
             .environment
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(env) = env {
             env.shutdown().await;
@@ -746,7 +745,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()?;
         session.pane(&resolved)
     }
@@ -758,7 +757,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let Some(session) = session else {
             return;
@@ -783,7 +782,7 @@ impl WorkbenchManager {
             .inner
             .render_metrics
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(
             map.entry(pane_id.to_owned())
                 .or_insert_with(|| Arc::new(PaneRenderMetrics::default())),
@@ -998,7 +997,7 @@ impl WorkbenchManager {
                 .inner
                 .render_metrics
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             map.get(&resolved).or_else(|| map.get(pane_id)).cloned()
         };
         if let Some(pane) = self.terminal_pane(&resolved) {
@@ -1184,13 +1183,13 @@ impl WorkbenchManager {
             .inner
             .session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let env = self
             .inner
             .environment
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(session) = session {
             session.shutdown().await;
@@ -1202,7 +1201,7 @@ impl WorkbenchManager {
             .inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(mut child) = daemon {
             child.stop();
@@ -1227,11 +1226,12 @@ impl WorkbenchManager {
         self.clear_local_mismatch();
         let state_dir = match override_dir {
             Some(dir) => {
-                *self
+                (*self
                     .inner
                     .state_dir
                     .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = dir.clone();
+                    .unwrap_or_else(std::sync::PoisonError::into_inner))
+                .clone_from(&dir);
                 dir
             }
             None => self.state_dir(),
@@ -1243,7 +1243,7 @@ impl WorkbenchManager {
             .inner
             .session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(prev) = prev_session {
             prev.shutdown().await;
@@ -1252,7 +1252,7 @@ impl WorkbenchManager {
             .inner
             .environment
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(prev) = prev_env {
             prev.shutdown().await;
@@ -1260,7 +1260,7 @@ impl WorkbenchManager {
         self.inner
             .pane_order
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
 
         let env = self
@@ -1279,7 +1279,7 @@ impl WorkbenchManager {
             .inner
             .environment
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(env.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(env.clone());
 
         let selected = self.connected_core();
         let active_target = match selected.as_ref().filter(|handle| {
@@ -1325,7 +1325,7 @@ impl WorkbenchManager {
                 .inner
                 .catalog
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ActiveCatalog {
                 environment_id: catalog.environment_id.clone(),
                 core_id: target.id.clone(),
                 terminals: terminals.clone(),
@@ -1338,7 +1338,7 @@ impl WorkbenchManager {
                 .inner
                 .session
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
 
             // When a layout document already exists on this core, `LayoutController`
             // owns mounting panes under their real layout pane IDs so each terminal is
@@ -1376,8 +1376,8 @@ impl WorkbenchManager {
         }
 
         let _ = self.inner.store.update_workbench(|snap| {
-            snap.connection_state = env_snap.state_label.to_owned();
-            snap.environment_id = env_snap.environment_id.clone();
+            env_snap.state_label.clone_into(&mut snap.connection_state);
+            snap.environment_id.clone_from(&env_snap.environment_id);
             snap.daemon_pid = env_snap.daemon_pid;
         });
         let _ = self.sync_store_snapshot();
@@ -1475,7 +1475,7 @@ impl WorkbenchManager {
                 .inner
                 .local_protocol_mismatch
                 .write()
-                .unwrap_or_else(|p| p.into_inner()) =
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some((*update_desktop, daemon_version.clone()));
         }
         ShellError::Workbench(err.to_string())
@@ -1486,7 +1486,7 @@ impl WorkbenchManager {
             .inner
             .local_protocol_mismatch
             .write()
-            .unwrap_or_else(|p| p.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     fn ensure_managed_daemon_spawned(
@@ -1498,7 +1498,7 @@ impl WorkbenchManager {
             .inner
             .managed_daemon
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = guard.as_mut() {
             if existing.state_dir == state_dir && existing.child.try_wait().ok().flatten().is_none()
             {
@@ -1606,7 +1606,7 @@ impl WorkbenchManager {
                 .inner
                 .session
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
             match existing {
                 Some(s) => s,
@@ -1618,7 +1618,7 @@ impl WorkbenchManager {
                         .inner
                         .session
                         .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(created.clone());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
                     created
                 }
             }
@@ -1664,7 +1664,7 @@ impl WorkbenchManager {
             .inner
             .pane_order
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !order.contains(&pane_id) {
             order.push(pane_id);
         }
@@ -1737,7 +1737,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(session) = session {
             let _ = session.release_all_mounts();
@@ -1745,7 +1745,7 @@ impl WorkbenchManager {
         self.inner
             .pane_order
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.sync_store_snapshot()
     }
@@ -1756,7 +1756,7 @@ impl WorkbenchManager {
         self.inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .and_then(TerminalSession::active_viewers_label)
     }
@@ -1770,7 +1770,7 @@ impl WorkbenchManager {
             .inner
             .catalog
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(|c| {
                 (
@@ -1826,7 +1826,7 @@ impl WorkbenchManager {
                     .inner
                     .catalog
                     .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ActiveCatalog {
                     environment_id: fresh.environment_id.clone(),
                     core_id: target.id.clone(),
                     terminals: terms.clone(),
@@ -1911,7 +1911,7 @@ impl WorkbenchManager {
                         .inner
                         .pane_order
                         .read()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .len();
                     let pane_id = format!("pane-{pane_idx}");
                     self.mount_pane_async(MountPaneArgs {
@@ -1943,7 +1943,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
         session
@@ -1954,21 +1954,21 @@ impl WorkbenchManager {
                 .inner
                 .render_metrics
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&resolved)
                 .cloned();
             if let Some(existing_metrics) = existing_metrics {
                 self.inner
                     .render_metrics
                     .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(pane_id.to_owned(), existing_metrics);
             }
         }
         self.inner
             .pane_order
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|id| id != &resolved);
         Ok(())
     }
@@ -1979,7 +1979,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
         if session.pane(&resolved).is_none() {
@@ -2010,7 +2010,7 @@ impl WorkbenchManager {
         self.inner
             .environment
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
@@ -2045,20 +2045,20 @@ impl WorkbenchManager {
             .inner
             .environment
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(EnvironmentClient::snapshot);
         let session = self
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let order = self
             .inner
             .pane_order
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
 
         let mut pane_summaries = Vec::new();
@@ -2110,7 +2110,7 @@ impl WorkbenchManager {
 
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
-                snap.connection_state = env_snap.state_label.to_owned();
+                env_snap.state_label.clone_into(&mut snap.connection_state);
                 snap.environment_id = env_snap.environment_id;
                 snap.daemon_pid = env_snap.daemon_pid;
             }
@@ -2177,8 +2177,8 @@ mod tests {
         tokio::select! {
             biased;
             _ = &mut connect => panic!("connection ran before obtaining the lock"),
-            _ = &mut stop => panic!("offline teardown ran before obtaining the lock"),
-            _ = tokio::task::yield_now() => {}
+            () = &mut stop => panic!("offline teardown ran before obtaining the lock"),
+            () = tokio::task::yield_now() => {}
         }
         drop(guard);
         let (connection, ()) = tokio::join!(connect, stop);

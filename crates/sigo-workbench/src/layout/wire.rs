@@ -580,7 +580,7 @@ pub(super) fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer>
 
 pub(super) fn parse_close_disposition(raw: i32) -> Result<CloseMode, Trailer> {
     match CloseDisposition::try_from(raw) {
-        Ok(CloseDisposition::Unspecified) | Ok(CloseDisposition::Keep) => Ok(CloseMode::Keep),
+        Ok(CloseDisposition::Unspecified | CloseDisposition::Keep) => Ok(CloseMode::Keep),
         Ok(CloseDisposition::End) => Ok(CloseMode::End),
         Ok(CloseDisposition::EndIfIdle) | Err(_) => Err(invalid_req("Invalid close disposition.")),
     }

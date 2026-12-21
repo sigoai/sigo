@@ -39,7 +39,7 @@ impl TerminalDirectoryRpcService {
 impl<A> TerminalDirectoryService<A> for TerminalDirectoryRpcService
 where
     A: RpcAuthorizer,
-    A::WorkbenchCtx: sigo_rpc::WorkbenchCall,
+    A::WorkbenchCtx: WorkbenchCall,
 {
     async fn list_directory(
         &self,

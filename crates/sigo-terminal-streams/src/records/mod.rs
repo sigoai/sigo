@@ -302,19 +302,16 @@ impl TerminalStreams {
                 break;
             };
 
-            let parsed = match decoder.push(&chunk) {
-                Ok(records) => records,
-                Err(_) => {
-                    close_reason = Some(ChannelEndReason::ProtocolError);
-                    send_record(
-                        &DownstreamRecord::End {
-                            reason: ChannelEndReason::ProtocolError,
-                        },
-                        &mut state.encode_scratch,
-                        &out_tx,
-                    );
-                    break;
-                }
+            let Ok(parsed) = decoder.push(&chunk) else {
+                close_reason = Some(ChannelEndReason::ProtocolError);
+                send_record(
+                    &DownstreamRecord::End {
+                        reason: ChannelEndReason::ProtocolError,
+                    },
+                    &mut state.encode_scratch,
+                    &out_tx,
+                );
+                break;
             };
 
             let mut protocol_error = false;

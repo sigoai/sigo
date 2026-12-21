@@ -3,17 +3,17 @@
 
 use sigo_protocol::model_access::v1::DetectedCliAgent;
 
-pub const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
+pub(crate) const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
 
 /// Canonical default model ID for coding plan targets (decision 0137).
-pub const CODING_PLAN_DEFAULT_MODEL_ID: &str = "default";
+pub(crate) const CODING_PLAN_DEFAULT_MODEL_ID: &str = "default";
 
 /// Legacy placeholder model IDs stored before coding plans supported explicit model selection.
-pub const LEGACY_CODING_PLAN_MODEL_IDS: &[&str] =
+pub(crate) const LEGACY_CODING_PLAN_MODEL_IDS: &[&str] =
     &["claude-sonnet-4-5", "gpt-5-codex", "antigravity-pro"];
 
 /// Normalizes legacy coding plan placeholder IDs to `"default"`.
-pub fn coding_plan_model_id(model_id: &str) -> &str {
+pub(crate) fn coding_plan_model_id(model_id: &str) -> &str {
     if LEGACY_CODING_PLAN_MODEL_IDS.contains(&model_id) {
         CODING_PLAN_DEFAULT_MODEL_ID
     } else {
@@ -22,7 +22,7 @@ pub fn coding_plan_model_id(model_id: &str) -> &str {
 }
 
 /// Validates a coding plan thinking effort value (`^\w{1,32}$`).
-pub fn is_valid_effort(effort: &str) -> bool {
+pub(crate) fn is_valid_effort(effort: &str) -> bool {
     !effort.is_empty()
         && effort.len() <= 32
         && effort
@@ -30,7 +30,7 @@ pub fn is_valid_effort(effort: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub const LISTED_MODEL_PROVIDER_IDS: &[&str] = &[
+pub(crate) const LISTED_MODEL_PROVIDER_IDS: &[&str] = &[
     "anthropic",
     "openai",
     "google",
@@ -39,11 +39,11 @@ pub const LISTED_MODEL_PROVIDER_IDS: &[&str] = &[
     "kimi",
 ];
 
-pub const MODEL_PROVIDER_PROTOCOLS: &[&str] = &["anthropic-messages", "openai-completions"];
+pub(crate) const MODEL_PROVIDER_PROTOCOLS: &[&str] = &["anthropic-messages", "openai-completions"];
 
-pub const MODEL_ACCESS_MODES: &[&str] = &["subscription_cli", "byok_api", "custom_https"];
+pub(crate) const MODEL_ACCESS_MODES: &[&str] = &["subscription_cli", "byok_api", "custom_https"];
 
-pub const PROVIDER_PROBE_ERROR_CODES: &[&str] = &[
+pub(crate) const PROVIDER_PROBE_ERROR_CODES: &[&str] = &[
     "invalid_key",
     "out_of_credit",
     "rate_limited",
@@ -53,13 +53,13 @@ pub const PROVIDER_PROBE_ERROR_CODES: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, Copy)]
-pub struct ModelProviderEndpoint {
+pub(crate) struct ModelProviderEndpoint {
     pub base_url: &'static str,
     pub region: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct ModelProviderDef {
+pub(crate) struct ModelProviderDef {
     pub id: &'static str,
     pub display_name: &'static str,
     pub protocol: &'static str,
@@ -70,7 +70,7 @@ pub struct ModelProviderDef {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct CodingPlanSetup {
+pub(crate) struct CodingPlanSetup {
     pub id: &'static str,
     pub display_name: &'static str,
     pub install_command: Option<&'static str>,
@@ -81,7 +81,7 @@ pub struct CodingPlanSetup {
     pub brain_adapter_kind: &'static str,
 }
 
-pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
+pub(crate) const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
     CodingPlanSetup {
         id: "claude-code",
         display_name: "Claude Code",
@@ -114,7 +114,7 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
     },
 ];
 
-pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
+pub(crate) const MODEL_PROVIDERS: &[ModelProviderDef] = &[
     ModelProviderDef {
         id: "anthropic",
         display_name: "Anthropic",
@@ -204,27 +204,27 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
     },
 ];
 
-pub fn get_model_provider(id: &str) -> Option<&'static ModelProviderDef> {
+pub(crate) fn get_model_provider(id: &str) -> Option<&'static ModelProviderDef> {
     MODEL_PROVIDERS.iter().find(|p| p.id == id)
 }
 
-pub fn is_listed_provider(id: &str) -> bool {
+pub(crate) fn is_listed_provider(id: &str) -> bool {
     LISTED_MODEL_PROVIDER_IDS.contains(&id)
 }
 
-pub fn is_valid_protocol(protocol: &str) -> bool {
+pub(crate) fn is_valid_protocol(protocol: &str) -> bool {
     MODEL_PROVIDER_PROTOCOLS.contains(&protocol)
 }
 
-pub fn is_valid_mode(mode: &str) -> bool {
+pub(crate) fn is_valid_mode(mode: &str) -> bool {
     MODEL_ACCESS_MODES.contains(&mode)
 }
 
-pub fn get_coding_plan_setup(id: &str) -> Option<&'static CodingPlanSetup> {
+pub(crate) fn get_coding_plan_setup(id: &str) -> Option<&'static CodingPlanSetup> {
     CODING_PLAN_SETUPS.iter().find(|c| c.id == id)
 }
 
-pub fn get_provider_endpoint(
+pub(crate) fn get_provider_endpoint(
     id: &str,
     region: Option<&str>,
 ) -> Option<&'static ModelProviderEndpoint> {
@@ -240,18 +240,16 @@ pub fn get_provider_endpoint(
     provider.endpoints.first()
 }
 
-pub fn subscription_key_for_cli(cli_kind: &str) -> String {
+pub(crate) fn subscription_key_for_cli(cli_kind: &str) -> String {
     format!("cli:{cli_kind}")
 }
 
-pub fn brain_adapter_for_cli_kind(cli_kind: &str) -> &'static str {
-    get_coding_plan_setup(cli_kind)
-        .map(|s| s.brain_adapter_kind)
-        .unwrap_or("claude-agent-sdk")
+pub(crate) fn brain_adapter_for_cli_kind(cli_kind: &str) -> &'static str {
+    get_coding_plan_setup(cli_kind).map_or("claude-agent-sdk", |s| s.brain_adapter_kind)
 }
 
 /// Returns the last four characters of an API key (or the full trimmed value when shorter).
-pub fn extract_key_last4(raw_key: &str) -> String {
+pub(crate) fn extract_key_last4(raw_key: &str) -> String {
     let trimmed = raw_key.trim();
     let chars: Vec<char> = trimmed.chars().collect();
     if chars.len() <= 4 {
@@ -262,7 +260,7 @@ pub fn extract_key_last4(raw_key: &str) -> String {
 }
 
 /// Formats a live remaining balance as shown in `DeskModels` (`$12.40 left`, `¥86.20 left`).
-pub fn format_credential_balance(amount: f64, currency: &str) -> String {
+pub(crate) fn format_credential_balance(amount: f64, currency: &str) -> String {
     let symbol = if currency == "CNY" { "¥" } else { "$" };
     let clamped = if amount.is_finite() {
         amount.max(0.0)
@@ -272,15 +270,14 @@ pub fn format_credential_balance(amount: f64, currency: &str) -> String {
     format!("{symbol}{clamped:.2} left")
 }
 
-pub fn pick_recommended_coding_cli(detected: &[DetectedCliAgent]) -> String {
+pub(crate) fn pick_recommended_coding_cli(detected: &[DetectedCliAgent]) -> String {
     detected
         .iter()
         .find(|agent| agent.detected)
-        .map(|agent| agent.id.clone())
-        .unwrap_or_else(|| "claude-code".to_owned())
+        .map_or_else(|| "claude-code".to_owned(), |agent| agent.id.clone())
 }
 
-pub fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
+pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
     CODING_PLAN_SETUPS
         .iter()
         .map(|setup| DetectedCliAgent {

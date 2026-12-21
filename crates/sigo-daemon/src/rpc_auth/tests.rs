@@ -76,7 +76,7 @@ fn make_rpc_wiring(
         SupervisionRegistry::new(),
         sigo_inbox::DEFAULT_SNOOZE_MS,
         access.clone(),
-        tokio::sync::watch::channel(false).1,
+        watch::channel(false).1,
         tokio_util::task::TaskTracker::new(),
     );
     let agents = inbox_stack.agents;

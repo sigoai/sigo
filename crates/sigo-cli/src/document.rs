@@ -510,7 +510,7 @@ async fn create_async(
     let existing_docs = existing
         .as_ref()
         .map(|list| list.documents.as_slice())
-        .unwrap_or(&[]);
+        .unwrap_or_default();
     create_with_parent_id(
         &state_dir,
         workspace,

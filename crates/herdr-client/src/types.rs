@@ -42,20 +42,20 @@ mod tests {
         assert_eq!(terminal.address, "t99");
         assert_eq!(
             terminal.state,
-            TerminalState::Unknown("hibernating".to_string())
+            TerminalState::Unknown("hibernating".to_owned())
         );
         assert_eq!(
             terminal.screen,
-            ScreenExactness::Unknown("reconstructed_v2".to_string())
+            ScreenExactness::Unknown("reconstructed_v2".to_owned())
         );
         let status = terminal.status.expect("status");
         assert_eq!(
             status.state,
-            AgentStatusState::Unknown("planning_v3".to_string())
+            AgentStatusState::Unknown("planning_v3".to_owned())
         );
         assert_eq!(
             status.kind,
-            Some(BlockedKind::Unknown("biometric".to_string()))
+            Some(BlockedKind::Unknown("biometric".to_owned()))
         );
         // Round-tripping an unknown enum variant preserves the exact wire string.
         assert_eq!(
@@ -67,17 +67,14 @@ mod tests {
     #[test]
     fn openrpc_enums_and_error_kinds_have_unknown_catch_all() {
         let children: Children = serde_json::from_value(json!("first_only")).unwrap();
-        assert_eq!(children, Children::Unknown("first_only".to_string()));
+        assert_eq!(children, Children::Unknown("first_only".to_owned()));
         assert_eq!(children.as_str(), "first_only");
 
         let idle_or_working: IdleOrWorking = serde_json::from_value(json!("paused")).unwrap();
-        assert_eq!(
-            idle_or_working,
-            IdleOrWorking::Unknown("paused".to_string())
-        );
+        assert_eq!(idle_or_working, IdleOrWorking::Unknown("paused".to_owned()));
 
         let err_kind: CoreErrorKind = serde_json::from_value(json!("rate_limited")).unwrap();
-        assert_eq!(err_kind, CoreErrorKind::Unknown("rate_limited".to_string()));
+        assert_eq!(err_kind, CoreErrorKind::Unknown("rate_limited".to_owned()));
         assert_eq!(CoreErrorKind::from("conflict"), CoreErrorKind::Conflict);
 
         let interrupt: InterruptResult = serde_json::from_value(json!({
@@ -88,7 +85,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             interrupt.outcome,
-            InterruptOutcome::Unknown("deferred_to_agent".to_string())
+            InterruptOutcome::Unknown("deferred_to_agent".to_owned())
         );
 
         let machine: MachineView = serde_json::from_value(json!({
@@ -101,10 +98,7 @@ mod tests {
             "new_field": "ok"
         }))
         .unwrap();
-        assert_eq!(
-            machine.state,
-            MachineState::Unknown("migrating".to_string())
-        );
+        assert_eq!(machine.state, MachineState::Unknown("migrating".to_owned()));
     }
 
     #[test]

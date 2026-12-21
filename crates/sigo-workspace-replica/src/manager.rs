@@ -227,11 +227,11 @@ impl WorkspaceReplicaManager {
         if let Some(ref store) = guard.store {
             return Ok(store.clone());
         }
-        let store =
-            WorkspaceReplicaStore::open_with_clock(&self.inner.state_dir, self.inner.clock.clone())
-                .map_err(|err| {
-                    ReplicaError::failed(format!("Workspace replica store error: {err}"))
-                })?;
+        let store = WorkspaceReplicaStore::open_with_clock(
+            &self.inner.state_dir,
+            Arc::clone(&self.inner.clock),
+        )
+        .map_err(|err| ReplicaError::failed(format!("Workspace replica store error: {err}")))?;
         guard.store = Some(store.clone());
         Ok(store)
     }

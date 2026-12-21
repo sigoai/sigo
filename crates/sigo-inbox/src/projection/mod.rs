@@ -210,14 +210,14 @@ impl AgentProjectionManager {
             self.inner.config.tasks.spawn(async move {
                 loop {
                     tokio::select! {
-                        _ = mgr.inner.cache_dirty.notified() => {}
+                        () = mgr.inner.cache_dirty.notified() => {}
                         _ = shutdown_cache.wait_for(|&v| v) => break,
                     }
                     // Coalesce bursts of core events before writing atomically; cancel cleanly
                     // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
                     // offline overview retains the last live observation timestamp.
                     tokio::select! {
-                        _ = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
+                        () = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
                         _ = shutdown_cache.wait_for(|&v| v) => break,
                     }
                     mgr.flush_local_agent_cache();
@@ -284,7 +284,7 @@ impl AgentProjectionManager {
                 for tracked in host.terminals.values() {
                     if let Some(stripped) = tracked.terminal.address.strip_prefix(&prefix) {
                         let mut cloned = tracked.terminal.clone();
-                        cloned.address = stripped.to_owned();
+                        stripped.clone_into(&mut cloned.address);
                         m_terms.push(cloned);
                     }
                 }

@@ -76,7 +76,7 @@ pub(crate) fn present(
                 // parent are accessed only on the AppKit main queue.
                 let stage = unsafe { marker.view.superview()?.superview() }?;
                 (stage.window().is_some() && !stage.isHiddenOrHasHiddenAncestor())
-                    .then(|| (stage, marker.clone()))
+                    .then(|| (stage, Rc::clone(marker)))
             })
         });
         let Some((stage, marker)) = stage else {
@@ -214,7 +214,7 @@ impl Drop for MarkerComponent {
         MARKERS.with(|markers| {
             markers
                 .borrow_mut()
-                .retain(|marker| !Rc::ptr_eq(marker, &self.0))
+                .retain(|marker| !Rc::ptr_eq(marker, &self.0));
         });
         HANDOFF.with(|handoff| {
             let mut handoff = handoff.borrow_mut();
@@ -236,7 +236,7 @@ pub(crate) fn register(components: &Components) {
                 view: NSView::initWithFrame(mtm.alloc(), NSRect::ZERO),
                 frame: Cell::new(0),
             });
-            MARKERS.with(|markers| markers.borrow_mut().push(marker.clone()));
+            MARKERS.with(|markers| markers.borrow_mut().push(Rc::clone(&marker)));
             Box::new(MarkerComponent(marker))
         }),
     );

@@ -23,7 +23,7 @@ use crate::crypto::{
 };
 
 /// Local calendar date `"YYYY-M-D"` matching JS `localDay(now)`.
-pub fn local_day(now_ms: u64) -> String {
+pub(super) fn local_day(now_ms: u64) -> String {
     #[cfg(unix)]
     if let Some(date) = unix_ms(now_ms).and_then(sigo_platform::local_time::local_date) {
         return format!("{}-{}-{}", date.year, date.month, date.day);
@@ -33,7 +33,7 @@ pub fn local_day(now_ms: u64) -> String {
 }
 
 /// Next local midnight in UNIX milliseconds matching JS `nextMidnight(now)`.
-pub fn next_midnight_ms(now_ms: u64) -> u64 {
+pub(super) fn next_midnight_ms(now_ms: u64) -> u64 {
     #[cfg(unix)]
     if let Some(midnight) = unix_ms(now_ms).and_then(sigo_platform::local_time::next_local_midnight)
     {
@@ -51,7 +51,7 @@ fn unix_ms(ms: u64) -> Option<UnixMs> {
 impl PushTransport {
     /// Reports Live Activity counts and per-installation sealed front items to the linked gateway
     /// and/or credentialed official gateways. Unchanged payloads only re-report on heartbeat.
-    pub async fn report_live_activity(
+    pub(crate) async fn report_live_activity(
         &self,
         entries: &[InboxEntry],
         trusted: &HashSet<String>,
@@ -274,7 +274,7 @@ impl PushTransport {
     }
 
     /// Earliest Live Activity heartbeat timestamp (if any Live Activity report is active).
-    pub fn next_live_activity_wake_ms(&self) -> Option<u64> {
+    pub(crate) fn next_live_activity_wake_ms(&self) -> Option<u64> {
         let mem = self.memory.lock_unpoisoned();
         let mut next: Option<u64> = None;
         if let Some(ref reported) = mem.live_activity_reported {
@@ -289,7 +289,7 @@ impl PushTransport {
     }
 
     /// Clears Live Activity reports from gateways on daemon shutdown (best-effort, 2 s timeout).
-    pub async fn retire_live_activity(&self) {
+    pub(crate) async fn retire_live_activity(&self) {
         let (service_reported, cred_reported) = {
             let mut mem = self.memory.lock_unpoisoned();
             (

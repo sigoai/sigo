@@ -101,7 +101,7 @@ fn write_core_selection(state_dir: &Path, socket: &Path) {
 async fn poll_until<F, Fut, T>(timeout: Duration, mut f: F) -> T
 where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Option<T>>,
+    Fut: Future<Output = Option<T>>,
 {
     let deadline = Instant::now() + timeout;
     loop {

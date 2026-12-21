@@ -439,7 +439,7 @@ fn spawn_replacement_daemon(
     exe: &Path,
     handoff_path: &Path,
     state_dir: &Path,
-) -> Result<std::process::Child, std::io::Error> {
+) -> Result<std::process::Child, io::Error> {
     let mut cmd = Command::new(exe);
     cmd.args(["daemon", "run"])
         .env(ENV_HANDOFF_PATH, handoff_path)
@@ -545,7 +545,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         options
             .replica_credential_reader
             .clone()
-            .map(|provider| Arc::new(provider) as Arc<dyn ReplicaCredentialPort>),
+            .map(|provider| -> Arc<dyn ReplicaCredentialPort> { Arc::new(provider) }),
     );
     let tracker = TaskTracker::new();
     let explainer_outbox = Arc::new(OnceLock::new());
@@ -571,9 +571,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     let inbox = inbox_stack.inbox;
     let notifications = inbox_stack.notifications;
     let operation_approvals = inbox_stack.operation_approvals;
-    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
-        .map(|v| v == "1")
-        .unwrap_or(true);
+    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES").map_or(true, |v| v == "1");
     let workbench_config = crate::workbench_wiring::workbench_config(
         &options.state_dir,
         &streams,
@@ -774,7 +772,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without `-wal`/`-shm`
 /// sidecars pass cleanly, while corrupt non-core stores degrade only their own module without
 /// terminating the daemon.
-pub fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
+pub(crate) fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
     for &(module, filename) in SUPERVISED_NON_CORE_STORES {
         let path = state_dir.join(filename);
         if !path.exists() {
@@ -792,7 +790,7 @@ pub fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegi
 
 /// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
 /// (interruptible immediately by `shutdown`).
-pub async fn record_failure_and_backoff(
+pub(crate) async fn record_failure_and_backoff(
     state_dir: &Path,
     version: &str,
     code: &str,
@@ -813,7 +811,7 @@ pub async fn record_failure_and_backoff(
     }
     on_backoff(consecutive_failures, wait_ms);
     tokio::select! {
-        _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+        () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
         _ = shutdown.wait_for(|&v| v) => {}
     }
 }

@@ -25,7 +25,7 @@ use sigo_skills::{
 };
 use sigo_store::{SqliteStore, StoreConfig};
 use sigo_types::error::codes;
-use sigo_types::time::{Clock, FakeClock, UnixMs};
+use sigo_types::time::{FakeClock, UnixMs};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -90,9 +90,9 @@ fn open_state(
         state_dir.to_path_buf(),
         sqlite,
         Arc::new(FakeActivity),
-        Arc::clone(events) as Arc<dyn RuntimeEventSink>,
+        Arc::<FakeRuntimeEvents>::clone(events),
     )
-    .with_clock(Arc::clone(clock) as Arc<dyn Clock>);
+    .with_clock(Arc::<FakeClock>::clone(clock));
     SkillsServiceState::open(config).unwrap()
 }
 

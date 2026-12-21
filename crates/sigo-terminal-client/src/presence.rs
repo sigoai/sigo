@@ -39,7 +39,7 @@ impl SessionPresenceTracker {
     pub fn update_pane(&self, pane_id: &str, viewers: Vec<ViewerPresence>) {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .set_pane_viewers(pane_id, viewers);
     }
 
@@ -47,7 +47,7 @@ impl SessionPresenceTracker {
     pub fn remove_pane(&self, pane_id: &str) {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove_pane(pane_id);
     }
 
@@ -55,7 +55,7 @@ impl SessionPresenceTracker {
     pub fn clear(&self) {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
     }
 
@@ -64,7 +64,7 @@ impl SessionPresenceTracker {
     pub fn active_viewers(&self) -> Vec<ViewerPresence> {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .active_viewers()
     }
 
@@ -73,7 +73,7 @@ impl SessionPresenceTracker {
     pub fn label(&self) -> Option<String> {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .label()
     }
 
@@ -82,7 +82,7 @@ impl SessionPresenceTracker {
     pub fn label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
         self.roster
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .label_for_panes(pane_ids)
     }
 }

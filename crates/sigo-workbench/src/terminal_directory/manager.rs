@@ -63,15 +63,14 @@ impl TerminalDirectoryManager {
         let mut projected_cores = Vec::with_capacity(cores.len());
 
         for (core_id, socket_path, session) in cores {
-            let list = match session
+            let Ok(list) = session
                 .terminal_list(TerminalListParams {
                     all: Some(true),
                     labels: None,
                 })
                 .await
-            {
-                Ok(list) => list,
-                Err(_) => continue,
+            else {
+                continue;
             };
 
             let core_name = core_display_name(&socket_path);
@@ -82,7 +81,7 @@ impl TerminalDirectoryManager {
                 if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
                     if !machine_name.is_empty() && !stripped_addr.is_empty() {
                         let mut cloned = term.clone();
-                        cloned.address = stripped_addr.to_owned();
+                        stripped_addr.clone_into(&mut cloned.address);
                         machine_terms
                             .entry(machine_name.to_owned())
                             .or_default()
@@ -643,24 +642,24 @@ impl TerminalDirectoryManager {
             }
 
             tokio::select! {
-                _ = ctx.cancelled() => {
+                () = ctx.cancelled() => {
                     break if ctx.is_revoked() {
                         Err(session_required_trailer())
                     } else {
                         Ok(())
                     };
                 }
-                _ = invalidation.notified() => {
+                () = invalidation.notified() => {
                     // Coalesce bursty PTY output before re-reading plain screen text.
                     tokio::select! {
-                        _ = ctx.cancelled() => {
+                        () = ctx.cancelled() => {
                             break if ctx.is_revoked() {
                                 Err(session_required_trailer())
                             } else {
                                 Ok(())
                             };
                         }
-                        _ = tokio::time::sleep(PREVIEW_REFRESH_DELAY) => {}
+                        () = tokio::time::sleep(PREVIEW_REFRESH_DELAY) => {}
                     }
                     if ctx.is_revoked() {
                         break Err(session_required_trailer());
@@ -745,7 +744,7 @@ impl TerminalDirectoryManager {
             created_ms,
         )
         .await
-        .map_err(|_| terminal_unavailable_trailer())?;
+        .map_err(|()| terminal_unavailable_trailer())?;
 
         Ok(StageScreenshotResponse { path })
     }

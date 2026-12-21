@@ -8,17 +8,17 @@ use sha2::{Digest as _, Sha256};
 use url::Url;
 
 /// Bundled custom scheme for Sigo's embedded Web surface (`ADR-0087 §5`, `SIGO-1061`).
-pub const BUNDLED_SCHEME: &str = "sigo-app";
+pub(crate) const BUNDLED_SCHEME: &str = "sigo-app";
 /// Bundled custom host for Sigo's embedded Web surface (`SIGO-1061`).
-pub const BUNDLED_HOST: &str = "web";
+pub(crate) const BUNDLED_HOST: &str = "web";
 /// Canonical bundled origin without trailing slash (`SIGO-1061`).
-pub const BUNDLED_ORIGIN: &str = "sigo-app://web";
+pub(crate) const BUNDLED_ORIGIN: &str = "sigo-app://web";
 /// Canonical bundled origin prefix (`SIGO-1061`).
-pub const BUNDLED_ORIGIN_PREFIX: &str = "sigo-app://web/";
+pub(crate) const BUNDLED_ORIGIN_PREFIX: &str = "sigo-app://web/";
 
 /// Environment variable overriding the bundled `apps/web/dist` directory (debug/automation only).
 #[cfg(any(debug_assertions, feature = "automation"))]
-pub const WEB_DIST_DIR_ENV: &str = "SIGO_WEB_DIST_DIR";
+pub(crate) const WEB_DIST_DIR_ENV: &str = "SIGO_WEB_DIST_DIR";
 
 /// Configures where `sigo.webview` loads the embedded `apps/web` SPA from.
 ///
@@ -26,14 +26,14 @@ pub const WEB_DIST_DIR_ENV: &str = "SIGO_WEB_DIST_DIR";
 /// `SigoSchemeHandler` with zero loopback HTTP listeners. Explicit development overrides may set
 /// `SIGO_WEB_DEV_ORIGIN` to load from a Vite dev server (`DevOrigin`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WebOriginMode {
+pub(crate) enum WebOriginMode {
     DevOrigin(String),
     BundledScheme { root: PathBuf },
 }
 
 /// Parsed HTTP(S) origin parts used for exact origin comparisons.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedHttpOrigin {
+pub(crate) struct ParsedHttpOrigin {
     pub is_https: bool,
     pub host: String,
     pub port: Option<u16>,
@@ -42,7 +42,7 @@ pub struct ParsedHttpOrigin {
 
 /// Derived HTTP(S) and WS(S) Service origin pair for CSP `connect-src` and `WKContentRuleList`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceOrigins {
+pub(crate) struct ServiceOrigins {
     pub http: String,
     pub ws: String,
     pub host: String,
@@ -52,14 +52,14 @@ pub struct ServiceOrigins {
 
 /// Resolved static asset inside the bundled `web-dist/` root.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedAsset {
+pub(crate) struct ResolvedAsset {
     pub path: PathBuf,
     pub mime: &'static str,
 }
 
 /// Typed rejection reason for `sigo-app://web/` asset resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AssetError {
+pub(crate) enum AssetError {
     InvalidOrigin,
     InvalidPath,
     ReservedApiPath,
@@ -68,7 +68,7 @@ pub enum AssetError {
 
 /// Decision returned by `classify_navigation` for `WKNavigationDelegate` and `WKUIDelegate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavigationDecision {
+pub(crate) enum NavigationDecision {
     Allow,
     Cancel,
     CancelAndOpenExternal,
@@ -76,7 +76,7 @@ pub enum NavigationDecision {
 
 /// Parses an `http://` or `https://` origin string, rejecting credentials or control characters.
 #[must_use]
-pub fn parse_http_origin(raw: &str) -> Option<ParsedHttpOrigin> {
+pub(crate) fn parse_http_origin(raw: &str) -> Option<ParsedHttpOrigin> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -110,7 +110,7 @@ pub fn parse_http_origin(raw: &str) -> Option<ParsedHttpOrigin> {
 /// commas, backslashes, credentials, and non-HTTP(S) schemes so untrusted input cannot inject
 /// CSP directives or malformed content rules.
 #[must_use]
-pub fn derive_service_origins(service_origin: &str) -> Option<ServiceOrigins> {
+pub(crate) fn derive_service_origins(service_origin: &str) -> Option<ServiceOrigins> {
     let trimmed = service_origin.trim();
     if trimmed.is_empty()
         || trimmed.bytes().any(|b| {
@@ -151,7 +151,7 @@ pub fn derive_service_origins(service_origin: &str) -> Option<ServiceOrigins> {
 ///   (never Relay; Environment traffic goes through the Rust carrier).
 /// - `img-src` allows `'self'`, any `https:` host (avatars/Markdown images), `data:`, and `blob:`.
 #[must_use]
-pub fn build_csp(service_origin: Option<&str>) -> String {
+pub(crate) fn build_csp(service_origin: Option<&str>) -> String {
     let connect_src = match service_origin.and_then(derive_service_origins) {
         Some(s) => format!("'self' {} {}", s.http, s.ws),
         None => "'self'".to_owned(),
@@ -173,7 +173,7 @@ pub fn build_csp(service_origin: Option<&str>) -> String {
 
 /// Maps a bundled asset path to its canonical `Content-Type` header value.
 #[must_use]
-pub fn mime_for_path(path: &Path) -> &'static str {
+pub(crate) fn mime_for_path(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -290,7 +290,7 @@ fn contains_encoded_separator_or_null(raw_path: &str) -> bool {
 ///   extra leading slashes) with `AssetError::ReservedApiPath` (HTTP 404).
 /// - Returns `AssetError::NotFound` for missing static asset extensions rather than falling back.
 /// - Falls back to `index.html` for extensionless SPA routes.
-pub fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset, AssetError> {
+pub(crate) fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset, AssetError> {
     let rest = strip_bundled_origin_prefix(url).ok_or(AssetError::InvalidOrigin)?;
     let raw_path = rest.split(['?', '#']).next().unwrap_or("");
     if raw_path.contains('\\')
@@ -381,7 +381,7 @@ pub fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset, Asset
 /// Locates the bundled `apps/web/dist` directory from `SIGO_WEB_DIST_DIR` (debug/automation only)
 /// or the packaged macOS app bundle (`Sigo.app/Contents/Resources/web-dist/`).
 #[must_use]
-pub fn resolve_bundled_web_dist() -> Option<PathBuf> {
+pub(crate) fn resolve_bundled_web_dist() -> Option<PathBuf> {
     #[cfg(any(debug_assertions, feature = "automation"))]
     if let Some(configured) = std::env::var_os(WEB_DIST_DIR_ENV)
         .map(PathBuf::from)
@@ -403,7 +403,7 @@ pub fn resolve_bundled_web_dist() -> Option<PathBuf> {
 /// Validates that an external URL uses `http` or `https` strictly (rejecting `file://`,
 /// `javascript:`, `sigo://`, `data:`, etc.).
 #[must_use]
-pub fn is_valid_external_http_url(raw: &str) -> bool {
+pub(crate) fn is_valid_external_http_url(raw: &str) -> bool {
     let trimmed = raw.trim();
     let Ok(parsed) = Url::parse(trimmed) else {
         return false;
@@ -456,7 +456,7 @@ fn is_allowed_blob_subframe_url(url: &str, origin_mode: &WebOriginMode) -> bool 
 /// - Subframes allow same-origin, `about:blank`, `about:srcdoc`, and same-origin `blob:` URLs
 ///   (supporting sandboxed Explainer iframes without letting them load arbitrary remote frames).
 #[must_use]
-pub fn classify_navigation(
+pub(crate) fn classify_navigation(
     url: &str,
     is_main_frame: bool,
     is_new_window: bool,
@@ -487,7 +487,7 @@ pub fn classify_navigation(
 /// trusted Web surface origin. Rejects sandboxed Explainer iframes (`is_main_frame = false` or
 /// opaque `null` origin) and all foreign origins.
 #[must_use]
-pub fn is_trusted_bridge_origin(
+pub(crate) fn is_trusted_bridge_origin(
     is_main_frame: bool,
     protocol: &str,
     host: &str,
@@ -540,7 +540,7 @@ fn is_valid_uuid(s: &str) -> bool {
 /// Derives a deterministic RFC 4122 UUIDv5 string from `account_id` for per-account
 /// `WKWebsiteDataStore.dataStoreForIdentifier:`. Canonical UUIDs are normalized to lowercase.
 #[must_use]
-pub fn account_store_uuid(account_id: &str) -> String {
+pub(crate) fn account_store_uuid(account_id: &str) -> String {
     let trimmed = account_id.trim();
     if is_valid_uuid(trimmed) {
         return trimmed.to_ascii_lowercase();
@@ -576,7 +576,7 @@ pub fn account_store_uuid(account_id: &str) -> String {
 
 /// Builds the full initial URL to load in `WKWebView` for the given relative route and origin mode.
 #[must_use]
-pub fn initial_url(route: &str, origin_mode: &WebOriginMode) -> Option<String> {
+pub(crate) fn initial_url(route: &str, origin_mode: &WebOriginMode) -> Option<String> {
     let trimmed = route.trim();
     let rel = trimmed.trim_start_matches('/');
     match origin_mode {
@@ -600,7 +600,7 @@ pub fn initial_url(route: &str, origin_mode: &WebOriginMode) -> Option<String> {
 
 /// Safely serializes a Rust string into a double-quoted JavaScript string literal.
 #[must_use]
-pub fn js_string_literal(s: &str) -> String {
+pub(crate) fn js_string_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

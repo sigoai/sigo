@@ -322,7 +322,7 @@ impl CarrierProxy {
     pub fn active_stream_count(&self) -> usize {
         self.streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .len()
     }
 
@@ -393,7 +393,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.contains_key(&req.stream_id) || guard.len() >= MAX_CARRIER_STREAMS {
                 raw.reset();
                 let status_code = StatusCode::FailedPrecondition as i32;
@@ -508,7 +508,7 @@ impl CarrierProxy {
         let tx = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&stream_id)
             .map(|entry| entry.writer_tx.clone());
         if let Some(tx) = tx {
@@ -522,7 +522,7 @@ impl CarrierProxy {
         let tx = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&stream_id)
             .map(|entry| entry.writer_tx.clone());
         if let Some(tx) = tx {
@@ -535,7 +535,7 @@ impl CarrierProxy {
         let removed = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&stream_id);
         if let Some(entry) = removed {
             entry.cancel.cancel();
@@ -549,7 +549,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.drain().collect()
         };
         for (stream_id, entry) in drained {
@@ -571,7 +571,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.drain().map(|(_, entry)| entry).collect()
         };
         for entry in drained {
@@ -593,7 +593,7 @@ impl CarrierProxy {
         let guard = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.contains_key(&stream_id) {
             return Some((
                 StatusCode::InvalidArgument as i32,
@@ -615,7 +615,7 @@ impl CarrierProxy {
 fn remove_stream(streams: &Mutex<HashMap<u32, ActiveCarrierStream>>, stream_id: u32) -> bool {
     let removed = streams
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&stream_id);
     if let Some(entry) = removed {
         entry.cancel.cancel();
@@ -821,6 +821,8 @@ mod tests {
         incoming: tokio::sync::Mutex<
             mpsc::UnboundedReceiver<Result<Option<Vec<u8>>, EnvironmentClientError>>,
         >,
+        /// Holds the sender for keep-open streams so `incoming` stays pending, not closed.
+        _keep_open: Option<mpsc::UnboundedSender<Result<Option<Vec<u8>>, EnvironmentClientError>>>,
     }
 
     impl CarrierStreamPort for FakeCarrierStream {
@@ -935,19 +937,13 @@ mod tests {
             for item in planned {
                 let _ = tx.send(item);
             }
-            if !self.keep_open {
-                drop(tx);
-            } else {
-                // Keep sender alive in a leaked-free static? Instead send only when keep_open is false;
-                // for keep_open tests we forget only inside a short-lived task canceled on test exit.
-                std::mem::forget(tx);
-            }
             Ok(Box::new(FakeCarrierStream {
                 sent_frames: Arc::clone(&self.sent_frames),
                 bytes_sent: Arc::clone(&self.bytes_sent),
                 closed_count: Arc::clone(&self.closed_count),
                 reset_count: Arc::clone(&self.reset_count),
                 incoming: tokio::sync::Mutex::new(rx),
+                _keep_open: self.keep_open.then_some(tx),
             }))
         }
 
@@ -985,7 +981,7 @@ mod tests {
                 response_plan: Mutex::new(planned),
                 keep_open: self.keep_open,
             };
-            Box::pin(async move { Ok(Box::new(conn) as Box<dyn EnvironmentConnectionPort>) })
+            Box::pin(async move { Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(conn)) })
         }
     }
 
@@ -1038,7 +1034,7 @@ mod tests {
     async fn denied_and_native_confirm_services_send_zero_bytes_to_daemon() {
         let (client, open_calls, bytes_sent, _, _, _) = build_fake_client(Vec::new(), false).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let rejected_methods = [
             "/sigo.terminals.v1.TerminalService/Records",
@@ -1096,7 +1092,7 @@ mod tests {
         let (client, open_calls, bytes_sent, sent_frames, closed_count, _) =
             build_fake_client(responses, false).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let header = encode_open_header(&OpenHeader {
             method: "/sigo.bots.v1.BotsService/ListBots".into(),
@@ -1149,7 +1145,7 @@ mod tests {
     async fn reset_stream_cancels_active_mux_stream_and_cleans_up() {
         let (client, open_calls, _, _, _, reset_count) = build_fake_client(Vec::new(), true).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let header = encode_open_header(&OpenHeader {
             method: "/sigo.routines.v1.RoutinesService/ListRoutines".into(),

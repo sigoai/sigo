@@ -242,7 +242,7 @@ impl InboxController {
                         .run_stream_until_disconnect(&handle, &mut connected_rx, &shutdown)
                         .await;
                     if stream_ended_by_core_change {
-                        active_handle = connected_rx.borrow_and_update().clone();
+                        active_handle.clone_from(&connected_rx.borrow_and_update());
                         continue;
                     }
                     // Brief backoff before re-subscribing on transient stream close.
@@ -252,7 +252,7 @@ impl InboxController {
                             if changed.is_err() {
                                 break;
                             }
-                            active_handle = connected_rx.borrow_and_update().clone();
+                            active_handle.clone_from(&connected_rx.borrow_and_update());
                         }
                         () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
                     }
@@ -263,7 +263,7 @@ impl InboxController {
                             if changed.is_err() {
                                 break;
                             }
-                            active_handle = connected_rx.borrow_and_update().clone();
+                            active_handle.clone_from(&connected_rx.borrow_and_update());
                         }
                     }
                 }
@@ -304,7 +304,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.inbox_collapsed = !st.inbox_collapsed;
         }
         self.publish_snapshot()
@@ -317,7 +317,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !st.collapsed_groups.remove(group) {
                 let _ = st.collapsed_groups.insert(group.to_owned());
             }
@@ -335,7 +335,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             pick_next_needs_you(&st.entries_by_key, current_terminal.as_deref())
         };
         let Some((core_id, terminal_id)) = next_target else {
@@ -362,7 +362,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.entries_by_key
                 .get(&(core_id.to_owned(), terminal_id.to_owned()))
                 .cloned()
@@ -419,8 +419,9 @@ impl InboxController {
                     .and_then(|e| e.parent_terminal_id.clone());
                 let status = entry_opt
                     .as_ref()
-                    .map(|e| parse_layout_agent_state(&e.state))
-                    .unwrap_or(LayoutAgentState::InProgress);
+                    .map_or(LayoutAgentState::InProgress, |e| {
+                        parse_layout_agent_state(&e.state)
+                    });
                 let _ = self
                     .inner
                     .layout
@@ -472,7 +473,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.entries_by_key
                 .get(&(core_id.to_owned(), terminal_id.to_owned()))
                 .cloned()
@@ -516,7 +517,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(stored) = st
                 .entries_by_key
                 .get_mut(&(entry.core_id.clone(), entry.terminal_id.clone()))
@@ -563,7 +564,7 @@ impl InboxController {
             .inner
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cursor
             .clone();
 
@@ -612,7 +613,7 @@ impl InboxController {
                         .inner
                         .state
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     st.connected = true;
                     if let Some(c) = cursor {
                         st.cursor = Some(c);
@@ -635,7 +636,7 @@ impl InboxController {
                         .inner
                         .state
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(c) = cursor {
                         st.cursor = Some(c);
                     }
@@ -648,7 +649,7 @@ impl InboxController {
                     .inner
                     .state
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 st.connected = true;
                 if let Some(c) = cursor {
                     st.cursor = Some(c);
@@ -668,7 +669,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.connected = connected;
             if let Some(c) = cursor {
                 st.cursor = Some(c);
@@ -692,7 +693,7 @@ impl InboxController {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             project_inbox_vm(&st, rev)
         };
         let _ = self.inner.snapshot_tx.send_replace(vm.clone());

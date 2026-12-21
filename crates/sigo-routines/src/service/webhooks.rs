@@ -105,23 +105,20 @@ impl RoutinesServiceState {
             epk: sealed_box.epk,
             ciphertext: sealed_box.ciphertext,
         };
-        let plaintext = match open_webhook_payload(
+        let Ok(plaintext) = open_webhook_payload(
             endpoint.ingress_private_key_pkcs8_b64.expose_secret(),
             &endpoint.ingress_public_key,
             &endpoint.route_id,
             &wire_box,
-        ) {
-            Ok(p) => p,
-            Err(_) => {
-                return Ok(IngestSealedWebhookResponse {
-                    outcome: "rejected_hmac".to_owned(),
-                    ack: true,
-                    routine_id: routine.id,
-                    turn_id: String::new(),
-                    has_coalesced_count: false,
-                    coalesced_count: 0,
-                });
-            }
+        ) else {
+            return Ok(IngestSealedWebhookResponse {
+                outcome: "rejected_hmac".to_owned(),
+                ack: true,
+                routine_id: routine.id,
+                turn_id: String::new(),
+                has_coalesced_count: false,
+                coalesced_count: 0,
+            });
         };
 
         let raw_body_bytes = BASE64_STD

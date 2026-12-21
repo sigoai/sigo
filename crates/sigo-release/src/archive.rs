@@ -470,7 +470,7 @@ fn validate_archive_entry_path(
                 "path traversal or empty segment rejected: {raw}"
             )));
         }
-        if segment.chars().any(|c| c.is_control()) {
+        if segment.chars().any(char::is_control) {
             return Err(ReleaseError::UnsafeArchiveEntry(format!(
                 "control character in archive path: {raw}"
             )));

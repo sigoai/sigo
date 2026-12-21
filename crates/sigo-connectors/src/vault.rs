@@ -18,14 +18,14 @@ use sigo_types::secret::{SecretKey32, SecretString};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-pub const VAULT_KEY_FILE: &str = "connectors-vault.key";
+pub(crate) const VAULT_KEY_FILE: &str = "connectors-vault.key";
 const KEY_BYTES: usize = 32;
 const IV_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
 
 /// Envelope-encrypted credential blob persisted across columns of `conn_connections`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EncryptedSecretEnvelope {
+pub(crate) struct EncryptedSecretEnvelope {
     pub key_version: i64,
     pub wrapped_dek: String,
     pub dek_iv: String,
@@ -52,24 +52,24 @@ pub enum VaultError {
 }
 
 /// Builds the canonical AAD binding a credential blob to its Environment, Connection, and Connector.
-pub fn build_aad(environment_id: &str, connection_id: &str, connector_id: &str) -> String {
+pub(crate) fn build_aad(environment_id: &str, connection_id: &str, connector_id: &str) -> String {
     format!("sigo:conn:v1:{environment_id}:{connection_id}:{connector_id}")
 }
 
 /// Local AES-256-GCM envelope encryption vault backed by `<state_dir>/connectors-vault.key`.
 #[derive(Clone, Debug)]
-pub struct ConnectorVault {
+pub(crate) struct ConnectorVault {
     master_key: SecretKey32,
 }
 
 impl ConnectorVault {
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, VaultError> {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, VaultError> {
         let master_key = SecretKey32::try_from(bytes).map_err(|_| VaultError::InvalidMasterKey)?;
         Ok(Self { master_key })
     }
 
     /// Reads an existing vault master key without creating any files on disk.
-    pub fn open_existing(state_dir: &Path) -> Result<Option<Self>, VaultError> {
+    pub(crate) fn open_existing(state_dir: &Path) -> Result<Option<Self>, VaultError> {
         let key_path = state_dir.join(VAULT_KEY_FILE);
         let raw = match fs::read_to_string(&key_path) {
             Ok(s) => Zeroizing::new(s),
@@ -90,7 +90,7 @@ impl ConnectorVault {
     }
 
     /// Loads or creates the 256-bit KEK at `<state_dir>/connectors-vault.key` (`0600`).
-    pub fn load_or_create(state_dir: &Path) -> Result<Self, VaultError> {
+    pub(crate) fn load_or_create(state_dir: &Path) -> Result<Self, VaultError> {
         ensure_private_dir(state_dir)?;
         if let Some(existing) = Self::open_existing(state_dir)? {
             return Ok(existing);
@@ -106,7 +106,7 @@ impl ConnectorVault {
     }
 
     /// Encrypts `plaintext` under a fresh per-record DEK wrapped by the local KEK.
-    pub fn encrypt(
+    pub(crate) fn encrypt(
         &self,
         plaintext: &str,
         aad: &str,
@@ -144,7 +144,7 @@ impl ConnectorVault {
     }
 
     /// Unwraps the per-record DEK and decrypts the secret payload, failing closed on any tamper.
-    pub fn decrypt(
+    pub(crate) fn decrypt(
         &self,
         envelope: &EncryptedSecretEnvelope,
         aad: &str,

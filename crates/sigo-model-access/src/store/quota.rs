@@ -9,7 +9,7 @@ use sigo_store::StoreError;
 use super::{ModelAccessStore, ModelStoreError, UpsertQuotaWindowInput};
 
 impl ModelAccessStore {
-    pub fn list_quota_windows(&self) -> Result<Vec<QuotaWindowState>, ModelStoreError> {
+    pub(crate) fn list_quota_windows(&self) -> Result<Vec<QuotaWindowState>, ModelStoreError> {
         Ok(self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT subscription_key, environment_id, status, exhausted_at, resets_at,
@@ -28,7 +28,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn get_quota_window(
+    pub(crate) fn get_quota_window(
         &self,
         subscription_key: &str,
     ) -> Result<Option<QuotaWindowState>, ModelStoreError> {
@@ -38,7 +38,7 @@ impl ModelAccessStore {
             .read(move |conn| query_quota_window_by_key(conn, &key))?)
     }
 
-    pub fn upsert_quota_window(
+    pub(crate) fn upsert_quota_window(
         &self,
         input: UpsertQuotaWindowInput,
     ) -> Result<QuotaWindowState, ModelStoreError> {
@@ -83,7 +83,7 @@ impl ModelAccessStore {
         })?)
     }
 
-    pub fn list_queued_events(&self) -> Result<Vec<CoalescedQuotaEvent>, ModelStoreError> {
+    pub(crate) fn list_queued_events(&self) -> Result<Vec<CoalescedQuotaEvent>, ModelStoreError> {
         Ok(self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, subscription_key, target_key, bot_id, task_id, routine_id,
@@ -102,7 +102,7 @@ impl ModelAccessStore {
     }
 
     /// Atomically drains queued events for `subscription_key` and resets the window to `ok`.
-    pub fn clear_quota_window(
+    pub(crate) fn clear_quota_window(
         &self,
         subscription_key: &str,
         now_ms: i64,
@@ -147,7 +147,7 @@ impl ModelAccessStore {
     }
 
     /// Resets any exhausted quota windows whose `resets_at <= now_ms`. Returns count flushed.
-    pub fn flush_due_quota_windows(&self, now_ms: i64) -> Result<usize, ModelStoreError> {
+    pub(crate) fn flush_due_quota_windows(&self, now_ms: i64) -> Result<usize, ModelStoreError> {
         let due_keys: Vec<String> = self.sqlite.read(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT subscription_key FROM model_quota_windows
@@ -167,7 +167,7 @@ impl ModelAccessStore {
     }
 
     /// Computes earliest `resets_at` among exhausted windows, or `None` when none are exhausted.
-    pub fn earliest_quota_wake_at(&self) -> Result<Option<i64>, ModelStoreError> {
+    pub(crate) fn earliest_quota_wake_at(&self) -> Result<Option<i64>, ModelStoreError> {
         Ok(self.sqlite.read(|conn| {
             let min: Option<Option<i64>> = conn
                 .query_row(

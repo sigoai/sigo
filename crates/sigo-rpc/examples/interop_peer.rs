@@ -620,35 +620,35 @@ impl RpcAuthorizer for InteropAuthorizer {
     type WorkbenchCtx = InteropCap;
     type RuntimeInternalCtx = InteropCap;
 
-    fn caller_kind(&self, _: &()) -> &'static str {
+    fn caller_kind(&self, (): &()) -> &'static str {
         "interop"
     }
 
-    fn authorize_public(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_public(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_local_owner(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_local_owner(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_relay_device(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_relay_device(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_trusted_relay(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_trusted_relay(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_workbench(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_workbench(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_runtime_internal(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+    fn authorize_runtime_internal(&self, (): &(), _: RpcContext) -> Result<InteropCap, Trailer> {
         Ok(InteropCap)
     }
 
-    fn authorize_remote_write(&self, _: &()) -> Result<(), Trailer> {
+    fn authorize_remote_write(&self, (): &()) -> Result<(), Trailer> {
         Ok(())
     }
 }

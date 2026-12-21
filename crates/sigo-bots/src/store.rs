@@ -15,7 +15,7 @@ use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
 /// Default database filename inside the Host daemon state directory.
-pub const BOTS_SQLITE_FILE: &str = "bots.sqlite";
+pub(crate) const BOTS_SQLITE_FILE: &str = "bots.sqlite";
 
 const MIG_V1_SQL: &str = "
 CREATE TABLE IF NOT EXISTS bot_bots (
@@ -321,7 +321,7 @@ const BOTS_MIGRATIONS: &[Migration] = &[
 ];
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
-pub const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+pub(crate) const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "bots",
     migrations: BOTS_MIGRATIONS,
 };
@@ -802,9 +802,10 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let paused_at: Option<i64> = row.get(18)?;
     let guardrails_raw: String = row.get(25)?;
     let guardrails: Vec<BotGuardrailRule> =
-        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw)
-            .map(|items| items.into_iter().map(BotGuardrailRule::from).collect())
-            .unwrap_or_else(|_| create_default_bot_guardrails());
+        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
+            |_| create_default_bot_guardrails(),
+            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
+        );
 
     Ok(BotSummary {
         id: row.get(0)?,

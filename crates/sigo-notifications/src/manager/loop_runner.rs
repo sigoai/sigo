@@ -59,8 +59,8 @@ impl NotificationsManager {
                         let wait_ms = at_ms.saturating_sub(mgr.now_ms()).max(RECEIPT_MIN_WAIT_MS);
                         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
                         tokio::select! {
-                            _ = tokio::time::sleep_until(deadline) => {}
-                            _ = mgr.inner.wake.notified() => {}
+                            () = tokio::time::sleep_until(deadline) => {}
+                            () = mgr.inner.wake.notified() => {}
                             event = next_access_event(&mut access_rx) => {
                                 if let Some(event) = event {
                                     mgr.handle_access_event(event);
@@ -76,7 +76,7 @@ impl NotificationsManager {
                     }
                     None => {
                         tokio::select! {
-                            _ = mgr.inner.wake.notified() => {}
+                            () = mgr.inner.wake.notified() => {}
                             event = next_access_event(&mut access_rx) => {
                                 if let Some(event) = event {
                                     mgr.handle_access_event(event);

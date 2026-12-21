@@ -451,13 +451,12 @@ impl FilesController {
             let port = EnvironmentFilesPort {
                 client: client.clone(),
             };
-            let cancel = match this
+            let Ok(cancel) = this
                 .projection
                 .open_rail(&port, &environment_id, "", &space_id, is_local, None)
                 .await
-            {
-                Ok(tok) => tok,
-                Err(_) => return,
+            else {
+                return;
             };
             let root_handle = this.projection.files_rail_snapshot().root_handle;
             if root_handle.is_empty() {

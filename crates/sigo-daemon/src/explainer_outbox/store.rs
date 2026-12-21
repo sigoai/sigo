@@ -32,7 +32,7 @@ const PLAN: SchemaPlan = SchemaPlan {
 };
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
-pub struct Scope {
+pub(crate) struct Scope {
     pub service: String,
     pub account: String,
     pub environment: String,
@@ -45,7 +45,7 @@ impl Scope {
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
-pub struct Publication {
+pub(crate) struct Publication {
     pub explainer_id: Option<String>,
     pub title: String,
     pub html: String,
@@ -57,7 +57,7 @@ pub struct Publication {
 }
 
 impl Publication {
-    pub fn as_request<'a>(&'a self, publish_id: &'a str) -> PublishExplainer<'a> {
+    pub(crate) fn as_request<'a>(&'a self, publish_id: &'a str) -> PublishExplainer<'a> {
         PublishExplainer {
             publish_id,
             id: self.explainer_id.as_deref(),
@@ -71,7 +71,7 @@ impl Publication {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SubmitOutcome {
+pub(crate) enum SubmitOutcome {
     WaitingForOwner,
     Queued,
     AlreadyQueued,
@@ -79,18 +79,18 @@ pub enum SubmitOutcome {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
+pub(crate) enum Stage {
     Raw,
     Sealed,
 }
 
-pub struct Entry {
+pub(crate) struct Entry {
     pub id: String,
     pub input: Publication,
     pub stage: Stage,
 }
 
-pub struct Pending {
+pub(crate) struct Pending {
     pub id: String,
     pub title: String,
     pub terminal_core_id: Option<String>,
@@ -98,14 +98,14 @@ pub struct Pending {
 }
 
 #[derive(Clone)]
-pub struct Outbox(SqliteStore);
+pub(crate) struct Outbox(SqliteStore);
 
 impl Outbox {
     pub(crate) fn close(&self) {
         self.0.close();
     }
 
-    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
+    pub(crate) fn open(state_dir: &Path) -> Result<Self, StoreError> {
         let store = SqliteStore::open(
             state_dir.join("explainer-outbox.sqlite"),
             Some(&PLAN),
@@ -118,7 +118,7 @@ impl Outbox {
         Ok(Self(store))
     }
 
-    pub fn submit(
+    pub(crate) fn submit(
         &self,
         scope: &Scope,
         id: &str,
@@ -167,7 +167,7 @@ impl Outbox {
         })
     }
 
-    pub fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
+    pub(crate) fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
         let scope = scope.key()?;
         self.0.read(|conn| {
             let pending = conn
@@ -193,7 +193,12 @@ impl Outbox {
         })
     }
 
-    pub fn decide(&self, scope: &Scope, request: &str, approve: bool) -> Result<bool, StoreError> {
+    pub(crate) fn decide(
+        &self,
+        scope: &Scope,
+        request: &str,
+        approve: bool,
+    ) -> Result<bool, StoreError> {
         let scope = scope.key()?;
         let request = request.to_owned();
         self.0.write(move |conn| {
@@ -218,7 +223,7 @@ impl Outbox {
         })
     }
 
-    pub fn next(&self, scope: &Scope, now_ms: i64) -> Result<Option<Entry>, StoreError> {
+    pub(crate) fn next(&self, scope: &Scope, now_ms: i64) -> Result<Option<Entry>, StoreError> {
         let scope = scope.key()?;
         self.0.read(|conn| {
             let row: Option<(String, String, i32, i64)> = conn
@@ -245,7 +250,7 @@ impl Outbox {
         })
     }
 
-    pub fn seal(&self, scope: &Scope, id: &str, html: &str) -> Result<bool, StoreError> {
+    pub(crate) fn seal(&self, scope: &Scope, id: &str, html: &str) -> Result<bool, StoreError> {
         let scope = scope.key()?;
         let id = id.to_owned();
         let html = html.to_owned();
@@ -258,7 +263,7 @@ impl Outbox {
         })
     }
 
-    pub fn defer(&self, scope: &Scope, id: &str, until_ms: i64) -> Result<(), StoreError> {
+    pub(crate) fn defer(&self, scope: &Scope, id: &str, until_ms: i64) -> Result<(), StoreError> {
         let scope = scope.key()?;
         let id = id.to_owned();
         self.0.write(move |conn| {
@@ -270,7 +275,7 @@ impl Outbox {
         })
     }
 
-    pub fn complete(
+    pub(crate) fn complete(
         &self,
         scope: &Scope,
         id: &str,
@@ -279,7 +284,7 @@ impl Outbox {
         self.remove(scope, id)
     }
 
-    pub fn fail(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    pub(crate) fn fail(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
         let scope = scope.key()?;
         let id = id.to_owned();
         self.0.write(move |conn| {
@@ -291,7 +296,7 @@ impl Outbox {
         })
     }
 
-    pub fn remove(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+    pub(crate) fn remove(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
         let scope = scope.key()?;
         let id = id.to_owned();
         self.0.write(move |conn| {

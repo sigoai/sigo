@@ -148,8 +148,7 @@ impl SkillsServiceState {
                 references: req.references,
                 source_kind: existing
                     .as_ref()
-                    .map(|e| e.source_kind.clone())
-                    .unwrap_or_else(|| "user".to_owned()),
+                    .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone()),
                 tainted: existing.as_ref().is_some_and(|e| e.tainted),
                 taint_source: existing.as_ref().and_then(|e| e.taint_source.clone()),
                 forked_from_official_slug: None,

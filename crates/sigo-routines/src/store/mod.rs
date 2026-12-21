@@ -219,7 +219,7 @@ pub struct WebhookEndpointRecord {
 
 /// Parameters for creating or rotating a webhook endpoint row.
 #[derive(Debug, Clone)]
-pub struct UpsertWebhookEndpoint {
+pub(crate) struct UpsertWebhookEndpoint {
     pub route_id: String,
     pub routine_id: String,
     pub bot_id: String,
@@ -237,7 +237,7 @@ pub struct UpsertWebhookEndpoint {
 
 /// Persisted inbound webhook delivery record (`routine_inbound_deliveries`).
 #[derive(Debug, Clone)]
-pub struct InboundDeliveryRecord {
+pub(crate) struct InboundDeliveryRecord {
     pub delivery_id: String,
     pub routine_id: String,
     pub received_at: i64,
@@ -247,7 +247,7 @@ pub struct InboundDeliveryRecord {
 
 /// Parameters for inserting a new Routine.
 #[derive(Debug, Clone)]
-pub struct InsertRoutineParams {
+pub(crate) struct InsertRoutineParams {
     pub id: String,
     pub environment_id: String,
     pub bot_id: String,
@@ -264,7 +264,7 @@ pub struct InsertRoutineParams {
 
 /// Parameters for updating an existing Routine with CAS version guard.
 #[derive(Debug, Clone)]
-pub struct UpdateRoutineParams {
+pub(crate) struct UpdateRoutineParams {
     pub routine_id: String,
     pub expected_version: Option<u32>,
     pub name: Option<String>,
@@ -281,29 +281,32 @@ pub struct UpdateRoutineParams {
 
 /// CAS mutation outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CasFailure {
+pub(crate) enum CasFailure {
     NotFound,
     VersionConflict,
 }
 
 /// Thread-safe Routines SQLite WAL store sharing `bots.sqlite` with `BotStore`.
 #[derive(Clone)]
-pub struct RoutineStore {
+pub(crate) struct RoutineStore {
     sqlite: SqliteStore,
     vault: RoutineVault,
 }
 
 impl RoutineStore {
     /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
-    pub fn open(sqlite: SqliteStore, vault: RoutineVault) -> Result<Self, StoreError> {
+    pub(crate) fn open(sqlite: SqliteStore, vault: RoutineVault) -> Result<Self, StoreError> {
         Ok(Self { sqlite, vault })
     }
 
-    pub fn vault(&self) -> &RoutineVault {
+    pub(crate) fn vault(&self) -> &RoutineVault {
         &self.vault
     }
 
-    pub fn list_routines(&self, bot_id: Option<&str>) -> Result<Vec<RoutineSummary>, StoreError> {
+    pub(crate) fn list_routines(
+        &self,
+        bot_id: Option<&str>,
+    ) -> Result<Vec<RoutineSummary>, StoreError> {
         let bot_id = bot_id.map(str::to_owned);
         self.sqlite.read(|conn| {
             let mut out = Vec::new();
@@ -340,13 +343,16 @@ impl RoutineStore {
         })
     }
 
-    pub fn get_routine(&self, routine_id: &str) -> Result<Option<RoutineSummary>, StoreError> {
+    pub(crate) fn get_routine(
+        &self,
+        routine_id: &str,
+    ) -> Result<Option<RoutineSummary>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
             .read(|conn| query_routine_by_id(conn, &routine_id))
     }
 
-    pub fn list_due_routines(
+    pub(crate) fn list_due_routines(
         &self,
         trigger_kind: &str,
         now_ms: i64,
@@ -377,7 +383,7 @@ impl RoutineStore {
     }
 
     /// Lists `(bot_id, next_run_at)` for every enabled schedule or condition routine due to wake.
-    pub fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
+    pub(crate) fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
         self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT bot_id, next_run_at
@@ -397,7 +403,10 @@ impl RoutineStore {
         })
     }
 
-    pub fn insert_routine(&self, input: InsertRoutineParams) -> Result<RoutineSummary, StoreError> {
+    pub(crate) fn insert_routine(
+        &self,
+        input: InsertRoutineParams,
+    ) -> Result<RoutineSummary, StoreError> {
         let trigger_kind = trigger_kind_str(&input.trigger).to_owned();
         let trigger_json = encode_trigger_json(&input.trigger)?;
         let vault = self.vault.clone();
@@ -470,7 +479,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn update_routine(
+    pub(crate) fn update_routine(
         &self,
         input: UpdateRoutineParams,
     ) -> Result<Result<RoutineSummary, CasFailure>, StoreError> {
@@ -589,7 +598,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn delete_routine(
+    pub(crate) fn delete_routine(
         &self,
         routine_id: &str,
         expected_version: Option<u32>,
@@ -634,7 +643,7 @@ impl RoutineStore {
     }
 }
 
-pub struct InsertRoutineProposal {
+pub(crate) struct InsertRoutineProposal {
     pub id: String,
     pub bot_id: String,
     pub card_id: Option<String>,
@@ -646,7 +655,7 @@ pub struct InsertRoutineProposal {
 }
 
 #[derive(Debug, Clone)]
-pub struct RoutineProposalRecord {
+pub(crate) struct RoutineProposalRecord {
     pub id: String,
     pub bot_id: String,
     pub proposal_json: String,

@@ -13,12 +13,12 @@ use sigo_rpc::Trailer;
 use sigo_inbox::{ApprovalExecutionOutcome as OperationExecutionOutcome, OperationApprovals};
 
 /// Host daemon adapter for Environment identity, Account link, and relay public-key reads.
-pub struct DaemonEnvironmentPort {
+pub(crate) struct DaemonEnvironmentPort {
     state_dir: PathBuf,
 }
 
 impl DaemonEnvironmentPort {
-    pub fn new(state_dir: impl Into<PathBuf>) -> Self {
+    pub(crate) fn new(state_dir: impl Into<PathBuf>) -> Self {
         Self {
             state_dir: state_dir.into(),
         }
@@ -62,7 +62,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
 }
 
 /// Host daemon construction wiring for the Access authority.
-pub fn daemon_access(state_dir: impl Into<PathBuf>) -> AccessManager {
+pub(crate) fn daemon_access(state_dir: impl Into<PathBuf>) -> AccessManager {
     let state_dir = state_dir.into();
     AccessManager::new(
         Config::new(state_dir.clone()),
@@ -72,12 +72,12 @@ pub fn daemon_access(state_dir: impl Into<PathBuf>) -> AccessManager {
 
 /// Adapter from the Inbox Operation Approvals manager to the narrow Access approval gate.
 #[derive(Clone)]
-pub struct OperationApprovalGate {
+pub(crate) struct OperationApprovalGate {
     approvals: OperationApprovals,
 }
 
 impl OperationApprovalGate {
-    pub fn new(approvals: OperationApprovals) -> Self {
+    pub(crate) fn new(approvals: OperationApprovals) -> Self {
         Self { approvals }
     }
 }

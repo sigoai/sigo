@@ -118,7 +118,7 @@ impl CarrierBridge {
         let stats = self
             .stats
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         CarrierBridgeSnapshot {
             opened_streams: stats.opened_streams,
             denied_streams: stats.denied_streams,
@@ -149,10 +149,10 @@ impl CarrierBridge {
                 let mut stats = self
                     .stats
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 stats.denied_streams = stats.denied_streams.saturating_add(1);
                 stats.last_denied_service = denial.service;
-                stats.last_denied_code = denial.domain_code.clone();
+                stats.last_denied_code.clone_from(&denial.domain_code);
             }
             let b64 = encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
                 stream_id,
@@ -200,7 +200,7 @@ impl CarrierBridge {
                 let mut stats = self
                     .stats
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 stats.opened_streams = stats.opened_streams.saturating_add(1);
                 None
             }
@@ -208,7 +208,7 @@ impl CarrierBridge {
                 let mut stats = self
                     .stats
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 stats.denied_streams = stats.denied_streams.saturating_add(1);
                 stats.last_denied_service = denial.service;
                 stats.last_denied_code = denial.domain_code;
@@ -382,7 +382,7 @@ impl CarrierBridge {
             let mut stats = self
                 .stats
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             stats.owner_actions_cancelled = stats.owner_actions_cancelled.saturating_add(1);
             return owner_error(
                 request_id,
@@ -396,7 +396,7 @@ impl CarrierBridge {
             let mut stats = self
                 .stats
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             stats.owner_actions_confirmed = stats.owner_actions_confirmed.saturating_add(1);
         }
 

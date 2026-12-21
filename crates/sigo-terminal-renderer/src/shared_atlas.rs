@@ -119,7 +119,7 @@ impl DeviceGlyphPool {
         let mut map = self
             .entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.retain(|_, weak| weak.strong_count() > 0);
         if let Some(existing) = map.get(&key).and_then(Weak::upgrade) {
             return existing;
@@ -142,7 +142,7 @@ impl DeviceGlyphPool {
         let entry = self.acquire(key);
         let guard = entry
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let renderer = GpuRenderer::new(&self.shared, &guard.pages);
         drop(guard);
         (renderer, entry)
@@ -153,7 +153,7 @@ impl DeviceGlyphPool {
         let mut map = self
             .entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.retain(|_, weak| weak.strong_count() > 0);
         map.len()
     }
@@ -327,16 +327,16 @@ mod tests {
             backends: wgpu::Backends::METAL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter =
-            match futures_poll_once(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        let Ok(adapter) =
+            futures_poll_once(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface: None,
                 apply_limit_buckets: false,
-            })) {
-                Ok(adapter) => adapter,
-                Err(_) => return,
-            };
+            }))
+        else {
+            return;
+        };
         let Ok((device, queue)) =
             futures_poll_once(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("sigo-shared-atlas-test"),
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    fn futures_poll_once<F: std::future::Future>(future: F) -> F::Output {
+    fn futures_poll_once<F: Future>(future: F) -> F::Output {
         use std::pin::pin;
         use std::task::{Context, Poll, Waker};
 

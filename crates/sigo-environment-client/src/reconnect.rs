@@ -218,8 +218,8 @@ impl ReconnectTracker {
         now: UnixMs,
         generation: u64,
     ) {
-        self.last_error_stage = status.last_error_stage.clone();
-        self.last_error_code = status.last_error_code.clone();
+        self.last_error_stage.clone_from(&status.last_error_stage);
+        self.last_error_code.clone_from(&status.last_error_code);
         if status.suspended == Some(true) {
             let _ = self.transition(CoreHealthEvent::SystemSuspended, now, 0, generation);
             return;

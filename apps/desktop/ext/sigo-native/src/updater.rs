@@ -469,7 +469,7 @@ impl UpdaterStore {
         runtime: &ShellRuntime,
         manual: bool,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+        let Ok(operation) = Arc::clone(&self.operation).try_lock_owned() else {
             return self.snapshot();
         };
         let current_snapshot = self.snapshot()?;
@@ -480,7 +480,9 @@ impl UpdaterStore {
             return Ok(current_snapshot);
         }
         let checking = self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Checking.as_str().to_owned();
+            UpdaterStateKind::Checking
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.error_message.clear();
         })?;
         let store = self.clone();
@@ -496,7 +498,7 @@ impl UpdaterStore {
         &self,
         runtime: &ShellRuntime,
     ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+        let Ok(operation) = Arc::clone(&self.operation).try_lock_owned() else {
             return self.snapshot();
         };
         let current = self.snapshot()?;
@@ -504,7 +506,9 @@ impl UpdaterStore {
             return Ok(current);
         }
         let checking = self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Checking.as_str().to_owned();
+            UpdaterStateKind::Checking
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.error_message.clear();
         })?;
         let store = self.clone();
@@ -546,7 +550,9 @@ impl UpdaterStore {
             return current;
         }
         let _ = self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Checking.as_str().to_owned();
+            UpdaterStateKind::Checking
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.error_message.clear();
         });
         self.run_check_locked(manual, false).await
@@ -650,7 +656,9 @@ impl UpdaterStore {
             return self
                 .mutate(|inner| {
                     inner.candidate = None;
-                    inner.snapshot.state = UpdaterStateKind::UpToDate.as_str().to_owned();
+                    UpdaterStateKind::UpToDate
+                        .as_str()
+                        .clone_into(&mut inner.snapshot.state);
                     inner.snapshot.available_version.clear();
                     inner.snapshot.minimum_version.clear();
                     inner.snapshot.release_notes.clear();
@@ -669,7 +677,9 @@ impl UpdaterStore {
             return self
                 .mutate(|inner| {
                     inner.candidate = None;
-                    inner.snapshot.state = UpdaterStateKind::Paused.as_str().to_owned();
+                    UpdaterStateKind::Paused
+                        .as_str()
+                        .clone_into(&mut inner.snapshot.state);
                     inner.snapshot.available_version.clear();
                     inner.snapshot.error_message.clear();
                     inner.snapshot.toast_visible = false;
@@ -707,7 +717,9 @@ impl UpdaterStore {
 
         let auto_check = match self.mutate(|inner| {
             inner.candidate = Some(candidate);
-            inner.snapshot.state = UpdaterStateKind::Available.as_str().to_owned();
+            UpdaterStateKind::Available
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.available_version = manifest.version.clone();
             inner.snapshot.minimum_version.clear();
             inner.snapshot.release_notes = manifest.notes.clone().unwrap_or_default();
@@ -732,7 +744,7 @@ impl UpdaterStore {
 
     /// Starts downloading the currently available archive asynchronously on the owned runtime.
     pub fn spawn_download(&self, runtime: &ShellRuntime) -> Result<UpdaterSnapshot, UpdaterError> {
-        let Ok(operation) = self.operation.clone().try_lock_owned() else {
+        let Ok(operation) = Arc::clone(&self.operation).try_lock_owned() else {
             return self.snapshot();
         };
         let (has_archive, download_url) = {
@@ -752,7 +764,9 @@ impl UpdaterStore {
             return self.open_url_internal(&download_url);
         }
         let downloading = self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Downloading.as_str().to_owned();
+            UpdaterStateKind::Downloading
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.progress_percent = 0;
             inner.snapshot.error_message.clear();
         })?;
@@ -797,7 +811,9 @@ impl UpdaterStore {
         };
 
         let _ = self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Downloading.as_str().to_owned();
+            UpdaterStateKind::Downloading
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.progress_percent = 0;
             inner.snapshot.error_message.clear();
         });
@@ -824,9 +840,8 @@ impl UpdaterStore {
             candidate.version
         ));
 
-        let mut file = match create_private_file(&tmp_path) {
-            Ok(file) => file,
-            Err(_) => return self.finish_download_error(),
+        let Ok(mut file) = create_private_file(&tmp_path) else {
+            return self.finish_download_error();
         };
 
         let total_expected = candidate
@@ -908,7 +923,9 @@ impl UpdaterStore {
             if let Some(c) = &mut inner.candidate {
                 c.staged_archive_path = Some(dest_path);
             }
-            inner.snapshot.state = UpdaterStateKind::ReadyToRestart.as_str().to_owned();
+            UpdaterStateKind::ReadyToRestart
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.progress_percent = 100;
             inner.snapshot.error_message.clear();
             inner.snapshot.toast_visible =
@@ -1013,8 +1030,10 @@ impl UpdaterStore {
                     inner.pending_handoff = None;
                     inner.snapshot.restarting = false;
                     inner.snapshot.suppress_connection_notices = false;
-                    inner.snapshot.state = UpdaterStateKind::ReadyToRestart.as_str().to_owned();
-                    inner.snapshot.error_message = REDACTED_INSTALL_ERROR.to_owned();
+                    UpdaterStateKind::ReadyToRestart
+                        .as_str()
+                        .clone_into(&mut inner.snapshot.state);
+                    REDACTED_INSTALL_ERROR.clone_into(&mut inner.snapshot.error_message);
                     inner.snapshot.toast_visible = true;
                 });
                 Err(err)
@@ -1055,7 +1074,7 @@ impl UpdaterStore {
         write_preferences(&data_dir, &prefs)
             .map_err(|_| UpdaterError::OperationFailed(REDACTED_CHECK_ERROR.to_owned()))?;
         self.mutate(|inner| {
-            inner.snapshot.dismissed_version = version.to_owned();
+            version.clone_into(&mut inner.snapshot.dismissed_version);
             if inner.snapshot.available_version == version {
                 inner.snapshot.toast_visible = false;
             }
@@ -1086,7 +1105,9 @@ impl UpdaterStore {
     pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         self.mutate(|inner| {
             if inner.snapshot.state == UpdaterStateKind::UpdateComplete.as_str() {
-                inner.snapshot.state = UpdaterStateKind::UpToDate.as_str().to_owned();
+                UpdaterStateKind::UpToDate
+                    .as_str()
+                    .clone_into(&mut inner.snapshot.state);
                 inner.snapshot.available_version.clear();
                 inner.snapshot.release_notes_url.clear();
             }
@@ -1175,7 +1196,9 @@ impl UpdaterStore {
             .unwrap_or_else(|| policy.download_url.clone());
         self.mutate(|inner| {
             inner.candidate = None;
-            inner.snapshot.state = UpdaterStateKind::MinimumVersionRequired.as_str().to_owned();
+            UpdaterStateKind::MinimumVersionRequired
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.minimum_version = policy.minimum_version;
             inner.snapshot.available_version.clear();
             inner.snapshot.release_notes = policy.reason.unwrap_or_default();
@@ -1192,12 +1215,16 @@ impl UpdaterStore {
     fn finish_check_error(&self, manual: bool) -> UpdaterSnapshot {
         self.mutate(|inner| {
             if manual {
-                inner.snapshot.state = UpdaterStateKind::Error.as_str().to_owned();
-                inner.snapshot.error_message = REDACTED_CHECK_ERROR.to_owned();
+                UpdaterStateKind::Error
+                    .as_str()
+                    .clone_into(&mut inner.snapshot.state);
+                REDACTED_CHECK_ERROR.clone_into(&mut inner.snapshot.error_message);
             } else {
                 // Background failures remain silent (DP-126).
                 if inner.snapshot.state == UpdaterStateKind::Checking.as_str() {
-                    inner.snapshot.state = UpdaterStateKind::UpToDate.as_str().to_owned();
+                    UpdaterStateKind::UpToDate
+                        .as_str()
+                        .clone_into(&mut inner.snapshot.state);
                 }
                 inner.snapshot.error_message.clear();
             }
@@ -1207,9 +1234,11 @@ impl UpdaterStore {
 
     fn finish_download_error(&self) -> UpdaterSnapshot {
         self.mutate(|inner| {
-            inner.snapshot.state = UpdaterStateKind::Error.as_str().to_owned();
+            UpdaterStateKind::Error
+                .as_str()
+                .clone_into(&mut inner.snapshot.state);
             inner.snapshot.progress_percent = 0;
-            inner.snapshot.error_message = REDACTED_DOWNLOAD_ERROR.to_owned();
+            REDACTED_DOWNLOAD_ERROR.clone_into(&mut inner.snapshot.error_message);
         })
         .unwrap_or_else(|_| self.snapshot_or_fallback())
     }
@@ -1694,9 +1723,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 fn is_truthy_env(name: &str) -> bool {
-    std::env::var(name)
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false)
+    std::env::var(name).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
 #[cfg(feature = "automation")]
@@ -1771,7 +1798,7 @@ mod tests {
                 let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let headers: Vec<String> = lines
                     .take_while(|line| !line.is_empty())
-                    .map(|line| line.to_ascii_lowercase())
+                    .map(str::to_ascii_lowercase)
                     .collect();
                 req_clone.lock().unwrap().push((path.clone(), headers));
 

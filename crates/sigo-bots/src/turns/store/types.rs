@@ -178,8 +178,8 @@ pub struct ParkTurnDecisionOutcome {
     pub created_card: bool,
 }
 
-pub type SettledTurnTuple = (Vec<BotConversationItem>, Vec<DecisionCardView>, BotSummary);
-pub type FailedTurnTuple = (
+pub(crate) type SettledTurnTuple = (Vec<BotConversationItem>, Vec<DecisionCardView>, BotSummary);
+pub(crate) type FailedTurnTuple = (
     Vec<BotConversationItem>,
     Option<DecisionCardView>,
     BotSummary,

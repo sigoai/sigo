@@ -302,7 +302,7 @@ impl ModelAccessServiceState {
             self.store.environment_id().to_owned(),
             coding_plan,
             executable_path.as_deref(),
-            self.activity.clone(),
+            Arc::clone(&self.activity),
             self.tasks.clone(),
             move || async move {
                 let _ = refresh_state.refresh_host_runtimes(true).await;

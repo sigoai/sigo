@@ -54,7 +54,7 @@ use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
 use crate::state::ShellError;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.webview", ...)`.
-pub const NAME: &str = "sigo.webview";
+pub(crate) const NAME: &str = "sigo.webview";
 
 static WEBKIT_LOADED: OnceLock<bool> = OnceLock::new();
 
@@ -564,7 +564,7 @@ impl NativeComponent for SigoWebViewComponent {
                 }
                 "initialRoute" => {
                     if let Some(route) = value.and_then(JsonValue::as_str) {
-                        st.props.initial_route = route.to_owned();
+                        route.clone_into(&mut st.props.initial_route);
                     }
                 }
                 "visible" => {
@@ -627,7 +627,7 @@ impl NativeComponent for SigoWebViewComponent {
 }
 
 /// Registers the Sigo-owned `sigo.webview` native component with NSH's macOS backend.
-pub fn register(components: &Components) {
+pub(crate) fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {

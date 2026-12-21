@@ -86,7 +86,7 @@ impl ConversationsChannelReceiverPort for RpcConversationsReceiver {
             let mut active = self
                 .receiver
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
             let Some(ref mut rx) = active else {
                 return Ok(None);
@@ -96,7 +96,7 @@ impl ConversationsChannelReceiverPort for RpcConversationsReceiver {
                 *self
                     .receiver
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = active;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = active;
             }
             match next {
                 Ok(Some(resp)) => Ok(Some(resp.encode_to_vec())),
@@ -112,7 +112,7 @@ impl ConversationsChannelReceiverPort for RpcConversationsReceiver {
         let _ = self
             .receiver
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
     }
 }

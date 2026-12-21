@@ -23,9 +23,9 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-pub const IV_BYTES: usize = 12;
-pub const TAG_BYTES: usize = 16;
-pub const MASTER_KEY_FILENAME: &str = "model-master.key";
+pub(crate) const IV_BYTES: usize = 12;
+pub(crate) const TAG_BYTES: usize = 16;
+pub(crate) const MASTER_KEY_FILENAME: &str = "model-master.key";
 
 #[derive(Debug, Error)]
 pub enum EnvelopeCryptoError {
@@ -57,12 +57,14 @@ struct EnvelopePayload {
 }
 
 /// Builds the canonical AAD bound to a credential row (matches TS `credentialAad`).
-pub fn credential_aad(environment_id: &str, credential_id: &str) -> String {
+pub(crate) fn credential_aad(environment_id: &str, credential_id: &str) -> String {
     format!("sigo:model-credential:v1:{environment_id}:{credential_id}")
 }
 
 /// Loads or atomically creates `<state_dir>/model-master.key` with owner-only `0600` permissions.
-pub fn load_or_create_master_key(state_dir: &Path) -> Result<SecretKey32, EnvelopeCryptoError> {
+pub(crate) fn load_or_create_master_key(
+    state_dir: &Path,
+) -> Result<SecretKey32, EnvelopeCryptoError> {
     sigo_store::ensure_private_dir(state_dir)
         .map_err(|err| EnvelopeCryptoError::Io(std::io::Error::other(err.to_string())))?;
 
@@ -109,7 +111,7 @@ fn random_key(rng: &SystemRandom) -> Result<SecretKey32, EnvelopeCryptoError> {
 }
 
 /// Envelope-encrypts `plaintext` with a fresh 256-bit DEK wrapped by `master_key`.
-pub fn seal_envelope(
+pub(crate) fn seal_envelope(
     plaintext: &str,
     master_key: &SecretKey32,
     aad: &str,
@@ -166,7 +168,7 @@ pub fn seal_envelope(
 }
 
 /// Decrypts an envelope-encrypted secret. Fails closed on tampering, wrong key, or wrong AAD.
-pub fn open_envelope(
+pub(crate) fn open_envelope(
     envelope_json: &str,
     master_key: &SecretKey32,
     aad: &str,

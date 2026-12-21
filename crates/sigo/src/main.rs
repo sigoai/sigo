@@ -18,7 +18,7 @@ mod linux_allocator {
     const MI_OPTION_ARENA_EAGER_COMMIT: libmimalloc_sys::mi_option_t = 4;
     const MI_OPTION_PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 
-    pub fn configure() {
+    pub(crate) fn configure() {
         // SAFETY: `mi_option_set` updates mimalloc's global option table and is safe to call
         // at process startup before multi-threaded daemon work begins.
         unsafe {

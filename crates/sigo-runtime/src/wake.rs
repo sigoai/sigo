@@ -12,7 +12,7 @@ use sigo_types::sync::MutexExt;
 
 /// Trigger source for waking the on-demand Runtime process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeWakeSource {
+pub(crate) enum RuntimeWakeSource {
     Request,
     Schedule,
     Webhook,
@@ -35,13 +35,13 @@ impl TryFrom<WakeSource> for RuntimeWakeSource {
 
 /// Shared Runtime activity and wake-hook tracker.
 #[derive(Clone, Default)]
-pub struct RuntimeActivityTracker {
+pub(crate) struct RuntimeActivityTracker {
     active_leases: Arc<AtomicUsize>,
     next_wake_at_ms: Arc<Mutex<Option<i64>>>,
 }
 
 /// RAII lease guard keeping the Runtime process from idle-exiting while a long-running task runs.
-pub struct ActiveLeaseGuard {
+pub(crate) struct ActiveLeaseGuard {
     counter: Arc<AtomicUsize>,
 }
 
@@ -52,28 +52,28 @@ impl Drop for ActiveLeaseGuard {
 }
 
 impl RuntimeActivityTracker {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn acquire_lease(&self) -> ActiveLeaseGuard {
+    pub(crate) fn acquire_lease(&self) -> ActiveLeaseGuard {
         self.active_leases.fetch_add(1, Ordering::AcqRel);
         ActiveLeaseGuard {
             counter: Arc::clone(&self.active_leases),
         }
     }
 
-    pub fn active_leases(&self) -> usize {
+    pub(crate) fn active_leases(&self) -> usize {
         self.active_leases.load(Ordering::Acquire)
     }
 
-    pub fn set_next_wake_at_ms(&self, wake_at: Option<i64>) {
+    pub(crate) fn set_next_wake_at_ms(&self, wake_at: Option<i64>) {
         *self.next_wake_at_ms.lock_unpoisoned() = wake_at;
     }
 
-    pub fn next_wake_at_ms(&self) -> Option<i64> {
+    pub(crate) fn next_wake_at_ms(&self) -> Option<i64> {
         *self.next_wake_at_ms.lock_unpoisoned()
     }
 
-    pub fn record_wake(&self, _source: RuntimeWakeSource) {}
+    pub(crate) fn record_wake(&self, _source: RuntimeWakeSource) {}
 }

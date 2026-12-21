@@ -340,10 +340,10 @@ impl HandoffMachine {
         match &mut self.phase {
             HandoffPhase::Idle => {}
             HandoffPhase::Focusing { focus } | HandoffPhase::Surfaced { focus, .. } => {
-                focus.target.title = title.to_owned();
+                title.clone_into(&mut focus.target.title);
             }
             HandoffPhase::AwayNoHandoff { focus: Some(f), .. } => {
-                f.target.title = title.to_owned();
+                title.clone_into(&mut f.target.title);
             }
             HandoffPhase::AwayNoHandoff { focus: None, .. } => {}
         }

@@ -593,8 +593,7 @@ pub fn next_attention(
     }
     let idx = current
         .and_then(|cur| order.iter().position(|e| e.reference == *cur))
-        .map(|pos| (pos + 1) % order.len())
-        .unwrap_or(0);
+        .map_or(0, |pos| (pos + 1) % order.len());
     let next = &order[idx];
     if current.is_some_and(|cur| next.reference == *cur) {
         None
@@ -787,8 +786,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
         let source_core_id = core
             .machine
             .as_ref()
-            .map(|m| m.source_core_id.as_str())
-            .unwrap_or(core.core_id.as_str());
+            .map_or(core.core_id.as_str(), |m| m.source_core_id.as_str());
 
         for terminal in &core.terminals {
             if terminal.state != TerminalState::Live {

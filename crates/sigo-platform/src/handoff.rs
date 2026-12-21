@@ -30,7 +30,15 @@ pub fn send_descriptors(socket: impl AsFd, descriptors: &[BorrowedFd<'_>]) -> io
         }
         (*control).cmsg_level = libc::SOL_SOCKET;
         (*control).cmsg_type = libc::SCM_RIGHTS;
-        (*control).cmsg_len = libc::CMSG_LEN(payload) as _;
+        #[cfg_attr(
+            any(target_os = "macos", target_env = "musl"),
+            expect(
+                trivial_numeric_casts,
+                reason = "cmsg_len is u32 on macOS and musl but usize on glibc, so the cast is identity here"
+            )
+        )]
+        let cmsg_len = libc::CMSG_LEN(payload) as _;
+        (*control).cmsg_len = cmsg_len;
         ptr::copy_nonoverlapping(
             descriptors.as_ptr().cast::<u8>(),
             libc::CMSG_DATA(control),

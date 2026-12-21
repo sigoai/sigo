@@ -30,12 +30,12 @@ use super::{ExplainerOutbox, PublicationStatus};
 
 /// Generated `sigo.explainers.v1.ExplainerPublicationService` implementation mounted on
 /// `DaemonRouter` (ADR-0081).
-pub struct ExplainerPublicationRpc {
+pub(crate) struct ExplainerPublicationRpc {
     state: Arc<ExplainerDeps>,
 }
 
 impl ExplainerPublicationRpc {
-    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+    pub(crate) fn new(state: Arc<ExplainerDeps>) -> Self {
         Self { state }
     }
 }

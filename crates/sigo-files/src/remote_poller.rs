@@ -38,7 +38,7 @@ use crate::watch::{
 };
 
 /// Fixed 2 s polling interval for remote `hc machine` roots while watched and visible (ADR-0038).
-pub const FILES_REMOTE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+pub(crate) const FILES_REMOTE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 static NEXT_SUB_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -851,7 +851,7 @@ async fn run_remote_root_coordinator(
                     next_tick = None;
                 }
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = next_tick {
                     tokio::time::sleep_until(deadline).await;
                 } else {
@@ -894,8 +894,7 @@ mod tests {
     impl TerminalRootPort for NoCore {
         fn list_core_sessions(
             &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<CoreSessionRef>> + Send + '_>>
-        {
+        ) -> std::pin::Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
             Box::pin(async { Vec::new() })
         }
     }

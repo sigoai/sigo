@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use sigo_host_core::resolve_environment_name;
+pub(crate) use sigo_host_core::resolve_environment_name;
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 use sigo_protocol::environment::v1::{
     AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
@@ -34,7 +34,7 @@ const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reads the persisted `environment.id` from `environment.sqlite` without creating files.
 #[cfg(test)]
-pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub(crate) fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
         .ok()
@@ -42,7 +42,9 @@ pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
 }
 
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
-pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, EnvironmentStoreError> {
+pub(crate) fn load_or_create_environment_id(
+    state_dir: &Path,
+) -> Result<String, EnvironmentStoreError> {
     EnvironmentStore::new(state_dir).load_or_create_environment_id()
 }
 
@@ -251,28 +253,22 @@ impl AccountLinker {
 
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
         let (round_id, mut cancel_rx) = self.begin_round(&service_str);
-        let client = match ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) {
-            Ok(c) => c,
-            Err(_) => {
-                self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
-                let status = self.status();
-                return Ok(LinkAccountResponse {
-                    linked: status.linked,
-                    login: status.login,
-                });
-            }
+        let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
+            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            let status = self.status();
+            return Ok(LinkAccountResponse {
+                linked: status.linked,
+                login: status.login,
+            });
         };
 
-        let code = match client.request_device_code().await {
-            Ok(code) => code,
-            Err(_) => {
-                self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
-                let status = self.status();
-                return Ok(LinkAccountResponse {
-                    linked: status.linked,
-                    login: status.login,
-                });
-            }
+        let Ok(code) = client.request_device_code().await else {
+            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            let status = self.status();
+            return Ok(LinkAccountResponse {
+                linked: status.linked,
+                login: status.login,
+            });
         };
 
         let expires_at_ms = SystemClock
@@ -310,7 +306,7 @@ impl AccountLinker {
                     return;
                 }
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
+                    () = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
                     _ = cancel_rx.wait_for(|&c| c) => return,
                     _ = shutdown_rx.wait_for(|&s| s) => return,
                 }
@@ -424,7 +420,7 @@ impl AccountLinker {
         };
 
         let computer_name = resolve_environment_name();
-        let outcome = match client
+        let Ok(outcome) = client
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
@@ -436,9 +432,8 @@ impl AccountLinker {
                 },
             )
             .await
-        {
-            Ok(outcome) => outcome,
-            Err(_) => return RegistrationResult::Failed,
+        else {
+            return RegistrationResult::Failed;
         };
 
         match outcome {

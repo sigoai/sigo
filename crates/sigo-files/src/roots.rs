@@ -57,7 +57,7 @@ impl RootRegistry {
             && let Some(existing) = self.roots_by_handle.get_mut(&existing_handle)
         {
             let root_path_str = resolved.root_path.to_string_lossy().into_owned();
-            existing.info.name = resolved.name.clone();
+            existing.info.name.clone_from(&resolved.name);
             existing.info.kind = resolved.kind as i32;
             existing.info.has_branch = resolved.branch.is_some();
             existing.info.branch = resolved.branch.clone().unwrap_or_default();

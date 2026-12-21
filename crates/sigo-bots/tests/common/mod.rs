@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sigo_bots::{ActivityLease, ActivityPort, BotsServiceState, BotsStore, Config};
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::time::{Clock, FakeClock, SystemClock, UnixMs};
+use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -25,18 +25,18 @@ impl Drop for LeaseGuard {
 }
 
 #[derive(Clone)]
-pub struct FakeActivity {
+pub(crate) struct FakeActivity {
     active: Arc<AtomicUsize>,
 }
 
 impl FakeActivity {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             active: Arc::new(AtomicUsize::new(0)),
         }
     }
 
-    pub fn active_leases(&self) -> usize {
+    pub(crate) fn active_leases(&self) -> usize {
         self.active.load(Ordering::SeqCst)
     }
 }
@@ -50,7 +50,7 @@ impl ActivityPort for FakeActivity {
     }
 }
 
-pub fn open_state(
+pub(crate) fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
@@ -69,19 +69,19 @@ pub fn open_state(
         TaskTracker::new(),
     );
     if let Some(clock) = clock {
-        config = config.with_clock(clock as Arc<dyn Clock>);
+        config = config.with_clock(clock);
     } else {
-        config = config.with_clock(Arc::new(SystemClock) as Arc<dyn Clock>);
+        config = config.with_clock(Arc::new(SystemClock));
     }
     Arc::new(BotsServiceState::open(config).unwrap())
 }
 
 #[derive(Clone)]
-pub struct TestCaller {
+pub(crate) struct TestCaller {
     pub revocation: watch::Receiver<bool>,
 }
 
-pub struct Capability {
+pub(crate) struct Capability {
     context: RpcContext,
     revocation: watch::Receiver<bool>,
 }
@@ -111,7 +111,7 @@ impl WorkbenchCall for Capability {
     }
 }
 
-pub struct TestAuthorizer;
+pub(crate) struct TestAuthorizer;
 
 impl RpcAuthorizer for TestAuthorizer {
     type Caller = TestCaller;
@@ -186,6 +186,6 @@ impl RpcAuthorizer for TestAuthorizer {
     }
 }
 
-pub fn clock() -> Arc<FakeClock> {
+pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
 }

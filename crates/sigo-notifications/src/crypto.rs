@@ -12,19 +12,20 @@ use sigo_types::secret::SecretBytes;
 
 use sigo_inbox::{InboxRequest, TerminalReference};
 
-pub const PUSH_TTL_SECONDS: u64 = 24 * 60 * 60;
-pub const MAX_SEALED_PUSH_LENGTH: usize = 3072;
-pub const SEAL_OVERHEAD_BYTES: usize = 12 + 16;
-pub const MAX_PUSH_PLAINTEXT_BYTES: usize = (MAX_SEALED_PUSH_LENGTH / 4) * 3 - SEAL_OVERHEAD_BYTES;
-pub const MAX_SEALED_FRONT_LENGTH: usize = 1024;
-pub const MAX_FRONT_PLAINTEXT_BYTES: usize =
+pub(crate) const PUSH_TTL_SECONDS: u64 = 24 * 60 * 60;
+pub(crate) const MAX_SEALED_PUSH_LENGTH: usize = 3072;
+pub(crate) const SEAL_OVERHEAD_BYTES: usize = 12 + 16;
+pub(crate) const MAX_PUSH_PLAINTEXT_BYTES: usize =
+    (MAX_SEALED_PUSH_LENGTH / 4) * 3 - SEAL_OVERHEAD_BYTES;
+pub(crate) const MAX_SEALED_FRONT_LENGTH: usize = 1024;
+pub(crate) const MAX_FRONT_PLAINTEXT_BYTES: usize =
     (MAX_SEALED_FRONT_LENGTH / 4) * 3 - SEAL_OVERHEAD_BYTES;
-pub const TAIL_LINES: usize = 6;
+pub(crate) const TAIL_LINES: usize = 6;
 
-pub const PUSH_PLACEHOLDER_TITLE: &str = "Sigo";
-pub const PUSH_PLACEHOLDER_BODY: &str = "New notification. Open Sigo to view.";
-pub const PUSH_REQUEST_CATEGORY: &str = "sigo.request";
-pub const PUSH_BOT_QUESTION_CATEGORY: &str = "sigo.bot.question";
+pub(crate) const PUSH_PLACEHOLDER_TITLE: &str = "Sigo";
+pub(crate) const PUSH_PLACEHOLDER_BODY: &str = "New notification. Open Sigo to view.";
+pub(crate) const PUSH_REQUEST_CATEGORY: &str = "sigo.request";
+pub(crate) const PUSH_BOT_QUESTION_CATEGORY: &str = "sigo.bot.question";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,14 +53,14 @@ impl PushPlatform {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum PushAlertState {
+pub(crate) enum PushAlertState {
     Blocked,
     Error,
     Done,
 }
 
 impl PushAlertState {
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Blocked => "blocked",
             Self::Error => "error",
@@ -70,7 +71,7 @@ impl PushAlertState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum PushContentState {
+pub(crate) enum PushContentState {
     Blocked,
     Error,
     Done,
@@ -106,7 +107,7 @@ pub struct BotPushOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BotPushTarget {
+pub(crate) struct BotPushTarget {
     pub environment_id: String,
     pub bot_id: String,
     pub bot_name: String,
@@ -123,7 +124,7 @@ pub struct BotPushTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PushContent {
+pub(crate) struct PushContent {
     pub delivery_id: String,
     pub state: PushContentState,
     pub title: String,
@@ -138,14 +139,14 @@ pub struct PushContent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LiveActivityBotSummary {
+pub(crate) struct LiveActivityBotSummary {
     pub running: u32,
     pub waiting: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LiveActivityFront {
+pub(crate) struct LiveActivityFront {
     pub title: String,
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,7 +154,7 @@ pub struct LiveActivityFront {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SealedEnvelope {
+pub(crate) struct SealedEnvelope {
     pub registration: String,
     pub sealed: String,
 }
@@ -162,17 +163,17 @@ pub fn push_associated_data(registration: &str) -> String {
     format!("Sigo push v1\n{registration}")
 }
 
-pub fn live_activity_associated_data(installation: &str) -> String {
+pub(crate) fn live_activity_associated_data(installation: &str) -> String {
     format!("Sigo live activity v1\n{installation}")
 }
 
-pub fn format_bot_live_activity_text(running: u32, waiting: u32) -> String {
+pub(crate) fn format_bot_live_activity_text(running: u32, waiting: u32) -> String {
     let tasks_label = if running == 1 { "task" } else { "tasks" };
     let need_label = if waiting == 1 { "needs" } else { "need" };
     format!("Bots · {running} {tasks_label} running · {waiting} {need_label} you")
 }
 
-pub fn request_key(request: &InboxRequest) -> String {
+pub(crate) fn request_key(request: &InboxRequest) -> String {
     serde_json::to_string(&json!([
         request.reference.environment_id,
         request.reference.core_id,
@@ -183,7 +184,7 @@ pub fn request_key(request: &InboxRequest) -> String {
     .unwrap_or_default()
 }
 
-pub fn terminal_alert_key(
+pub(crate) fn terminal_alert_key(
     reference: &TerminalReference,
     turn: u64,
     state: PushAlertState,
@@ -198,33 +199,37 @@ pub fn terminal_alert_key(
     .unwrap_or_default()
 }
 
-pub fn reminder_key(base_key: &str, reminded_at: u64) -> String {
+pub(crate) fn reminder_key(base_key: &str, reminded_at: u64) -> String {
     serde_json::to_string(&json!([base_key, "remind", reminded_at])).unwrap_or_default()
 }
 
-pub fn collapse_of(request: &InboxRequest) -> String {
+pub(crate) fn collapse_of(request: &InboxRequest) -> String {
     let key = request_key(request);
     let digest = Sha256::digest(key.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)[..32].to_owned()
 }
 
-pub fn thread_of(reference: &TerminalReference) -> String {
+pub(crate) fn thread_of(reference: &TerminalReference) -> String {
     let digest = Sha256::digest(reference.key().as_bytes());
     URL_SAFE_NO_PAD.encode(digest)[..22].to_owned()
 }
 
-pub fn bot_collapse_of(key: &str) -> String {
+pub(crate) fn bot_collapse_of(key: &str) -> String {
     let digest = Sha256::digest(key.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)[..32].to_owned()
 }
 
-pub fn bot_thread_of(environment_id: &str, bot_id: &str) -> String {
+pub(crate) fn bot_thread_of(environment_id: &str, bot_id: &str) -> String {
     let raw = serde_json::to_string(&["bot", environment_id, bot_id]).unwrap_or_default();
     let digest = Sha256::digest(raw.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)[..22].to_owned()
 }
 
-pub fn done_turn_key(reference: &TerminalReference, created_at: Option<u64>, turn: u64) -> String {
+pub(crate) fn done_turn_key(
+    reference: &TerminalReference,
+    created_at: Option<u64>,
+    turn: u64,
+) -> String {
     let raw = serde_json::to_string(&json!([
         reference.environment_id,
         reference.core_id,
@@ -239,7 +244,7 @@ pub fn done_turn_key(reference: &TerminalReference, created_at: Option<u64>, tur
 
 /// Truncates `text` to at most `max_utf16_units` UTF-16 code units without splitting any scalar value
 /// (matching JS `shorten` which avoids dangling UTF-16 surrogates).
-pub fn shorten_utf16(text: &str, max_utf16_units: usize) -> String {
+pub(crate) fn shorten_utf16(text: &str, max_utf16_units: usize) -> String {
     let mut units = 0usize;
     let mut end_byte = 0usize;
     for (idx, ch) in text.char_indices() {
@@ -259,7 +264,7 @@ fn json_byte_len<T: Serialize>(value: &T) -> usize {
 
 /// Shrinks `PushContent` so its serialized JSON fits within `max_bytes`: drops trailing lines
 /// oldest-first, then truncates `message`, then truncates `title`.
-pub fn fit_push_content(mut content: PushContent, max_bytes: usize) -> PushContent {
+pub(crate) fn fit_push_content(mut content: PushContent, max_bytes: usize) -> PushContent {
     while json_byte_len(&content) > max_bytes && !content.tail.is_empty() {
         content.tail.remove(0);
     }
@@ -310,7 +315,7 @@ pub fn fit_push_content(mut content: PushContent, max_bytes: usize) -> PushConte
 
 /// Shrinks `LiveActivityFront` so its serialized JSON fits within `max_bytes`: truncates `message`
 /// first, then `title`.
-pub fn fit_live_activity_front(
+pub(crate) fn fit_live_activity_front(
     mut front: LiveActivityFront,
     max_bytes: usize,
 ) -> LiveActivityFront {
@@ -377,7 +382,7 @@ pub enum SealError {
 }
 
 /// AES-256-GCM sealing: `iv (12) || ciphertext || tag (16)` encoded as standard base64.
-pub fn seal_with(
+pub(crate) fn seal_with(
     key_b64: &str,
     associated_data: &str,
     plaintext: &str,
@@ -408,7 +413,7 @@ pub fn seal_with(
     Ok(STANDARD.encode(packet))
 }
 
-pub fn seal_push_content(
+pub(crate) fn seal_push_content(
     registration: &str,
     encryption_key: &str,
     content: &PushContent,
@@ -427,7 +432,7 @@ pub fn seal_push_content(
 
 /// Builds a sealed Expo Push JSON message (`to` is included for direct Expo and stripped when
 /// forwarding through Service/credential gateways).
-pub fn build_push_message(
+pub(crate) fn build_push_message(
     token: &str,
     platform: PushPlatform,
     envelope: &SealedEnvelope,

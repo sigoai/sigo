@@ -408,8 +408,8 @@ impl FilesProjection {
                 prev.cancel();
             }
             guard.open = true;
-            guard.environment_id = environment_id.to_owned();
-            guard.space_id = space_id.to_owned();
+            environment_id.clone_into(&mut guard.environment_id);
+            space_id.clone_into(&mut guard.space_id);
             guard.is_local = is_local;
             guard.computer_detail = computer_detail.map(ToOwned::to_owned);
             guard.loading = true;
@@ -490,7 +490,7 @@ impl FilesProjection {
         let normalized = if tab == "changes" { "changes" } else { "files" };
         {
             let mut guard = self.lock_state();
-            guard.active_tab = normalized.to_owned();
+            normalized.clone_into(&mut guard.active_tab);
         }
         self.publish_rail();
     }
@@ -518,7 +518,7 @@ impl FilesProjection {
         {
             let mut guard = self.lock_state();
             guard.offline = offline;
-            guard.offline_detail = detail.to_owned();
+            detail.clone_into(&mut guard.offline_detail);
             if offline && let Some(token) = guard.watch_cancel.take() {
                 token.cancel();
             }
@@ -548,7 +548,7 @@ impl FilesProjection {
         let trimmed = query.trim();
         let root_handle = {
             let mut guard = self.lock_state();
-            guard.filter_query = query.to_owned();
+            query.clone_into(&mut guard.filter_query);
             if trimmed.is_empty() {
                 guard.search_entries = None;
                 drop(guard);
@@ -904,7 +904,7 @@ impl FilesProjection {
             }
             Err(_) if diff_patch.is_some() => {
                 let mut slice = build_direct_chat_patch_peek(path, diff_patch.unwrap_or_default());
-                slice.environment_id = environment_id.to_owned();
+                environment_id.clone_into(&mut slice.environment_id);
                 slice.is_local = is_local;
                 slice.can_open_externally = is_local;
                 {
@@ -1000,7 +1000,7 @@ impl FilesProjection {
         {
             let mut guard = self.lock_state();
             if guard.peek.open {
-                guard.peek.view_mode = normalized.to_owned();
+                normalized.clone_into(&mut guard.peek.view_mode);
             }
         }
         self.publish_peek();
@@ -1854,10 +1854,10 @@ mod tests {
             Box::pin(async move {
                 let (tx, rx) = mpsc::unbounded_channel();
                 *self.watch_tx.lock().unwrap() = Some(tx);
-                Ok(Box::new(FakeWatchStream::new(
+                Ok::<Box<dyn FilesWatchStreamPort>, _>(Box::new(FakeWatchStream::new(
                     rx,
                     Arc::clone(&self.active_watch_streams),
-                )) as Box<dyn FilesWatchStreamPort>)
+                )))
             })
         }
 
@@ -1871,10 +1871,9 @@ mod tests {
             Box::pin(async move {
                 let (tx, rx) = mpsc::unbounded_channel();
                 *self.changes_tx.lock().unwrap() = Some(tx);
-                Ok(Box::new(FakeWatchChangesStream::new(
-                    rx,
-                    Arc::clone(&self.active_changes_streams),
-                )) as Box<dyn FilesWatchChangesStreamPort>)
+                Ok::<Box<dyn FilesWatchChangesStreamPort>, _>(Box::new(
+                    FakeWatchChangesStream::new(rx, Arc::clone(&self.active_changes_streams)),
+                ))
             })
         }
 
@@ -1886,7 +1885,7 @@ mod tests {
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
             Box::pin(async move {
-                Ok(Box::new(FakeSearchStream {
+                Ok::<Box<dyn FilesSearchStreamPort>, _>(Box::new(FakeSearchStream {
                     batches: vec![FilesSearchBatchInfo {
                         root: root.to_owned(),
                         seq: 1,
@@ -1901,7 +1900,7 @@ mod tests {
                         truncated: false,
                         index_truncated: false,
                     }],
-                }) as Box<dyn FilesSearchStreamPort>)
+                }))
             })
         }
 

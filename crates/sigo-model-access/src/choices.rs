@@ -55,14 +55,14 @@ const ANTIGRAVITY_EFFORTS: &[(&str, &str)] = &[
 ];
 
 /// Reads coding plan Model and Thinking choices from the local Claude and Codex config homes.
-pub fn read_coding_plan_choices() -> Vec<CodingPlanChoices> {
+pub(crate) fn read_coding_plan_choices() -> Vec<CodingPlanChoices> {
     let claude_home = default_claude_home();
     let codex_home = default_codex_home();
     read_coding_plan_choices_from(&claude_home, &codex_home)
 }
 
 /// Reads coding plan choices from explicit Claude and Codex directories (deterministic for tests).
-pub fn read_coding_plan_choices_from(
+pub(crate) fn read_coding_plan_choices_from(
     claude_home: &Path,
     codex_home: &Path,
 ) -> Vec<CodingPlanChoices> {
@@ -76,8 +76,7 @@ pub fn read_coding_plan_choices_from(
 fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
 fn default_claude_home() -> PathBuf {

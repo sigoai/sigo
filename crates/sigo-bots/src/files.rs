@@ -15,12 +15,12 @@ use uuid::Uuid;
 use crate::presets::{document_file_name, is_valid_bot_id};
 
 #[derive(Debug, Clone)]
-pub struct BotFileStore {
+pub(crate) struct BotFileStore {
     root_dir: PathBuf,
 }
 
 impl BotFileStore {
-    pub fn new(root_dir: PathBuf) -> Self {
+    pub(crate) fn new(root_dir: PathBuf) -> Self {
         Self { root_dir }
     }
 
@@ -34,7 +34,7 @@ impl BotFileStore {
         Ok(self.root_dir.join(bot_id))
     }
 
-    pub fn document_path(&self, bot_id: &str, kind: &str) -> io::Result<PathBuf> {
+    pub(crate) fn document_path(&self, bot_id: &str, kind: &str) -> io::Result<PathBuf> {
         let file_name = document_file_name(kind).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -44,7 +44,7 @@ impl BotFileStore {
         Ok(self.bot_directory(bot_id)?.join(file_name))
     }
 
-    pub fn read_document(&self, bot_id: &str, kind: &str) -> io::Result<Option<String>> {
+    pub(crate) fn read_document(&self, bot_id: &str, kind: &str) -> io::Result<Option<String>> {
         let path = self.document_path(bot_id, kind)?;
         match fs::read_to_string(&path) {
             Ok(content) => Ok(Some(content)),
@@ -53,7 +53,7 @@ impl BotFileStore {
         }
     }
 
-    pub fn write_document(&self, bot_id: &str, kind: &str, content: &str) -> io::Result<()> {
+    pub(crate) fn write_document(&self, bot_id: &str, kind: &str, content: &str) -> io::Result<()> {
         ensure_private_dir(&self.root_dir).map_err(io::Error::other)?;
         let bot_dir = self.bot_directory(bot_id)?;
         ensure_private_dir(&bot_dir).map_err(io::Error::other)?;
@@ -62,7 +62,11 @@ impl BotFileStore {
     }
 
     /// Appends a normalized bullet line to `MEMORY.md` atomically, returning `(content, added_line)`.
-    pub fn append_memory_entry(&self, bot_id: &str, entry: &str) -> io::Result<(String, String)> {
+    pub(crate) fn append_memory_entry(
+        &self,
+        bot_id: &str,
+        entry: &str,
+    ) -> io::Result<(String, String)> {
         let cleaned = entry.replace("\r\n", " ").replace('\n', " ");
         let trimmed = cleaned.trim();
         let added_line = if trimmed.starts_with("- ") {
@@ -93,7 +97,7 @@ impl BotFileStore {
         Ok((next_content, added_line))
     }
 
-    pub fn delete_bot_files(&self, bot_id: &str) -> io::Result<()> {
+    pub(crate) fn delete_bot_files(&self, bot_id: &str) -> io::Result<()> {
         let dir = self.bot_directory(bot_id)?;
         match fs::remove_dir_all(&dir) {
             Ok(()) => Ok(()),

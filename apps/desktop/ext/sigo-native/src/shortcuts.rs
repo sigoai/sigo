@@ -347,7 +347,7 @@ impl ShortcutsController {
     pub fn snapshot(&self) -> ShortcutsSnapshot {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .snapshot
             .clone()
     }
@@ -363,7 +363,7 @@ impl ShortcutsController {
     pub fn preferences_path(&self) -> PathBuf {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .data_dir
             .join(PREFERENCES_FILE)
     }
@@ -373,7 +373,7 @@ impl ShortcutsController {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             mutate(&mut guard);
             guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
             guard.snapshot.clone()
@@ -406,7 +406,7 @@ impl ShortcutsController {
         let path = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .data_dir
             .join(PALETTE_MEMORY_FILE);
         write_private_file(&path, &normalized)?;
@@ -424,7 +424,7 @@ impl ShortcutsController {
         let path = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .data_dir
             .join(PALETTE_FAVORITES_FILE);
         write_private_file(&path, &normalized)?;
@@ -482,15 +482,21 @@ impl ShortcutsController {
             }
             if menu_changed || inner.snapshot.menu_generation == 0 {
                 inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
-                inner.snapshot.menu_target_space_id = payload.target_space_id.clone();
-                inner.snapshot.menu_target_pane_id = payload.target_pane_id.clone();
+                inner
+                    .snapshot
+                    .menu_target_space_id
+                    .clone_from(&payload.target_space_id);
+                inner
+                    .snapshot
+                    .menu_target_pane_id
+                    .clone_from(&payload.target_pane_id);
                 let next_gen = inner.snapshot.menu_generation;
                 inner.snapshot.menu_items = payload
                     .menu_items
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
-                        item.target_space_id = payload.target_space_id.clone();
+                        item.target_space_id.clone_from(&payload.target_space_id);
                         item
                     })
                     .collect();
@@ -598,7 +604,7 @@ impl ShortcutsController {
         let mut guard = self
             .inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.space_visit_order.retain(|id| id != space_id);
         guard.space_visit_order.insert(0, space_id.to_owned());
     }
@@ -714,7 +720,7 @@ impl ShortcutsController {
             .is_some_and(|expected| !expected.is_empty() && expected != current_space_id);
         if stale_gen || stale_space {
             let _ = self.commit(|inner| {
-                inner.snapshot.last_command_action = item_id.to_owned();
+                item_id.clone_into(&mut inner.snapshot.last_command_action);
                 inner.snapshot.last_command_outcome = String::from("stale");
             });
             return Ok(MenuInvokeResult {
@@ -735,7 +741,7 @@ impl ShortcutsController {
             );
         if disabled_by_palette || menu_entry.is_some_and(|entry| !entry.enabled) {
             let _ = self.commit(|inner| {
-                inner.snapshot.last_command_action = item_id.to_owned();
+                item_id.clone_into(&mut inner.snapshot.last_command_action);
                 inner.snapshot.last_command_outcome = String::from("unavailable");
             });
             return Ok(MenuInvokeResult {
@@ -752,8 +758,8 @@ impl ShortcutsController {
             .await?;
         let outcome = if executed { "executed" } else { "unavailable" };
         let updated = self.commit(|inner| {
-            inner.snapshot.last_command_action = item_id.to_owned();
-            inner.snapshot.last_command_outcome = outcome.to_owned();
+            item_id.clone_into(&mut inner.snapshot.last_command_action);
+            outcome.clone_into(&mut inner.snapshot.last_command_outcome);
             if executed {
                 inner.snapshot.command_dispatch_count =
                     inner.snapshot.command_dispatch_count.saturating_add(1);
@@ -883,7 +889,10 @@ impl ShortcutsController {
                 .execute_command_action(&binding.action, layout, workbench)
                 .await?;
             let updated = self.commit(|inner| {
-                inner.snapshot.last_command_action = binding.action.clone();
+                inner
+                    .snapshot
+                    .last_command_action
+                    .clone_from(&binding.action);
                 inner.snapshot.last_command_outcome = if executed {
                     String::from("executed")
                 } else {
@@ -1055,8 +1064,10 @@ impl ShortcutsController {
             .registered_bindings
             .iter()
             .find(|b| b.action == "search-spaces")
-            .map(|b| normalize_keystroke(&b.keystroke))
-            .unwrap_or_else(|| String::from("cmd+p"));
+            .map_or_else(
+                || String::from("cmd+p"),
+                |b| normalize_keystroke(&b.keystroke),
+            );
         if keystroke == search_spaces_keystroke
             && snap.palette_scope_stack.last().map(String::as_str) == Some("spaces")
         {
@@ -1302,9 +1313,9 @@ impl ShortcutsController {
             };
 
         let updated = self.commit(|inner| {
-            inner.snapshot.diagnostic_last_chord = keystroke.to_owned();
-            inner.snapshot.diagnostic_last_owner = owner.clone();
-            inner.snapshot.diagnostic_last_action = action.clone();
+            keystroke.clone_into(&mut inner.snapshot.diagnostic_last_chord);
+            inner.snapshot.diagnostic_last_owner.clone_from(&owner);
+            inner.snapshot.diagnostic_last_action.clone_from(&action);
             inner.snapshot.diagnostic_last_executable = executable;
         });
         KeyDispatchOutcome {
@@ -1557,7 +1568,7 @@ impl ShortcutsController {
         let visit_order = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .space_visit_order
             .clone();
         let mut non_current: Vec<String> = Vec::new();
@@ -1604,8 +1615,7 @@ fn step_selection(ids: &[String], current: &str, delta: isize) -> Option<String>
     let index = ids
         .iter()
         .position(|id| id == current)
-        .map(|i| i as isize)
-        .unwrap_or(if delta > 0 { -1 } else { 0 });
+        .map_or(if delta > 0 { -1 } else { 0 }, |i| i as isize);
     let next = (index + delta).rem_euclid(len) as usize;
     ids.get(next).cloned()
 }

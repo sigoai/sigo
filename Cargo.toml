@@ -120,9 +120,17 @@ ignored = [
 
 # `unsafe` is denied everywhere, including tests, examples, and build scripts. The quarantine
 # (ADR-0079, ADR-0087) opts in with a reasoned `expect(unsafe_code)` on its crate root or module.
+# Community idiom lints (ADR-0096 section 5). `warn` entries fail the gate under `-D warnings`.
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+redundant_lifetimes = "warn"
+unused_lifetimes = "warn"
 
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
 # clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests.
@@ -142,6 +150,17 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 redundant_clone = "warn"
+# Style lints that `cargo clippy --fix` resolves (ADR-0096 section 5).
+redundant_closure_for_method_calls = "warn"
+ignored_unit_patterns = "warn"
+map_unwrap_or = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+unnested_or_patterns = "warn"
+assigning_clones = "warn"
+str_to_string = "warn"
+clone_on_ref_ptr = "warn"
+mem_forget = "warn"
 
 # Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]

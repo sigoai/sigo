@@ -274,8 +274,10 @@ impl ConnectorsServiceState {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("{} ({})", manifest.name, identity.external_account_label));
+            .map_or_else(
+                || format!("{} ({})", manifest.name, identity.external_account_label),
+                str::to_owned,
+            );
         let scopes = identity.scopes.unwrap_or(manifest.default_scopes);
         let grant_spec = req.bot_id.map(|bot_id| {
             (

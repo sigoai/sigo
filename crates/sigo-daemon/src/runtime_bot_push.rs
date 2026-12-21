@@ -67,13 +67,13 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
 /// `BotPushSnapshotPort` backed by the Runtime `runtime-state.pb` snapshot or the Host daemon's
 /// live `WatchRuntimeState` cache (never opens SQLite and never starts Runtime).
 #[derive(Clone)]
-pub struct RuntimeStateBotPushSource {
+pub(crate) struct RuntimeStateBotPushSource {
     read_state: Arc<dyn Fn() -> Option<RuntimeStateSnapshot> + Send + Sync>,
 }
 
 impl RuntimeStateBotPushSource {
     /// Live source backed by the supervisor's incrementally updated snapshot cache.
-    pub fn new(supervisor: RuntimeSupervisor) -> Self {
+    pub(crate) fn new(supervisor: RuntimeSupervisor) -> Self {
         Self {
             read_state: Arc::new(move || supervisor.runtime_state()),
         }
@@ -81,7 +81,7 @@ impl RuntimeStateBotPushSource {
 
     /// File-backed source for tests and offline readers.
     #[cfg(test)]
-    pub fn from_state_dir(state_dir: PathBuf) -> Self {
+    pub(crate) fn from_state_dir(state_dir: PathBuf) -> Self {
         Self {
             read_state: Arc::new(move || read_runtime_state(&state_dir).ok().flatten()),
         }

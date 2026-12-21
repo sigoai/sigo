@@ -82,28 +82,28 @@ impl RpcAuthorizer for FakeAuth {
     type WorkbenchCtx = FakeCap;
     type RuntimeInternalCtx = FakeCap;
 
-    fn caller_kind(&self, _: &()) -> &'static str {
+    fn caller_kind(&self, (): &()) -> &'static str {
         "fake"
     }
-    fn authorize_public(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_public(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_local_owner(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_local_owner(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_relay_device(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_relay_device(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_trusted_relay(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_trusted_relay(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_workbench(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_workbench(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_runtime_internal(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_runtime_internal(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_remote_write(&self, _: &()) -> Result<(), Trailer> {
+    fn authorize_remote_write(&self, (): &()) -> Result<(), Trailer> {
         Ok(())
     }
 }
@@ -848,9 +848,13 @@ async fn unreachable_daemon() {
             let mode = if failure == "insecure" { 0o666 } else { 0o600 };
             fs::set_permissions(&socket, fs::Permissions::from_mode(mode)).unwrap();
         }
-        match failure {
+        // Held until this case's commands finish; dropped earlier, the socket would refuse.
+        let _held_listener = match failure {
             // The socket file outlives its listener, as after a crash.
-            "refused" => drop(listener),
+            "refused" => {
+                drop(listener);
+                None
+            }
             "not_a_daemon" => {
                 let listener = listener.unwrap();
                 tokio::spawn(async move {
@@ -858,9 +862,10 @@ async fn unreachable_daemon() {
                         drop(stream);
                     }
                 });
+                None
             }
-            _ => std::mem::forget(listener),
-        }
+            _ => listener,
+        };
         actual += &on_worker(move || {
             COMMANDS
                 .iter()
