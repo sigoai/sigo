@@ -21,17 +21,21 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreLogEntryInfo, CorePowerEvent,
     CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot, DaemonEvent, DaemonHolder,
-    DaemonHostCoordinator, DaemonHostPort, DegradedCapabilityInfo, EnvironmentClient,
-    EnvironmentClientError, EnvironmentStreamEvent, HostDaemonStatusInfo, LocalEnvironmentInfo,
-    PrepareRestartInfo, StartupHealthSummary,
+    DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, DegradedCapabilityInfo,
+    EnvironmentClient, EnvironmentClientError, EnvironmentConnectionSnapshot,
+    EnvironmentStreamEvent, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
+    StartupHealthSummary, resolve_local_socket_endpoint,
 };
 use sigo_host_core::{
     daemon_registration, desktop_daemon_pid, read_startup_health, resolve_current_runtime,
     uninstall_service,
 };
+use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
 use sigo_platform::process::{Signal, is_process_alive, signal_process};
-use sigo_types::time::SystemClock;
-use tokio::sync::watch;
+use sigo_types::time::{Clock, SystemClock};
+use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
 use crate::login_item::{LoginItemSnapshot, LoginItemStore};
@@ -343,6 +347,7 @@ struct ControllerState {
     degraded: Vec<DegradedCapabilityInfo>,
     interruption_notices: Vec<String>,
     connection_history: Vec<String>,
+    persistent_failure: bool,
 }
 
 /// Top-level `This computer` controller wired into `sigo-native`'s composition root.
@@ -413,6 +418,7 @@ impl ComputerController {
                 degraded: Vec::new(),
                 interruption_notices: Vec::new(),
                 connection_history: Vec::new(),
+                persistent_failure: false,
             })),
             snapshot_tx,
         };
@@ -420,11 +426,12 @@ impl ComputerController {
         controller
     }
 
-    /// Starts tracked background tasks watching account sign-in/out, daemon holder liveness,
-    /// startup health recovery, and event-driven `EnvironmentStreamService` projection.
+    /// Starts tracked background tasks watching account sign-in/out, event-driven daemon and
+    /// environment lifecycle transitions, state-directory readiness, and macOS sleep/wake.
     pub fn start(&self, runtime: &ShellRuntime) {
         self.spawn_account_watcher(runtime);
         self.spawn_supervisor_loop(runtime);
+        self.spawn_power_observer(runtime);
     }
 
     #[must_use]
@@ -518,12 +525,14 @@ impl ComputerController {
             return Ok(self.refresh_projection());
         }
         let Some(env) = self.workbench.active_environment() else {
-            let _ = self.coordinator.refresh_startup_health();
             if let Some((update_desktop, _)) = self.workbench.local_protocol_mismatch() {
                 let _ = self
                     .coordinator
                     .handle_event(DaemonEvent::ProtocolMismatch { update_desktop });
-            } else if matches!(
+                return Ok(self.refresh_projection());
+            }
+            let _ = self.coordinator.refresh_startup_health();
+            if matches!(
                 self.coordinator.snapshot().phase.label(),
                 "updateDesktop" | "updateComputer"
             ) {
@@ -531,9 +540,30 @@ impl ComputerController {
                     .coordinator
                     .handle_event(DaemonEvent::GoOnlineRequested { can_manage: false });
                 let _ = self.coordinator.refresh_startup_health();
+                self.clear_persistent_failure();
             }
             return Ok(self.refresh_projection());
         };
+        let env_snapshot = env.snapshot();
+        if let Some(mismatch) = &env_snapshot.local_protocol_mismatch {
+            self.workbench.observe_local_protocol_mismatch(Some((
+                mismatch.update_desktop,
+                mismatch.daemon_version.clone(),
+            )));
+            let _ = self
+                .coordinator
+                .handle_event(DaemonEvent::ProtocolMismatch {
+                    update_desktop: mismatch.update_desktop,
+                });
+            return Ok(self.refresh_projection());
+        }
+        if !env_snapshot.connected {
+            if env_snapshot.state_label == "failed" {
+                self.set_persistent_failure(true);
+            }
+            return Ok(self.refresh_projection());
+        }
+        self.workbench.observe_local_protocol_mismatch(None);
         if let Ok(status) = env.status().await {
             if let Some(desc) = &status.daemon {
                 let holder = match desc.host.as_str() {
@@ -592,22 +622,20 @@ impl ComputerController {
             self.workbench.adopt_managed_daemon_pid(handoff.new_pid);
         }
 
-        // Wait until the replacement daemon answers `Hello`/`Status` with `handoff.new_pid`.
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            if let Ok(status) = env.status().await
-                && status
-                    .daemon
-                    .as_ref()
-                    .is_some_and(|d| d.pid == handoff.new_pid)
-            {
-                break;
+        // Wait for the replacement daemon to publish a new connected generation with the new PID.
+        let wait_connected = async {
+            let mut rx = env.subscribe();
+            loop {
+                let snap = rx.borrow_and_update().clone();
+                if snap.connected && snap.daemon_pid == handoff.new_pid {
+                    return;
+                }
+                if rx.changed().await.is_err() {
+                    return;
+                }
             }
-            if Instant::now() >= deadline {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(15), wait_connected).await;
 
         // Seamlessly resume all mounted panes on the replacement daemon without losing history.
         let _ = self.workbench.reconnect_terminal_session().await;
@@ -830,9 +858,21 @@ impl ComputerController {
         }
         guard.snapshot.action_error.clear();
         guard.snapshot.action_in_flight = true;
+        guard.persistent_failure = false;
         drop(guard);
         self.refresh_projection();
         true
+    }
+
+    fn set_persistent_failure(&self, active: bool) {
+        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        if guard.persistent_failure != active {
+            guard.persistent_failure = active;
+        }
+    }
+
+    fn clear_persistent_failure(&self) {
+        self.set_persistent_failure(false);
     }
 
     fn finish_action(&self, error: Option<&ShellError>) {
@@ -1020,7 +1060,19 @@ impl ComputerController {
         let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
         let planned =
             coord.planned_restart_in_flight || env_snap.as_ref().is_some_and(|e| e.planned_restart);
-        let transport_banner = coord.transport_banner_visible && !planned;
+        // Keep the single reconnecting banner visible across a daemon respawn until the Rust
+        // Environment client reports its new generation connected and panes are resumed.
+        let env_reconnecting = env_snap.as_ref().is_some_and(|env| {
+            !env.connected
+                && !env.planned_restart
+                && !env.suppress_interruption_notice
+                && env.local_protocol_mismatch.is_none()
+                && matches!(
+                    env.state_label,
+                    "reconnecting" | "connecting" | "handshaking"
+                )
+        });
+        let transport_banner = (coord.transport_banner_visible || env_reconnecting) && !planned;
 
         let mut guard = self
             .inner
@@ -1033,8 +1085,18 @@ impl ComputerController {
                 .push(String::from("Reconnecting…"));
         }
 
+        let persistent_failure = guard.persistent_failure;
+        let previous = self.snapshot_tx.borrow().clone();
         let snap = &mut guard.snapshot;
         snap.service_phase = coord.phase.label().to_owned();
+        if persistent_failure
+            && matches!(
+                snap.service_phase.as_str(),
+                "starting" | "running" | "degraded"
+            )
+        {
+            snap.service_phase = String::from("attention");
+        }
         let mismatch = self.workbench.local_protocol_mismatch();
         snap.incompatible_daemon_version = mismatch
             .as_ref()
@@ -1050,7 +1112,7 @@ impl ComputerController {
         } else if !service_connected && !planned {
             if matches!(
                 snap.service_phase.as_str(),
-                "updateDesktop" | "updateComputer"
+                "updateDesktop" | "updateComputer" | "attention" | "startFailed"
             ) {
                 snap.startup_recovery = true;
             } else if self.started_at.elapsed() >= STARTUP_RECOVERY_DELAY && env_snap.is_none() {
@@ -1121,9 +1183,28 @@ impl ComputerController {
             }
         }
 
-        snap.input_allowed = !matches!(snap.service_phase.as_str(), "offline" | "removed")
+        let env_input_allowed = env_snap.as_ref().is_none_or(|env| {
+            env.connected || env.planned_restart || env.suppress_interruption_notice
+        });
+        let service_ready = !matches!(
+            snap.service_phase.as_str(),
+            "offline"
+                | "removed"
+                | "attention"
+                | "startFailed"
+                | "updateDesktop"
+                | "updateComputer"
+        );
+        snap.input_allowed = service_ready
             && !transport_banner
+            && env_input_allowed
             && matches!(snap.core_phase.as_str(), "connected" | "not_found");
+        if *snap == previous {
+            let out = snap.clone();
+            drop(guard);
+            self.workbench.set_all_pane_input_gated(!out.input_allowed);
+            return out;
+        }
         snap.revision = snap.revision.saturating_add(1);
         let out = snap.clone();
         drop(guard);
@@ -1165,233 +1246,837 @@ impl ComputerController {
     fn spawn_supervisor_loop(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
+        let handle = runtime.handle();
         runtime.spawn_tracked(async move {
-            let stream_tracker = tokio_util::task::TaskTracker::new();
-            let mut stream_task: Option<(EnvironmentClient, tokio::task::JoinHandle<()>)> = None;
-            let mut last_probe = Instant::now();
-            let mut last_degraded_refresh = Instant::now();
-            let mut probe_task: Option<tokio::task::JoinHandle<()>> = None;
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            let task_tracker = TaskTracker::new();
+            let supervisor_cancel = shutdown.child_token();
+            let (tx, mut rx) = mpsc::unbounded_channel::<SupervisorEvent>();
+
+            {
+                let mut env_changes = controller.workbench.subscribe_environment();
+                let tx = tx.clone();
+                let cancel = supervisor_cancel.clone();
+                task_tracker.spawn_on(
+                    async move {
+                        loop {
+                            tokio::select! {
+                                () = cancel.cancelled() => break,
+                                changed = env_changes.changed() => {
+                                    if changed.is_err() || tx.send(SupervisorEvent::EnvironmentChanged).is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    &handle,
+                );
+            }
+            {
+                let mut coord_changes = controller.coordinator.subscribe();
+                let tx = tx.clone();
+                let cancel = supervisor_cancel.clone();
+                task_tracker.spawn_on(
+                    async move {
+                        loop {
+                            tokio::select! {
+                                () = cancel.cancelled() => break,
+                                changed = coord_changes.changed() => {
+                                    if changed.is_err() || tx.send(SupervisorEvent::CoordinatorChanged).is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    &handle,
+                );
+            }
+            let _state_watch = spawn_state_directory_watch(&controller.workbench.state_dir(), tx.clone());
+
+            let active_env = controller.workbench.active_environment();
+            let mut state = SupervisorState::new(
+                active_env.clone(),
+                controller.coordinator.snapshot(),
+                controller.started_at + STARTUP_RECOVERY_DELAY,
+            );
+            if let Some(env) = active_env {
+                let snap = env.snapshot();
+                state.env_snapshot = Some(snap.clone());
+                state.env_watch_cancel = Some(spawn_environment_snapshot_watcher(
+                    env.clone(),
+                    tx.clone(),
+                    &task_tracker,
+                    &handle,
+                    supervisor_cancel.clone(),
+                ));
+                state.stream_cancel = Some(controller.spawn_environment_stream_reader(
+                    env.clone(),
+                    &task_tracker,
+                    &handle,
+                    supervisor_cancel.clone(),
+                ));
+                if snap.connected {
+                    state.was_connected = true;
+                    state.last_connected_generation = Some(snap.generation);
+                    state.startup_deadline = None;
+                    let _ = controller.sync_environment_locked().await;
+                } else {
+                    handle_supervisor_environment_snapshot(&controller, &mut state, &env, &snap)
+                        .await;
                 }
+            } else {
+                let _ = controller.sync_environment_locked().await;
+            }
+            let _ = controller.refresh_projection();
+
+            loop {
                 if shutdown.is_cancelled() {
                     break;
                 }
-                crate::native_metrics::shared().record_periodic_supervisor_tick();
-                let Ok(_guard) = controller.lifecycle.try_lock() else {
-                    let _ = controller.refresh_projection();
-                    continue;
+                let now_unix = SystemClock.now();
+                let restart_deadline = controller.coordinator.next_restart_at().map(|at| {
+                    Instant::now() + at.saturating_duration_since(now_unix)
+                });
+                let next_deadline = [
+                    restart_deadline,
+                    state.persistent_deadline,
+                    state.liveness_recheck_deadline,
+                    state.startup_deadline,
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+                let timer = async {
+                    match next_deadline {
+                        Some(deadline) => {
+                            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
                 };
-                if matches!(
-                    controller.coordinator.snapshot().phase.label(),
-                    "offline" | "removed"
-                ) {
-                    if let Some((_, task)) = stream_task.take() {
-                        task.abort();
-                    }
-                    continue;
-                }
-
-                // 1. Poll daemon holder liveness and respawn timers (DP-003, DP-024, DP-025).
-                let prev = controller.coordinator.snapshot();
-                crate::native_metrics::shared().record_daemon_liveness_poll();
-                if let Ok(next) = controller.coordinator.poll_liveness() {
-                    let recovered_new_holder =
-                        next.holder.pid().is_some() && next.holder.pid() != prev.holder.pid();
-                    let lost_holder = prev.holder.pid().is_some() && next.holder.pid().is_none();
-
-                    if lost_holder {
-                        controller.workbench.set_all_pane_input_gated(true);
-                        if let Some(env) = controller.workbench.active_environment() {
-                            env.apply_core_health_event(CoreHealthEvent::CoreDisconnected {
-                                cause: CoreDisconnectCause::HostDaemonUnavailable,
-                            })
-                            .await;
-                        }
-                    }
-                    if recovered_new_holder {
-                        // Wait briefly for the newly spawned daemon socket, then reconnect streams!
-                        let _ = controller.wait_and_resume_after_respawn().await;
-                    }
-                }
-
-                // 2. Sync status/degraded/startup-health when connected or recovering (DP-005, DP-006).
-                if let Some(env) = controller.workbench.active_environment() {
-                    let env_snap = env.snapshot();
-                    if env_snap.connected {
-                        if stream_task.as_ref().is_none_or(|(active, task)| {
-                            !active.same_client(&env) || task.is_finished()
-                        }) {
-                            if let Some((_, task)) = stream_task.take() {
-                                task.abort();
+                tokio::select! {
+                    biased;
+                    () = shutdown.cancelled() => break,
+                    event = rx.recv() => {
+                        let Some(event) = event else { break; };
+                        match event {
+                            SupervisorEvent::EnvironmentChanged => {
+                                let next_env = controller.workbench.active_environment();
+                                let same = match (&state.active_env, &next_env) {
+                                    (Some(current), Some(next)) => current.same_client(next),
+                                    (None, None) => true,
+                                    _ => false,
+                                };
+                                if same {
+                                    if next_env.is_none() {
+                                        let _ = controller.sync_environment_locked().await;
+                                        let _ = controller.refresh_projection();
+                                    }
+                                    continue;
+                                }
+                                if let Some(cancel) = state.env_watch_cancel.take() {
+                                    cancel.cancel();
+                                }
+                                if let Some(cancel) = state.stream_cancel.take() {
+                                    cancel.cancel();
+                                }
+                                state.reset_environment(next_env.clone(), controller.coordinator.snapshot());
+                                if let Some(env) = next_env {
+                                    let snap = env.snapshot();
+                                    state.env_snapshot = Some(snap.clone());
+                                    state.env_watch_cancel = Some(spawn_environment_snapshot_watcher(
+                                        env.clone(),
+                                        tx.clone(),
+                                        &task_tracker,
+                                        &handle,
+                                        supervisor_cancel.clone(),
+                                    ));
+                                    state.stream_cancel = Some(controller.spawn_environment_stream_reader(
+                                        env.clone(),
+                                        &task_tracker,
+                                        &handle,
+                                        supervisor_cancel.clone(),
+                                    ));
+                                if snap.connected {
+                                    state.was_connected = true;
+                                    state.last_connected_generation = Some(snap.generation);
+                                    state.startup_deadline = None;
+                                    if let Ok(_lifecycle) = controller.lifecycle.try_lock() {
+                                        let _ = controller.sync_environment_locked().await;
+                                    } else {
+                                        let _ = controller.refresh_projection();
+                                    }
+                                } else {
+                                        handle_supervisor_environment_snapshot(
+                                            &controller,
+                                            &mut state,
+                                            &env,
+                                            &snap,
+                                        )
+                                        .await;
+                                    }
+                                } else {
+                                    if state.startup_deadline.is_none() {
+                                        state.startup_deadline =
+                                            Some(controller.started_at + STARTUP_RECOVERY_DELAY);
+                                    }
+                                    let _ = controller.sync_environment_locked().await;
+                                }
+                                let _ = controller.refresh_projection();
                             }
-                            let task = controller.spawn_environment_stream_reader(
-                                env.clone(),
-                                &stream_tracker,
-                                shutdown.clone(),
-                            );
-                            stream_task = Some((env.clone(), task));
+                            SupervisorEvent::CoordinatorChanged => {
+                                let next = controller.coordinator.snapshot();
+                                let prev = state.last_coord.clone();
+                                if next != prev {
+                                    state.last_coord = next.clone();
+                                    apply_coordinator_transition(
+                                        &controller,
+                                        &prev,
+                                        next,
+                                        &mut state,
+                                    )
+                                    .await;
+                                }
+                            }
+                            SupervisorEvent::StateDirChanged => {
+                                if controller.workbench.active_environment().is_none() {
+                                    let phase = controller.coordinator.snapshot().phase.label();
+                                    if !matches!(phase, "offline" | "removed") {
+                                        let _ = controller.sync_environment_locked().await;
+                                        if !controller.snapshot().action_in_flight {
+                                            let _ = controller.workbench.connect_available_local().await;
+                                        }
+                                        let _ = controller.refresh_projection();
+                                    }
+                                } else {
+                                    let _ = controller.refresh_projection();
+                                }
+                            }
+                            SupervisorEvent::EnvironmentSnapshot(env, snap) => {
+                                if state
+                                    .active_env
+                                    .as_ref()
+                                    .is_some_and(|active| active.same_client(&env))
+                                {
+                                    handle_supervisor_environment_snapshot(
+                                        &controller,
+                                        &mut state,
+                                        &env,
+                                        &snap,
+                                    )
+                                    .await;
+                                }
+                            }
                         }
-                        if controller.coordinator.snapshot().holder == DaemonHolder::None
-                            || matches!(
-                                controller.coordinator.snapshot().phase.label(),
-                                "updateDesktop" | "updateComputer"
-                            )
-                            || (!controller.coordinator.snapshot().degraded.is_empty()
-                                && last_degraded_refresh.elapsed() >= Duration::from_secs(5))
+                    }
+                    () = timer => {
+                        let now = Instant::now();
+                        if restart_deadline.is_some_and(|deadline| now >= deadline) {
+                            crate::native_metrics::shared().record_daemon_liveness_poll();
+                            let prev = controller.coordinator.snapshot();
+                            if let Ok(next) = controller.coordinator.poll_liveness() {
+                                apply_coordinator_transition(
+                                    &controller,
+                                    &prev,
+                                    next,
+                                    &mut state,
+                                )
+                                .await;
+                            }
+                        }
+                        if state
+                            .liveness_recheck_deadline
+                            .is_some_and(|deadline| now >= deadline)
                         {
-                            let _ = controller.sync_environment_locked().await;
-                            last_degraded_refresh = Instant::now();
+                            state.liveness_recheck_deadline = None;
+                            crate::native_metrics::shared().record_daemon_liveness_poll();
+                            let prev = controller.coordinator.snapshot();
+                            if let Ok(next) = controller.coordinator.poll_liveness() {
+                                let next_pid = next.holder.pid();
+                                apply_coordinator_transition(
+                                    &controller,
+                                    &prev,
+                                    next,
+                                    &mut state,
+                                )
+                                .await;
+                                if next_pid.is_some()
+                                    && !controller
+                                        .workbench
+                                        .active_environment()
+                                        .is_some_and(|env| env.snapshot().connected)
+                                {
+                                    state.liveness_recheck_deadline =
+                                        Some(Instant::now() + Duration::from_millis(100));
+                                }
+                            }
                         }
-                    } else if env_snap.state_label == "reconnecting"
-                        && !env_snap.suppress_interruption_notice
-                    {
-                        controller.workbench.set_all_pane_input_gated(true);
-                    }
-                } else {
-                    if let Some((_, task)) = stream_task.take() {
-                        task.abort();
-                    }
-                    let _ = controller.sync_environment_locked().await;
-                    let phase = controller.coordinator.snapshot().phase.label();
-                    if !matches!(phase, "offline" | "removed")
-                        && !controller.snapshot().action_in_flight
-                        && last_probe.elapsed() >= Duration::from_secs(1)
-                        && probe_task
-                            .as_ref()
-                            .is_none_or(tokio::task::JoinHandle::is_finished)
-                    {
-                        last_probe = Instant::now();
-                        crate::native_metrics::shared().record_local_connect_probe();
-                        let probe = controller.clone();
-                        let cancellation = shutdown.clone();
-                        probe_task = Some(stream_tracker.spawn(async move {
-                            let _guard = probe.lifecycle.lock().await;
-                            if matches!(
-                                probe.coordinator.snapshot().phase.label(),
-                                "offline" | "removed"
-                            ) || probe.snapshot().action_in_flight
-                            {
-                                return;
+                        if state.persistent_deadline.is_some_and(|deadline| now >= deadline) {
+                            state.persistent_deadline = None;
+                            if state.env_snapshot.as_ref().is_some_and(|snap| {
+                                !snap.connected
+                                    && !snap.planned_restart
+                                    && !snap.suppress_interruption_notice
+                            }) {
+                                controller.set_persistent_failure(true);
                             }
-                            tokio::select! {
-                                () = cancellation.cancelled() => {}
-                                _ = probe.workbench.connect_available_local() => {}
-                            }
-                        }));
+                            let _ = controller.refresh_projection();
+                        }
+                        if state.startup_deadline.is_some_and(|deadline| now >= deadline) {
+                            state.startup_deadline = None;
+                            let _ = controller.sync_environment_locked().await;
+                            let _ = controller.refresh_projection();
+                        }
                     }
                 }
+            }
 
+            if let Some(cancel) = state.env_watch_cancel.take() {
+                cancel.cancel();
+            }
+            if let Some(cancel) = state.stream_cancel.take() {
+                cancel.cancel();
+            }
+            supervisor_cancel.cancel();
+            task_tracker.close();
+            task_tracker.wait().await;
+        });
+    }
+
+    fn spawn_power_observer(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            #[cfg(target_os = "macos")]
+            crate::appkit::power::observe_system_power(tx.clone());
+            drop(tx);
+            loop {
+                let event = tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    event = rx.recv() => match event {
+                        Some(event) => event,
+                        None => break,
+                    },
+                };
+                let _ = controller.report_power(event, None).await;
                 let _ = controller.refresh_projection();
             }
-            stream_tracker.close();
-            stream_tracker.wait().await;
         });
     }
 
     fn spawn_environment_stream_reader(
         &self,
         env: EnvironmentClient,
-        tracker: &tokio_util::task::TaskTracker,
-        shutdown: tokio_util::sync::CancellationToken,
-    ) -> tokio::task::JoinHandle<()> {
+        tracker: &TaskTracker,
+        handle: &tokio::runtime::Handle,
+        shutdown: CancellationToken,
+    ) -> CancellationToken {
         let controller = self.clone();
-        tracker.spawn(async move {
-            let mut cursor = None;
-            loop {
-                if shutdown.is_cancelled() {
-                    break;
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        tracker.spawn_on(
+            async move {
+                let mut cursor = None;
+                let mut rx = env.subscribe();
+                enum Wait {
+                    Cancelled,
+                    Changed(Result<(), tokio::sync::watch::error::RecvError>),
+                    Event(Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>),
                 }
-                let stream = match env.stream_environment(cursor.clone()).await {
-                    Ok(s) => s,
-                    Err(_) => {
-                        tokio::select! {
-                            () = shutdown.cancelled() => break,
-                            () = tokio::time::sleep(Duration::from_millis(500)) => continue,
-                        }
-                    }
-                };
                 loop {
-                    let next = tokio::select! {
-                        () = shutdown.cancelled() => {
-                            stream.close();
-                            return;
-                        }
-                        ev = stream.next_event() => ev,
-                    };
-                    match next {
-                        Ok(Some(event)) => {
-                            if let EnvironmentStreamEvent::CaughtUp {
-                                cursor: Some(ref c),
-                            } = event
-                            {
-                                cursor = Some(c.clone());
+                    if task_cancel.is_cancelled() || shutdown.is_cancelled() {
+                        break;
+                    }
+                    let snap = rx.borrow_and_update().clone();
+                    if !snap.connected {
+                        tokio::select! {
+                            () = task_cancel.cancelled() => break,
+                            () = shutdown.cancelled() => break,
+                            changed = rx.changed() => {
+                                if changed.is_err() {
+                                    break;
+                                }
                             }
-                            env.ingest_stream_event(&event).await;
-                            let core_snap = env.core_health_snapshot().await;
-                            if !controller
-                                .workbench
-                                .active_environment()
-                                .is_some_and(|active| active.same_client(&env))
-                            {
+                        }
+                        continue;
+                    }
+                    let generation = snap.generation;
+                    let stream = match env.stream_environment(cursor.clone()).await {
+                        Ok(stream) => stream,
+                        Err(EnvironmentClientError::Domain { code, .. })
+                            if code == "core_unavailable" =>
+                        {
+                            // The local Host connection is healthy; only the core is unavailable.
+                            // Retry after a cancellable delay until a core appears.
+                            tokio::select! {
+                                () = task_cancel.cancelled() => break,
+                                () = shutdown.cancelled() => break,
+                                () = tokio::time::sleep(Duration::from_millis(500)) => {}
+                            }
+                            continue;
+                        }
+                        Err(_) => {
+                            tokio::select! {
+                                () = task_cancel.cancelled() => break,
+                                () = shutdown.cancelled() => break,
+                                changed = rx.changed() => {
+                                    if changed.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    };
+                    let mut active_stream = Some(stream);
+                    loop {
+                        let outcome = {
+                            let Some(stream) = active_stream.as_ref() else {
+                                break;
+                            };
+                            tokio::select! {
+                                biased;
+                                () = task_cancel.cancelled() => Wait::Cancelled,
+                                () = shutdown.cancelled() => Wait::Cancelled,
+                                changed = rx.changed() => Wait::Changed(changed),
+                                event = stream.next_event() => Wait::Event(event),
+                            }
+                        };
+                        match outcome {
+                            Wait::Cancelled => {
+                                if let Some(stream) = active_stream.take() {
+                                    stream.close();
+                                }
                                 return;
                             }
+                            Wait::Changed(changed) => {
+                                if changed.is_err() {
+                                    if let Some(stream) = active_stream.take() {
+                                        stream.close();
+                                    }
+                                    return;
+                                }
+                                let next = rx.borrow_and_update().clone();
+                                if !next.connected || next.generation != generation {
+                                    if let Some(stream) = active_stream.take() {
+                                        stream.close();
+                                    }
+                                    break;
+                                }
+                            }
+                            Wait::Event(Ok(Some(event))) => {
+                                if matches!(event, EnvironmentStreamEvent::Heartbeat { .. }) {
+                                    continue;
+                                }
+                                if let EnvironmentStreamEvent::CaughtUp {
+                                    cursor: Some(ref resumed),
+                                } = event
+                                {
+                                    cursor = Some(resumed.clone());
+                                }
+                                if !env
+                                    .ingest_stream_event_for_generation(&event, generation)
+                                    .await
+                                {
+                                    if let Some(stream) = active_stream.take() {
+                                        stream.close();
+                                    }
+                                    break;
+                                }
+                                let core_snap = env.core_health_snapshot().await;
+                                if !controller
+                                    .workbench
+                                    .active_environment()
+                                    .is_some_and(|active| active.same_client(&env))
+                                {
+                                    if let Some(stream) = active_stream.take() {
+                                        stream.close();
+                                    }
+                                    return;
+                                }
+                                let previous_core_phase = {
+                                    let guard = controller
+                                        .inner
+                                        .read()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                    guard.snapshot.core_phase.clone()
+                                };
+                                {
+                                    let mut guard = controller
+                                        .inner
+                                        .write()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                    guard.snapshot.core_phase = core_snap.phase.to_owned();
+                                    guard.snapshot.directory_freshness =
+                                        core_snap.directory_freshness.to_owned();
+                                    guard.snapshot.directory_event_count =
+                                        guard.snapshot.directory_event_count.saturating_add(1);
+                                    guard.connection_history.push(format!(
+                                        "core:{} dir:{}",
+                                        core_snap.phase, core_snap.directory_freshness
+                                    ));
+                                }
+                                if core_snap.phase == "connected" {
+                                    controller.power.mark_idle();
+                                    if previous_core_phase != "connected"
+                                        && let Ok(_lifecycle) = controller.lifecycle.try_lock()
+                                    {
+                                        let _ =
+                                            controller.workbench.reconnect_terminal_session().await;
+                                        let _ = controller.workbench.sync_store_snapshot();
+                                    }
+                                }
+                                let _ = controller.refresh_projection();
+                            }
+                            Wait::Event(Err(EnvironmentClientError::Domain { code, .. }))
+                                if code == "core_unavailable" =>
                             {
-                                let mut guard = controller
-                                    .inner
-                                    .write()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                guard.snapshot.core_phase = core_snap.phase.to_owned();
-                                guard.snapshot.directory_freshness =
-                                    core_snap.directory_freshness.to_owned();
-                                guard.snapshot.directory_event_count =
-                                    guard.snapshot.directory_event_count.saturating_add(1);
-                                guard.connection_history.push(format!(
-                                    "core:{} dir:{}",
-                                    core_snap.phase, core_snap.directory_freshness
-                                ));
+                                // No local core exists yet. Keep the environment connection healthy;
+                                // retry stream readiness after a cancellable delay or snapshot change.
+                                if let Some(stream) = active_stream.take() {
+                                    stream.close();
+                                }
+                                tokio::select! {
+                                    () = task_cancel.cancelled() => return,
+                                    () = shutdown.cancelled() => return,
+                                    changed = rx.changed() => {
+                                        if changed.is_err() {
+                                            return;
+                                        }
+                                    }
+                                    () = tokio::time::sleep(Duration::from_millis(500)) => {}
+                                }
+                                break;
                             }
-                            if core_snap.phase == "connected" {
-                                controller.power.mark_idle();
+                            Wait::Event(Ok(None)) | Wait::Event(Err(_)) => {
+                                // Server streams may end or fail independently of the healthy local
+                                // mux connection (for example a core-selection change closes the
+                                // stream cleanly). Reopen on the same connection; socket EOF is
+                                // observed by the connection close watcher.
+                                if let Some(stream) = active_stream.take() {
+                                    stream.close();
+                                }
+                                break;
                             }
-                            let _ = controller.refresh_projection();
                         }
-                        Ok(None) | Err(_) => {
-                            stream.close();
+                    }
+                }
+            },
+            handle,
+        );
+        cancel
+    }
+}
+
+#[derive(Clone)]
+enum SupervisorEvent {
+    EnvironmentChanged,
+    CoordinatorChanged,
+    StateDirChanged,
+    EnvironmentSnapshot(EnvironmentClient, EnvironmentConnectionSnapshot),
+}
+
+struct SupervisorState {
+    active_env: Option<EnvironmentClient>,
+    env_snapshot: Option<EnvironmentConnectionSnapshot>,
+    env_watch_cancel: Option<CancellationToken>,
+    stream_cancel: Option<CancellationToken>,
+    last_connected_generation: Option<u64>,
+    was_connected: bool,
+    disconnected_since: Option<Instant>,
+    persistent_deadline: Option<Instant>,
+    liveness_recheck_deadline: Option<Instant>,
+    startup_deadline: Option<Instant>,
+    last_coord: DaemonHostSnapshot,
+}
+
+impl SupervisorState {
+    fn new(
+        active_env: Option<EnvironmentClient>,
+        last_coord: DaemonHostSnapshot,
+        startup_deadline: Instant,
+    ) -> Self {
+        Self {
+            active_env,
+            env_snapshot: None,
+            env_watch_cancel: None,
+            stream_cancel: None,
+            last_connected_generation: None,
+            was_connected: false,
+            disconnected_since: None,
+            persistent_deadline: None,
+            liveness_recheck_deadline: None,
+            startup_deadline: Some(startup_deadline),
+            last_coord,
+        }
+    }
+
+    fn reset_environment(
+        &mut self,
+        active_env: Option<EnvironmentClient>,
+        last_coord: DaemonHostSnapshot,
+    ) {
+        self.active_env = active_env;
+        self.env_snapshot = None;
+        self.last_connected_generation = None;
+        self.was_connected = false;
+        self.disconnected_since = None;
+        self.persistent_deadline = None;
+        self.liveness_recheck_deadline = None;
+        self.startup_deadline = None;
+        self.last_coord = last_coord;
+    }
+}
+
+fn spawn_environment_snapshot_watcher(
+    env: EnvironmentClient,
+    tx: mpsc::UnboundedSender<SupervisorEvent>,
+    tracker: &TaskTracker,
+    handle: &tokio::runtime::Handle,
+    shutdown: CancellationToken,
+) -> CancellationToken {
+    let cancel = CancellationToken::new();
+    let task_cancel = cancel.clone();
+    tracker.spawn_on(
+        async move {
+            let mut rx = env.subscribe();
+            loop {
+                tokio::select! {
+                    () = task_cancel.cancelled() => break,
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let snap = rx.borrow_and_update().clone();
+                        if tx
+                            .send(SupervisorEvent::EnvironmentSnapshot(env.clone(), snap))
+                            .is_err()
+                        {
                             break;
                         }
                     }
                 }
             }
-        })
+        },
+        handle,
+    );
+    cancel
+}
+
+fn spawn_state_directory_watch(
+    state_dir: &Path,
+    tx: mpsc::UnboundedSender<SupervisorEvent>,
+) -> Option<FsWatch> {
+    let socket_path = resolve_local_socket_endpoint(state_dir)
+        .ok()
+        .map(|endpoint| endpoint.path);
+    let temp_root = std::env::temp_dir();
+    let is_temp_or_private = |path: &Path| {
+        path.starts_with("/tmp") || path.starts_with("/private/tmp") || path.starts_with(&temp_root)
+    };
+    let root = if state_dir.exists() {
+        Some(state_dir.to_path_buf())
+    } else if let Some(parent) = state_dir.parent()
+        && parent.exists()
+        && is_temp_or_private(parent)
+    {
+        Some(parent.to_path_buf())
+    } else if let Some(socket_parent) = socket_path.as_ref().and_then(|path| path.parent())
+        && socket_parent.exists()
+        && is_temp_or_private(socket_parent)
+    {
+        Some(socket_parent.to_path_buf())
+    } else {
+        None
+    }?;
+    let root = std::fs::canonicalize(&root).unwrap_or(root);
+    let watch_dir = state_dir.to_path_buf();
+    let watch_socket = socket_path;
+    let sink = Arc::new(move |event: FsEvent| {
+        let relevant = match event {
+            FsEvent::Overflow => true,
+            FsEvent::Changed { path, .. } => {
+                watch_socket.as_ref().is_some_and(|socket| path == *socket)
+                    || path == watch_dir
+                    || path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name == "daemon.sock" || name == "daemon-health.json")
+            }
+        };
+        if relevant {
+            let _ = tx.send(SupervisorEvent::StateDirChanged);
+        }
+    });
+    SystemFsWatcher
+        .watch(
+            &WatchScope {
+                root,
+                excluded: Vec::new(),
+            },
+            sink,
+        )
+        .ok()
+}
+
+async fn apply_coordinator_transition(
+    controller: &ComputerController,
+    previous: &DaemonHostSnapshot,
+    next: DaemonHostSnapshot,
+    state: &mut SupervisorState,
+) {
+    if *previous == next {
+        state.last_coord = next;
+        return;
+    }
+    state.last_coord = next.clone();
+    let previous_pid = previous.holder.pid();
+    let next_pid = next.holder.pid();
+    if next_pid.is_none() || next_pid != previous_pid {
+        state.liveness_recheck_deadline = None;
+    }
+    if previous_pid.is_some() && next_pid.is_none() {
+        controller.workbench.set_all_pane_input_gated(true);
+        if let Some(env) = controller.workbench.active_environment() {
+            env.apply_core_health_event(CoreHealthEvent::CoreDisconnected {
+                cause: CoreDisconnectCause::HostDaemonUnavailable,
+            })
+            .await;
+            let core_snap = env.core_health_snapshot().await;
+            let mut guard = controller
+                .inner
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.snapshot.core_phase = core_snap.phase.to_owned();
+            guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+        }
+    }
+    if next_pid.is_some() && next_pid != previous_pid {
+        if let Some(env) = controller.workbench.active_environment() {
+            if !env.snapshot().connected {
+                env.request_reconnect();
+            }
+        } else if !matches!(next.phase.label(), "offline" | "removed")
+            && !controller.snapshot().action_in_flight
+        {
+            let _ = controller.workbench.connect_available_local().await;
+        }
+    }
+    if matches!(next.phase.label(), "offline" | "removed")
+        && let Some(cancel) = state.stream_cancel.take()
+    {
+        cancel.cancel();
+    }
+    let _ = controller.refresh_projection();
+}
+
+async fn handle_supervisor_environment_snapshot(
+    controller: &ComputerController,
+    state: &mut SupervisorState,
+    env: &EnvironmentClient,
+    snap: &EnvironmentConnectionSnapshot,
+) {
+    state.env_snapshot = Some(snap.clone());
+    if let Some(mismatch) = &snap.local_protocol_mismatch {
+        controller.workbench.observe_local_protocol_mismatch(Some((
+            mismatch.update_desktop,
+            mismatch.daemon_version.clone(),
+        )));
+        let _ = controller
+            .coordinator
+            .handle_event(DaemonEvent::ProtocolMismatch {
+                update_desktop: mismatch.update_desktop,
+            });
+        controller.clear_persistent_failure();
+        state.persistent_deadline = None;
+    } else if snap.connected {
+        controller.workbench.observe_local_protocol_mismatch(None);
+        if matches!(
+            controller.coordinator.snapshot().phase.label(),
+            "updateDesktop" | "updateComputer"
+        ) {
+            let _ = controller
+                .coordinator
+                .handle_event(DaemonEvent::GoOnlineRequested { can_manage: false });
+        }
     }
 
-    async fn wait_and_resume_after_respawn(&self) -> Result<(), ShellError> {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < deadline {
-            if let Some(env) = self.workbench.active_environment() {
-                env.request_reconnect();
-                if env.status().await.is_ok() {
-                    let _ = self.workbench.reconnect_terminal_session().await;
-                    let _ = self.sync_environment_locked().await;
-                    let _ = self.workbench.sync_store_snapshot();
-                    return Ok(());
+    if snap.connected {
+        let previous_generation = state.last_connected_generation;
+        let was_connected = state.was_connected;
+        state.was_connected = true;
+        state.disconnected_since = None;
+        state.persistent_deadline = None;
+        state.liveness_recheck_deadline = None;
+        state.startup_deadline = None;
+        controller.clear_persistent_failure();
+        let new_generation = previous_generation != Some(snap.generation);
+        state.last_connected_generation = Some(snap.generation);
+        if new_generation {
+            if let Ok(_lifecycle) = controller.lifecycle.try_lock() {
+                let _ = controller.sync_environment_locked().await;
+                if previous_generation.is_some() && !was_connected {
+                    let _ = controller.workbench.reconnect_terminal_session().await;
+                    let _ = controller.workbench.sync_store_snapshot();
                 }
-            } else if self
-                .workbench
-                .dispatch_intent_async(crate::state::ShellIntent::ConnectLocal { state_dir: None })
-                .await
-                .is_ok()
-            {
-                let _ = self.sync_environment_locked().await;
-                return Ok(());
+            } else {
+                let _ = controller.refresh_projection();
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Ok(())
+    } else {
+        let was_connected = state.was_connected;
+        state.was_connected = false;
+        if !snap.planned_restart && !snap.suppress_interruption_notice {
+            if state.disconnected_since.is_none() {
+                state.disconnected_since = Some(Instant::now());
+                if state.persistent_deadline.is_none() {
+                    state.persistent_deadline = Some(Instant::now() + STARTUP_RECOVERY_DELAY);
+                }
+            }
+            if snap.state_label == "failed" && snap.local_protocol_mismatch.is_none() {
+                controller.set_persistent_failure(true);
+                state.persistent_deadline = None;
+            }
+        } else if snap.planned_restart {
+            state.disconnected_since = None;
+            state.persistent_deadline = None;
+        }
+
+        if was_connected {
+            // The Rust Environment client observed the socket close/error event; check whether the
+            // service holder exited and gate input immediately rather than polling on a timer.
+            crate::native_metrics::shared().record_daemon_liveness_poll();
+            let previous_coord = controller.coordinator.snapshot();
+            if let Ok(next) = controller.coordinator.poll_liveness() {
+                let next_pid = next.holder.pid();
+                apply_coordinator_transition(controller, &previous_coord, next, state).await;
+                // Active socket EOF may arrive a few milliseconds before the process is reapable.
+                // Recheck only while disconnected (transitional) and the holder still appears alive.
+                if next_pid.is_some() && !env.snapshot().connected {
+                    state.liveness_recheck_deadline =
+                        Some(Instant::now() + Duration::from_millis(100));
+                }
+            }
+            if !snap.planned_restart && !snap.suppress_interruption_notice {
+                controller.workbench.set_all_pane_input_gated(true);
+                env.apply_core_health_event(CoreHealthEvent::CoreDisconnected {
+                    cause: CoreDisconnectCause::HostDaemonUnavailable,
+                })
+                .await;
+                let core_snap = env.core_health_snapshot().await;
+                let mut guard = controller
+                    .inner
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.snapshot.core_phase = core_snap.phase.to_owned();
+                guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+            }
+        }
     }
+    let _ = controller.refresh_projection();
 }
 
 /// Locates a Host daemon binary bundled inside a packaged macOS `.app/Contents` directory.

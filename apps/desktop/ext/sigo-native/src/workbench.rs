@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 #[cfg(feature = "automation")]
 use serde_json::{Value, json};
@@ -161,6 +162,8 @@ struct WorkbenchInner {
     local_connect: tokio::sync::Mutex<Option<PathBuf>>,
     local_online: AtomicBool,
     local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
+    connect_cancel: Mutex<CancellationToken>,
+    environment_tx: watch::Sender<Option<EnvironmentClient>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
@@ -178,6 +181,7 @@ impl WorkbenchManager {
     #[must_use]
     pub fn new(store: ShellStore) -> Self {
         let (connected_core_tx, _) = watch::channel(None);
+        let (environment_tx, _) = watch::channel(None);
         let initial_dir = default_local_state_dir();
         let interactions = TerminalInteractionController::new(Some(&initial_dir));
         let wb = Self {
@@ -193,6 +197,8 @@ impl WorkbenchManager {
                 local_connect: tokio::sync::Mutex::new(None),
                 local_online: AtomicBool::new(true),
                 local_protocol_mismatch: RwLock::new(None),
+                connect_cancel: Mutex::new(CancellationToken::new()),
+                environment_tx,
                 connected_core_tx,
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
@@ -346,6 +352,12 @@ impl WorkbenchManager {
         self.inner.connected_core_tx.subscribe()
     }
 
+    /// Subscribes to active Environment bindings (initial connect, replacement, or offline teardown).
+    #[must_use]
+    pub fn subscribe_environment(&self) -> watch::Receiver<Option<EnvironmentClient>> {
+        self.inner.environment_tx.subscribe()
+    }
+
     /// Returns the currently connected Environment + core handle, if any.
     #[must_use]
     pub fn connected_core(&self) -> Option<ConnectedCoreHandle> {
@@ -448,15 +460,44 @@ impl WorkbenchManager {
             return Ok(());
         };
         if self.active_environment().is_some()
+            || !self.inner.local_online.load(Ordering::Acquire)
             || !resolve_local_socket_endpoint(&self.state_dir()).is_ok_and(|ep| ep.path.exists())
         {
             return Ok(());
         }
-        self.connect_local_locked(None, &mut recovery_attempt).await
+        let cancel = self
+            .inner
+            .connect_cancel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        self.connect_local_locked(None, &mut recovery_attempt, &cancel)
+            .await
     }
 
     pub fn allow_local_connection(&self, allowed: bool) {
         self.inner.local_online.store(allowed, Ordering::Release);
+    }
+
+    fn cancel_pending_connect(&self) {
+        let cancel = self
+            .inner
+            .connect_cancel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cancel.cancel();
+    }
+
+    /// Records or clears a protocol mismatch learned from the active `EnvironmentClient` snapshot.
+    pub(crate) fn observe_local_protocol_mismatch(&self, mismatch: Option<(bool, Option<String>)>) {
+        let mut guard = self
+            .inner
+            .local_protocol_mismatch
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *guard != mismatch {
+            *guard = mismatch;
+        }
     }
 
     /// Reaps a Desktop-managed daemon child if it exited so zombie PIDs are never reported alive.
@@ -561,6 +602,7 @@ impl WorkbenchManager {
     /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
     pub async fn stop_managed_daemon_only(&self) {
         self.allow_local_connection(false);
+        self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
         let session = self
             .inner
@@ -580,6 +622,7 @@ impl WorkbenchManager {
         if let Some(env) = env {
             env.shutdown().await;
         }
+        self.inner.environment_tx.send_replace(None);
         let daemon = self
             .inner
             .managed_daemon
@@ -596,6 +639,7 @@ impl WorkbenchManager {
     /// Closes client connections without stopping an external CLI or OS-service daemon on quit.
     pub async fn detach_without_stopping_daemon(&self) {
         self.allow_local_connection(false);
+        self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
         let session = self
             .inner
@@ -615,6 +659,7 @@ impl WorkbenchManager {
         if let Some(env) = env {
             env.shutdown().await;
         }
+        self.inner.environment_tx.send_replace(None);
     }
 
     /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
@@ -1068,6 +1113,7 @@ impl WorkbenchManager {
 
     /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
     pub async fn shutdown_async(&self) {
+        self.cancel_pending_connect();
         self.inner.interactions.shutdown();
         let session = self
             .inner
@@ -1087,6 +1133,7 @@ impl WorkbenchManager {
         if let Some(env) = env {
             env.shutdown().await;
         }
+        self.inner.environment_tx.send_replace(None);
         let daemon = self
             .inner
             .managed_daemon
@@ -1099,19 +1146,40 @@ impl WorkbenchManager {
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
+        let cancel = {
+            let mut slot = self
+                .inner
+                .connect_cancel
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            slot.cancel();
+            let next = CancellationToken::new();
+            *slot = next.clone();
+            next
+        };
         let mut recovery_attempt = self.inner.local_connect.lock().await;
         *recovery_attempt = None;
-        self.connect_local_locked(override_dir, &mut recovery_attempt)
-            .await
+        let result = self
+            .connect_local_locked(override_dir, &mut recovery_attempt, &cancel)
+            .await;
+        if result.is_err() {
+            // Wake the controller to project startup health / protocol mismatch failures.
+            self.inner.environment_tx.send_replace(None);
+        }
+        result
     }
 
     async fn connect_local_locked(
         &self,
         override_dir: Option<PathBuf>,
         recovery_attempt: &mut Option<PathBuf>,
+        cancel: &CancellationToken,
     ) -> Result<(), ShellError> {
         if !self.inner.local_online.load(Ordering::Acquire) {
             return Err(ShellError::Workbench(String::from("Computer offline")));
+        }
+        if cancel.is_cancelled() {
+            return Err(self.interrupted_connect_error(cancel));
         }
         self.clear_local_mismatch();
         let state_dir = match override_dir {
@@ -1146,6 +1214,7 @@ impl WorkbenchManager {
         if let Some(prev) = prev_env {
             prev.shutdown().await;
         }
+        self.inner.environment_tx.send_replace(None);
         self.inner
             .pane_order
             .write()
@@ -1153,9 +1222,13 @@ impl WorkbenchManager {
             .clear();
 
         let env = self
-            .connect_or_spawn_local(&state_dir, recovery_attempt)
+            .connect_or_spawn_local(&state_dir, recovery_attempt, cancel)
             .await?;
         *recovery_attempt = None;
+        if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
+            env.shutdown().await;
+            return Err(self.interrupted_connect_error(cancel));
+        }
         let catalog = match env.get_catalog().await {
             Ok(catalog) => catalog,
             Err(err) => {
@@ -1211,9 +1284,18 @@ impl WorkbenchManager {
                 terminals: terminals.clone(),
             });
 
-            let session = TerminalSession::connect(&env)
-                .await
-                .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            let session = match TerminalSession::connect(&env).await {
+                Ok(session) => session,
+                Err(err) => {
+                    *self
+                        .inner
+                        .environment
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                    env.shutdown().await;
+                    return Err(ShellError::Workbench(err.to_string()));
+                }
+            };
             *self
                 .inner
                 .session
@@ -1259,13 +1341,25 @@ impl WorkbenchManager {
             snap.daemon_pid = env_snap.daemon_pid;
         });
         let _ = self.sync_store_snapshot();
+        self.inner.environment_tx.send_replace(Some(env));
         Ok(())
+    }
+
+    fn interrupted_connect_error(&self, cancel: &CancellationToken) -> ShellError {
+        if !self.inner.local_online.load(Ordering::Acquire) {
+            ShellError::Workbench(String::from("Computer offline"))
+        } else if cancel.is_cancelled() {
+            ShellError::Workbench(String::from("connection cancelled"))
+        } else {
+            ShellError::Workbench(String::from("connection attempt interrupted"))
+        }
     }
 
     async fn connect_or_spawn_local(
         &self,
         state_dir: &Path,
         recovery_attempt: &mut Option<PathBuf>,
+        cancel: &CancellationToken,
     ) -> Result<EnvironmentClient, ShellError> {
         let options = EnvironmentClientOptions::default();
         let mut refused = match EnvironmentClient::connect_local(
@@ -1286,11 +1380,23 @@ impl WorkbenchManager {
             }
             Err(err) => return Err(ShellError::Workbench(err.to_string())),
         };
+        if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
+            return Err(self.interrupted_connect_error(cancel));
+        }
 
         if recovery_attempt.as_deref() != Some(state_dir) {
             if refused {
                 // A previous socket can still be on disk while launchd starts a replacement.
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        return Err(self.interrupted_connect_error(cancel));
+                    }
+                    () = tokio::time::sleep(Duration::from_millis(250)) => {}
+                }
+                if !self.inner.local_online.load(Ordering::Acquire) {
+                    return Err(self.interrupted_connect_error(cancel));
+                }
                 match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone())
                     .await
                 {
@@ -1322,23 +1428,32 @@ impl WorkbenchManager {
                 // recovery request per outage so reconnect probes cannot continually restart them.
                 *recovery_attempt = None;
             }
+            if cancel.is_cancelled() || !self.inner.local_online.load(Ordering::Acquire) {
+                return Err(self.interrupted_connect_error(cancel));
+            }
         }
 
-        let deadline = Instant::now() + MANAGED_DAEMON_BOOT_TIMEOUT;
-        loop {
-            match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
-                Ok(client) => return Ok(client),
-                Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
-                    return Err(self.record_local_mismatch(err));
-                }
-                Err(err) => {
-                    if Instant::now() >= deadline {
-                        return Err(ShellError::Workbench(format!(
-                            "timed out waiting for the computer service: {err}"
-                        )));
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
+        // The Rust EnvironmentClient owns retries/backoff until service readiness; this wait is a
+        // single cancellable boot deadline rather than repeated probe clients.
+        let env = EnvironmentClient::start_local(state_dir.to_path_buf(), options);
+        match env
+            .wait_connected_with_cancel(MANAGED_DAEMON_BOOT_TIMEOUT, cancel.clone())
+            .await
+        {
+            Ok(_) => Ok(env),
+            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                env.shutdown().await;
+                Err(self.record_local_mismatch(err))
+            }
+            Err(EnvironmentClientError::Closed) => {
+                env.shutdown().await;
+                Err(self.interrupted_connect_error(cancel))
+            }
+            Err(err) => {
+                env.shutdown().await;
+                Err(ShellError::Workbench(format!(
+                    "timed out waiting for the computer service: {err}"
+                )))
             }
         }
     }
@@ -1355,6 +1470,8 @@ impl WorkbenchManager {
                 .write()
                 .unwrap_or_else(|p| p.into_inner()) =
                 Some((*update_desktop, daemon_version.clone()));
+            // Notify the service controller even though no Environment client was attached.
+            self.inner.environment_tx.send_replace(None);
         }
         ShellError::Workbench(err.to_string())
     }

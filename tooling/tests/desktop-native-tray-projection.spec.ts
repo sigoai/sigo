@@ -55,10 +55,9 @@ test.describe("native NSH desktop tray projection @desktop-native", () => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     const steady = await readMetrics();
 
-    // The 250 ms supervisor loop refreshes diagnostic snapshots/revisions, but the menu stays silent.
-    expect(steady.desktop.projectionRefreshes - before.desktop.projectionRefreshes).toBeGreaterThan(
-      0,
-    );
+    // The event-driven supervisor emits no steady-state projection refreshes; the menu stays silent.
+    expect(steady.desktop.projectionRefreshes - before.desktop.projectionRefreshes).toBe(0);
+    expect(steady.desktop.periodicSupervisorTicks - before.desktop.periodicSupervisorTicks).toBe(0);
     expect(steady.tray.commits - before.tray.commits).toBe(0);
     expect(steady.tray.equivalentCommits - before.tray.equivalentCommits).toBe(0);
     expect(steady.tray.projectionFetches - before.tray.projectionFetches).toBe(0);
