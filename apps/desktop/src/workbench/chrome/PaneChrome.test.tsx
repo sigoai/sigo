@@ -121,3 +121,32 @@ test("mounted terminal panes receive the light palette when the appearance chang
     props: { palette: { background: "#0B0B0D", foreground: "#D4D4D9" } },
   });
 });
+
+test("terminal keyboard status follows attachment and control while preserving the terminal surface", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  const surface = "id:pane-surface-p1";
+  const terminal = app.nativeProps(surface);
+  const frame = app.layout(surface);
+  const status = "id:terminal-pane-keyboard-status-p1";
+  expect(app.shows(status)).toBe(false);
+
+  for (const label of [
+    "Waiting for terminal...",
+    "Taking control...",
+    "Waiting for terminal input...",
+    "Reviewing output. Press Enter to resume input.",
+  ]) {
+    await app.press("id:btn-p1-keyboard-status");
+    expect(app.shows(label)).toBe(true);
+    expect(app.nativeProps(surface)).toEqual(terminal);
+    expect(app.layout(surface)).toEqual(frame);
+  }
+
+  await app.press("id:btn-p1-keyboard-status");
+  expect(app.shows(status)).toBe(false);
+  expect(app.layout(surface)).toEqual(frame);
+});

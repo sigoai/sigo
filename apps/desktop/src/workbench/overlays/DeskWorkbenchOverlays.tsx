@@ -1,6 +1,5 @@
 import { type Accessor, computed, effect, View } from "nsh";
 import {
-  SigoLayout,
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShellSnapshot,
@@ -17,6 +16,7 @@ import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
+import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
 export interface DeskWorkbenchOverlaysProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -49,25 +49,6 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     shown = id;
     const title = props.layout?.()?.paneEditNotice;
     if (title) toast({ tone: "attention", title });
-  });
-
-  let shownRecoveries = new Set<string>();
-  effect(() => {
-    const ids = props.layout?.()?.pendingInputRecoveryIds ?? [];
-    for (const recoveryId of ids) {
-      if (shownRecoveries.has(recoveryId)) continue;
-      toast({
-        title: "Terminal input was not sent",
-        tone: "attention",
-        durationMs: Number.POSITIVE_INFINITY,
-        action: {
-          label: "Copy unsent text",
-          onPress: () =>
-            void SigoLayout.dispatch(JSON.stringify({ type: "copyPendingInput", recoveryId })),
-        },
-      });
-    }
-    shownRecoveries = new Set(ids);
   });
 
   return (
@@ -126,6 +107,11 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         />
       )}
 
+      {props.layout ? (
+        <View class="absolute inset-x-0 top-12 items-center" style={{ pointerEvents: "box-none" }}>
+          <PendingInputRecovery layout={props.layout} />
+        </View>
+      ) : null}
       {props.slots?.toasts ? (
         props.slots.toasts()
       ) : (

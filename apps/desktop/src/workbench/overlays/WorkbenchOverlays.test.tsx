@@ -348,3 +348,30 @@ test("floating workbench overlays open and close without changing pane stage or 
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 });
+
+test("unsent terminal input stays recoverable after a failed copy and until copied or discarded", async () => {
+  const app = await open("./WorkbenchOverlays.fixture.tsx", { platform: "macos" });
+  const recovery = "id:workbench-pending-input-recovery";
+  expect(app.shows(recovery)).toBe(false);
+
+  await app.press("id:harness-retain-input");
+  expect(app.shows("Terminal input was not sent (2 items)")).toBe(true);
+  await app.keyboard.press("Escape");
+  expect(app.shows(recovery)).toBe(true);
+
+  await app.press("id:workbench-copy-pending-input");
+  await app.waitFor("text:Could not copy. Try copying again.");
+  expect(app.shows("Terminal input was not sent (2 items)")).toBe(true);
+  expect(app.shows('text:intent:{"type":"copyPendingInput","recoveryId":"a"}')).toBe(true);
+
+  await app.press("id:workbench-copy-pending-input");
+  expect(app.shows("Terminal input was not sent (2 items)")).toBe(false);
+  expect(app.shows(recovery)).toBe(true);
+  expect(app.shows("Could not copy. Try copying again.")).toBe(false);
+
+  await app.press("id:workbench-discard-pending-input");
+  expect(app.shows('text:intent:{"type":"discardPendingInput","recoveryId":"b"}')).toBe(true);
+  expect(app.shows(recovery)).toBe(false);
+  expect(app.shows("text:stage:960x760")).toBe(true);
+  expect(app.shows("text:pty:120x36")).toBe(true);
+});

@@ -364,8 +364,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "A pane opening after a split shows a waiting message until the terminal is confirmed.",
-          "reason": "The static board shows attached terminals. An unconfirmed pane uses the same layout geometry with a waiting state and no writable PTY.",
+          "what": "A pane opening after a split shows a waiting message until the terminal can accept keyboard input",
+          "reason": "The static board shows attached terminals. The waiting placeholder and the mounted pane status leave layout geometry intact while the terminal connects and takes control.",
           "ticket": "SIGO-1133"
         },
         {
@@ -374,8 +374,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "A failed split with buffered input shows a toast with a Copy unsent text action",
-          "reason": "The static board shows attached terminals. A failed split needs an explicit way to recover text without sending it to a terminal.",
+          "what": "A failed split with buffered input shows a persistent card with Copy unsent text and Discard actions",
+          "reason": "The static board shows attached terminals. Retained text remains available after a clipboard failure and leaves the card only after a successful copy or explicit discard.",
           "ticket": "SIGO-1134"
         },
         {
@@ -383,7 +383,7 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "Remote machine names in the Spaces sidebar open the machine's existing layout. Their New Space buttons create a Space on that machine.",
+          "what": "Remote machine names in the Spaces sidebar open the machine's existing layout. Their New Space buttons create a Space on that machine. If opening fails, a notice invites the user to check the connection and try again",
           "reason": "DeskShell does not depict a core-routed Remote machine. Both controls reuse the existing machine row and preserve its status text.",
           "ticket": "SIGO-1136"
         }

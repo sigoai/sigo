@@ -188,6 +188,26 @@ mount(() => (
               }}
             />
             <Button
+              testID="btn-p1-keyboard-status"
+              size="sm"
+              label="Advance Keyboard Status"
+              onPress={() => {
+                const pane = livePanes().find((entry) => entry.paneId === "p1");
+                if (!pane) return;
+                if (pane.controlState === "Mounting") {
+                  patchLivePane("p1", { controlState: "Taking" });
+                } else if (pane.controlState === "Taking") {
+                  patchLivePane("p1", { controlState: "Controlled", inputGated: true });
+                } else if (pane.inputGated) {
+                  patchLivePane("p1", { inputGated: false, keyboardAccess: "output" });
+                } else if (pane.keyboardAccess === "output") {
+                  patchLivePane("p1", { keyboardAccess: "input" });
+                } else {
+                  patchLivePane("p1", { controlState: "Mounting" });
+                }
+              }}
+            />
+            <Button
               testID="btn-p1-other-typed"
               size="sm"
               label="Other Typed"

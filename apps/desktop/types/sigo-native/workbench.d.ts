@@ -24,6 +24,7 @@ export interface PaneSummarySnapshot {
   readonly fontSizePx: number;
   readonly passwordInput: boolean;
   readonly keyboardAccess: string;
+  readonly inputGated: boolean;
   readonly isRemoteMachine: boolean;
   readonly kittyPlacementCount: number;
 }
@@ -186,7 +187,8 @@ export interface LayoutShellSnapshot {
   readonly focusedPaneId: string;
   readonly waitingPaneIds?: readonly string[];
   readonly pendingInputRecoveryIds?: readonly string[];
-  readonly closingPaneId?: string;
+  readonly closingPaneIds?: readonly string[];
+  readonly paneEditFrame: number;
   readonly paneEditNotice?: string;
   readonly paneEditNoticeId?: number;
   readonly zoomedPaneId: string;

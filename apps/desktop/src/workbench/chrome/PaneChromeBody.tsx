@@ -1,4 +1,4 @@
-import { type Accessor, View } from "nsh";
+import { type Accessor, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
 import { ChatPane } from "../../chat/index.ts";
@@ -18,6 +18,7 @@ export interface PaneChromeBodyProps {
   readonly showChat: Accessor<boolean>;
   readonly focused: Accessor<boolean>;
   readonly livePane: Accessor<PaneSummarySnapshot | undefined>;
+  readonly keyboardStatus: Accessor<string>;
   readonly terminalId: Accessor<string>;
   readonly theme: Accessor<string>;
   readonly fontSizePx: Accessor<number>;
@@ -53,6 +54,21 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 visible={props.showTerminal()}
                 focused={props.focused() && props.showTerminal()}
               />
+              {() =>
+                props.keyboardStatus() ? (
+                  <View
+                    testID={`terminal-pane-keyboard-status-${props.paneId}`}
+                    role="status"
+                    accessibilityLabel={props.keyboardStatus()}
+                    class="absolute inset-x-0 top-1 items-center"
+                    style={{ pointerEvents: "none" }}
+                  >
+                    <Text class="px-2.5 py-1 bg-surface-popover border border-line rounded-(--radius-capsule) text-(--text-caption) text-fg-on-popover select-none">
+                      {props.keyboardStatus()}
+                    </Text>
+                  </View>
+                ) : null
+              }
               <TerminalSearchBar pane={props.livePane} onFocusTerminal={props.onFocusTerminal} />
               <ViewportScrollPill pane={props.livePane} />
             </View>

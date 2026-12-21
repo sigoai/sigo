@@ -18,6 +18,7 @@ import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
+import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(
@@ -42,6 +43,7 @@ const scratchSnap = signal<ScratchSnapshot>({
 });
 const newTerminalOpen = signal(false);
 const lastIntent = signal("");
+let clipboardBusy = true;
 
 function handleLayoutIntent(intent: Record<string, unknown>) {
   lastIntent.set(JSON.stringify(intent));
@@ -186,6 +188,18 @@ function OverlayTestHarness() {
             <Text>Open Worktree</Text>
           </View>
           <View
+            testID="harness-retain-input"
+            role="button"
+            onPress={() =>
+              layoutSnap.set({
+                ...layoutSnap(),
+                pendingInputRecoveryIds: ["a", "b"],
+              })
+            }
+          >
+            <Text>Retain input</Text>
+          </View>
+          <View
             testID="harness-open-undo-toast"
             role="button"
             onPress={() => {
@@ -227,6 +241,27 @@ function OverlayTestHarness() {
           />
           <ScratchSheet scratch={scratchSnap} snapshot={shellSnap} />
           <WorktreePickerOverlay layout={layoutSnap} onDispatchIntent={handleLayoutIntent} />
+          <View
+            class="absolute inset-x-0 top-12 items-center"
+            style={{ pointerEvents: "box-none" }}
+          >
+            <PendingInputRecovery
+              layout={layoutSnap}
+              onResolve={async (type, recoveryId) => {
+                lastIntent.set(JSON.stringify({ type, recoveryId }));
+                if (type === "copyPendingInput" && clipboardBusy) {
+                  clipboardBusy = false;
+                  throw new Error("Clipboard unavailable");
+                }
+                const current = layoutSnap();
+                layoutSnap.set({
+                  ...current,
+                  pendingInputRecoveryIds:
+                    current.pendingInputRecoveryIds?.filter((id) => id !== recoveryId) ?? [],
+                });
+              }}
+            />
+          </View>
           <UndoCloseToast
             layout={layoutSnap}
             onDismiss={() => {

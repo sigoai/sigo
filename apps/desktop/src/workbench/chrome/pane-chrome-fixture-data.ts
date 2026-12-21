@@ -108,6 +108,7 @@ export function makeFixtureLivePane(overrides: Partial<PaneSummarySnapshot>): Pa
     fontSizePx: 13,
     passwordInput: false,
     keyboardAccess: "input",
+    inputGated: false,
     isRemoteMachine: false,
     kittyPlacementCount: 0,
     ...overrides,

@@ -1,7 +1,7 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import { type RemoteMachineGroupSliceVm, SigoLayout } from "sigo-native";
 
-import { Icon, IconButton } from "../ui/index.ts";
+import { Icon, IconButton, toast } from "../ui/index.ts";
 import { resolveRemoteMachineNotice } from "./spaces-model.ts";
 
 interface RemoteMachineRowProps {
@@ -12,11 +12,15 @@ interface RemoteMachineRowProps {
 export function RemoteMachineRow(props: RemoteMachineRowProps) {
   const notice = computed(() => resolveRemoteMachineNotice(props.machine()));
   const selectMachine = () => {
-    const { environmentId, id } = props.machine();
+    const { environmentId, id, name } = props.machine();
     void SigoLayout.dispatch(
       JSON.stringify({ type: "selectRemoteMachine", environmentId, machineId: id }),
     ).catch(() => {
-      // The machine status remains visible in its sidebar row.
+      toast({
+        tone: "danger",
+        title: `Could not open ${name}`,
+        description: "Check the remote machine connection, then select it again.",
+      });
     });
   };
 

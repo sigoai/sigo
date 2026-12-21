@@ -227,8 +227,7 @@ export function SplitTree(props: SplitTreeProps) {
     () => {
       const layout = props.layout();
       const paneIds = (layout.stagePanes ?? []).map((entry) => entry.paneId);
-      if (layout.closingPaneId) paneIds.push(layout.closingPaneId);
-      return paneIds;
+      return [...new Set([...paneIds, ...(layout.closingPaneIds ?? [])])];
     },
     (paneId) => paneId,
     true,
@@ -361,7 +360,7 @@ export function SplitTree(props: SplitTreeProps) {
     >
       {() =>
         props.stageHidden?.() ? null : (
-          <StageMarker revision={props.layout().revision} class="absolute size-0" />
+          <StageMarker revision={props.layout().paneEditFrame} class="absolute size-0" />
         )
       }
       <Each of={paneIds()} key={(id) => id}>

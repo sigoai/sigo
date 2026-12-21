@@ -182,6 +182,18 @@ export function PaneChrome(props: PaneChromeProps) {
   const agentState = computed<string | null>(() => slice().agentState ?? null);
   const attentionMessage = computed<string | null>(() => slice().attentionMessage ?? null);
   const observing = computed(() => slice().controlState === "Observing");
+  const keyboardStatus = computed(() => {
+    if (!props.snapshot || !showTerminal() || offline() || exited()) return "";
+    const pane = livePane();
+    if (!pane || pane.terminalId !== terminalId() || pane.controlState === "Mounting") {
+      return "Waiting for terminal...";
+    }
+    if (pane.controlState === "Unmounted") return "Terminal disconnected";
+    if (pane.inputGated) return "Waiting for terminal input...";
+    if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
+    if (pane.controlState === "Taking") return "Taking control...";
+    return "";
+  });
   const otherHolder = computed(() => slice().otherHolder);
   const fitLocked = computed(() => slice().fitLocked);
   const isAgent = computed(() => slice().isAgent);
@@ -386,7 +398,7 @@ export function PaneChrome(props: PaneChromeProps) {
       <PaneUploadBar paneId={props.paneId} transfer={transfer} />
       <PaneObservingBar
         paneId={props.paneId}
-        observing={observing}
+        observing={() => observing() && keyboardStatus() === ""}
         otherHolder={otherHolder}
         fitLocked={fitLocked}
         onTakeControl={handleTakeControl}
@@ -407,6 +419,7 @@ export function PaneChrome(props: PaneChromeProps) {
         onSurfaceRef={(node) => surfaceRef.set(node)}
         onFocusTerminal={focusTerminalSurface}
         onSwitchToTerminal={() => setViewMode("terminal")}
+        keyboardStatus={keyboardStatus}
       />
 
       <PaneBottomBar

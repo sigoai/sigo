@@ -103,6 +103,7 @@ const shellSnap = signal<ShellSnapshot>({
       fontSizePx: 13,
       passwordInput: false,
       keyboardAccess: "input",
+      inputGated: false,
       isRemoteMachine: false,
       kittyPlacementCount: 0,
     },

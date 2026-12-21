@@ -56,6 +56,7 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             fontSizePx: 13,
             passwordInput: false,
             keyboardAccess: "input",
+            inputGated: false,
             isRemoteMachine: false,
             kittyPlacementCount: 0,
           },
@@ -67,7 +68,8 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
 export const fixturePaneEditDefaults = {
   waitingPaneIds: [],
   pendingInputRecoveryIds: [],
-  closingPaneId: "",
+  closingPaneIds: [],
+  paneEditFrame: 0,
   paneEditNotice: "",
   paneEditNoticeId: 0,
 };
