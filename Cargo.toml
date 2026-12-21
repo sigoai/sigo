@@ -161,6 +161,10 @@ assigning_clones = "warn"
 str_to_string = "warn"
 clone_on_ref_ptr = "warn"
 mem_forget = "warn"
+# CLI output lives in one output module per crate; diagnostics go through `tracing` (ADR-0096 section 5).
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
 
 # Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]
