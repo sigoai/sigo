@@ -108,8 +108,19 @@ test("ensureProtoGenerated runs the turbo proto generation task", () => {
 test("parseBinaryVersion accepts a single trimmed version line", () => {
   expect(parseBinaryVersion("0.1.25\n")).toBe("0.1.25");
   expect(parseBinaryVersion('{"type":"version","version":"0.1.26"}\n')).toBe("0.1.26");
+  expect(parseBinaryVersion('{"type":"version","version":" 0.1.26 ","extra":true}')).toBe("0.1.26");
   expect(parseBinaryVersion("")).toBeUndefined();
   expect(parseBinaryVersion("\n\n")).toBeUndefined();
+});
+
+test("parseBinaryVersion validates JSON version payloads with Zod and rejects malformed fields", () => {
+  // Invalid JSON with a leading brace falls back to the first line.
+  expect(parseBinaryVersion('{"version": 42}')).toBe('{"version": 42}');
+  expect(parseBinaryVersion('{"version":"   "}')).toBe('{"version":"   "}');
+  expect(parseBinaryVersion('{"type":"version"}')).toBe('{"type":"version"}');
+  expect(parseBinaryVersion('{"version":null}')).toBe('{"version":null}');
+  // Valid JSON object without a version falls back to the first human-readable line.
+  expect(parseBinaryVersion('{"type":"version","version":"0.1.27"}\nsecond\n')).toBe("0.1.27");
 });
 
 test("readBinaryVersion runs the daemon binary version command and falls back to unknown", async () => {

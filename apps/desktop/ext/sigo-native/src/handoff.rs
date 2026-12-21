@@ -18,6 +18,7 @@ use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellSnapshot};
 use crate::runtime::ShellRuntime;
+use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 /// Acyclic view-model snapshot of the Desktop Handoff controller state.
@@ -96,22 +97,13 @@ impl HandoffController {
         let demand = self.inner.workbench.window_demand();
         let mut layout_rx = self.inner.layout.subscribe();
         let mut core_rx = self.inner.workbench.subscribe_connected_core();
-        let mut window_rx = demand.subscribe();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "handoff.watch");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("handoff.watch");
                 let mut last_connected = false;
                 let connected_handle = core_rx.borrow_and_update().clone();
                 if connected_handle.is_some() {
@@ -123,10 +115,11 @@ impl HandoffController {
                 loop {
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         changed = core_rx.changed() => {
                             if changed.is_err() {

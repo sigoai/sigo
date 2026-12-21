@@ -37,7 +37,7 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
-use crate::window::{WindowDemand, WindowWorkLease};
+use crate::window::{WindowDemand, WindowDemandWatcher, WindowWorkLease};
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -364,24 +364,20 @@ impl WorkbenchManager {
 
     fn start_window_work_watcher(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
-        let mut rx = self.inner.window_demand.subscribe();
+        let mut window_changes = WindowDemandWatcher::new(&self.inner.window_demand);
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
-                    changed = rx.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-                        let open = *rx.borrow_and_update();
-                        if open {
+                    changed = window_changes.next_change() => match changed {
+                        Some(true) => {
                             if let Err(err) = manager.resume_window_work().await {
                                 tracing::debug!(error = %err, "terminal streams resume deferred");
                             }
-                        } else {
-                            manager.pause_window_work().await;
                         }
+                        Some(false) => manager.pause_window_work().await,
+                        None => break,
                     }
                 }
             }
@@ -774,11 +770,8 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
-    pub async fn stop_managed_daemon_only(&self) {
-        self.allow_local_connection(false);
-        self.cancel_pending_connect();
-        let _guard = self.inner.local_connect.lock().await;
+    /// Releases window-only terminal stream state before closing or detaching client connections.
+    fn reset_terminal_stream_state(&self) {
         self.release_terminal_stream_lease();
         self.inner.streams_suspended.store(false, Ordering::Release);
         *self
@@ -786,6 +779,10 @@ impl WorkbenchManager {
             .pending_fallback_terminal
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
+    /// Shuts down the active terminal session and Environment client and clears their signals.
+    async fn shutdown_connections(&self) {
         let session = self
             .inner
             .session
@@ -805,6 +802,10 @@ impl WorkbenchManager {
             env.shutdown().await;
         }
         self.inner.environment_tx.send_replace(None);
+    }
+
+    /// Stops the Desktop-managed Host daemon child when present.
+    fn stop_managed_daemon_child(&self) {
         let daemon = self
             .inner
             .managed_daemon
@@ -814,6 +815,16 @@ impl WorkbenchManager {
         if let Some(mut child) = daemon {
             child.stop();
         }
+    }
+
+    /// Stops only the Desktop-managed Host daemon child (used by `Go offline` and `Remove Sigo`).
+    pub async fn stop_managed_daemon_only(&self) {
+        self.allow_local_connection(false);
+        self.cancel_pending_connect();
+        let _guard = self.inner.local_connect.lock().await;
+        self.reset_terminal_stream_state();
+        self.shutdown_connections().await;
+        self.stop_managed_daemon_child();
         self.clear_local_mismatch();
         self.inner.connected_core_tx.send_replace(None);
     }
@@ -823,32 +834,8 @@ impl WorkbenchManager {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
-        self.release_terminal_stream_lease();
-        self.inner.streams_suspended.store(false, Ordering::Release);
-        *self
-            .inner
-            .pending_fallback_terminal
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        let session = self
-            .inner
-            .session
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(session) = session {
-            session.shutdown().await;
-        }
-        let env = self
-            .inner
-            .environment
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(env) = env {
-            env.shutdown().await;
-        }
-        self.inner.environment_tx.send_replace(None);
+        self.reset_terminal_stream_state();
+        self.shutdown_connections().await;
     }
 
     /// Connects to the local Host daemon if not yet connected and returns its `EnvironmentClient`.
@@ -1303,37 +1290,10 @@ impl WorkbenchManager {
     /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
     pub async fn shutdown_async(&self) {
         self.cancel_pending_connect();
-        self.release_terminal_stream_lease();
-        self.inner.streams_suspended.store(false, Ordering::Release);
+        self.reset_terminal_stream_state();
         self.inner.interactions.shutdown();
-        let session = self
-            .inner
-            .session
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        let env = self
-            .inner
-            .environment
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(session) = session {
-            session.shutdown().await;
-        }
-        if let Some(env) = env {
-            env.shutdown().await;
-        }
-        self.inner.environment_tx.send_replace(None);
-        let daemon = self
-            .inner
-            .managed_daemon
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(mut child) = daemon {
-            child.stop();
-        }
+        self.shutdown_connections().await;
+        self.stop_managed_daemon_child();
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {

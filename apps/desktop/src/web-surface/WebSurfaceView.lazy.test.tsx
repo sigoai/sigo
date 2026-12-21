@@ -12,7 +12,14 @@ test("leaves the Web surface cold until first open, shows immediate loading feed
   expect(app.shows("Workspaces")).toBe(true);
   expect(app.shows("Loading...")).toBe(true);
 
-  // Hiding the surface pauses presentation without leaving the loading overlay visible.
+  // Hiding the pending surface pauses presentation without leaving the loading overlay visible.
   await app.press("id:fixture-hide-web");
   expect(app.shows("id:web-surface-skeleton")).toBe(false);
+
+  // Reopen, confirm the skeleton is shown before ready, then clear it once WebKit finishes.
+  await app.press("id:fixture-open-web");
+  expect(app.shows("id:web-surface-skeleton")).toBe(true);
+  await app.press("id:fixture-mark-ready");
+  expect(app.shows("id:web-surface-skeleton")).toBe(false);
+  expect(app.shows("Loading...")).toBe(false);
 });

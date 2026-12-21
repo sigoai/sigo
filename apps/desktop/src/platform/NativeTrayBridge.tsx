@@ -1,10 +1,14 @@
 import { type Accessor, effect } from "nsh";
 import { Application, type MenuItem, Tray } from "nsh/desktop";
 import { SigoComputer, SigoNativeMetrics, SigoUpdater } from "sigo-native";
+import { z } from "zod";
 
+import type { TrayItemAction } from "../../types/sigo-native/platform.d.ts";
 import { openSettings } from "../settings/index.ts";
 import { confirmAlert, getBrandAsset } from "../ui/index.ts";
 import { isJsonRecord } from "./json-record.ts";
+
+export type { TrayItemAction };
 
 export const TRAY_ITEM_ACTIONS = [
   "none",
@@ -15,26 +19,30 @@ export const TRAY_ITEM_ACTIONS = [
   "update-install",
   "update-open-download",
   "quit",
-] as const;
+] as const satisfies readonly TrayItemAction[];
 
-export type TrayItemAction = (typeof TRAY_ITEM_ACTIONS)[number];
+const trayItemActionSchema = z.enum(TRAY_ITEM_ACTIONS);
+const trayItemProjectionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  enabled: z.boolean().optional(),
+  action: trayItemActionSchema,
+});
+const trayProjectionSchema = z.object({
+  status: z.string(),
+  items: z.array(trayItemProjectionSchema),
+});
 
 export interface TrayItemProjection {
   readonly id: string;
   readonly label: string;
   readonly enabled: boolean;
-  readonly action: string;
+  readonly action: TrayItemAction;
 }
 
 export interface TrayProjection {
   readonly status: string;
   readonly items: readonly TrayItemProjection[];
-}
-
-function parseTrayItemAction(value: unknown): TrayItemAction | null {
-  return typeof value === "string" && (TRAY_ITEM_ACTIONS as readonly string[]).includes(value)
-    ? (value as TrayItemAction)
-    : null;
 }
 
 export interface QuitEvaluation {
@@ -45,30 +53,23 @@ export interface QuitEvaluation {
   readonly message: string;
 }
 
+function parseTrayProjectionValue(value: unknown): TrayProjection | null {
+  const result = trayProjectionSchema.safeParse(value);
+  if (!result.success) return null;
+  return {
+    status: result.data.status,
+    items: result.data.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      enabled: item.enabled === true,
+      action: item.action,
+    })),
+  };
+}
+
 export function parseTrayProjection(rawJson: string): TrayProjection | null {
   try {
-    const parsed: unknown = JSON.parse(rawJson);
-    if (!isJsonRecord(parsed)) return null;
-    if (typeof parsed["status"] !== "string" || !Array.isArray(parsed["items"])) return null;
-    const items: TrayItemProjection[] = [];
-    for (const entry of parsed["items"]) {
-      if (!isJsonRecord(entry)) return null;
-      const action = parseTrayItemAction(entry["action"]);
-      if (
-        typeof entry["id"] !== "string" ||
-        typeof entry["label"] !== "string" ||
-        action === null
-      ) {
-        return null;
-      }
-      items.push({
-        id: entry["id"],
-        label: entry["label"],
-        enabled: entry["enabled"] === true,
-        action,
-      });
-    }
-    return { status: parsed["status"], items };
+    return parseTrayProjectionValue(JSON.parse(rawJson));
   } catch {
     return null;
   }
@@ -155,8 +156,7 @@ export function buildNativeTrayMenuItems(
         disabled: !item.enabled,
         onSelect: () => {
           handlers.onOpenUpdates();
-          const action = parseTrayItemAction(item.action);
-          if (action !== null) handlers.onUpdateAction(action);
+          handlers.onUpdateAction(item.action);
         },
       });
       continue;
@@ -195,6 +195,7 @@ export function buildTrayCommitSignature(tooltip: string, menu: readonly MenuIte
   });
 }
 
+/** Canonical displayed-projection signature shared by change gating and commit measurement. */
 function buildTrayProjectionSignature(tray: TrayProjection): string {
   return JSON.stringify({
     status: tray.status,
@@ -229,8 +230,7 @@ export function createNativeTrayPresenter(
     if (signature === lastSignature) return false;
     lastSignature = signature;
     const menu = buildNativeTrayMenuItems(tray, handlers);
-    const tooltip = `Sigo - ${tray.status}`;
-    onCommit({ tooltip, menu, signature: buildTrayCommitSignature(tooltip, menu) });
+    onCommit({ tooltip: `Sigo - ${tray.status}`, menu, signature });
     return true;
   };
 }
@@ -276,7 +276,15 @@ export async function runNativeQuitFlow(deps?: {
 }
 
 export interface NativeTrayBridgeProps {
-  readonly trayProjection: Accessor<TrayProjection>;
+  readonly trayProjection: Accessor<{
+    readonly status: string;
+    readonly items: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly enabled: boolean;
+      readonly action: string;
+    }[];
+  }>;
   readonly onOpenWindow: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -340,7 +348,8 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
   );
 
   effect(() => {
-    present(props.trayProjection());
+    const tray = parseTrayProjectionValue(props.trayProjection());
+    if (tray) present(tray);
   });
 
   return null;

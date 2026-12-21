@@ -81,6 +81,16 @@ mount(() => (
         >
           <Text>Hide Web</Text>
         </View>
+        <View
+          testID="fixture-mark-ready"
+          role="button"
+          onPress={() => {
+            const cur = webState();
+            webState.set({ ...cur, mounted: true, ready: true, revision: cur.revision + 1 });
+          }}
+        >
+          <Text>Mark ready</Text>
+        </View>
         <WebSurfaceView webSurface={webState} />
       </View>
     )}

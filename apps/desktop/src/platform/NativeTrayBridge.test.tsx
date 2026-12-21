@@ -65,6 +65,17 @@ test("parseTrayProjection requires typed actions and drops diagnostic-only field
       }),
     ),
   ).toBe(null);
+  expect(parseTrayProjection(JSON.stringify({ status: 7, items: [] }))).toBe(null);
+  expect(parseTrayProjection(JSON.stringify({ status: "Online", items: "nope" }))).toBe(null);
+  expect(
+    parseTrayProjection(
+      JSON.stringify({
+        status: "Online",
+        items: [{ id: "go-offline", label: "Go offline", enabled: "yes", action: "go-offline" }],
+      }),
+    ),
+  ).toBe(null);
+  expect(parseTrayProjection("{not-json")).toBe(null);
 });
 
 test("equal tray projections commit once and diagnostic revisions commit zero times", () => {
@@ -145,4 +156,22 @@ test("menu actions dispatch from the displayed projection while the menu updates
   const goOffline = displayedOnline.find((item) => item.label === "Go offline");
   goOffline?.onSelect?.();
   expect(events[events.length - 1]).toBe("click:go-offline");
+});
+
+test("equal labels with a changed typed action still commit the displayed menu", () => {
+  const commits: string[] = [];
+  const present = createNativeTrayPresenter(recordingHandlers([]), (commit) => {
+    commits.push(commit.signature);
+  });
+  const base = updateProjection("update-download");
+  const sameLabelDifferentAction: TrayProjection = {
+    ...base,
+    items: base.items.map((item) =>
+      item.id === "desktop-update-action" ? { ...item, action: "update-install" } : item,
+    ),
+  };
+  expect(present(base)).toBe(true);
+  expect(present(sameLabelDifferentAction)).toBe(true);
+  expect(commits).toHaveLength(2);
+  expect(commits[0]).not.toBe(commits[1]);
 });

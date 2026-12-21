@@ -52,3 +52,14 @@ Ticket: SIGO-1146 (parent SIGO-1138; ADR-0093 demand and process lifetime)
 - OS-level hardware sleep/wake notifications were not exercised on physical hardware; the
   existing `core.power` seam and app-level `NSWorkspace` observer path are covered/unverified as
   noted in the final report.
+
+## Review follow-up
+
+- `WindowDemand` now counts duplicate work leases by label so dropping an older lease cannot
+  erase a newer lease with the same label; `WindowWorkLease` and the shared `WindowWorkGate`
+  (open-park/work-lease + cancel-safe close wait) replace duplicated watcher boilerplate in
+  projection/handoff/inbox/web-surface/computer tasks. Unused non-lease work mutation helper was
+  removed.
+- `desktop-closed-mobile-connected` closes the last workbench window while keeping Desktop
+  running menu-only and holds a real trusted-device encrypted Relay/account protocol fixture
+  channel; evidence records the fixture limitation honestly (not the native Mobile binary).

@@ -123,11 +123,21 @@ export interface ComputerSnapshot {
   readonly revision: number;
 }
 
+export type TrayItemAction =
+  | "none"
+  | "open-window"
+  | "go-offline"
+  | "go-online"
+  | "update-download"
+  | "update-install"
+  | "update-open-download"
+  | "quit";
+
 export interface TrayItemProjection {
   readonly id: string;
   readonly label: string;
   readonly enabled: boolean;
-  readonly action: string;
+  readonly action: TrayItemAction;
 }
 
 export interface TrayProjection {

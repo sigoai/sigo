@@ -39,6 +39,7 @@ use tokio_util::task::TaskTracker;
 use crate::account::AccountController;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
+use crate::window::WindowDemandWatcher;
 use crate::workbench::WorkbenchManager;
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
@@ -712,20 +713,15 @@ impl ComputersManager {
 
         let window_manager = self.clone();
         let window_shutdown = runtime.shutdown_token();
-        let mut window_rx = self.inner.workbench.window_demand().subscribe();
+        let mut window_changes = WindowDemandWatcher::new(&self.inner.workbench.window_demand());
         runtime.spawn_tracked(async move {
             loop {
                 tokio::select! {
                     () = window_shutdown.cancelled() => break,
-                    changed = window_rx.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-                        if *window_rx.borrow_and_update() {
-                            window_manager.resume_window_work().await;
-                        } else {
-                            window_manager.pause_window_work().await;
-                        }
+                    changed = window_changes.next_change() => match changed {
+                        Some(true) => window_manager.resume_window_work().await,
+                        Some(false) => window_manager.pause_window_work().await,
+                        None => break,
                     }
                 }
             }

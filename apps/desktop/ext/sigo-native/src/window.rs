@@ -7,13 +7,14 @@
 //! Controllers record their currently held window-scoped work with [`WindowWorkLease`] so tests
 //! and diagnostics can observe that the release completed.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 /// Snapshot of workbench window demand and currently active window-only work labels.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -34,7 +35,7 @@ struct WindowDemandInner {
     open: AtomicBool,
     releases: AtomicU64,
     reopens: AtomicU64,
-    active_work: Mutex<BTreeSet<&'static str>>,
+    active_work: Mutex<BTreeMap<&'static str, usize>>,
     tx: watch::Sender<bool>,
 }
 
@@ -60,7 +61,102 @@ impl Drop for WindowWorkLease {
             .active_work
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        active.remove(self.label);
+        if let Some(count) = active.get_mut(self.label) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                active.remove(self.label);
+            }
+        }
+    }
+}
+
+/// Reusable demand gate for background tasks that own window-only subscriptions, timers, or
+/// render work (`ADR-0093`, `SIGO-1146`).
+///
+/// The gate parks a task while the last workbench window is closed, holds one counted work lease
+/// while the window is open (released before the next `enter` or on drop), and exposes a
+/// cancel-safe future for `select!` loops to observe window close.
+pub struct WindowWorkGate {
+    demand: WindowDemand,
+    rx: watch::Receiver<bool>,
+    shutdown: CancellationToken,
+    label: &'static str,
+    lease: Option<WindowWorkLease>,
+}
+
+impl WindowWorkGate {
+    /// Creates a gate for one window-scoped task label.
+    #[must_use]
+    pub fn new(demand: &WindowDemand, shutdown: &CancellationToken, label: &'static str) -> Self {
+        Self {
+            demand: demand.clone(),
+            rx: demand.subscribe(),
+            shutdown: shutdown.clone(),
+            label,
+            lease: None,
+        }
+    }
+
+    /// Waits until the window is open and acquires this task's work lease.
+    ///
+    /// Returns `false` when shutdown fires or the demand watch closes.
+    pub async fn enter(&mut self) -> bool {
+        self.lease = None;
+        loop {
+            if *self.rx.borrow_and_update() {
+                self.lease = Some(self.demand.work(self.label));
+                return true;
+            }
+            tokio::select! {
+                () = self.shutdown.cancelled() => return false,
+                changed = self.rx.changed() => {
+                    if changed.is_err() {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resolves when window demand becomes closed.
+    ///
+    /// Returns `true` when the window closed and `false` if the demand watch was dropped.
+    pub async fn closed(&mut self) -> bool {
+        loop {
+            if !*self.rx.borrow_and_update() {
+                return true;
+            }
+            if self.rx.changed().await.is_err() {
+                return false;
+            }
+        }
+    }
+
+    /// Returns whether window demand is currently open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        *self.rx.borrow()
+    }
+}
+
+/// Watches window open/closed transitions for pause/resume owners that do not hold a work lease.
+pub struct WindowDemandWatcher {
+    rx: watch::Receiver<bool>,
+}
+
+impl WindowDemandWatcher {
+    /// Subscribes to window demand transitions.
+    #[must_use]
+    pub fn new(demand: &WindowDemand) -> Self {
+        Self {
+            rx: demand.subscribe(),
+        }
+    }
+
+    /// Waits for the next open/closed transition; returns `None` when the demand watch closes.
+    pub async fn next_change(&mut self) -> Option<bool> {
+        self.rx.changed().await.ok()?;
+        Some(*self.rx.borrow_and_update())
     }
 }
 
@@ -74,7 +170,7 @@ impl WindowDemand {
                 open: AtomicBool::new(initial_open),
                 releases: AtomicU64::new(0),
                 reopens: AtomicU64::new(0),
-                active_work: Mutex::new(BTreeSet::new()),
+                active_work: Mutex::new(BTreeMap::new()),
                 tx,
             }),
         }
@@ -114,24 +210,10 @@ impl WindowDemand {
             .active_work
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        active.insert(label);
+        *active.entry(label).or_insert(0) += 1;
         WindowWorkLease {
             inner: Arc::clone(&self.inner),
             label,
-        }
-    }
-
-    /// Marks or clears `label` without an owned lease.
-    pub fn set_work_active(&self, label: &'static str, active_now: bool) {
-        let mut active = self
-            .inner
-            .active_work
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if active_now {
-            active.insert(label);
-        } else {
-            active.remove(label);
         }
     }
 
@@ -147,7 +229,7 @@ impl WindowDemand {
                 .active_work
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .iter()
+                .keys()
                 .map(|label| (*label).to_owned())
                 .collect(),
         }
@@ -199,6 +281,59 @@ mod tests {
         assert!(*rx.borrow_and_update());
 
         drop(lease);
+        assert!(demand.snapshot().active_work.is_empty());
+    }
+
+    #[test]
+    fn duplicate_label_leases_keep_work_active_until_last_lease_drops() {
+        let demand = WindowDemand::new(true);
+        let first = demand.work("layout.subscription");
+        let second = demand.work("layout.subscription");
+        assert_eq!(
+            demand.snapshot().active_work,
+            vec![String::from("layout.subscription")]
+        );
+        drop(first);
+        assert_eq!(
+            demand.snapshot().active_work,
+            vec![String::from("layout.subscription")],
+            "dropping an older duplicate lease must not erase the newer lease label"
+        );
+        let third = demand.work("layout.subscription");
+        drop(second);
+        assert_eq!(
+            demand.snapshot().active_work,
+            vec![String::from("layout.subscription")]
+        );
+        drop(third);
+        assert!(demand.snapshot().active_work.is_empty());
+    }
+
+    #[tokio::test]
+    async fn work_gate_holds_lease_only_while_window_is_open() {
+        let demand = WindowDemand::new(false);
+        let shutdown = CancellationToken::new();
+        let mut gate = WindowWorkGate::new(&demand, &shutdown, "gate.test");
+        tokio::select! {
+            _ = gate.enter() => panic!("closed window must park enter"),
+            () = tokio::task::yield_now() => {}
+        }
+        assert!(demand.snapshot().active_work.is_empty());
+        demand.set_open(true);
+        assert!(gate.enter().await);
+        assert_eq!(
+            demand.snapshot().active_work,
+            vec![String::from("gate.test")]
+        );
+        assert!(gate.enter().await);
+        assert_eq!(
+            demand.snapshot().active_work,
+            vec![String::from("gate.test")]
+        );
+        demand.set_open(false);
+        assert!(gate.closed().await);
+        shutdown.cancel();
+        assert!(!gate.enter().await);
         assert!(demand.snapshot().active_work.is_empty());
     }
 }

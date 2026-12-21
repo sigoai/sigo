@@ -23,6 +23,7 @@ use crate::add_phone::PairingHost;
 use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
+use crate::window::WindowWorkGate;
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 
 const GROUP_ORDER: [&str; 4] = ["Needs you", "Done", "In progress", "Idle"];
@@ -231,7 +232,7 @@ impl InboxController {
         let shutdown = runtime.shutdown_token();
         let demand = self.inner.workbench.window_demand();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
-        let mut window_rx = demand.subscribe();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "inbox.stream");
 
         runtime.spawn_tracked(async move {
             let mut active_handle = connected_rx.borrow_and_update().clone();
@@ -239,24 +240,15 @@ impl InboxController {
                 if shutdown.is_cancelled() {
                     break;
                 }
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break;
                 }
                 if let Some(handle) = active_handle.clone() {
-                    let _work = demand.work("inbox.stream");
                     let stream_ended_by_core_change = controller
                         .run_stream_until_disconnect(
                             &handle,
                             &mut connected_rx,
-                            &mut window_rx,
+                            &mut window_gate,
                             &shutdown,
                         )
                         .await;
@@ -264,16 +256,17 @@ impl InboxController {
                         active_handle = connected_rx.borrow_and_update().clone();
                         continue;
                     }
-                    if !*window_rx.borrow_and_update() {
+                    if !window_gate.is_open() {
                         continue;
                     }
                     // Brief backoff before re-subscribing on transient stream close.
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
+                        closed = window_gate.closed() => {
+                            if !closed {
                                 break 'outer;
                             }
+                            continue 'outer;
                         }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {
@@ -286,10 +279,11 @@ impl InboxController {
                 } else {
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
+                        closed = window_gate.closed() => {
+                            if !closed {
                                 break 'outer;
                             }
+                            continue 'outer;
                         }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {
@@ -589,7 +583,7 @@ impl InboxController {
         &self,
         handle: &ConnectedCoreHandle,
         connected_rx: &mut watch::Receiver<Option<ConnectedCoreHandle>>,
-        window_rx: &mut watch::Receiver<bool>,
+        window_gate: &mut WindowWorkGate,
         shutdown: &tokio_util::sync::CancellationToken,
     ) -> bool {
         let resume_cursor = self
@@ -617,11 +611,9 @@ impl InboxController {
                     stream.close();
                     return false;
                 }
-                changed = window_rx.changed() => {
-                    if changed.is_err() || !*window_rx.borrow_and_update() {
-                        stream.close();
-                        return false;
-                    }
+                _ = window_gate.closed() => {
+                    stream.close();
+                    return false;
                 }
                 changed = connected_rx.changed() => {
                     stream.close();

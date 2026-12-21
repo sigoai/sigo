@@ -29,6 +29,7 @@ use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
+use crate::window::WindowWorkGate;
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;
@@ -367,21 +368,13 @@ impl WebSurfaceController {
         let demand = self.layout.workbench().window_demand();
         let shutdown_shortcuts = runtime.shutdown_token();
         let mut shortcuts_rx = self.shortcuts.subscribe();
-        let mut window_rx = demand.subscribe();
+        let mut window_gate =
+            WindowWorkGate::new(&demand, &shutdown_shortcuts, "web-surface.shortcut-sync");
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown_shortcuts.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("web-surface.shortcut-sync");
                 loop {
                     let snap = shortcuts_rx.borrow_and_update().clone();
                     let globals: Vec<String> = snap
@@ -397,10 +390,11 @@ impl WebSurfaceController {
                     });
                     tokio::select! {
                         () = shutdown_shortcuts.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         changed = shortcuts_rx.changed() => {
                             if changed.is_err() {

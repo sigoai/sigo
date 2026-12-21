@@ -22,6 +22,7 @@ use crate::computers::ComputersManager;
 use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
+use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
@@ -65,9 +66,9 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             reduced_motion: s.reduced_motion,
             signed_in: s.signed_in,
             computer_filter: s.computer_filter,
-            theme_preference: s.theme_preference,
-            theme: s.theme,
-            density: s.density,
+            theme_preference: s.theme_preference.as_str().to_owned(),
+            theme: s.theme.as_str().to_owned(),
+            density: s.density.as_str().to_owned(),
         }
     }
 }
@@ -1080,25 +1081,16 @@ impl ShellProjectionController {
         let projection = self.projection.clone();
         let account = self.account.clone();
         let demand = self.workbench.window_demand();
+        let shutdown = runtime.shutdown_token();
         let mut shell_rx = self.store.subscribe_snapshots();
         let mut account_rx = self.account.subscribe();
-        let mut window_rx = demand.subscribe();
-        let shutdown = runtime.shutdown_token();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.shell");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("projection.shell");
                 let mut last_signed_in = false;
                 loop {
                     let shell = shell_rx.borrow_and_update().clone();
@@ -1159,10 +1151,11 @@ impl ShellProjectionController {
 
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         res = shell_rx.changed() => {
                             if res.is_err() {
@@ -1183,24 +1176,15 @@ impl ShellProjectionController {
     fn spawn_computers_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let demand = self.workbench.window_demand();
-        let mut rx = self.computers.subscribe();
-        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
+        let mut rx = self.computers.subscribe();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.computers");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("projection.computers");
                 loop {
                     let snap = rx.borrow_and_update().clone();
                     projection.set_computer_filter(snap.filter);
@@ -1228,10 +1212,11 @@ impl ShellProjectionController {
 
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         res = rx.changed() => {
                             if res.is_err() {
@@ -1248,24 +1233,15 @@ impl ShellProjectionController {
         let projection = self.projection.clone();
         let store = self.store.clone();
         let demand = self.workbench.window_demand();
-        let mut rx = self.layout.subscribe_scene();
-        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
+        let mut rx = self.layout.subscribe_scene();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.layout");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("projection.layout");
                 loop {
                     if let Some(scene) = rx.borrow_and_update().clone() {
                         let env_id = store
@@ -1279,10 +1255,11 @@ impl ShellProjectionController {
 
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         res = rx.changed() => {
                             if res.is_err() {
@@ -1300,26 +1277,17 @@ impl ShellProjectionController {
         let store = self.store.clone();
         let workbench = self.workbench.clone();
         let demand = workbench.window_demand();
-        let mut connected_rx = workbench.subscribe_connected_core();
-        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
+        let mut connected_rx = workbench.subscribe_connected_core();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.core-streams");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
                 let handle = connected_rx.borrow_and_update().clone();
                 if let Some(core_handle) = handle {
-                    let _work = demand.work("projection.core-streams");
                     let env_id = store
                         .snapshot()
                         .ok()
@@ -1400,9 +1368,9 @@ impl ShellProjectionController {
                             stream_cancel.cancel();
                             break 'outer;
                         }
-                        res = window_rx.changed() => {
+                        closed = window_gate.closed() => {
                             stream_cancel.cancel();
-                            if res.is_err() {
+                            if !closed {
                                 break 'outer;
                             }
                             continue 'outer;
@@ -1421,8 +1389,8 @@ impl ShellProjectionController {
 
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() {
+                        closed = window_gate.closed() => {
+                            if !closed {
                                 break 'outer;
                             }
                             continue 'outer;
@@ -1438,10 +1406,11 @@ impl ShellProjectionController {
                 } else {
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() {
+                        closed = window_gate.closed() => {
+                            if !closed {
                                 break 'outer;
                             }
+                            continue 'outer;
                         }
                         res = connected_rx.changed() => {
                             if res.is_err() {
@@ -1457,33 +1426,25 @@ impl ShellProjectionController {
     fn spawn_coalesce_ticker(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let demand = self.workbench.window_demand();
-        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.coalesce");
 
         runtime.spawn_tracked(async move {
             'outer: loop {
-                if !*window_rx.borrow_and_update() {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        changed = window_rx.changed() => {
-                            if changed.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                    continue;
+                if !window_gate.enter().await {
+                    break 'outer;
                 }
-                let _work = demand.work("projection.coalesce");
                 let mut interval =
                     tokio::time::interval(Duration::from_millis(FRAME_COALESCE_INTERVAL_MS));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     tokio::select! {
                         () = shutdown.cancelled() => break 'outer,
-                        res = window_rx.changed() => {
-                            if res.is_err() || !*window_rx.borrow_and_update() {
-                                break;
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
                             }
+                            break;
                         }
                         _ = interval.tick() => {
                             let _ = projection.flush_coalesced(now_unix_ms());

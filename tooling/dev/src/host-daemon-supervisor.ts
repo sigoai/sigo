@@ -21,6 +21,10 @@ export type HostDaemonReady = Extract<HostDaemonReport, { kind: "ready" }>;
 
 const runFile = promisify(execFile);
 
+const binaryVersionJsonSchema = z.looseObject({
+  version: z.string().trim().min(1).optional(),
+});
+
 /** Parse `sigo version` human or `--json` output into a printable version string. */
 export function parseBinaryVersion(stdout: string): string | undefined {
   const trimmed = stdout.trim();
@@ -28,10 +32,8 @@ export function parseBinaryVersion(stdout: string): string | undefined {
   if (trimmed.startsWith("{")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object" && "version" in parsed) {
-        const version = (parsed as { version?: unknown }).version;
-        if (typeof version === "string" && version.trim()) return version.trim();
-      }
+      const result = binaryVersionJsonSchema.safeParse(parsed);
+      if (result.success && result.data.version !== undefined) return result.data.version;
     } catch {
       // Not JSON despite a leading brace; fall back to the first line.
     }
