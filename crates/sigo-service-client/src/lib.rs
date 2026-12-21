@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod cli_sign_in;
 pub mod cloud;
 pub mod desktop_sign_in;
 pub mod documents;

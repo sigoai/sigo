@@ -247,13 +247,13 @@ export async function completeCliSignIn(auth: AuthRuntime, request: Request): Pr
   return new Response(null, { status: 302, headers });
 }
 
-async function startSignIn(
+export async function startSignIn(
   auth: AuthRuntime,
   request: Request,
   provider: string,
   handoffPath: string,
   query?: URLSearchParams,
-) {
+): Promise<Response> {
   const parsed = accountProviderSchema.safeParse(provider);
   if (request.method !== "GET" || !parsed.success) return new Response(null, { status: 404 });
   const headers = new Headers({ "Content-Type": "application/json" });

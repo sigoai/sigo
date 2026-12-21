@@ -353,18 +353,18 @@ async fn login_async(
         let session = fetch_account_identity(&client, &cred).await?;
         (cred, session.user, false)
     } else {
-        let exchanged = browser_sign_in(&service, no_browser, output).await?;
+        let session = browser_sign_in(&service, no_browser, output).await?;
         (
             ActiveCredential {
                 kind: CredentialKind::Session,
-                bearer: exchanged.token,
+                bearer: session.bearer,
             },
-            exchanged.user,
+            session.account,
             true,
         )
     };
 
-    let persist_result = {
+    let persist_result = async {
         let _linked = check_local_account(&state_dir, &service, &account.id)?;
         if let Some(ref prev) = previous
             && prev.account_id != account.id
@@ -391,7 +391,8 @@ async fn login_async(
             }
             Err(err) => Err(err),
         }
-    };
+    }
+    .await;
 
     let mode = match persist_result {
         Ok(mode) => mode,

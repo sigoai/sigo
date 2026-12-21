@@ -15,6 +15,7 @@ import {
   WEB_SIGN_IN_PATH,
   type ServiceMetadata,
 } from "../contract.ts";
+import { CLI_SIGN_IN_REQUESTS_PATH } from "../contract/cli-sign-in.ts";
 import { appleClientSecret } from "./apple.ts";
 import {
   createAuthRuntime,
@@ -26,6 +27,7 @@ import {
   type AuthRuntime,
   type TypedTokenInput,
 } from "./auth.ts";
+import { handleCliSignInRequest } from "./cli-sign-in-request.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
 import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
@@ -89,6 +91,10 @@ function desktopSignInRequest({ db, config, auth, request, rest }: RouteContext)
   return handleDesktopSignInRequest(db, config, auth, request, rest);
 }
 
+function cliSignInRequest({ db, config, auth, request, rest }: RouteContext) {
+  return handleCliSignInRequest(db, config, auth, request, rest);
+}
+
 const routes: readonly Route[] = [
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, prefix: true, handle: desktopSignInRequest },
@@ -103,6 +109,8 @@ const routes: readonly Route[] = [
     path: WEB_HANDOFF_PATH,
     handle: async ({ auth, request, config }) => completeWebSignIn(await auth(), request, config),
   },
+  { path: CLI_SIGN_IN_REQUESTS_PATH, handle: cliSignInRequest },
+  { path: CLI_SIGN_IN_REQUESTS_PATH, prefix: true, handle: cliSignInRequest },
   {
     path: CLI_SIGN_IN_PATH,
     handle: ({ request, config }) => redirectCliSignIn(request, config),
