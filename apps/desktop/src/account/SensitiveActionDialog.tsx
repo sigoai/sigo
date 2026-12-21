@@ -2,7 +2,7 @@ import { type Accessor, effect, Text, View } from "nsh";
 import { focusedWindow, Window } from "nsh/desktop";
 import { type AccountSnapshot, SigoAccount, SigoShell } from "sigo-native";
 
-import { confirmAlert } from "../ui/index.ts";
+import { Button, confirmAlert, Dialog } from "../ui/index.ts";
 
 export interface SensitiveActionDialogProps {
   readonly account: Accessor<AccountSnapshot>;
@@ -14,7 +14,7 @@ export interface SensitiveActionDialogProps {
  * `DF-05`, `SIGO-1119`).
  *
  * In interactive builds, presents a real macOS `NSAlert` sheet via `AlertDialog.show`
- * (`confirmAlert`). In automation builds (`SigoShell.automationEnabled()`), retains the inline
+ * (`confirmAlert`). In automation builds (`SigoShell.automationEnabled()`), retains a Sigo
  * fallback view so `DF-05` probes can inspect and answer confirmation prompts deterministically.
  */
 export function SensitiveActionPresenter(props: {
@@ -51,53 +51,54 @@ export function SensitiveActionPresenter(props: {
 /** In automation builds, display the confirmation in the window selected by the presenter. */
 export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
   return (
-    <View
-      class="absolute inset-0 z-40 items-center justify-center"
-      style={{ pointerEvents: "box-none" }}
-    >
+    <>
       {() => {
         const snap = props.account();
         if (!props.active() || !snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
           return null;
         }
         const confirmId = snap.confirmId;
+        const title = snap.confirmTitle || "Confirm action";
+        const resolve = (confirmed: boolean) => {
+          void SigoAccount.resolveConfirmation(confirmId, confirmed);
+        };
         return (
-          <View
+          <Dialog
+            open
+            closeOnEscape
+            closeOnBackdropPress={false}
+            role="alertdialog"
+            accessibilityLabel={title}
+            accessibilityDescription={snap.confirmMessage}
             testID="desktop-sensitive-action-dialog"
-            role="dialog"
-            class="flex flex-col gap-3 rounded-lg border border-line-hair bg-surface-modal p-4"
+            class="flex flex-col gap-3"
+            onOpenChange={({ open }) => {
+              if (!open) resolve(false);
+            }}
           >
             <Text testID="desktop-sensitive-action-title" class="font-semibold text-fg">
-              {snap.confirmTitle}
+              {title}
             </Text>
             <Text testID="desktop-sensitive-action-message" class="text-fg-muted">
               {snap.confirmMessage}
             </Text>
-            <View class="flex flex-row gap-2">
-              <View
+            <View class="flex flex-row justify-end gap-2">
+              <Button
                 testID="desktop-sensitive-action-cancel"
-                role="button"
-                class="rounded-md bg-fill-regular px-3 py-2"
-                onPress={() => {
-                  void SigoAccount.resolveConfirmation(confirmId, false);
-                }}
-              >
-                <Text class="text-fg">{snap.confirmCancelLabel || "Cancel"}</Text>
-              </View>
-              <View
+                variant="secondary"
+                label={snap.confirmCancelLabel || "Cancel"}
+                onPress={() => resolve(false)}
+              />
+              <Button
                 testID="desktop-sensitive-action-confirm"
-                role="button"
-                class="rounded-md bg-fill-selected px-3 py-2"
-                onPress={() => {
-                  void SigoAccount.resolveConfirmation(confirmId, true);
-                }}
-              >
-                <Text class="text-fg">{snap.confirmLabel || "Confirm"}</Text>
-              </View>
+                variant={snap.confirmDestructive ? "danger" : "primary"}
+                label={snap.confirmLabel || "Confirm"}
+                onPress={() => resolve(true)}
+              />
             </View>
-          </View>
+          </Dialog>
         );
       }}
-    </View>
+    </>
   );
 }
