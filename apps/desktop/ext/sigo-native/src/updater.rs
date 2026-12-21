@@ -36,6 +36,12 @@ pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/l
 /// 44-char base64). Set via `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` during CI release builds.
 pub const OFFICIAL_UPDATE_PUBLIC_KEY: Option<&str> = option_env!("SIGO_DESKTOP_UPDATE_PUBLIC_KEY");
 
+// The packaging script uses the same version for the macOS bundle and updater.
+const APP_VERSION: &str = match option_env!("SIGO_DESKTOP_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Production environment variable that disables all update checks and network requests (DP-129).
 pub const DISABLE_AUTO_UPDATE_ENV: &str = "SIGO_DISABLE_AUTO_UPDATE";
 
@@ -159,7 +165,7 @@ impl Default for UpdaterSnapshot {
     fn default() -> Self {
         Self {
             state: UpdaterStateKind::UpToDate.as_str().to_owned(),
-            current_version: env!("CARGO_PKG_VERSION").to_owned(),
+            current_version: APP_VERSION.to_owned(),
             available_version: String::new(),
             minimum_version: String::new(),
             release_notes: String::new(),
@@ -282,7 +288,7 @@ impl UpdaterConfig {
     /// `feature = "automation"` is compiled in).
     pub fn from_env() -> Self {
         let disabled = is_truthy_env(DISABLE_AUTO_UPDATE_ENV);
-        let default_version = env!("CARGO_PKG_VERSION").to_owned();
+        let default_version = APP_VERSION.to_owned();
         let default_data_dir = default_app_data_dir();
 
         #[cfg(feature = "automation")]
@@ -560,7 +566,7 @@ impl UpdaterStore {
             Err(_) => {
                 return UpdaterSnapshot {
                     state: UpdaterStateKind::Error.as_str().to_owned(),
-                    current_version: env!("CARGO_PKG_VERSION").to_owned(),
+                    current_version: APP_VERSION.to_owned(),
                     available_version: String::new(),
                     minimum_version: String::new(),
                     release_notes: String::new(),
@@ -1294,7 +1300,7 @@ impl UpdaterStore {
     fn snapshot_or_fallback(&self) -> UpdaterSnapshot {
         self.snapshot().unwrap_or(UpdaterSnapshot {
             state: UpdaterStateKind::Error.as_str().to_owned(),
-            current_version: env!("CARGO_PKG_VERSION").to_owned(),
+            current_version: APP_VERSION.to_owned(),
             available_version: String::new(),
             minimum_version: String::new(),
             release_notes: String::new(),

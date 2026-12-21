@@ -212,6 +212,12 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(workflow.includes("desktop-v[0-9]+.[0-9]+.[0-9]+"));
     assert.ok(workflow.includes("desktop-nsh-v[0-9]+.[0-9]+.[0-9]+"));
 
+    assert.match(
+      packageScript,
+      /SIGO_DESKTOP_RELEASE_VERSION="\$VERSION"[^\n]*\n[^\n]*--app-version "\$VERSION"/,
+    );
+    assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
+
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
     const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");
     const daemonInjectIdx = packageScript.indexOf('Contents/Resources/host-daemon"');
