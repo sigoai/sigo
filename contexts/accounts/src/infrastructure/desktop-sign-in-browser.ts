@@ -92,7 +92,18 @@ export function cliUpdateRequired(request: Request): Response {
   );
 }
 
-function statusPage(state: Exclude<DesktopSignInState, "waiting">) {
+export function standaloneOAuthFailure(): Response {
+  return page(
+    "Sign-in did not complete",
+    "<p>Return to the app where you started sign-in and try again. If the problem continues, contact the Service administrator.</p>",
+    503,
+  );
+}
+
+export function desktopSignInStatusPage(
+  state: Exclude<DesktopSignInState, "waiting">,
+  status = 200,
+): Response {
   switch (state) {
     case "approved":
       return page(
@@ -106,7 +117,11 @@ function statusPage(state: Exclude<DesktopSignInState, "waiting">) {
     case "canceled":
       return page("Desktop sign-in was canceled", "<p>Start a new sign-in from Sigo Desktop.</p>");
     case "expired":
-      return page("Desktop sign-in expired", "<p>Start a new sign-in from Sigo Desktop.</p>");
+      return page(
+        "Desktop sign-in expired",
+        "<p>Start a new sign-in from Sigo Desktop.</p>",
+        status,
+      );
   }
 }
 
@@ -139,7 +154,7 @@ export async function desktopSignInBrowser(
     return new Response(null, { status: 403 });
   }
   const { path, state, computer } = flow;
-  if (state !== "waiting") return statusPage(state);
+  if (state !== "waiting") return desktopSignInStatusPage(state);
   const url = new URL(request.url);
   const providers = enabledDesktopProviders(config);
   if (provider !== undefined) {
@@ -179,7 +194,13 @@ export async function desktopSignInBrowser(
         409,
       );
     }
-    await approve(accountId);
+    if (!(await approve(accountId))) {
+      return page(
+        "Couldn't approve Desktop sign-in",
+        `<p>Check the request in Sigo Desktop, or start a new sign-in there.</p><a class="action" href="${path}">Review sign-in</a>`,
+        409,
+      );
+    }
     return new Response(null, {
       status: 303,
       headers: { Location: path, "Cache-Control": "no-store" },

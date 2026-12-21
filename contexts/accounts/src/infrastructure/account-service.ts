@@ -1,7 +1,7 @@
-import { z } from "zod";
-
 import {
   ACCOUNT_AUTH_PATH,
+  ACCOUNT_JWT_FORBIDDEN_CODE,
+  ACCOUNT_SESSIONS_PATH,
   accountProviderSchema,
   APPLE_NATIVE_SIGN_IN_PATH,
   CLI_HANDOFF_PATH,
@@ -9,6 +9,7 @@ import {
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_PATH,
   DESKTOP_SIGN_IN_REQUESTS_PATH,
+  PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
   SERVICE_METADATA_PATH,
   SERVICE_METADATA_VERSION,
   WEB_HANDOFF_PATH,
@@ -29,10 +30,15 @@ import {
 } from "./auth.ts";
 import { handleCliSignInRequest } from "./cli-sign-in-request.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
-import { cliUpdateRequired, desktopUpdateRequired } from "./desktop-sign-in-browser.ts";
+import {
+  cliUpdateRequired,
+  desktopUpdateRequired,
+  standaloneOAuthFailure,
+} from "./desktop-sign-in-browser.ts";
 import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
+import { handleSessionManagement } from "./session-management.ts";
 import { completeWebSignIn, signInWithApple, startWebSignIn } from "./sign-in-handoff.ts";
 import { readPublicSigningKeys } from "./signing-keys.ts";
 
@@ -86,7 +92,13 @@ function cliSignInRequest({ db, config, auth, request, rest }: RouteContext) {
   return handleCliSignInRequest(db, config, auth, request, rest);
 }
 
+function sessionManagement({ db, auth, request, rest, config }: RouteContext) {
+  return handleSessionManagement(db, auth, request, rest, config.webOrigin);
+}
+
 const routes: readonly Route[] = [
+  { path: ACCOUNT_SESSIONS_PATH, handle: sessionManagement },
+  { path: ACCOUNT_SESSIONS_PATH, prefix: true, handle: sessionManagement },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, prefix: true, handle: desktopSignInRequest },
   { path: SERVICE_METADATA_PATH, handle: ({ request, config }) => metadata(request, config) },
@@ -98,7 +110,15 @@ const routes: readonly Route[] = [
   },
   {
     path: WEB_HANDOFF_PATH,
-    handle: async ({ auth, request, config }) => completeWebSignIn(await auth(), request, config),
+    handle: async ({ auth, request, config }) => {
+      if (
+        request.method === "GET" &&
+        !config.webOrigin &&
+        new URL(request.url).searchParams.get("error") === "server_error"
+      )
+        return standaloneOAuthFailure();
+      return completeWebSignIn(await auth(), request, config);
+    },
   },
   { path: CLI_SIGN_IN_REQUESTS_PATH, handle: cliSignInRequest },
   { path: CLI_SIGN_IN_REQUESTS_PATH, prefix: true, handle: cliSignInRequest },
@@ -192,21 +212,6 @@ function metadata(request: Request, config: AccountServiceConfig) {
 
 const CALLBACK_PATH = ACCOUNT_AUTH_PATH + "/callback/";
 const SESSION_LIST_PATH = ACCOUNT_AUTH_PATH + "/list-sessions";
-const sessionListSchema = z.array(z.looseObject({ token: z.string() }));
-
-async function redactSessionList(response: Response): Promise<Response> {
-  const sessions = sessionListSchema.safeParse(await response.json());
-  if (!sessions.success) return Response.json({ code: "invalid_session_list" }, { status: 502 });
-  const headers = new Headers(response.headers);
-  headers.delete("Content-Length");
-  headers.set("Cache-Control", "no-store");
-  // Session metadata can cross the browser boundary. Each client holds only its own bearer.
-  return Response.json(
-    sessions.data.map(({ token: _token, ...session }) => session),
-    { headers },
-  );
-}
-
 /** better-auth endpoints; enables CORS only for the configured Web origin; clients always use Bearer tokens without cookies. */
 async function handleAuth(
   auth: AuthRuntime,
@@ -219,17 +224,46 @@ async function handleAuth(
       methods: "GET, POST",
       headers: "Authorization, Content-Type",
     });
+
+  const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (path === SESSION_LIST_PATH) {
+    const credential = await auth.authenticate(request.headers);
+    const response =
+      credential?.credentialClass === "session"
+        ? Response.json(
+            { code: "session_list_replaced" },
+            {
+              status: 410,
+              headers: {
+                "Cache-Control": "no-store",
+                Link: `<${ACCOUNT_SESSIONS_PATH}>; rel="successor-version"`,
+              },
+            },
+          )
+        : Response.json(
+            {
+              code:
+                credential?.credentialClass === "account_jwt"
+                  ? ACCOUNT_JWT_FORBIDDEN_CODE
+                  : credential?.credentialClass === "personal_access_token"
+                    ? PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE
+                    : "session_required",
+            },
+            {
+              status: credential ? 403 : 401,
+              headers: { "Cache-Control": "no-store" },
+            },
+          );
+    return cors.apply(request, response);
+  }
   const response = await auth.handler(request);
   await cleanUp();
-  // OAuth callback is a top-level browser navigation: when server-side DB writes fail, better-auth returns 500; redirect via the handoff page to show the Web error state instead.
-  if (response.status >= 500 && new URL(request.url).pathname.startsWith(CALLBACK_PATH))
+  // Move the browser from the callback URL to a recovery page without provider parameters.
+  if (response.status >= 500 && path.startsWith(CALLBACK_PATH)) {
     return new Response(null, {
       status: 302,
       headers: { Location: WEB_HANDOFF_PATH + "?error=server_error", "Cache-Control": "no-store" },
     });
-  const body =
-    response.ok && new URL(request.url).pathname === SESSION_LIST_PATH
-      ? await redactSessionList(response)
-      : response;
-  return cors.apply(request, body, "set-auth-token, set-auth-jwt");
+  }
+  return cors.apply(request, response, "set-auth-token, set-auth-jwt");
 }

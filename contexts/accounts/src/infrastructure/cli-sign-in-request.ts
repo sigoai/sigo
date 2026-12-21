@@ -9,7 +9,12 @@ import {
   cliSignInReferenceSchema,
   cliSignInStartSchema,
 } from "../contract/cli-sign-in.ts";
-import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
+import {
+  ACCOUNT_SESSION_LIFETIME_SECONDS,
+  type AccountsDatabase,
+  type AccountServiceConfig,
+  type AuthRuntime,
+} from "./auth.ts";
 import { encodeBase64Url } from "./encoding.ts";
 import { readJsonBody } from "./http.ts";
 import { consumeRateLimit } from "./rate-limit.ts";
@@ -18,7 +23,7 @@ import { startSignIn } from "./sign-in-handoff.ts";
 import { chooseProvider } from "./sign-in-provider-page.ts";
 
 const LIFETIME_MS = 5 * 60_000;
-const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60_000;
+const SESSION_LIFETIME_MS = ACCOUNT_SESSION_LIFETIME_SECONDS * 1_000;
 const PURPOSE = "sigo:cli-sign-in:v1";
 const BROWSER_PATH = CLI_SIGN_IN_REQUESTS_PATH + "/browser";
 const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };

@@ -116,3 +116,62 @@ test("HTTPS Desktop handoff preserves account choice and waits for confirmed per
   await expect(page.getByRole("link", { name: "Open Sigo" })).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe("");
 });
+
+test("Desktop approval conflict requires a fresh status and another explicit confirmation", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const { service } = site;
+  const created = await service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, challenge: createDesktopPkce().challenge }),
+  });
+  const { requestId, browserUrl } = z
+    .object({ requestId: z.string(), browserUrl: z.url() })
+    .parse(await created.json());
+  const endpoint = new URL(`${DESKTOP_SIGN_IN_REQUESTS_PATH}/${requestId}`, service.origin).href;
+  let conflicting = true;
+  let statusUnavailable = false;
+  let approvalAttempts = 0;
+  const cors = {
+    "access-control-allow-origin": site.webOrigin,
+    "content-type": "application/json",
+  };
+  await page.route(`${endpoint}/approve`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    approvalAttempts++;
+    if (!conflicting) return route.continue();
+    statusUnavailable = true;
+    await route.fulfill({ status: 409, headers: cors, json: { code: "account_changed" } });
+  });
+  await page.route(endpoint, async (route) => {
+    if (!statusUnavailable) return route.continue();
+    await route.fulfill({ status: 503, headers: cors, json: { code: "unavailable" } });
+  });
+
+  await signInAs(page, service, await signInOnWeb(service, github));
+  await page.goto(browserUrl);
+  const continueButton = page.getByRole("button", { name: "Continue as Ada Lovelace" });
+  const review = page.getByRole("button", { name: "Review sign-in" });
+  await continueButton.click();
+  await expect(
+    page.getByRole("heading", { name: "Couldn't confirm Desktop sign-in" }),
+  ).toBeVisible();
+  await review.click();
+  await expect(
+    page.getByRole("heading", { name: "Couldn't confirm Desktop sign-in" }),
+  ).toBeVisible();
+  await expect(continueButton).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toHaveCount(0);
+
+  statusUnavailable = false;
+  conflicting = false;
+  await review.click();
+  await expect(continueButton).toBeVisible();
+  expect(approvalAttempts).toBe(1);
+  await continueButton.click();
+  await expect(page.getByRole("heading", { name: "Finishing Desktop sign-in" })).toBeVisible();
+  expect(approvalAttempts).toBe(2);
+});

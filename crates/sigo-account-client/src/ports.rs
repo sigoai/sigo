@@ -116,6 +116,14 @@ pub fn desktop_keychain_account_key(service_origin: &str) -> String {
     format!("desktop-session:{hex}")
 }
 
+fn desktop_session_v2_key(service_origin: &str) -> String {
+    desktop_keychain_account_key(service_origin).replacen(
+        "desktop-session:",
+        "desktop-session:v2:",
+        1,
+    )
+}
+
 /// Port for persisting and wiping the long-lived Desktop Account bearer credential.
 pub trait KeychainPort: Send + Sync {
     /// Loads the versioned Desktop sign-in record.
@@ -196,24 +204,36 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
         &self,
         service_origin: &str,
     ) -> Result<Option<StoredDesktopSession>, AccountError> {
-        let key = desktop_keychain_account_key(service_origin);
-        let Some(raw) = self
+        let legacy_key = desktop_keychain_account_key(service_origin);
+        let key = desktop_session_v2_key(service_origin);
+        let current = self
             .backend
             .get(&self.service_name, &key)
-            .map_err(Self::map_err)?
-        else {
+            .map_err(Self::map_err)?;
+        let legacy = current.is_none();
+        let raw = match current {
+            Some(raw) => Some(raw),
+            None => self
+                .backend
+                .get(&self.service_name, &legacy_key)
+                .map_err(Self::map_err)?,
+        };
+        let Some(raw) = raw else {
             return Ok(None);
         };
         let parsed: StoredDesktopSession = serde_json::from_str(raw.expose_secret())
             .map_err(|err| AccountError::Keychain(format!("corrupt stored session: {err}")))?;
-        if parsed.service_origin != service_origin || parsed.bearer.expose_secret().is_empty() {
+        if parsed.service_origin != service_origin
+            || parsed.bearer.expose_secret().is_empty()
+            || (legacy && parsed.pending_confirmation.is_some())
+        {
             return Ok(None);
         }
         Ok(Some(parsed))
     }
 
     fn save_session(&self, session: &StoredDesktopSession) -> Result<(), AccountError> {
-        let key = desktop_keychain_account_key(&session.service_origin);
+        let key = desktop_session_v2_key(&session.service_origin);
         let wire = StoredDesktopSessionWire {
             service_origin: &session.service_origin,
             bearer: session.bearer.expose_secret(),
@@ -229,10 +249,19 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
     }
 
     fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
-        let key = desktop_keychain_account_key(service_origin);
-        self.backend
-            .delete(&self.service_name, &key)
-            .map_err(Self::map_err)
+        // Clear the fallback first so a partial failure cannot restore an older session.
+        let legacy = self
+            .backend
+            .delete(
+                &self.service_name,
+                &desktop_keychain_account_key(service_origin),
+            )
+            .map_err(Self::map_err)?;
+        let current = self
+            .backend
+            .delete(&self.service_name, &desktop_session_v2_key(service_origin))
+            .map_err(Self::map_err)?;
+        Ok(legacy || current)
     }
 }
 

@@ -1,3 +1,4 @@
+import { ACCOUNT_SESSIONS_PATH, accountSessionMetadataListSchema } from "@sigo/accounts/contract";
 import { expect, test } from "vitest";
 import { z } from "zod";
 
@@ -93,6 +94,19 @@ test("CLI sign-in on a Service without Web issues one independent, ordinary Acco
     expect(cli?.session.id).not.toBe(browser?.session.id);
     expect(cli?.session.appSession).toBe(false);
     expect(browser?.session.appSession).toBe(true);
+
+    const sessions = await service.fetch(ACCOUNT_SESSIONS_PATH, { headers });
+    expect(sessions.status).toBe(200);
+    const metadata = accountSessionMetadataListSchema.parse(await sessions.json());
+    expect(metadata.map(({ id }) => id)).toEqual([cli?.session.id]);
+    const [cliMetadata] = metadata;
+    expect(cliMetadata && cliMetadata.expiresAt - cliMetadata.createdAt).toBe(7 * 24 * 60 * 60_000);
+    const crossChannel = await service.fetch(`${ACCOUNT_SESSIONS_PATH}/${browser?.session.id}`, {
+      method: "DELETE",
+      headers,
+    });
+    expect(crossChannel.status).toBe(404);
+    expect((await session(browserHeaders))?.session.id).toBe(browser?.session.id);
 
     expect((await service.fetch("/api/auth/sign-out", { method: "POST", headers })).status).toBe(
       200,

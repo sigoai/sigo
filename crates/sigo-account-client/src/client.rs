@@ -189,20 +189,17 @@ impl AccountClient {
     /// Creates an `AccountClient` and restores any persisted Keychain session without blocking
     /// signed-out local startup.
     pub fn new(ports: AccountClientPorts) -> Self {
-        let restored = match ports.keychain.load_session(ports.service_origin.as_str()) {
-            Ok(session) => session,
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to load stored desktop account session; starting signed out");
-                None
-            }
-        };
-
-        let mut initial_state = AccountState::restored(restored, None);
-        desktop_sign_in::restore_browser_request(
-            ports.keychain.as_ref(),
-            &ports.service_origin,
-            &mut initial_state,
-        );
+        let initial_state =
+            Self::restore_account_state(ports.keychain.as_ref(), &ports.service_origin, None)
+                .unwrap_or_else(|err| {
+                    tracing::warn!(error = %err, "failed to restore Desktop account state");
+                    let mut state = AccountState::restored(None, None);
+                    state.lifecycle = AccountLifecycle::Failed {
+                        failure: SignInFailure::KeychainDenied,
+                        linked_notice: None,
+                    };
+                    state
+                });
         let initial_view = initial_state.view_model(&ports.service_origin, ports.official);
         let (view_tx, _) = watch::channel(initial_view);
 
@@ -222,6 +219,35 @@ impl AccountClient {
             desktop_sign_in_cleanup: Notify::new(),
             view_tx,
         }
+    }
+
+    fn restore_account_state(
+        keychain: &dyn KeychainPort,
+        origin: &ServiceOrigin,
+        notice: Option<LinkedAccountNotice>,
+    ) -> Result<AccountState, AccountError> {
+        let mut state = AccountState::restored(keychain.load_session(origin.as_str())?, notice);
+        desktop_sign_in::restore_browser_request(keychain, origin, &mut state)?;
+        Ok(state)
+    }
+
+    fn retry_account_restore(&self, state: &mut AccountState) -> Result<bool, AccountError> {
+        if matches!(
+            state.lifecycle,
+            AccountLifecycle::Failed {
+                failure: SignInFailure::KeychainDenied,
+                ..
+            }
+        ) {
+            *state = Self::restore_account_state(
+                self.keychain.as_ref(),
+                &self.service_origin(),
+                state.linked_notice.clone(),
+            )?;
+            self.publish(state);
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn current_target(&self) -> (ServiceOrigin, bool, Arc<dyn ServiceAccountPort>) {
@@ -276,6 +302,7 @@ impl AccountClient {
         persist_origin: impl FnOnce() -> Result<(), AccountError>,
     ) -> Result<AccountViewModel, AccountError> {
         let mut guard = self.state.lock().await;
+        self.retry_account_restore(&mut guard)?;
         if matches!(guard.lifecycle, AccountLifecycle::SignedIn { .. }) {
             return Err(AccountError::InvalidRequest(
                 "Sign out before switching the server address.".into(),
@@ -285,6 +312,18 @@ impl AccountClient {
             self.publish(&guard);
             return Err(error);
         }
+        let restored = Self::restore_account_state(
+            self.keychain.as_ref(),
+            &new_origin,
+            guard.linked_notice.clone(),
+        );
+        let restored = match restored {
+            Ok(restored) => restored,
+            Err(error) => {
+                self.publish(&guard);
+                return Err(error);
+            }
+        };
         if let Err(error) = persist_origin() {
             self.publish(&guard);
             return Err(error);
@@ -298,13 +337,7 @@ impl AccountClient {
             target.official = official;
             target.port = new_service;
         }
-        let restored = self
-            .keychain
-            .load_session(new_origin.as_str())
-            .ok()
-            .flatten();
-        *guard = AccountState::restored(restored, guard.linked_notice.clone());
-        desktop_sign_in::restore_browser_request(self.keychain.as_ref(), &new_origin, &mut guard);
+        *guard = restored;
         Ok(self.publish(&guard))
     }
 
@@ -347,14 +380,16 @@ impl AccountClient {
     pub async fn reload_from_keychain(&self) -> Result<AccountViewModel, AccountError> {
         let mut guard = self.state.lock().await;
         let origin = self.service_origin();
-        let loaded = self.keychain.load_session(origin.as_str())?;
         if !matches!(
             &guard.lifecycle,
             AccountLifecycle::BrowserRequest { .. }
                 | AccountLifecycle::StartingBrowserRequest { .. }
         ) {
-            *guard = AccountState::restored(loaded, guard.linked_notice.clone());
-            desktop_sign_in::restore_browser_request(self.keychain.as_ref(), &origin, &mut guard);
+            *guard = Self::restore_account_state(
+                self.keychain.as_ref(),
+                &origin,
+                guard.linked_notice.clone(),
+            )?;
         }
         Ok(self.publish(&guard))
     }

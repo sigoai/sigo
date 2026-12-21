@@ -12,7 +12,7 @@ import {
   type DesktopSignInState,
 } from "../contract.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
-import { desktopSignInBrowser } from "./desktop-sign-in-browser.ts";
+import { desktopSignInBrowser, desktopSignInStatusPage } from "./desktop-sign-in-browser.ts";
 import { encodeBase64Url } from "./encoding.ts";
 import { readBearer, readJsonBody, WebCors } from "./http.ts";
 import { consumeRateLimit } from "./rate-limit.ts";
@@ -161,7 +161,11 @@ async function dispatch(
     }>(sql`
       SELECT state, expires_at, computer FROM desktop_sign_in_requests WHERE ${key}
     `);
-    if (!row) return json({ code: "not_found" }, 404);
+    if (!row) {
+      if (action === "browser" && request.method === "GET")
+        return desktopSignInStatusPage("expired", 404);
+      return json({ code: "not_found" }, 404);
+    }
     const state = stateAt(row);
     if (action === "browser") {
       return desktopSignInBrowser(

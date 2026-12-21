@@ -13,6 +13,7 @@ use sigo_account_client::{
     CredentialSource, DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort,
     LinkedAccountNotice, PlatformKeychainPort, SensitiveAction, SensitiveActionResult,
     ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
+    desktop_keychain_account_key,
 };
 use sigo_platform::keychain::{FakeKeychain, KeychainBackend, KeychainError};
 use sigo_protocol::desktop_bridge::v1::{
@@ -421,12 +422,16 @@ impl ServiceAccountPort for FakeService {
 
 #[derive(Default)]
 struct InterruptibleKeychain {
-    backend: FakeKeychain,
+    backend: Arc<FakeKeychain>,
     deny_writes: Arc<AtomicBool>,
+    deny_reads: Arc<AtomicBool>,
 }
 
 impl KeychainBackend for InterruptibleKeychain {
     fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
+        if self.deny_reads.load(Ordering::Relaxed) {
+            return Err(KeychainError::Other("test Keychain locked".into()));
+        }
         self.backend.get(service, name)
     }
 
@@ -445,12 +450,14 @@ impl KeychainBackend for InterruptibleKeychain {
 struct TestHarness {
     client: AccountClient,
     keychain: Arc<PlatformKeychainPort<InterruptibleKeychain>>,
+    backend: Arc<FakeKeychain>,
     service: Arc<FakeService>,
     browser: Arc<FakeBrowser>,
     confirmation: Arc<FakeConfirmation>,
     sign_out_listener: Arc<FakeSignOutListener>,
     clock: Arc<FakeClock>,
     deny_writes: Arc<AtomicBool>,
+    deny_reads: Arc<AtomicBool>,
 }
 
 impl TestHarness {
@@ -462,6 +469,8 @@ impl TestHarness {
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let backend = InterruptibleKeychain::default();
         let deny_writes = backend.deny_writes.clone();
+        let deny_reads = backend.deny_reads.clone();
+        let raw_keychain = backend.backend.clone();
         let keychain = Arc::new(PlatformKeychainPort::with_backend(
             backend,
             DESKTOP_KEYCHAIN_SERVICE,
@@ -486,12 +495,14 @@ impl TestHarness {
         Self {
             client,
             keychain,
+            backend: raw_keychain,
             service,
             browser,
             confirmation,
             sign_out_listener,
             clock,
             deny_writes,
+            deny_reads,
         }
     }
 
@@ -568,6 +579,38 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
     // Secret bearer must never appear in the serialized view model.
     let serialized = serde_json::to_string(&signed_in).unwrap();
     assert!(!serialized.contains(TEST_BEARER));
+}
+
+#[tokio::test]
+async fn a_confirmed_session_from_an_older_desktop_is_restored_and_wiped_on_sign_out() {
+    let h = TestHarness::new();
+    let key = desktop_keychain_account_key(TEST_ORIGIN);
+    let record = serde_json::json!({
+        "serviceOrigin": TEST_ORIGIN,
+        "bearer": TEST_BEARER,
+        "account": {
+            "id": "acc-ada",
+            "name": "Ada Lovelace",
+            "email": "ada@sigo.test"
+        }
+    });
+    h.backend
+        .set(DESKTOP_KEYCHAIN_SERVICE, &key, &record.to_string())
+        .unwrap();
+    let client = h.restart();
+    assert_eq!(client.view_model().phase, AccountPhase::SignedIn);
+    // The normal sign-out path clears both items even when the new Keychain item exists.
+    h.keychain
+        .save_session(&h.keychain.load_session(TEST_ORIGIN).unwrap().unwrap())
+        .unwrap();
+    client.sign_out("test").await.unwrap();
+    assert!(
+        h.backend
+            .get(DESKTOP_KEYCHAIN_SERVICE, &key)
+            .unwrap()
+            .is_none()
+    );
+    assert!(h.keychain.load_session(TEST_ORIGIN).unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1027,6 +1070,10 @@ impl DesktopService {
     }
 
     async fn next_request(&self, suffix: &str) -> tokio::net::TcpStream {
+        self.request("POST", suffix).await
+    }
+
+    async fn request(&self, method: &str, suffix: &str) -> tokio::net::TcpStream {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -1034,7 +1081,7 @@ impl DesktopService {
             let mut reader = BufReader::new(socket);
             let mut line = String::new();
             reader.read_line(&mut line).await.unwrap();
-            assert_eq!(line.trim(), format!("POST {suffix} HTTP/1.1"));
+            assert_eq!(line.trim(), format!("{method} {suffix} HTTP/1.1"));
             let mut length = 0;
             loop {
                 line.clear();
@@ -1222,13 +1269,24 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
         claimed_desktop_session(),
     )
     .await;
-    drop(service.action(&reference, "confirm").await);
+    let pending_confirmation = service.action(&reference, "confirm").await;
+    assert!(
+        h.backend
+            .get(
+                DESKTOP_KEYCHAIN_SERVICE,
+                &desktop_keychain_account_key(&service.origin)
+            )
+            .unwrap()
+            .is_none()
+    );
+    drop(pending_confirmation);
     poll.abort();
     assert!(poll.await.unwrap_err().is_cancelled());
 
     let restarted = h.restart();
     assert_eq!(restarted.view_model().phase, AccountPhase::SigningIn);
     assert!(restarted.session_bearer().await.is_err());
+    h.deny_writes.store(true, Ordering::Relaxed);
     let serve = async {
         send_desktop_response(
             service.action(&reference, "confirm").await,
@@ -1248,7 +1306,27 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
         restarted.session_bearer().await.unwrap().expose_secret(),
         "b".repeat(43)
     );
-    assert_eq!(h.restart().view_model().phase, AccountPhase::SignedIn);
+    // The second Keychain write is optional even after the Service has pruned the request.
+    let restored = h.restart();
+    assert_eq!(restored.view_model().phase, AccountPhase::SigningIn);
+    h.clock.advance(Duration::from_secs(4_000));
+    let serve = async {
+        send_desktop_response(
+            service.request("GET", "/api/auth/get-session").await,
+            "200 OK",
+            serde_json::json!({
+                "user": {"id": "account-1", "name": "Ada Lovelace", "email": "ada@example.test"},
+                "session": {"expiresAt": h.clock.now().0 + 604_800_000},
+            }),
+        )
+        .await;
+    };
+    tokio::join!(restored.complete_desktop_sign_in_request(&reference), serve);
+    assert_eq!(restored.view_model().phase, AccountPhase::SignedIn);
+    assert_eq!(
+        restored.session_bearer().await.unwrap().expose_secret(),
+        "b".repeat(43)
+    );
 }
 
 #[tokio::test]
@@ -1391,4 +1469,61 @@ async fn canceled_creation_cannot_open_its_browser_or_replace_the_next_request()
     .await;
     cleanup.abort();
     assert!(cleanup.await.unwrap_err().is_cancelled());
+}
+
+#[tokio::test]
+async fn service_switch_retires_durable_request_after_startup_keychain_read_failure() {
+    let original = DesktopService::new().await;
+    let replacement = DesktopService::new().await;
+    let h = TestHarness::with_origin(&original.origin);
+    let reference = "a".repeat(43);
+    original
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.deny_reads.store(true, Ordering::Relaxed);
+    let client = h.restart();
+    assert_eq!(
+        client.view_model().failure,
+        Some(SignInFailure::KeychainDenied)
+    );
+
+    let target = ServiceOrigin::parse(&replacement.origin).unwrap();
+    let service = Arc::new(FakeService::new(h.clock.clone(), &replacement.origin));
+    assert!(
+        client
+            .switch_service_origin(target.clone(), service.clone(), false, || panic!(
+                "must read Keychain before persisting"
+            ))
+            .await
+            .is_err()
+    );
+    h.deny_reads.store(false, Ordering::Relaxed);
+    client
+        .switch_service_origin(target, service, false, || Ok(()))
+        .await
+        .unwrap();
+    assert!(h.restart().pending_desktop_sign_in().await.is_none());
+}
+
+#[tokio::test]
+async fn retry_after_startup_keychain_is_unlocked_reopens_the_same_request() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    let reference = "a".repeat(43);
+    let url = service
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.deny_reads.store(true, Ordering::Relaxed);
+    let client = h.restart();
+    assert!(client.begin_desktop_sign_in_request().await.is_err());
+    h.deny_reads.store(false, Ordering::Relaxed);
+    assert_eq!(
+        client
+            .begin_desktop_sign_in_request()
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(reference.as_str())
+    );
+    assert_eq!(*h.browser.urls.lock().unwrap(), [url.clone(), url]);
 }

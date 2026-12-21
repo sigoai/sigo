@@ -77,17 +77,8 @@ pub(super) fn restore_browser_request(
     keychain: &dyn KeychainPort,
     origin: &ServiceOrigin,
     state: &mut AccountState,
-) {
-    let Ok(record) = SignInRecord::load(keychain) else {
-        // A staged credential must not resume without first checking for retirement.
-        if matches!(state.lifecycle, AccountLifecycle::BrowserRequest { .. }) {
-            state.lifecycle = AccountLifecycle::Failed {
-                failure: SignInFailure::KeychainDenied,
-                linked_notice: state.linked_notice.clone(),
-            };
-        }
-        return;
-    };
+) -> Result<(), AccountError> {
+    let record = SignInRecord::load(keychain)?;
 
     if let AccountLifecycle::BrowserRequest {
         pending,
@@ -121,6 +112,7 @@ pub(super) fn restore_browser_request(
             linked_notice: state.linked_notice.clone(),
         };
     }
+    Ok(())
 }
 
 impl AccountClient {
@@ -130,6 +122,25 @@ impl AccountClient {
         let pkce = generate_pkce()?;
         let service = {
             let mut state = self.state.lock().await;
+            if self.retry_account_restore(&mut state)?
+                && let AccountLifecycle::BrowserRequest {
+                    pending,
+                    browser_url,
+                    failure,
+                    ..
+                } = &mut state.lifecycle
+            {
+                if let Some(url) = browser_url {
+                    *failure = self
+                        .browser
+                        .open_external(url)
+                        .err()
+                        .map(|_| SignInFailure::BrowserUnavailable);
+                }
+                let request_id = pending.request_id.clone();
+                self.publish(&state);
+                return Ok(Some(request_id));
+            }
             if matches!(
                 state.lifecycle,
                 AccountLifecycle::SignedIn { .. } | AccountLifecycle::StartingBrowserRequest { .. }
@@ -276,7 +287,7 @@ impl AccountClient {
 
     async fn poll_desktop_sign_in(&self, service: &ServiceClient, request_id: &str) -> bool {
         let mut changes = self.subscribe();
-        let (pending, has_staged) = {
+        let (pending, staged_bearer) = {
             let state = self.state.lock().await;
             let AccountLifecycle::BrowserRequest {
                 pending,
@@ -290,34 +301,29 @@ impl AccountClient {
             if pending.request_id != request_id || service.origin() != &self.service_origin() {
                 return false;
             }
-            (pending.clone(), staged.is_some())
+            (
+                pending.clone(),
+                staged.as_ref().map(|session| session.bearer.clone()),
+            )
         };
+        let has_staged = staged_bearer.is_some();
         let now = self.clock.now();
         let deadline = sigo_types::time::UnixMs(pending.expires_at).saturating_add(if has_staged {
             CONFIRMATION_RETRY_WINDOW
         } else {
             Duration::ZERO
         });
-        let result = if now < deadline {
-            let action = if has_staged {
-                DesktopSignInAction::Confirm
-            } else {
-                DesktopSignInAction::Claim
-            };
-            tokio::select! {
-                result = service.desktop_sign_in(request_id, &pending.verifier, action) => Some(result),
-                () = async {
-                    while changes.changed().await.is_ok() {
-                        if !matches!(&self.state.lock().await.lifecycle,
-                            AccountLifecycle::BrowserRequest { pending, retire_requested: false, .. } if pending.request_id == request_id)
-                        {
-                            break;
-                        }
+        let result = tokio::select! {
+            result = Self::observe_desktop_sign_in(service, &pending, staged_bearer.as_ref(), now < deadline) => result,
+            () = async {
+                while changes.changed().await.is_ok() {
+                    if !matches!(&self.state.lock().await.lifecycle,
+                        AccountLifecycle::BrowserRequest { pending, retire_requested: false, .. } if pending.request_id == request_id)
+                    {
+                        break;
                     }
-                } => return false,
-            }
-        } else {
-            None
+                }
+            } => return false,
         };
 
         let mut state = self.state.lock().await;
@@ -368,30 +374,11 @@ impl AccountClient {
                 return true;
             }
             Some(Ok(DesktopSignInResult::Complete)) => {
-                let saved = if let Some(session) = staged.as_ref() {
-                    Some(session.as_ref().clone())
-                } else {
-                    match self.keychain.load_session(service.origin().as_str()) {
-                        Ok(session) => session.filter(|session| {
-                            session
-                                .pending_confirmation
-                                .as_ref()
-                                .is_some_and(|proof| proof.request_id == request_id)
-                        }),
-                        Err(_) => {
-                            *failure = Some(SignInFailure::KeychainDenied);
-                            self.publish(&state);
-                            return true;
-                        }
-                    }
-                };
-                if let Some(mut active) = saved {
+                if let Some(mut active) = staged.take() {
                     active.pending_confirmation = None;
-                    if self.keychain.save_session(&active).is_err() {
-                        *failure = Some(SignInFailure::KeychainDenied);
-                        self.publish(&state);
-                        return true;
-                    }
+                    // Confirmation already activated the durable bearer. Persisting that fact
+                    // only avoids a Service check on the next startup.
+                    let _ = self.keychain.save_session(&active);
                     let _ = self.clear_browser_request_record(service.origin());
                     state.bearer = Some(active.bearer);
                     state.cached_jwt = None;
@@ -409,6 +396,18 @@ impl AccountClient {
                     .status()
                     .is_none_or(|status| status.is_server_error() || status.as_u16() == 429) =>
             {
+                if failure.is_none() {
+                    *failure = Some(SignInFailure::ServiceUnreachable);
+                    self.publish(&state);
+                }
+                return true;
+            }
+            Some(Err(
+                ServiceError::Status {
+                    status: 500..=599, ..
+                }
+                | ServiceError::RateLimited,
+            )) => {
                 if failure.is_none() {
                     *failure = Some(SignInFailure::ServiceUnreachable);
                     self.publish(&state);
@@ -435,6 +434,43 @@ impl AccountClient {
         false
     }
 
+    async fn observe_desktop_sign_in(
+        service: &ServiceClient,
+        pending: &PendingDesktopConfirmation,
+        bearer: Option<&SecretString>,
+        within_retry_window: bool,
+    ) -> Option<Result<DesktopSignInResult, ServiceError>> {
+        let action = if bearer.is_some() {
+            DesktopSignInAction::Confirm
+        } else {
+            DesktopSignInAction::Claim
+        };
+        let result = if within_retry_window {
+            Some(
+                service
+                    .desktop_sign_in(&pending.request_id, &pending.verifier, action)
+                    .await,
+            )
+        } else {
+            None
+        };
+        if let Some(bearer) = bearer
+            && matches!(
+                result,
+                None | Some(Err(ServiceError::NotFound)) | Some(Ok(DesktopSignInResult::Expired))
+            )
+        {
+            // A completed request may already have been pruned, but an activated session
+            // remains valid until it expires or is revoked.
+            return match service.get_session(bearer.expose_secret()).await {
+                Ok(Some(_)) => Some(Ok(DesktopSignInResult::Complete)),
+                Ok(None) | Err(ServiceError::Unauthorized) => result,
+                Err(error) => Some(Err(error)),
+            };
+        }
+        result
+    }
+
     pub(super) fn clear_browser_request_record(
         &self,
         origin: &ServiceOrigin,
@@ -455,32 +491,51 @@ impl AccountClient {
         &self,
         state: &mut AccountState,
     ) -> Result<(), AccountError> {
-        let AccountLifecycle::BrowserRequest {
-            pending,
-            staged,
-            failure,
-            retire_requested,
-            ..
-        } = &mut state.lifecycle
-        else {
+        if matches!(state.lifecycle, AccountLifecycle::SignedIn { .. }) {
             return Ok(());
-        };
-        *retire_requested = true;
-        *failure = Some(SignInFailure::KeychainDenied);
-        let mut record = SignInRecord::load(self.keychain.as_ref())?;
-        let origin = self.service_origin();
-        if record
-            .active
-            .as_ref()
-            .is_some_and(|active| active.origin == origin.as_str())
-        {
-            record.active = None;
         }
-        record.retired.push(RetiredRequest {
-            origin: origin.as_str().into(),
-            proof: pending.clone(),
-            bearer: staged.as_ref().map(|session| session.bearer.clone()),
-        });
+        let origin = self.service_origin();
+        let retired_in_memory = match &mut state.lifecycle {
+            AccountLifecycle::BrowserRequest {
+                pending,
+                staged,
+                failure,
+                retire_requested,
+                ..
+            } => {
+                *retire_requested = true;
+                *failure = Some(SignInFailure::KeychainDenied);
+                Some(RetiredRequest {
+                    origin: origin.as_str().into(),
+                    proof: pending.clone(),
+                    bearer: staged.as_ref().map(|session| session.bearer.clone()),
+                })
+            }
+            _ => None,
+        };
+        let mut record = SignInRecord::load(self.keychain.as_ref())?;
+        let durable = record
+            .active
+            .take_if(|active| active.origin == origin.as_str());
+        let retired = match (retired_in_memory, durable) {
+            (Some(retired), _) => retired,
+            (None, Some(active)) => RetiredRequest {
+                origin: active.origin,
+                bearer: self
+                    .keychain
+                    .load_session(origin.as_str())?
+                    .filter(|session| {
+                        session
+                            .pending_confirmation
+                            .as_ref()
+                            .is_some_and(|pending| pending.request_id == active.proof.request_id)
+                    })
+                    .map(|session| session.bearer),
+                proof: active.proof,
+            },
+            (None, None) => return Ok(()),
+        };
+        record.retired.push(retired);
         record.save(self.keychain.as_ref())?;
         state.lifecycle = AccountLifecycle::SignedOut {
             linked_notice: state.linked_notice.clone(),

@@ -56,6 +56,8 @@ export function accountAcceptsRegistration(db: AccountsDatabase, accountId: stri
     .where(and(eq(accounts.id, accountId), eq(accounts.deleting, false)))}`;
 }
 
+export const ACCOUNT_SESSION_LIFETIME_SECONDS: number = 7 * 24 * 60 * 60;
+
 export interface AccountServiceConfig {
   /** better-auth secret: signs session cookies and encrypts JWKS private keys and OAuth tokens. */
   secret: string;
@@ -180,6 +182,7 @@ function createAuth(
     appName: "Sigo",
     baseURL: config.serviceOrigin,
     basePath: ACCOUNT_AUTH_PATH,
+    disabledPaths: ["/list-sessions"],
     secret: config.secret,
     // Mobile app scheme: the expo plugin treats expo-origin as the origin, and sign-in callbackURL must stay under it.
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
@@ -246,6 +249,7 @@ function createAuth(
       },
     },
     session: {
+      expiresIn: ACCOUNT_SESSION_LIFETIME_SECONDS,
       modelName: "accountSessions",
       fields: { userId: "accountId" },
       additionalFields: {

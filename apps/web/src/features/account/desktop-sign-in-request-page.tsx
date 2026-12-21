@@ -1,5 +1,7 @@
 import { DESKTOP_SIGN_IN_REQUESTS_PATH, desktopSignInBrowserSchema } from "@sigo/accounts/contract";
-import { useQuery } from "@tanstack/react-query";
+import { accountQueryKeys } from "@sigo/accounts/headless";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { Button, Skeleton } from "../../ui/index.ts";
 import { AccountSessionExpired, readAccountBearerToken } from "./account-api.ts";
@@ -26,6 +28,8 @@ export function DesktopSignInRequestPage({
 }
 
 function DesktopRequest({ service, requestId }: { service: URL; requestId: string }) {
+  const queryClient = useQueryClient();
+  const [approval, setApproval] = useState<"ready" | "checking" | "uncertain">("ready");
   const endpoint = new URL(`${DESKTOP_SIGN_IN_REQUESTS_PATH}/${requestId}`, service);
   const status = useQuery({
     queryKey: ["desktop-sign-in-request", service.origin, requestId],
@@ -39,7 +43,7 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
       state.data?.state === "waiting" || state.data?.state === "approved" ? 1_000 : false,
   });
 
-  if (status.data?.state === "waiting" && !status.isError) {
+  if (status.data?.state === "waiting" && !status.isError && approval !== "uncertain") {
     const returnPath = `/desktop/connected?${new URLSearchParams({
       service: service.origin,
       desktop_request: requestId,
@@ -54,18 +58,24 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
           approve: async (accountId) => {
             const bearer = readAccountBearerToken(service);
             if (!bearer) throw new AccountSessionExpired();
-            const response = await fetch(`${endpoint.href}/approve`, {
-              method: "POST",
-              headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
-              body: JSON.stringify({ accountId }),
-              credentials: "omit",
-              redirect: "error",
-            });
-            const updated = await status.refetch();
-            if (response.status === 401)
-              throw new AccountSessionExpired("Account session expired.");
-            if (!response.ok && (response.status !== 409 || updated.data?.state === "waiting"))
-              throw new Error("Couldn't approve Desktop sign-in.");
+            setApproval("checking");
+            try {
+              const response = await fetch(`${endpoint.href}/approve`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ accountId }),
+                credentials: "omit",
+                redirect: "error",
+              });
+              if (response.status === 401)
+                throw new AccountSessionExpired("Account session expired.");
+              if (!response.ok) throw new Error("Couldn't approve Desktop sign-in.");
+              await status.refetch({ throwOnError: true });
+              setApproval("ready");
+            } catch (error) {
+              setApproval(error instanceof AccountSessionExpired ? "ready" : "uncertain");
+              throw error;
+            }
           },
         }}
       />
@@ -75,22 +85,34 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
   const state = status.data?.state;
   const complete = state === "complete";
   const waiting = state === "approved";
-  const heading = status.isError
-    ? "Couldn't check Desktop sign-in"
-    : complete
-      ? "Connected to Sigo"
-      : waiting
-        ? "Finishing Desktop sign-in"
-        : "Sign-in did not complete";
-  const detail = status.isError
-    ? "Check your connection, then try again."
-    : complete
-      ? "Sigo Desktop is signed in. You can close this tab."
-      : waiting
-        ? "You can close this tab. Sigo Desktop will finish signing in."
-        : state === "canceled"
-          ? "This request was canceled. Start again from Sigo Desktop."
-          : "This request expired. Start again from Sigo Desktop.";
+  const uncertain = approval === "uncertain";
+  const checking = approval === "checking";
+  const review = async () => {
+    const updated = await status.refetch();
+    if (updated.isError || updated.data?.state !== "waiting") return;
+    await queryClient.invalidateQueries({ queryKey: accountQueryKeys.session(service.origin) });
+    setApproval("ready");
+  };
+  const heading = uncertain
+    ? "Couldn't confirm Desktop sign-in"
+    : status.isError
+      ? "Couldn't check Desktop sign-in"
+      : complete
+        ? "Connected to Sigo"
+        : waiting
+          ? "Finishing Desktop sign-in"
+          : "Sign-in did not complete";
+  const detail = uncertain
+    ? "Review the request again, or check Sigo Desktop and start a new sign-in there."
+    : status.isError
+      ? "Check your connection, then try again."
+      : complete
+        ? "Sigo Desktop is signed in. You can close this tab."
+        : waiting
+          ? "You can close this tab. Sigo Desktop will finish signing in."
+          : state === "canceled"
+            ? "This request was canceled. Start again from Sigo Desktop."
+            : "This request expired. Start again from Sigo Desktop.";
 
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
@@ -103,7 +125,7 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
           role="status"
           className="ring-hairline box-border flex w-full max-w-100 flex-col items-center gap-6 rounded-panel bg-surface-card px-7 pt-8 pb-7 text-center shadow-rest ring-line-hair"
         >
-          {status.isPending ? (
+          {status.isPending || checking ? (
             <Skeleton className="h-10 w-full rounded-capsule" />
           ) : (
             <>
@@ -113,9 +135,14 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
                 </h1>
                 <p className="m-0 text-body-lg text-fg-muted">{detail}</p>
               </div>
-              {status.isError && (
-                <Button type="button" variant="accent" onClick={() => void status.refetch()}>
-                  Try again
+              {(uncertain || status.isError) && (
+                <Button
+                  type="button"
+                  variant="accent"
+                  loading={status.isFetching}
+                  onClick={() => void (uncertain ? review() : status.refetch())}
+                >
+                  {uncertain ? "Review sign-in" : "Try again"}
                 </Button>
               )}
             </>

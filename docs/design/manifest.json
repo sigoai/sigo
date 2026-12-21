@@ -9001,6 +9001,12 @@
           "what": "Retired entry URLs show upgrade guidance. Active HTTPS requests recover provider selection or show Service status",
           "reason": "ADR-0094 removes the callback, combined token exchange, and app-opening retry depicted by these board states.",
           "ticket": "SIGO-1152"
+        },
+        {
+          "state": { "state": "webFailed|oauthFailed" },
+          "what": "Unconfirmed approval offers a fresh review or a new attempt from Desktop. Standalone callback outages and expired requests give recovery guidance on the Service.",
+          "reason": "Conflicting approval can belong to a different browser session. Some Services have no hosted Web shell.",
+          "ticket": "SIGO-1139"
         }
       ]
     },
