@@ -7,11 +7,13 @@ use prost::Message;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::access::v1::{
-    ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse, ConfirmOwnerDeviceRequest,
+    AddDeviceCodeState, ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse,
+    CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse, ConfirmOwnerDeviceRequest,
     ConfirmOwnerDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
-    ListOwnerDevicesRequest, ListOwnerDevicesResponse, RestoreOwnerDeviceRequest,
-    RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
-    SetOwnerPolicyRequest, SetOwnerPolicyResponse, owner_access_service,
+    GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse, IssueAddDeviceCodeRequest,
+    IssueAddDeviceCodeResponse, ListOwnerDevicesRequest, ListOwnerDevicesResponse,
+    RestoreOwnerDeviceRequest, RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest,
+    RevokeOwnerDeviceResponse, SetOwnerPolicyRequest, SetOwnerPolicyResponse, owner_access_service,
 };
 use sigo_protocol::conversations::v1::{
     ConversationsServiceClient, GetCallerContextRequest, GetCallerContextResponse,
@@ -19,17 +21,18 @@ use sigo_protocol::conversations::v1::{
 };
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectPeerEnvironmentRequest,
-    ConnectPeerEnvironmentResponse, DiagnosticsRequest, DiagnosticsResponse,
-    EnvironmentServiceClient, ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
-    HelloRequest, HelloResponse, ListRemoteAgentsRequest, ListRemoteAgentsResponse,
-    ListRemoteDevicesRequest, ListRemoteDevicesResponse, MutateEnvironmentRequest,
-    MutateEnvironmentResponse, PeerEnvironmentServiceClient, PingRequest, PingResponse,
-    PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse,
-    RemoteTerminalAttachInit, RemoteTerminalAttachReply, ReplyRemoteAgentRequest,
-    ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
-    StatusRequest, StatusResponse, StopRemoteAgentRequest, StopRemoteAgentResponse,
-    UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse, WaitRemoteAgentRequest,
-    WaitRemoteAgentResponse, environment_service,
+    ConnectPeerEnvironmentResponse, CoreManagementServiceClient, DiagnosticsRequest,
+    DiagnosticsResponse, EnvironmentServiceClient, ExecRemoteTerminalProgramRequest,
+    ExecRemoteTerminalProgramResponse, GetAccountLinkStatusRequest, GetLocalEnvironmentRequest,
+    HelloRequest, HelloResponse, LinkAccountRequest, LinkedAccountInfo, ListRemoteAgentsRequest,
+    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
+    MutateEnvironmentRequest, MutateEnvironmentResponse, PeerEnvironmentServiceClient, PingRequest,
+    PingResponse, PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest,
+    RefreshLinkResponse, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
+    ReplyRemoteAgentRequest, ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest,
+    SendRemoteTerminalInputResponse, StatusRequest, StatusResponse, StopRemoteAgentRequest,
+    StopRemoteAgentResponse, UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse,
+    WaitRemoteAgentRequest, WaitRemoteAgentResponse, environment_service,
 };
 use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, explainer_service};
 use sigo_protocol::terminals::v1::{
@@ -88,6 +91,50 @@ pub enum LocalClientError {
 
     #[error("RPC call failed: {0}")]
     Rpc(String),
+}
+
+pub struct LocalComputerIdentity {
+    pub id: String,
+    pub name: String,
+}
+
+pub struct LocalAccountLink {
+    pub service: String,
+    pub account_id: String,
+}
+
+impl From<LinkedAccountInfo> for LocalAccountLink {
+    fn from(value: LinkedAccountInfo) -> Self {
+        Self {
+            service: value.service,
+            account_id: value.account_id,
+        }
+    }
+}
+
+pub struct IssuedAddDeviceCode {
+    pub code: String,
+    pub expires_at_ms: i64,
+    pub environment_id: String,
+    pub fingerprint: String,
+    pub policy_enforced: bool,
+}
+
+pub enum OwnerAddDeviceStatus {
+    Waiting,
+    Redeemed { device_name: String },
+    Pending(sigo_protocol::access::v1::PendingApproval),
+    Denied,
+    Cancelled,
+    Expired,
+    Revoked,
+}
+
+fn deadline(timeout: Duration) -> RpcCallOptions {
+    RpcCallOptions {
+        deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+        ..Default::default()
+    }
 }
 
 /// Client handle connected to a local Host daemon Unix socket.
@@ -620,6 +667,138 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
+    /// Reads the identity of the daemon on this owner connection.
+    pub async fn local_computer_identity(
+        &self,
+        timeout: Duration,
+    ) -> Result<LocalComputerIdentity, LocalClientError> {
+        let local = CoreManagementServiceClient::new(self.rpc.clone())
+            .get_local_environment(&GetLocalEnvironmentRequest {}, deadline(timeout))
+            .await
+            .map_err(map_rpc_error)?;
+        Ok(LocalComputerIdentity {
+            id: local.id,
+            name: local.name,
+        })
+    }
+
+    /// Reads the daemon's current Account link.
+    pub async fn local_account_link(
+        &self,
+        timeout: Duration,
+    ) -> Result<Option<LocalAccountLink>, LocalClientError> {
+        CoreManagementServiceClient::new(self.rpc.clone())
+            .get_account_link_status(&GetAccountLinkStatusRequest {}, deadline(timeout))
+            .await
+            .map(|response| response.linked.map(Into::into))
+            .map_err(map_rpc_error)
+    }
+
+    /// Links the local Computer using the current Account session.
+    pub async fn link_local_account(
+        &self,
+        service: &str,
+        bearer: &str,
+        timeout: Duration,
+    ) -> Result<Option<LocalAccountLink>, LocalClientError> {
+        CoreManagementServiceClient::new(self.rpc.clone())
+            .link_account(
+                &LinkAccountRequest {
+                    service: service.to_owned(),
+                    bearer: Some(bearer.to_owned()),
+                },
+                deadline(timeout),
+            )
+            .await
+            .map(|response| response.linked.map(Into::into))
+            .map_err(map_rpc_error)
+    }
+
+    /// Issues a single-use Add-device code for this Environment.
+    pub async fn issue_add_device_code(
+        &self,
+        timeout: Duration,
+    ) -> Result<IssuedAddDeviceCode, LocalClientError> {
+        let issued: IssueAddDeviceCodeResponse = self
+            .rpc
+            .unary(
+                owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+                &IssueAddDeviceCodeRequest {},
+                deadline(timeout),
+            )
+            .await
+            .map_err(map_rpc_error)?;
+        Ok(IssuedAddDeviceCode {
+            code: issued.code,
+            expires_at_ms: issued.expires_at_ms,
+            environment_id: issued.environment_id,
+            fingerprint: issued.fingerprint,
+            policy_enforced: issued.policy_enforced,
+        })
+    }
+
+    /// Reads Access's current outcome for a code issued by this Environment.
+    pub async fn get_add_device_code_status(
+        &self,
+        code: &str,
+        timeout: Duration,
+    ) -> Result<OwnerAddDeviceStatus, LocalClientError> {
+        let response: GetAddDeviceCodeStatusResponse = self
+            .rpc
+            .unary(
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest {
+                    code: code.to_owned(),
+                },
+                deadline(timeout),
+            )
+            .await
+            .map_err(map_rpc_error)?;
+        match AddDeviceCodeState::try_from(response.state).ok() {
+            Some(AddDeviceCodeState::Waiting) => Ok(OwnerAddDeviceStatus::Waiting),
+            Some(AddDeviceCodeState::Redeemed) => Ok(OwnerAddDeviceStatus::Redeemed {
+                device_name: if response.has_device_name {
+                    response.device_name
+                } else {
+                    String::new()
+                },
+            }),
+            Some(AddDeviceCodeState::Pending) => response
+                .approval
+                .map(OwnerAddDeviceStatus::Pending)
+                .ok_or_else(|| {
+                    LocalClientError::Rpc("The pending request has no approval details".into())
+                }),
+            Some(AddDeviceCodeState::Denied) => Ok(OwnerAddDeviceStatus::Denied),
+            Some(AddDeviceCodeState::Cancelled) => Ok(OwnerAddDeviceStatus::Cancelled),
+            Some(AddDeviceCodeState::Expired) => Ok(OwnerAddDeviceStatus::Expired),
+            Some(AddDeviceCodeState::Revoked) => Ok(OwnerAddDeviceStatus::Revoked),
+            _ => Err(LocalClientError::Rpc(
+                "The daemon returned an unsupported Add-device code status".into(),
+            )),
+        }
+    }
+
+    /// Invalidates an unused Add-device code.
+    pub async fn cancel_add_device_code(
+        &self,
+        code: &str,
+        timeout: Duration,
+    ) -> Result<(), LocalClientError> {
+        let _: CancelAddDeviceCodeResponse = self
+            .rpc
+            .unary(
+                owner_access_service::methods::CANCEL_ADD_DEVICE_CODE,
+                &CancelAddDeviceCodeRequest {
+                    code: code.to_owned(),
+                },
+                deadline(timeout),
+            )
+            .await
+            .map_err(map_rpc_error)?;
+        Ok(())
+    }
+
     /// Calls `OwnerAccessService/ListOwnerDevices`.
     pub async fn list_owner_devices(
         &self,
@@ -659,6 +838,25 @@ impl LocalDaemonClient {
             )
             .await
             .map_err(map_rpc_error)
+    }
+
+    pub async fn approve_reviewed_device(
+        &self,
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+        timeout: Duration,
+    ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
+        self.approve_owner_device(
+            &ApproveOwnerDeviceRequest {
+                device_id,
+                has_expected_approval: true,
+                expected_code: code,
+                expected_expires_at_ms: expires_at_ms,
+            },
+            timeout,
+        )
+        .await
     }
 
     /// Calls `OwnerAccessService/ApproveOwnerDevice`.
@@ -1017,7 +1215,7 @@ impl LocalDaemonClient {
             .map_err(|err| LocalClientError::Rpc(err.to_string()))
     }
 
-    pub fn close(self) {
+    pub fn close(&self) {
         self.session.close("client done");
     }
 }

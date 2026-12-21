@@ -19,7 +19,7 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" bots="signedOut" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["noTerminals","noCore"],"default":"noTerminals"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","noTerminals","noCore"],"default":"noTerminals"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // Decision 0080: there is no welcome page. The first launch opens the workbench like every later launch, signed out, and an empty work area explains what is missing in place.
@@ -27,9 +27,14 @@ class Component extends DCLogic {
     const workEmpty = kind === 'noCore'
       ? {
           title: 'herdr-core not found',
-          detail: 'Sigo looks for the default core at ~/.local/state/herdr/core.sock. Start herdr-core, or choose another core in Settings.',
+          detail: 'Start herdr-core, or choose another core in Settings.',
           primary: 'Find again',
           secondary: 'Choose core in Settings'
+        }
+      : kind === 'loading'
+      ? {
+          title: 'Loading terminals',
+          detail: 'Connecting to this computer and loading its workbench.'
         }
       : {
           title: 'No terminals yet',

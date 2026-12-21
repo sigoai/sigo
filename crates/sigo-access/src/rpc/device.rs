@@ -1,19 +1,21 @@
 //! `sigo.access.v1.DeviceAccessService` implementation over the Access authority.
 
 use sigo_protocol::access::v1::{
-    ApprovalState, ApproveDeviceRequest, ApproveDeviceResponse, ConfirmDeviceRequest,
-    ConfirmDeviceResponse, DenyDeviceRequest, DenyDeviceResponse, DeviceAccessService,
-    GetApprovalStatusRequest, GetApprovalStatusResponse, ListDevicesRequest, ListDevicesResponse,
-    LogoutRequest, LogoutResponse, RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse,
-    RedeemGrantOutcome, RedeemGrantRequest, RedeemGrantResponse, RevokeDeviceRequest,
-    RevokeDeviceResponse, SetPolicyRequest, SetPolicyResponse,
+    AddDeviceCodeState, ApprovalState, ApproveDeviceRequest, ApproveDeviceResponse,
+    ConfirmDeviceRequest, ConfirmDeviceResponse, DenyDeviceRequest, DenyDeviceResponse,
+    DeviceAccessService, GetApprovalStatusRequest, GetApprovalStatusResponse, ListDevicesRequest,
+    ListDevicesResponse, LogoutRequest, LogoutResponse, RedeemAddDeviceCodeRequest,
+    RedeemAddDeviceCodeResponse, RedeemGrantOutcome, RedeemGrantRequest, RedeemGrantResponse,
+    RevokeDeviceRequest, RevokeDeviceResponse, SetPolicyRequest, SetPolicyResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
+use sigo_types::secret::SecretString;
 
 use super::{
-    device_revoked, invalid_request, invalid_ticket, not_found, parse_optional_label,
-    pending_approvals, require_device_id, require_policy, require_ticket, trusted_devices,
+    device_revoked, internal, invalid_request, invalid_ticket, map_pending, not_found,
+    parse_optional_label, pending_approvals, require_device_id, require_policy, require_ticket,
+    trusted_devices,
 };
 use crate::auth::{DaemonAuthorizer, RelayDeviceCtx, TrustedRelayCtx};
 use crate::grant::{MAX_GRANT_LEN, is_valid_token};
@@ -154,20 +156,57 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
                 "Add-device code redemption is not available on this channel.",
             ));
         }
-        let outcome = access.redeem_channel_ticket(&relay.device_id, &request.code, label.as_ref());
-        relay.finish_ticket_redemption();
-        match outcome {
+        let redeemed = if request.supports_approval {
+            access.enroll_channel_ticket(
+                &relay.device_id,
+                &relay.public_key,
+                &relay.environment_key_b64u,
+                &request.code,
+                label.as_ref(),
+            )
+        } else {
+            Ok(access.redeem_channel_ticket(&relay.device_id, &request.code, label.as_ref()))
+        };
+        let receipt = matches!(redeemed, Ok(TicketRedemptionOutcome::Pending { .. }))
+            .then(|| SecretString::new(request.code));
+        relay.finish_grant_redemption(receipt);
+        let terminal_state = match redeemed.map_err(internal)? {
+            TicketRedemptionOutcome::Pending {
+                request: approval, ..
+            } => {
+                return Ok(RedeemAddDeviceCodeResponse {
+                    approval: Some(map_pending(approval)),
+                    ..Default::default()
+                });
+            }
             TicketRedemptionOutcome::Trusted => {
                 if !relay.is_active_trusted(access) && !relay.upgrade_to_trusted(access) {
                     return Err(device_revoked("Device is revoked."));
                 }
-                Ok(RedeemAddDeviceCodeResponse { trusted: true })
+                return Ok(RedeemAddDeviceCodeResponse {
+                    trusted: true,
+                    ..Default::default()
+                });
             }
             TicketRedemptionOutcome::Invalid => {
-                Err(invalid_ticket("Add-device code is invalid or expired."))
+                return Err(invalid_ticket("Add-device code is invalid or expired."));
             }
-            TicketRedemptionOutcome::Revoked => Err(device_revoked("Device is revoked.")),
-        }
+            TicketRedemptionOutcome::Revoked => return Err(device_revoked("Device is revoked.")),
+            TicketRedemptionOutcome::UpdateRequired => {
+                return Err(Trailer::error(
+                    StatusCode::FailedPrecondition,
+                    codes::UPDATE_CLIENT,
+                    "Update Sigo on this device to submit an approval request.",
+                ));
+            }
+            TicketRedemptionOutcome::ApprovalExpired => AddDeviceCodeState::Expired,
+            TicketRedemptionOutcome::ApprovalDenied => AddDeviceCodeState::Denied,
+            TicketRedemptionOutcome::ApprovalCancelled => AddDeviceCodeState::Cancelled,
+        };
+        Ok(RedeemAddDeviceCodeResponse {
+            terminal_state: terminal_state as i32,
+            ..Default::default()
+        })
     }
 
     async fn get_approval_status(
@@ -180,10 +219,12 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
             ApprovalPollStatus::Approved => (ApprovalState::Approved, 0),
             ApprovalPollStatus::Denied => (ApprovalState::Denied, 0),
             ApprovalPollStatus::Expired => (ApprovalState::Expired, 0),
+            ApprovalPollStatus::Revoked => (ApprovalState::Revoked, 0),
         };
         Ok(GetApprovalStatusResponse {
             state: state as i32,
             expires_at_ms,
+            supports_add_device_approval: true,
         })
     }
 

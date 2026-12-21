@@ -9,6 +9,7 @@ import {
   findNextNeedsYouTarget,
   sortInboxGroups,
 } from "./inbox-model.ts";
+import { InboxDeviceApprovals } from "./InboxDeviceApprovals.tsx";
 import { InboxRow } from "./InboxRow.tsx";
 
 export interface InboxPanelProps {
@@ -16,6 +17,7 @@ export interface InboxPanelProps {
   readonly theme?: string;
   readonly nowMs?: number;
   readonly reducedMotionOverride?: boolean;
+  readonly localDeviceApprovals?: boolean;
   readonly skipNativePopup?: boolean;
   readonly onNextNeedsYou?: () => void;
   readonly onOpenEntry?: (coreId: string, terminalId: string) => void;
@@ -40,6 +42,7 @@ export interface InboxPanelProps {
  * - `Next` pill automatically expands a collapsed Inbox or target group before jumping.
  */
 export function InboxPanel(props: InboxPanelProps) {
+  const approvals = () => (props.localDeviceApprovals ? <InboxDeviceApprovals /> : null);
   const orderedGroups = computed(() => sortInboxGroups(props.inbox().groups));
   const bodyMode = computed<"collapsed" | "fallback" | "empty" | "groups">(() => {
     const snap = props.inbox();
@@ -245,6 +248,7 @@ export function InboxPanel(props: InboxPanelProps) {
         if (mode === "fallback") {
           return (
             <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
+              {approvals()}
               <View testID="inbox-fallback" class="flex-col gap-1 px-2 pb-2">
                 <Text class="text-(--text-caption) text-fg-muted select-none">
                   No terminals on this computer have reported agent status yet.
@@ -278,14 +282,21 @@ export function InboxPanel(props: InboxPanelProps) {
 
         if (mode === "empty") {
           return (
-            <Text testID="inbox-empty" class="px-2 text-(--text-caption) text-fg-muted select-none">
-              No agents shown in Spaces.
-            </Text>
+            <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
+              {approvals()}
+              <Text
+                testID="inbox-empty"
+                class="px-2 text-(--text-caption) text-fg-muted select-none"
+              >
+                No agents shown in Spaces.
+              </Text>
+            </Scroll>
           );
         }
 
         return (
           <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
+            {approvals()}
             <View testID="inbox-groups" class="flex-col gap-2 pb-2">
               <Each of={orderedGroups()} key={(group) => group.label}>
                 {(group) => renderGroup(group)}

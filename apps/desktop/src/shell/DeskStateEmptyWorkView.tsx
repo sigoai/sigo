@@ -2,7 +2,22 @@ import { type Accessor, computed, Text, View } from "nsh";
 
 import { Button } from "../ui/index.ts";
 
-export type EmptyWorkKind = "noTerminals" | "noCore";
+export type EmptyWorkKind = "loading" | "noTerminals" | "noCore";
+
+const emptyWorkCopy = {
+  loading: {
+    heading: "Loading terminals",
+    body: "Connecting to this computer and loading its workbench.",
+  },
+  noTerminals: {
+    heading: "No terminals yet",
+    body: "Terminals run on this computer and keep running when you close Sigo.",
+  },
+  noCore: {
+    heading: "herdr-core not found",
+    body: "Start herdr-core, or choose another core in Settings.",
+  },
+} satisfies Record<EmptyWorkKind, { readonly heading: string; readonly body: string }>;
 
 export interface DeskStateEmptyWorkViewProps {
   readonly kind: EmptyWorkKind | Accessor<EmptyWorkKind>;
@@ -21,20 +36,13 @@ export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
   const resolvedKind = computed<EmptyWorkKind>(() =>
     typeof props.kind === "function" ? props.kind() : props.kind,
   );
-  const heading = computed(() =>
-    resolvedKind() === "noCore" ? "herdr-core not found" : "No terminals yet",
-  );
-  const body = computed(() =>
-    resolvedKind() === "noCore"
-      ? "Sigo looks for the default core at ~/.local/state/herdr/core.sock. Start herdr-core, or choose another core in Settings."
-      : "Terminals run on this computer and keep running when you close Sigo.",
-  );
+  const copy = computed(() => emptyWorkCopy[resolvedKind()]);
 
   return (
     <View
       testID="desk-state-empty-work"
       role="region"
-      accessibilityLabel={heading()}
+      accessibilityLabel={copy().heading}
       class="flex-1 items-center justify-center p-6 bg-surface-pane rounded-(--radius-card) corner-squircle"
     >
       <View class="max-w-[420px] flex-col gap-3 p-6">
@@ -42,14 +50,16 @@ export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
           testID="desk-state-empty-work-heading"
           class="text-(--text-title) font-semibold text-fg"
         >
-          {heading}
+          {() => copy().heading}
         </Text>
         <Text testID="desk-state-empty-work-body" class="text-(--text-body) text-fg-muted">
-          {body}
+          {() => copy().body}
         </Text>
         <View class="flex-row items-center gap-2 pt-1">
-          {() =>
-            resolvedKind() === "noCore" ? (
+          {() => {
+            const kind = resolvedKind();
+            if (kind === "loading") return null;
+            return kind === "noCore" ? (
               <>
                 <Button
                   testID="empty-work-find-again"
@@ -75,8 +85,8 @@ export function DeskStateEmptyWorkView(props: DeskStateEmptyWorkViewProps) {
                 accessibilityLabel="New terminal"
                 {...(props.onNewTerminal ? { onPress: props.onNewTerminal } : {})}
               />
-            )
-          }
+            );
+          }}
         </View>
       </View>
     </View>

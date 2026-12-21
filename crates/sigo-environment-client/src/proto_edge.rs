@@ -72,7 +72,11 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
         LocalClientError::Domain { code, message, .. } => {
             EnvironmentClientError::Domain { code, message }
         }
-        LocalClientError::Connect(io) => EnvironmentClientError::Transport(io.to_string()),
+        LocalClientError::Connect(io) => match io.kind() {
+            std::io::ErrorKind::NotFound => EnvironmentClientError::SocketMissing,
+            std::io::ErrorKind::ConnectionRefused => EnvironmentClientError::SocketRefused,
+            _ => EnvironmentClientError::Transport(io.to_string()),
+        },
         LocalClientError::Rpc(msg) => EnvironmentClientError::Transport(msg),
     }
 }
@@ -843,6 +847,26 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn distinguishes_an_unserved_local_socket_from_other_transport_errors() {
+        use std::io::{Error, ErrorKind};
+
+        for (kind, expected) in [
+            (ErrorKind::ConnectionRefused, "refused"),
+            (ErrorKind::NotFound, "missing"),
+            (ErrorKind::TimedOut, "transport"),
+        ] {
+            let result = map_local_error(LocalClientError::Connect(Error::from(kind)));
+            let actual = match result {
+                EnvironmentClientError::SocketRefused => "refused",
+                EnvironmentClientError::SocketMissing => "missing",
+                EnvironmentClientError::Transport(_) => "transport",
+                other => panic!("unexpected error: {other}"),
+            };
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn maps_terminal_directory_stream_program_chat_hook_scratch_and_machine() {

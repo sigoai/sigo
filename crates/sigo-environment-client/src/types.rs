@@ -17,6 +17,10 @@ pub enum EnvironmentClientError {
     #[error("local Host daemon socket is missing")]
     SocketMissing,
 
+    /// The local Unix socket exists but has no listening Host daemon.
+    #[error("local Host daemon socket refused the connection")]
+    SocketRefused,
+
     /// Socket ownership or permission check failed.
     #[error("local Host daemon permission denied: {0}")]
     PermissionDenied(String),
@@ -82,9 +86,10 @@ impl EnvironmentClientError {
             Self::ProtocolMismatch(_) | Self::LocalProtocolMismatch { .. } => {
                 Some(DisconnectReason::ProtocolMismatch)
             }
-            Self::ComputerOffline(_) | Self::ApprovalPending { .. } | Self::Transport(_) => {
-                Some(DisconnectReason::TransportClosed)
-            }
+            Self::SocketRefused
+            | Self::ComputerOffline(_)
+            | Self::ApprovalPending { .. }
+            | Self::Transport(_) => Some(DisconnectReason::TransportClosed),
             Self::Domain { .. } | Self::NotConnected | Self::Closed => None,
         }
     }

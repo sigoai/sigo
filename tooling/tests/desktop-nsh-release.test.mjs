@@ -167,6 +167,35 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     );
     assert.equal(liveAfterPause.version, "0.1.0");
 
+    const retryOptions = {
+      transport,
+      version: "0.2.0",
+      archivePath: archiveV2,
+      manifestPath: stageV2.manifestPath,
+      signaturePath: stageV2.signaturePath,
+      publicKeyPin: publicKeyBase64Url,
+      requireCurrentOrNewer: true,
+    };
+    transport.operations.length = 0;
+    await publishNshRelease(retryOptions);
+    assert.deepEqual(
+      transport.operations.filter(({ op }) => op === "put").map(({ key }) => key),
+      [NSH_STABLE_SIGNATURE_KEY, NSH_STABLE_MANIFEST_KEY],
+    );
+    await assert.rejects(
+      publishNshRelease({
+        ...retryOptions,
+        version: "0.1.0",
+        archivePath: archiveV1,
+        manifestPath: stageV1.manifestPath,
+        signaturePath: stageV1.signaturePath,
+        advanceFeed: false,
+      }),
+      /Stable NSH version 0.2.0 is newer/,
+    );
+    transport.objects.get("nsh/releases/v0.2.0/Sigo-0.2.0-macos-aarch64.tar.gz").body[0] ^= 1;
+    await assert.rejects(publishNshRelease(retryOptions), /Existing versioned object differs/);
+
     // Publish Sigo-owned signed minimum-version.json beside the feed.
     const minResult = await publishMinimumVersion({
       transport,
@@ -176,8 +205,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
         minimumVersion: "0.2.0",
         publishedAt: "2026-12-18T00:00:00Z",
         expiresAt: "2027-03-18T00:00:00Z",
-        downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
-        releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
+        downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+        releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
         reason: "Critical security update",
       },
       signingKeyPkcs8Base64: pkcs8Base64,
@@ -210,7 +239,20 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     // Post-cutover: Electron release workflow is deleted and NSH release handles desktop-vX.Y.Z tags.
     assert.equal(existsSync(ELECTRON_WORKFLOW_PATH), false);
     assert.ok(workflow.includes("desktop-v[0-9]+.[0-9]+.[0-9]+"));
-    assert.ok(workflow.includes("desktop-nsh-v[0-9]+.[0-9]+.[0-9]+"));
+    assert.ok(!workflow.includes("desktop-nsh-v"));
+    assert.match(workflow, /--candidate "\$commit"/);
+    assert.match(workflow, /concurrency: desktop-nsh-stable/);
+    assert.match(
+      workflow,
+      /--pause --require-current-or-newer[\s\S]+publish-desktop-release\.sh[\s\S]+name: Advance NSH stable update feed[\s\S]+name: Record completed Desktop publication/,
+    );
+
+    assert.match(
+      packageScript,
+      /SIGO_DESKTOP_RELEASE_VERSION="\$VERSION"[^\n]*\n[^\n]*--app-version "\$VERSION"/,
+    );
+    assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
+    assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
 
     // Packaging script strictly orders: nsh package --arch arm64 -> daemon copy -> inside-out codesign -> notarytool -> stapler -> tar.gz update archive!
     const nshPkgIdx = packageScript.indexOf("--target macos --arch arm64");

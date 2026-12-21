@@ -1,4 +1,5 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { useNavigate } from "@tanstack/react-router";
 import { create as createQrCode } from "qrcode";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -135,7 +136,13 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
   const { attempt, issue } = useAddPhoneAttempt(account);
   const active = attempt.kind === "active" ? attempt : undefined;
   const redeemed = active?.status?.state === "redeemed" ? active.status.device : undefined;
-  const expiresAt = redeemed ? undefined : active?.expiresAt;
+  const approval = active?.status?.state === "pending" ? active.status.approval : undefined;
+  const unavailable =
+    active?.status &&
+    active.status.state !== "waiting" &&
+    active.status.state !== "pending" &&
+    active.status.state !== "redeemed";
+  const expiresAt = redeemed || approval || unavailable ? undefined : active?.expiresAt;
   const refresh = useEffectEvent(issue);
 
   useEffect(() => {
@@ -161,7 +168,16 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
                 {redeemed.name ?? "Phone"} connected
               </span>
             </div>
-          ) : active ? (
+          ) : approval ? (
+            <div
+              role="status"
+              className="flex size-qr-code flex-col items-center justify-center gap-3 rounded-card bg-fill-regular"
+            >
+              <span className="text-body-lg font-semibold">{approval.name ?? "Phone"}</span>
+              <span className="text-label text-fg-muted">Verification code</span>
+              <span className="text-body-lg font-semibold">{approval.code}</span>
+            </div>
+          ) : active && !unavailable ? (
             <>
               <QrCode link={active.link} />
               <span className="text-label text-fg-subtle">
@@ -176,16 +192,32 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
         </div>
 
         <div className="flex min-w-65 flex-1 flex-col gap-4.5">
-          <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
-            <Step index={1} title="Scan with your phone camera">
-              If Sigo is not installed, the App Store or Google Play opens first; setup continues
-              automatically after install.
-            </Step>
-            <Step index={2} title="Phone signs in to your account automatically">
-              No password needed on the phone. This computer and your other computers on the account
-              will appear.
-            </Step>
-          </ol>
+          {approval ? (
+            <p className="m-0 text-body text-fg-muted">
+              Match this code on your phone before approving the request in Account and devices.
+            </p>
+          ) : !redeemed && !unavailable ? (
+            <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+              <Step index={1} title="Scan from Add computer in Sigo">
+                Install Sigo from the App Store on iPhone or Google Play on Android first if needed.
+              </Step>
+              <Step index={2} title="Confirm on your phone">
+                Check the Account and Computer shown on your phone before connecting.
+              </Step>
+            </ol>
+          ) : null}
+          {unavailable && (
+            <div className="flex flex-col items-start gap-2">
+              <p role="status" className="m-0 text-body text-fg-muted">
+                {active.status?.state === "denied" || active.status?.state === "revoked"
+                  ? "Restore the phone in Account and devices before trying again."
+                  : "This code is no longer available."}
+              </p>
+              <Button type="button" variant="secondary" onClick={issue}>
+                Get a new code
+              </Button>
+            </div>
+          )}
 
           <div className="flex items-center gap-2.5 rounded-card bg-fill-regular px-3.5 py-2.5">
             <span
@@ -206,8 +238,9 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
             <div className="flex flex-col items-start gap-2">
               <Alert variant="destructive">
                 <AlertDescription>
-                  Failed to generate QR code: could not reach the account service or Sigo's
-                  background service.
+                  {attempt.error instanceof EnvironmentUpdateRequired
+                    ? "Update Sigo on this Computer and try again."
+                    : "Could not create the QR code. Check your connection to this Computer and try again."}
                 </AlertDescription>
               </Alert>
               <Button type="button" variant="secondary" onClick={issue}>
@@ -242,7 +275,9 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
               </Button>
             </div>
           ) : (
-            active && (
+            active &&
+            !approval &&
+            !unavailable && (
               <span className="flex items-center gap-2 text-fg-muted">
                 <Spinner />
                 Waiting for phone scan…

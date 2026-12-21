@@ -38,6 +38,9 @@ const fixture = vi.hoisted(() => ({
   grant: undefined as GrantEnrollmentOptions | undefined,
   enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
   cancel: vi.fn(),
+  phoneRedemption:
+    vi.fn<typeof import("@sigo/environment/device-enrollment").redeemAddDeviceCode>(),
+  phoneKeys: [] as CertifiedChannelOptions["device"][],
   stall: false,
 }));
 
@@ -62,6 +65,7 @@ async function mockBeginGrant(grant: GrantEnrollmentOptions) {
 vi.mock("@sigo/environment/device-enrollment", async (original) => ({
   ...(await original<typeof import("@sigo/environment/device-enrollment")>()),
   beginGrantEnrollment: mockBeginGrant,
+  redeemAddDeviceCode: fixture.phoneRedemption,
 }));
 
 vi.mock("@sigo/relay/channel-client", async (original) => ({
@@ -167,6 +171,14 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
       close: () => closed.resolve(new Error("closed")),
     };
     const signal = new AbortController().signal;
+    if (options.redeemAddDeviceCode) {
+      fixture.phoneKeys.push(options.device);
+      return {
+        session,
+        earlyAccepted: false,
+        ...(await options.redeemAddDeviceCode(session, signal)),
+      };
+    }
     const enrollment = await options.enrollment?.(signal);
     return {
       session,
@@ -174,10 +186,13 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
     };
   },
 }));
-vi.mock("../account/account-api.ts", () => ({
-  accountApi: () => ({
-    readAccountToken: async () => "a.b.c",
-    readEnvironments: async () => ({
+class FixtureAccountApi {
+  async readAccountToken() {
+    return "a.b.c";
+  }
+
+  async readEnvironments() {
+    return {
       environments: [
         {
           id: "env-1",
@@ -187,8 +202,16 @@ vi.mock("../account/account-api.ts", () => ({
           }),
         },
       ],
-    }),
-  }),
+    };
+  }
+}
+
+vi.mock("@sigo/accounts/client", async (original) => ({
+  ...(await original<typeof import("@sigo/accounts/client")>()),
+  AccountApi: FixtureAccountApi,
+}));
+vi.mock("../account/account-api.ts", () => ({
+  accountApi: () => new FixtureAccountApi(),
   AccountSessionExpired: class extends Error {},
 }));
 vi.mock("../account/account-client.ts", () => ({ readBearer: async () => "account-session" }));
@@ -220,6 +243,7 @@ vi.mock("./device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "Phone", kind: "phone" }),
 }));
 
+const { createMobileConnector } = await import("./relay-connect.ts");
 const { reconnectMobileEnvironment, relayConnectionFor } = await import("./relay.ts");
 const { subscribeInbox } = await import("../environment-api.ts");
 const { AccessRefused, ApprovalPending } = await import("./join.ts");
@@ -251,6 +275,8 @@ afterEach(() => {
   fixture.grant = undefined;
   fixture.enrollment = undefined;
   fixture.cancel.mockReset();
+  fixture.phoneRedemption.mockReset();
+  fixture.phoneKeys.length = 0;
   fixture.stall = false;
 });
 
@@ -502,4 +528,53 @@ test("a live topic reports a pending approval like a call does", async () => {
   ).rejects.toBeInstanceOf(ApprovalPending);
   expect(fixture.endpoints).toEqual([]);
   fixture.enrollment?.reject(new Error("closed"));
+});
+
+test("closing a pending phone request reconnects with the same ticket and device after a transport loss", async () => {
+  const cancellation = Promise.withResolvers<(signal: AbortSignal) => Promise<void>>();
+  const lost = new Error("carrier lost");
+  const lifetime = new AbortController();
+  const redemption = {
+    code: "phone-ticket",
+    device: { name: "Test phone", kind: "phone" as const },
+  };
+  fixture.phoneRedemption
+    .mockImplementationOnce(async (_session, _redemption, _signal, options) => {
+      options?.pending?.({ code: "ABCD-1234", expiresAt: 1_000 }, async () => {
+        throw lost;
+      });
+      return { approval: Promise.reject(lost) };
+    })
+    .mockResolvedValueOnce({});
+
+  const target = {
+    service,
+    environmentId: "env-1",
+    pin: "identity",
+    addDeviceCode: redemption,
+    attempt: {
+      bearer: "candidate",
+      pending: (_waiting: unknown, cancel: (signal: AbortSignal) => Promise<void>) =>
+        cancellation.resolve(cancel),
+    },
+    lifetime: lifetime.signal,
+    enroll: false,
+    trusted: false,
+  };
+  const connect = createMobileConnector(new Map([["phone", target]]), new Set());
+  await expect(connect("phone", undefined, lifetime.signal)).rejects.toThrow(lost);
+  lifetime.abort();
+  await (
+    await cancellation.promise
+  )(new AbortController().signal);
+
+  expect(fixture.phoneRedemption).toHaveBeenCalledTimes(2);
+  expect(fixture.phoneRedemption).toHaveBeenLastCalledWith(
+    expect.anything(),
+    redemption,
+    expect.any(AbortSignal),
+    { cancelPending: true },
+  );
+  expect(fixture.phoneKeys).toHaveLength(2);
+  expect(fixture.phoneKeys[0]).toBe(fixture.phoneKeys[1]);
 });

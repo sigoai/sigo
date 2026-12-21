@@ -1,5 +1,5 @@
 import { terminalPalette } from "@sigo/design-tokens";
-import { colorScheme, nativeComponent } from "nsh";
+import { type Accessor, colorScheme, computed, nativeComponent, token, type Tokens } from "nsh";
 
 export interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -17,10 +17,18 @@ interface TerminalSurfaceProps {
   readonly visible: boolean;
   readonly focused: boolean;
   readonly minHeight?: number;
+  readonly backgroundToken?: Accessor<Extract<keyof Tokens, `surface-${string}`>>;
   readonly onSurface?: (surface: PaneSurfaceHandle) => void;
 }
 
 export function TerminalSurface(props: TerminalSurfaceProps) {
+  const palette = computed(() => {
+    const base = terminalPalette("theme", colorScheme());
+    const backgroundToken = props.backgroundToken?.();
+    // NSH returns #RRGGBBAA. Terminal backgrounds are opaque RGB.
+    return backgroundToken ? { ...base, background: token(backgroundToken).slice(0, 7) } : base;
+  });
+
   return (
     <PaneSurface
       ref={(node) => props.onSurface?.(node)}
@@ -30,7 +38,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       paneId={props.paneId}
       visible={props.visible}
       focused={props.focused}
-      palette={terminalPalette("theme", colorScheme())}
+      palette={palette()}
     />
   );
 }

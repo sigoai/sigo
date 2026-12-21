@@ -117,6 +117,7 @@ trap cleanup EXIT
 rm -rf -- "$STAGE_APP"
 mkdir -p "$STAGE_APP"
 cp "$APP_DIR/App.tsx" "$STAGE_APP/App.tsx"
+cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"
 cp -R "$APP_DIR/src" "$STAGE_APP/src"
 cp -R "$APP_DIR/types" "$STAGE_APP/types"
 
@@ -150,6 +151,7 @@ JS
 
 rm -rf -- "$OUT_DIR/Sigo.app" "$OUT_DIR"/Sigo-*.tar.gz "$OUT_DIR"/Sigo-*.tar.gz.sha256 "$OUT_DIR"/Sigo-*.dmg "$OUT_DIR"/*.nshpkg
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}" \
+  SIGO_DESKTOP_RELEASE_VERSION="$VERSION" \
   "$NSH_BIN" package --target macos --arch arm64 --app-version "$VERSION" --out "$OUT_DIR" "$STAGE_APP"
 
 APP_BUNDLE="$OUT_DIR/Sigo.app"
@@ -174,7 +176,7 @@ chmod 0755 "$DAEMON_DEST"
 # 3b. Build apps/web (unless --web-dist was explicitly provided) and bundle into
 #     Contents/Resources/web-dist/ for offline sigo-app://web/ WKURLSchemeHandler serving (SIGO-1061).
 if [[ -z "$WEB_DIST_DIR" ]]; then
-  (cd "$REPO_ROOT" && pnpm --filter @sigo/web build)
+  (cd "$REPO_ROOT" && pnpm exec turbo run build --filter=@sigo/web...)
   WEB_DIST_DIR="$REPO_ROOT/apps/web/dist"
 fi
 if [[ ! -s "$WEB_DIST_DIR/index.html" ]]; then

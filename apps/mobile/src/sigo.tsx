@@ -1,14 +1,12 @@
-import type { AddDeviceCode } from "@sigo/access/contract";
-import { resetServiceAccountQueries } from "@sigo/accounts/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Linking, useWindowDimensions } from "react-native";
+import { Linking, Modal, useWindowDimensions } from "react-native";
 
 import type { OpenedComputer } from "./account/account-home.tsx";
-import { addThisPhone } from "./account/add-device.ts";
 import { PairScreen } from "./account/pair-screen.tsx";
 import { spacesPollingActive } from "./account/spaces-activity.ts";
+import { usePhonePairing } from "./account/use-phone-pairing.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
   useForeground,
@@ -100,12 +98,23 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const serviceChoice = useServiceChoice();
   const service = serviceChoice.service;
   const joinService = workspaceJoinService ?? service;
-  /** Pairing screen: undefined when closed; code is the QR payload opened from the system camera via deep link. */
-  const [pairing, setPairing] = useState<{ code?: AddDeviceCode } | undefined>(
-    destination?.kind === "pair" ? { code: destination.code } : undefined,
-  );
-  /** Computer to open directly after QR pairing; nonce remounts "My computers" to open it. */
   const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
+  const pairing = usePhonePairing(
+    destination?.kind === "pair" ? destination.code : undefined,
+    serviceChoice,
+    (computer, switched) => {
+      if (switched) {
+        setActiveWorkspace(undefined);
+        setWorkspaceJoin(undefined);
+        setPendingJoinAfterSignIn(undefined);
+        setViewerInfo(undefined);
+      }
+      setNav((current) => resetMobileNavigationToTab(current, "spaces"));
+      setInlineReply(undefined);
+      setVerification(undefined);
+      setPaired((current) => ({ computer, nonce: (current?.nonce ?? 0) + 1 }));
+    },
+  );
 
   const serviceOrigin = service?.origin;
   useEffect(
@@ -129,28 +138,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       }),
     [serviceOrigin],
   );
-
-  /** Sign in and connect: switch first if the QR belongs to another service, then sign in, verify public key, and redeem the ticket. */
-  async function confirmPairing(code: AddDeviceCode) {
-    const target = new URL(code.service);
-    if (service?.origin !== target.origin && !serviceChoice.choose(target)) {
-      throw new Error("Could not save the Service selection.");
-    }
-    try {
-      await addThisPhone(code, AbortSignal.timeout(60_000));
-    } finally {
-      // The handoff can replace the Account session even if the computer rejects the ticket.
-      await resetServiceAccountQueries(accountCache, target.origin);
-    }
-    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
-    setInlineReply(undefined);
-    setVerification(undefined);
-    setPairing(undefined);
-    setPaired((current) => ({
-      computer: { id: code.environmentId, name: code.computer },
-      nonce: (current?.nonce ?? 0) + 1,
-    }));
-  }
 
   function dismissDetailOverlays() {
     setInlineReply(undefined);
@@ -209,7 +196,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       setWorkworkspaceJoinService(next.service ?? service);
       setWorkspaceJoin({ kind: "token", token: next.token, source: next.source });
     } else if (next?.kind === "pair") {
-      setPairing({ code: next.code });
+      pairing.show(next.code);
     } else if (next?.kind === "explainer") {
       setNav((current) => openMobileExplainer(current, next.target));
       dismissDetailOverlays();
@@ -229,20 +216,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   // Hardware back on phones follows the navigation stack: pairing -> pop top detail -> OS exit on root tabs.
   useMobileBack({
     enabled: !layout.split,
-    pairing: pairing !== undefined,
+    pairing: pairing.pending !== undefined,
     canPop: hasDetail,
-    onClosePairing: () => setPairing(undefined),
+    onClosePairing: pairing.close,
     onPop: popDetail,
   });
-
-  if (pairing)
-    return (
-      <PairScreen
-        initialCode={pairing.code}
-        onClose={() => setPairing(undefined)}
-        onConfirm={confirmPairing}
-      />
-    );
 
   // Narrow window: Root Tabs (Inbox / Bots / Spaces) push detail screens onto the stack and unmount them on pop.
   // Wide window (iPad split): sidebar and detail pane stay visible side by side with the same navigation state.
@@ -285,7 +263,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
       onSpacesOpen={setSpacesOpen}
       onInlineReply={setInlineReply}
-      onScan={() => setPairing({})}
+      onScan={() => pairing.show()}
       onChangeService={serviceChoice.choose}
       onSignedIn={handleSignedIn}
       onViewerChange={setViewerInfo}
@@ -425,6 +403,17 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           )
         }
       />
+      {pairing.pending && (
+        <Modal visible onRequestClose={pairing.close}>
+          <PairScreen
+            key={pairing.pending.key}
+            initialCode={pairing.pending.code}
+            onClose={pairing.close}
+            onConfirm={pairing.confirm}
+            committed={pairing.committed}
+          />
+        </Modal>
+      )}
     </MobileExplainerContext>
   );
 }

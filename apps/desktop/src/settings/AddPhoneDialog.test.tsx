@@ -65,3 +65,44 @@ test("Escape and the close button return keyboard focus to the Add phone trigger
   await app.keyboard.press("return");
   await app.waitFor("id:desk-add-phone-dialog");
 });
+
+for (const state of ["ready", "expired"]) {
+  test(`Add phone only displays a QR after the ${state} action`, async () => {
+    const app = await open(fixture, {
+      platform: "macos",
+      storage: { sigo_fixture_state: JSON.stringify({ state }) },
+    });
+
+    const action = state === "ready" ? "id:desk-add-phone-create" : "id:desk-add-phone-retry";
+    await app.waitFor(action);
+    expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+    await app.press(action);
+    await app.waitFor("id:desk-add-phone-qr");
+  });
+}
+
+test("Add phone displays the reviewed code before showing Phone added", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    storage: { sigo_fixture_state: JSON.stringify({ state: "approval" }) },
+  });
+  await app.waitFor("id:desk-add-phone-approval");
+  expect(app.shows("id:desk-add-phone-approval-code")).toBe(true);
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  expect(app.shows("id:desk-add-phone-connected")).toBe(false);
+  await app.press("id:desk-add-phone-approve");
+  await app.waitFor("id:desk-add-phone-connected");
+});
+
+test("Retry status returns to the pending approval without displaying another QR code", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    storage: { sigo_fixture_state: JSON.stringify({ state: "reconnecting" }) },
+  });
+  await app.waitFor("id:desk-add-phone-retry-status");
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  await app.press("id:desk-add-phone-retry-status");
+  await app.waitFor("id:desk-add-phone-approval-code");
+  expect(app.shows("id:desk-add-phone-qr")).toBe(false);
+  expect(app.shows("id:desk-add-phone-connected")).toBe(false);
+});

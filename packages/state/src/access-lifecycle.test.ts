@@ -118,6 +118,34 @@ describe("createAccessFenceLifecycle", () => {
     expect(coordinator.isClosed(environment)).toBe(false);
   });
 
+  it("commits a new owner behind the fence and restores the durable marker on failure", async () => {
+    const { fences, coordinator, lifecycle } = setup();
+    await lifecycle.closeService(origin);
+    const failure = new Error("Could not save the new owner.");
+    const activate = vi.fn(() => {
+      expect(coordinator.isClosed(environment)).toBe(true);
+    });
+    vi.spyOn(fences, "markOpen").mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await expect(lifecycle.authorizeService(origin, activate)).rejects.toBe(failure);
+    expect(activate).not.toHaveBeenCalled();
+    activate.mockImplementationOnce(() => {
+      expect(coordinator.isClosed(environment)).toBe(true);
+      throw failure;
+    });
+
+    await expect(lifecycle.authorizeService(origin, activate)).rejects.toBe(failure);
+    expect(fences.list()).toEqual([{ scope: service }]);
+    expect(coordinator.isClosed(environment)).toBe(true);
+
+    await lifecycle.authorizeService(origin, activate);
+    expect(activate).toHaveBeenCalledTimes(2);
+    expect(fences.list()).toEqual([]);
+    expect(coordinator.isClosed(environment)).toBe(false);
+  });
+
   it("replays a close recorded by an earlier process before authorizing", async () => {
     const { erase, fences, lifecycle } = setup(
       undefined,

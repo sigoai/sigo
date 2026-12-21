@@ -17,6 +17,7 @@ automation = ["tokio/net", "tokio/io-util"]
 [dependencies]
 base64 = { workspace = true }
 nsh-core = { workspace = true }
+qrcodegen = { workspace = true }
 reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
 rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 serde = { workspace = true, features = ["derive"] }
@@ -40,6 +41,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+unicode-general-category = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 webpki-roots = { workspace = true }
@@ -82,3 +84,6 @@ objc2-quartz-core = { workspace = true, features = [
   "CAMetalLayer",
   "CATransaction",
 ] }
+
+[dev-dependencies]
+quircs = { workspace = true }

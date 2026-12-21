@@ -26,6 +26,14 @@ function redeem(service: TestService, token: string) {
   });
 }
 
+function preview(service: TestService, token: string) {
+  return service.fetch("/api/auth/add-device-login/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+}
+
 function cancel(service: TestService, bearer: string, token: string) {
   return service.fetch("/api/auth/add-device-login/cancel", {
     method: "POST",
@@ -55,6 +63,20 @@ describe("添加手机的一次性登录交接", () => {
   afterEach(async () => {
     await service?.dispose();
     service = undefined;
+  });
+
+  test("preview authenticates the target account without minting or consuming a session", async () => {
+    service = await startService();
+    const owner = await createTestAccount(await service.d1(), { name: "ada" });
+    const { token } = await issued(service, owner.sessionToken);
+    const response = await preview(service, token);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { id: owner.accountId, name: "ada" });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.equal(response.headers.get("set-auth-token"), null);
+    assert.equal((await redeem(service, token)).status, 200);
+    assert.equal((await preview(service, token)).status, 401);
   });
 
   test("兑换得到同一账号的新会话（带会话 cookie），5 分钟有效，第二次兑换被拒", async () => {
@@ -96,6 +118,7 @@ describe("添加手机的一次性登录交接", () => {
       )
       .bind(Date.now() - 1000)
       .run();
+    assert.equal((await preview(service, token)).status, 401);
     assert.equal((await redeem(service, token)).status, 401);
   });
 
@@ -106,6 +129,7 @@ describe("添加手机的一次性登录交接", () => {
 
     const { token } = await issued(service, owner.sessionToken);
     assert.equal((await cancel(service, owner.sessionToken, token)).status, 200);
+    assert.equal((await preview(service, token)).status, 401);
     assert.equal((await redeem(service, token)).status, 401);
   });
 });

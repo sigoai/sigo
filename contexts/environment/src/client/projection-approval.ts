@@ -36,6 +36,7 @@ export async function pollProjectionApproval(
       const status = await options.transport.pollApproval?.(signal, approval);
       if (!status || status.state === "approved" || status.state === "expired") return undefined;
       if (status.state === "denied") return "approval_denied";
+      if (status.state === "revoked") return "device_revoked";
       expiresAt = status.expiresAt;
     } catch (error) {
       if (error instanceof EnvironmentUpdateRequired) return error;

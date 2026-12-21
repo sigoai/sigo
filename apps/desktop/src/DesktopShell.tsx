@@ -65,6 +65,7 @@ export interface DesktopShellProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
+  readonly windowOpen?: Accessor<boolean>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
 }
@@ -83,6 +84,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
   const addPhoneOpen = signal(false);
+  effect(() => {
+    if (props.windowOpen?.() === false) addPhoneOpen.set(false);
+  });
   const newTerminalOpen = signal(false);
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
@@ -168,15 +172,22 @@ export function DesktopShell(props: DesktopShellProps) {
     return "connected";
   });
 
-  const emptyWorkKind = computed<EmptyWorkKind>(() =>
-    props.computerSnapshot?.().corePhase === "not_found" ? "noCore" : "noTerminals",
-  );
+  const emptyWorkKind = computed<EmptyWorkKind>(() => {
+    if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
+    if (
+      props.snapshot().connectionState !== "connected" ||
+      (props.layout && !props.layout().connected)
+    ) {
+      return "loading";
+    }
+    return "noTerminals";
+  });
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
     if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
-    if (!hasWorkbench()) return "emptyWork";
     if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
+    if (!hasWorkbench()) return "emptyWork";
     return "workbench";
   });
 

@@ -20,6 +20,7 @@ import { ComputerUpdateCallout } from "../account/computer-screen.tsx";
 import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "web" },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Pressable: "Pressable",
   ScrollView: "ScrollView",

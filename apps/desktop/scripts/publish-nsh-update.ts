@@ -120,8 +120,7 @@ export function stageNshUpdateArtifacts(options: StageNshUpdateOptions): StagedN
     ? `${options.baseUrl.replace(/\/+$/, "")}/nsh/releases/v${version}/${archiveName}`
     : relativeAssetPath;
   const releaseNotesUrl =
-    options.releaseNotesUrl ??
-    `https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v${version}`;
+    options.releaseNotesUrl ?? `https://github.com/sigoai/sigo/releases/tag/desktop-v${version}`;
 
   const manifest: NshManifest = nshManifestSchema.parse({
     id: NSH_DESKTOP_APP_ID,
@@ -171,6 +170,7 @@ export interface PublishNshReleaseOptions {
    * `nsh/stable/latest.json` (ADR-0087 section 7). Defaults to `true`.
    */
   readonly advanceFeed?: boolean;
+  readonly requireCurrentOrNewer?: boolean;
   readonly dryRun?: boolean;
 }
 
@@ -268,7 +268,29 @@ export async function publishNshRelease(
 
   const dryRun = options.dryRun === true;
   if (!dryRun) {
+    if (options.requireCurrentOrNewer) {
+      const current = await options.transport.getObject(NSH_STABLE_MANIFEST_KEY);
+      if (current) {
+        // Read from the authenticated R2 origin so retries can repair a partial stable write.
+        const stable = nshManifestSchema.parse(JSON.parse(new TextDecoder().decode(current.body)));
+        const wanted = version.split(".").map(BigInt);
+        for (const [index, part] of stable.version.split(".").map(BigInt).entries()) {
+          const next = wanted[index];
+          if (next === undefined || part > next) {
+            throw new Error(`Stable NSH version ${stable.version} is newer than ${version}.`);
+          }
+          if (part < next) break;
+        }
+      }
+    }
     for (const obj of immutableObjects) {
+      const existing = await options.transport.getObject(obj.key);
+      if (existing) {
+        if (!Buffer.from(existing.body).equals(obj.body)) {
+          throw new Error(`Existing versioned object differs from the release: ${obj.key}.`);
+        }
+        continue;
+      }
       await options.transport.putObject(obj);
       await verifyUploadedLength(options.transport, obj.key, obj.body.byteLength);
     }
@@ -371,6 +393,7 @@ async function main(argv: readonly string[]): Promise<number> {
       signaturePath,
       publicKeyPin,
       advanceFeed,
+      requireCurrentOrNewer: rest.includes("--require-current-or-newer"),
       dryRun,
     });
     console.log(JSON.stringify(result, null, 2));

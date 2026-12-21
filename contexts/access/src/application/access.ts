@@ -169,6 +169,7 @@ export class Access {
     );
     if (result === "invalid") return "invalid_ticket";
     if (result === "revoked") return "device_revoked";
+    if (result === "update_required") return "update_client";
     this.#options?.onAddDeviceCodeRedeemed?.();
     return result;
   }

@@ -39,6 +39,9 @@ export type AddDeviceRefusal =
   | "key_mismatch"
   /** Environment rejected the ticket (already used, expired, or cancelled). */
   | "invalid_ticket"
+  | "approval_denied"
+  | "approval_expired"
+  | "approval_cancelled"
   /** This device was previously revoked on the Computer. */
   | "device_revoked";
 

@@ -415,7 +415,9 @@ body{margin:0}
           <h2 style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">{{workEmpty.title}}</h2>
           <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">{{workEmpty.detail}}</p>
           <div style="display: flex; gap: 8px; margin-top: 14px">
-            <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">{{workEmpty.primary}}</button>
+            <sc-if value="{{workEmpty.hasPrimary}}" hint-placeholder-val="{{ true }}">
+              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">{{workEmpty.primary}}</button>
+            </sc-if>
             <sc-if value="{{workEmpty.hasSecondary}}" hint-placeholder-val="{{ true }}">
               <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{workEmpty.secondary}}</button>
             </sc-if>
@@ -816,7 +818,7 @@ class Component extends DCLogic {
       hasWorkNoticeSecondary: Boolean(this.props.workNotice?.secondary),
       hasWorkNoticeFooter: Boolean(this.props.workNotice?.link),
       hasWorkEmpty: !!this.props.workEmpty,
-      workEmpty: this.props.workEmpty ? Object.assign({ hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', hasSecondary: false },
+      workEmpty: this.props.workEmpty ? Object.assign({ hasPrimary: !!this.props.workEmpty.primary, hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', hasPrimary: false, hasSecondary: false },
       workNotice: this.props.workNotice ?? { title: '', detail: '', countdown: '', note: '', primary: '', secondary: '', link: '' },
       workNoticeHint: ((this.props.workNotice && this.props.workNotice.hint) || []).map((h) => ({ t: h[0], style: h[1] === 'code' ? "font-family: var(--font-mono); color: var(--fg);" : '' })),
       isDesktop,

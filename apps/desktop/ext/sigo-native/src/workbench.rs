@@ -19,6 +19,10 @@ use sigo_environment_client::{
     EnvironmentClientError, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, SocketEndpoint,
     TerminalStreamPriority, default_local_state_dir, resolve_local_socket_endpoint,
 };
+use sigo_host_core::{
+    ServiceState, daemon_registration, has_service_definition, query_service_status,
+    restart_service, start_service,
+};
 use sigo_terminal_client::{
     KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TerminalAddress, TerminalPane,
     TerminalPaneConfig, TerminalSession, keys,
@@ -180,7 +184,7 @@ struct WorkbenchInner {
     pane_order: RwLock<Vec<String>>,
     render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
     managed_daemon: Mutex<Option<ManagedDaemon>>,
-    local_connect: tokio::sync::Mutex<()>,
+    local_connect: tokio::sync::Mutex<Option<PathBuf>>,
     local_online: AtomicBool,
     local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
@@ -212,7 +216,7 @@ impl WorkbenchManager {
                 pane_order: RwLock::new(Vec::new()),
                 render_metrics: RwLock::new(BTreeMap::new()),
                 managed_daemon: Mutex::new(None),
-                local_connect: tokio::sync::Mutex::new(()),
+                local_connect: tokio::sync::Mutex::new(None),
                 local_online: AtomicBool::new(true),
                 local_protocol_mismatch: RwLock::new(None),
                 connected_core_tx,
@@ -535,7 +539,7 @@ impl WorkbenchManager {
 
     /// Discover a service started externally after the initial connection attempt.
     pub async fn connect_available_local(&self) -> Result<(), ShellError> {
-        let Ok(_guard) = self.inner.local_connect.try_lock() else {
+        let Ok(mut recovery_attempt) = self.inner.local_connect.try_lock() else {
             return Ok(());
         };
         if self.active_environment().is_some()
@@ -543,7 +547,7 @@ impl WorkbenchManager {
         {
             return Ok(());
         }
-        self.connect_local_locked(None).await
+        self.connect_local_locked(None, &mut recovery_attempt).await
     }
 
     pub fn allow_local_connection(&self, allowed: bool) {
@@ -1191,11 +1195,17 @@ impl WorkbenchManager {
     }
 
     async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
-        let _guard = self.inner.local_connect.lock().await;
-        self.connect_local_locked(override_dir).await
+        let mut recovery_attempt = self.inner.local_connect.lock().await;
+        *recovery_attempt = None;
+        self.connect_local_locked(override_dir, &mut recovery_attempt)
+            .await
     }
 
-    async fn connect_local_locked(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
+    async fn connect_local_locked(
+        &self,
+        override_dir: Option<PathBuf>,
+        recovery_attempt: &mut Option<PathBuf>,
+    ) -> Result<(), ShellError> {
         if !self.inner.local_online.load(Ordering::Acquire) {
             return Err(ShellError::Workbench(String::from("Computer offline")));
         }
@@ -1238,7 +1248,17 @@ impl WorkbenchManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
 
-        let env = self.connect_or_spawn_local(&state_dir).await?;
+        let env = self
+            .connect_or_spawn_local(&state_dir, recovery_attempt)
+            .await?;
+        *recovery_attempt = None;
+        let catalog = match env.get_catalog().await {
+            Ok(catalog) => catalog,
+            Err(err) => {
+                env.shutdown().await;
+                return Err(ShellError::Workbench(err.to_string()));
+            }
+        };
         let env_snap = env.snapshot();
         *self
             .inner
@@ -1246,107 +1266,98 @@ impl WorkbenchManager {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(env.clone());
 
-        // Fetch local workbench catalog and mount initial terminal(s) if available.
-        match env.get_catalog().await {
-            Ok(catalog) => {
-                let selected = self.connected_core();
-                let active_target = match selected.as_ref().filter(|handle| {
-                    handle.machine_target
-                        && handle.env.snapshot().environment_id == env_snap.environment_id
-                }) {
-                    Some(handle) => catalog
-                        .targets
+        let selected = self.connected_core();
+        let active_target = match selected.as_ref().filter(|handle| {
+            handle.machine_target && handle.env.snapshot().environment_id == env_snap.environment_id
+        }) {
+            Some(handle) => catalog
+                .targets
+                .iter()
+                .find(|target| target.id == handle.core_id),
+            None => catalog
+                .targets
+                .iter()
+                .find(|target| target.status == "ready")
+                .or_else(|| catalog.targets.first()),
+        };
+        if let Some(target) = active_target {
+            let terminals: Vec<(String, String, String, bool)> = target
+                .terminals
+                .iter()
+                .map(|t| {
+                    (
+                        t.terminal_id.clone(),
+                        t.name.clone(),
+                        t.state.clone(),
+                        t.state == "live",
+                    )
+                })
+                .collect();
+            let layout_terminal_ids: Vec<String> = target
+                .spaces
+                .first()
+                .and_then(|s| s.tabs.first())
+                .map(|tab| {
+                    tab.panes
                         .iter()
-                        .find(|target| target.id == handle.core_id),
-                    None => catalog
-                        .targets
-                        .iter()
-                        .find(|t| t.status == "ready")
-                        .or_else(|| catalog.targets.first()),
-                };
-                if let Some(target) = active_target {
-                    let terminals: Vec<(String, String, String, bool)> = target
-                        .terminals
-                        .iter()
-                        .map(|t| {
-                            (
-                                t.terminal_id.clone(),
-                                t.name.clone(),
-                                t.state.clone(),
-                                t.state == "live",
-                            )
-                        })
-                        .collect();
-                    let layout_terminal_ids: Vec<String> = target
-                        .spaces
-                        .first()
-                        .and_then(|s| s.tabs.first())
-                        .map(|tab| {
-                            tab.panes
-                                .iter()
-                                .filter(|p| !p.terminal_id.is_empty())
-                                .map(|p| p.terminal_id.clone())
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                        .filter(|p| !p.terminal_id.is_empty())
+                        .map(|p| p.terminal_id.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
 
-                    *self
-                        .inner
-                        .catalog
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
-                        environment_id: catalog.environment_id.clone(),
-                        core_id: target.id.clone(),
-                        terminals: terminals.clone(),
-                    });
+            *self
+                .inner
+                .catalog
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
+                environment_id: catalog.environment_id.clone(),
+                core_id: target.id.clone(),
+                terminals: terminals.clone(),
+            });
 
-                    let session = TerminalSession::connect(&env)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    *self
-                        .inner
-                        .session
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+            let session = TerminalSession::connect(&env)
+                .await
+                .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            *self
+                .inner
+                .session
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
 
-                    // When a layout document already exists on this core, `LayoutController`
-                    // owns mounting panes under their real layout pane IDs so each terminal is
-                    // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
-                    if layout_terminal_ids.is_empty() {
-                        let fallback = terminals
-                            .iter()
-                            .find(|(_, _, _, live)| *live)
-                            .or_else(|| terminals.first())
-                            .map(|(tid, _, _, _)| tid.clone());
-                        if let Some(tid) = fallback {
-                            let _ = self
-                                .mount_pane_async(MountPaneArgs {
-                                    pane_id: String::from("pane-0"),
-                                    requested_terminal: Some(tid),
-                                    layout_core_id: None,
-                                    cols: 80,
-                                    rows: 24,
-                                    visible: true,
-                                    focused: true,
-                                    auto_take: true,
-                                })
-                                .await;
-                        }
-                    }
+            // When a layout document already exists on this core, `LayoutController`
+            // owns mounting panes under their real layout pane IDs so each terminal is
+            // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
+            if layout_terminal_ids.is_empty() {
+                let fallback = terminals
+                    .iter()
+                    .find(|(_, _, _, live)| *live)
+                    .or_else(|| terminals.first())
+                    .map(|(tid, _, _, _)| tid.clone());
+                if let Some(tid) = fallback {
                     let _ = self
-                        .inner
-                        .connected_core_tx
-                        .send_replace(Some(ConnectedCoreHandle {
-                            env: env.clone(),
-                            core_id: target.id.clone(),
-                            state_dir: state_dir.clone(),
-                            machine_target: target.socket_path.is_empty(),
-                        }));
+                        .mount_pane_async(MountPaneArgs {
+                            pane_id: String::from("pane-0"),
+                            requested_terminal: Some(tid),
+                            layout_core_id: None,
+                            cols: 80,
+                            rows: 24,
+                            visible: true,
+                            focused: true,
+                            auto_take: true,
+                        })
+                        .await;
                 }
             }
-            Err(err) => {
-                tracing::debug!(error = %err, "catalog unavailable immediately after connect");
-            }
+            let _ = self
+                .inner
+                .connected_core_tx
+                .send_replace(Some(ConnectedCoreHandle {
+                    env: env.clone(),
+                    core_id: target.id.clone(),
+                    state_dir: state_dir.clone(),
+                    machine_target: target.socket_path.is_empty(),
+                }));
         }
 
         let _ = self.inner.store.update_workbench(|snap| {
@@ -1361,21 +1372,62 @@ impl WorkbenchManager {
     async fn connect_or_spawn_local(
         &self,
         state_dir: &Path,
+        recovery_attempt: &mut Option<PathBuf>,
     ) -> Result<EnvironmentClient, ShellError> {
         let options = EnvironmentClientOptions::default();
-        match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
+        let mut refused = match EnvironmentClient::connect_local(
+            state_dir.to_path_buf(),
+            options.clone(),
+        )
+        .await
+        {
             Ok(client) => return Ok(client),
             Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
                 return Err(self.record_local_mismatch(err));
             }
-            Err(first_err) => {
-                if !should_manage_daemon() {
-                    return Err(ShellError::Workbench(first_err.to_string()));
+            Err(
+                err @ (EnvironmentClientError::SocketMissing
+                | EnvironmentClientError::SocketRefused),
+            ) if should_manage_daemon() => {
+                matches!(err, EnvironmentClientError::SocketRefused)
+            }
+            Err(err) => return Err(ShellError::Workbench(err.to_string())),
+        };
+
+        if recovery_attempt.as_deref() != Some(state_dir) {
+            if refused {
+                // A previous socket can still be on disk while launchd starts a replacement.
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone())
+                    .await
+                {
+                    Ok(client) => return Ok(client),
+                    Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                        return Err(self.record_local_mismatch(err));
+                    }
+                    Err(EnvironmentClientError::SocketMissing) => refused = false,
+                    Err(EnvironmentClientError::SocketRefused) => {}
+                    Err(err) => return Err(ShellError::Workbench(err.to_string())),
                 }
-                let Some(daemon_bin) = configured_daemon_bin() else {
-                    return Err(ShellError::Workbench(first_err.to_string()));
-                };
+            }
+            if !self.inner.local_online.load(Ordering::Acquire) {
+                return Err(ShellError::Workbench(String::from("Computer offline")));
+            }
+            *recovery_attempt = Some(state_dir.to_path_buf());
+            let service_dir = state_dir.to_path_buf();
+            let registered = tokio::task::spawn_blocking(move || {
+                recover_registered_service(&service_dir, refused)
+            })
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))??;
+            if !registered {
+                let daemon_bin = configured_daemon_bin().ok_or_else(|| {
+                    ShellError::Workbench(String::from("Computer service is not available"))
+                })?;
                 self.ensure_managed_daemon_spawned(&daemon_bin, state_dir)?;
+                // Desktop can respawn its own child if startup fails. Registered services get one
+                // recovery request per outage so reconnect probes cannot continually restart them.
+                *recovery_attempt = None;
             }
         }
 
@@ -1389,7 +1441,7 @@ impl WorkbenchManager {
                 Err(err) => {
                     if Instant::now() >= deadline {
                         return Err(ShellError::Workbench(format!(
-                            "timed out waiting for managed Host daemon: {err}"
+                            "timed out waiting for the computer service: {err}"
                         )));
                     }
                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -2066,6 +2118,31 @@ fn should_manage_daemon() -> bool {
 
 fn configured_daemon_bin() -> Option<PathBuf> {
     crate::daemon_supervisor::resolve_bundled_daemon_bin()
+}
+
+fn recover_registered_service(state_dir: &Path, refused: bool) -> Result<bool, ShellError> {
+    let recover = || {
+        let registration = daemon_registration(state_dir)?;
+        if !has_service_definition(&registration)? {
+            return Ok(false);
+        }
+        match query_service_status(&registration)?.state {
+            ServiceState::Running if refused => {
+                restart_service(&registration)?;
+            }
+            ServiceState::Stopped => {
+                start_service(&registration)?;
+            }
+            _ => {}
+        }
+        Ok(true)
+    };
+    recover().map_err(|err: sigo_host_core::ServiceError| {
+        tracing::warn!(error = %err, "could not recover registered Host daemon");
+        ShellError::Workbench(String::from(
+            "Could not start the computer service. Try again.",
+        ))
+    })
 }
 
 #[cfg(test)]

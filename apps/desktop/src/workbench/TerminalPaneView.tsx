@@ -169,7 +169,7 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
         </View>
         <View
           testID={`chat-surface-slot-${props.paneId}`}
-          class="absolute inset-0 flex-1"
+          class="absolute inset-0 flex-1 bg-surface-pane"
           style={{
             visibility: showChat() ? "visible" : "hidden",
             pointerEvents: showChat() ? "auto" : "none",

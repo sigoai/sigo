@@ -36,6 +36,12 @@ pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/l
 /// 44-char base64). Set via `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` during CI release builds.
 pub const OFFICIAL_UPDATE_PUBLIC_KEY: Option<&str> = option_env!("SIGO_DESKTOP_UPDATE_PUBLIC_KEY");
 
+// The packaging script uses the same version for the macOS bundle and updater.
+const APP_VERSION: &str = match option_env!("SIGO_DESKTOP_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Production environment variable that disables all update checks and network requests (DP-129).
 pub const DISABLE_AUTO_UPDATE_ENV: &str = "SIGO_DISABLE_AUTO_UPDATE";
 
@@ -159,7 +165,7 @@ impl Default for UpdaterSnapshot {
     fn default() -> Self {
         Self {
             state: UpdaterStateKind::UpToDate.as_str().to_owned(),
-            current_version: env!("CARGO_PKG_VERSION").to_owned(),
+            current_version: APP_VERSION.to_owned(),
             available_version: String::new(),
             minimum_version: String::new(),
             release_notes: String::new(),
@@ -282,7 +288,7 @@ impl UpdaterConfig {
     /// `feature = "automation"` is compiled in).
     pub fn from_env() -> Self {
         let disabled = is_truthy_env(DISABLE_AUTO_UPDATE_ENV);
-        let default_version = env!("CARGO_PKG_VERSION").to_owned();
+        let default_version = APP_VERSION.to_owned();
         let default_data_dir = default_app_data_dir();
 
         #[cfg(feature = "automation")]
@@ -560,7 +566,7 @@ impl UpdaterStore {
             Err(_) => {
                 return UpdaterSnapshot {
                     state: UpdaterStateKind::Error.as_str().to_owned(),
-                    current_version: env!("CARGO_PKG_VERSION").to_owned(),
+                    current_version: APP_VERSION.to_owned(),
                     available_version: String::new(),
                     minimum_version: String::new(),
                     release_notes: String::new(),
@@ -678,7 +684,7 @@ impl UpdaterStore {
 
         let release_notes_url = manifest.release_notes_url.clone().unwrap_or_else(|| {
             format!(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v{}",
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v{}",
                 manifest.version
             )
         });
@@ -1209,18 +1215,19 @@ impl UpdaterStore {
     }
 
     fn mutate(&self, f: impl FnOnce(&mut InnerUpdater)) -> Result<UpdaterSnapshot, UpdaterError> {
-        let updated = {
-            let mut guard = self
-                .inner
-                .write()
-                .map_err(|_| UpdaterError::StatePoisoned)?;
-            f(&mut guard);
-            recompute_derived_fields(&mut guard.snapshot);
-            guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-            guard.snapshot.clone()
-        };
-        let _ = self.snapshot_tx.send(updated.clone());
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| UpdaterError::StatePoisoned)?;
+        f(&mut guard);
+        recompute_derived_fields(&mut guard.snapshot);
+        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
+        let updated = guard.snapshot.clone();
+        // Synchronize the tray before publishing the snapshot while still holding the write
+        // lock, so observers that wake on the snapshot watch always see matching tray labels
+        // and concurrent mutations cannot apply tray updates out of order.
         self.sync_tray_items(&updated);
+        let _ = self.snapshot_tx.send(updated.clone());
         Ok(updated)
     }
 
@@ -1294,7 +1301,7 @@ impl UpdaterStore {
     fn snapshot_or_fallback(&self) -> UpdaterSnapshot {
         self.snapshot().unwrap_or(UpdaterSnapshot {
             state: UpdaterStateKind::Error.as_str().to_owned(),
-            current_version: env!("CARGO_PKG_VERSION").to_owned(),
+            current_version: APP_VERSION.to_owned(),
             available_version: String::new(),
             minimum_version: String::new(),
             release_notes: String::new(),
@@ -1829,7 +1836,7 @@ mod tests {
             version: "0.2.0".to_owned(),
             notes: Some("Native updater release".to_owned()),
             release_notes_url: Some(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0".to_owned(),
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             ),
             platforms,
             package: None,
@@ -1936,10 +1943,9 @@ mod tests {
             minimum_version: "0.2.0".to_owned(),
             published_at: format_rfc3339_utc(now - 60),
             expires_at: format_rfc3339_utc(now + 86_400),
-            download_url: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
-                .to_owned(),
+            download_url: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             release_notes_url: Some(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0".to_owned(),
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             ),
             reason: Some("Required upgrade".to_owned()),
         };
@@ -1986,7 +1992,7 @@ mod tests {
         });
         assert_eq!(
             shell.snapshot().unwrap().last_external_url,
-            "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
+            "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0"
         );
 
         // Dismiss attempt is ignored for required minimum version.
@@ -2087,7 +2093,7 @@ mod tests {
         let dir = temp_data_dir("handoff-once");
         let receipt = UpdateHandoffReceipt {
             target_version: "0.2.0".to_owned(),
-            release_notes_url: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
+            release_notes_url: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0"
                 .to_owned(),
             route: "/computers/local".to_owned(),
             active_tab: "BBBB-tab".to_owned(),

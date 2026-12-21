@@ -135,6 +135,7 @@ export const approvalStatusSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{ state: z.ZodLiteral<"approved"> }>,
     z.ZodObject<{ state: z.ZodLiteral<"denied"> }>,
     z.ZodObject<{ state: z.ZodLiteral<"expired"> }>,
+    z.ZodObject<{ state: z.ZodLiteral<"revoked"> }>,
   ],
   "state"
 > = z.discriminatedUnion("state", [
@@ -142,6 +143,7 @@ export const approvalStatusSchema: z.ZodDiscriminatedUnion<
   z.object({ state: z.literal("approved") }),
   z.object({ state: z.literal("denied") }),
   z.object({ state: z.literal("expired") }),
+  z.object({ state: z.literal("revoked") }),
 ]);
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 

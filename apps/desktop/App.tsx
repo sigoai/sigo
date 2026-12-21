@@ -112,6 +112,7 @@ mount(() => (
             shortcuts={shortcuts}
             scratch={scratch}
             webSurface={webSurface}
+            windowOpen={mainWindowOpen}
             windowWidth={windowWidth}
             fullScreen={isFullScreen}
           />

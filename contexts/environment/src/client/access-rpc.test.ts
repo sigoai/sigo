@@ -178,6 +178,7 @@ describe("OwnerAccessService client", () => {
         environmentId: "env-123",
         fingerprint: "F".repeat(43),
         environmentName: "ada-mac",
+        policyEnforced: true,
       }));
       server.handleUnary(
         OwnerAccessService.method.getAddDeviceCodeStatus,
@@ -239,6 +240,9 @@ describe("device enrollment", () => {
       },
     ];
     const session = await openTestSession((server) => {
+      server.handleUnary(DeviceAccessService.method.getApprovalStatus, () => ({
+        supportsAddDeviceApproval: true,
+      }));
       server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, (request) => {
         expect(request).toMatchObject({
           code: CODE,
@@ -253,11 +257,45 @@ describe("device enrollment", () => {
         { code: CODE, device: { name: "iPhone 17 Pro", kind: "phone" } },
         signal(),
       );
-    await expect(redeem()).resolves.toBeUndefined();
+    await expect(redeem()).resolves.toEqual({});
     await expect(redeem()).rejects.toEqual(new AddDeviceRefused("invalid_ticket"));
     await expect(redeem()).rejects.toEqual(new AddDeviceRefused("device_revoked"));
-    await expect(redeem()).rejects.toThrow("did not trust this device");
+    await expect(redeem()).rejects.toEqual(new AddDeviceRefused("invalid_ticket"));
     await expect(redeem()).rejects.toMatchObject({ status: StatusCode.UNAVAILABLE });
+  });
+
+  it("does not disclose an Add-device code to an older Host", async () => {
+    const redeem = vi.fn(() => ({ trusted: true }));
+    const session = await openTestSession((server) => {
+      server.handleUnary(DeviceAccessService.method.getApprovalStatus, () => ({}));
+      server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, redeem);
+    });
+    await expect(redeemAddDeviceCode(session, { code: CODE }, signal())).rejects.toMatchObject({
+      action: "update_daemon",
+    });
+    expect(redeem).not.toHaveBeenCalled();
+  });
+
+  it("shows the Host verification code and waits for Access approval", async () => {
+    const expiresAt = Date.now() + 60_000;
+    const code = "ABCD-EFGH";
+    const pending = vi.fn();
+    let pendingReads = 0;
+    const session = await openTestSession((server) => {
+      server.handleUnary(DeviceAccessService.method.getApprovalStatus, () => ({
+        supportsAddDeviceApproval: true,
+        state: pendingReads++ === 1 ? ApprovalState.PENDING : ApprovalState.APPROVED,
+        expiresAtMs: expiresAt,
+      }));
+      server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, () => ({
+        approval: { code, expiresAtMs: expiresAt },
+      }));
+    });
+    const { approval } = await redeemAddDeviceCode(session, { code: CODE }, signal(), { pending });
+    expect(pending).toHaveBeenCalledWith({ code, expiresAt }, expect.any(Function));
+    expect(approval).toBeInstanceOf(Promise);
+    await approval;
+    expect(pendingReads).toBe(3);
   });
 
   async function enroll(

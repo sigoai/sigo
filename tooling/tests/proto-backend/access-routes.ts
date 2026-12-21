@@ -77,12 +77,12 @@ const redeemGrant: AccessRoute = async (rpc, body, signal) => {
 };
 
 const redeemCode = route(addDeviceCodeRedemptionSchema, async (rpc, { code, device }, signal) => {
-  const { trusted } = await rpc.unary(
+  const { trusted, approval, terminalState } = await rpc.unary(
     DeviceAccessService.method.redeemAddDeviceCode,
-    { code, ...(device && { device }) },
+    { code, ...(device && { device }), supportsApproval: true },
     signal && { signal },
   );
-  return { trusted };
+  return { trusted, ...(approval && { approval }), ...(terminalState && { terminalState }) };
 });
 
 const ACCESS_ROUTES: Readonly<Record<string, AccessRoute>> = {

@@ -373,7 +373,7 @@ mount(() => (
         <Text>Terminal view active</Text>
       </View>
       <View
-        class="absolute inset-0 flex-1"
+        class="absolute inset-0 flex-1 bg-surface-pane"
         style={{
           visibility: viewMode() === "chat" ? "visible" : "hidden",
           pointerEvents: viewMode() === "chat" ? "auto" : "none",

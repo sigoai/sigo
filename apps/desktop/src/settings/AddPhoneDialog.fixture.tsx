@@ -1,9 +1,9 @@
 import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { AccountSnapshot } from "sigo-native";
+import type { PhonePairingSnapshot } from "sigo-native";
 
 import { Button } from "../ui/index.ts";
-import { AddPhoneDialog, type AddPhonePhase } from "./index.ts";
+import { AddPhoneDialog } from "./index.ts";
 
 /**
  * Screenshot & component fixture for `DeskAddPhone` (`docs/design/DeskAddPhone.dc.html`,
@@ -13,16 +13,22 @@ export const FIXTURE_BOARD = "DeskAddPhone";
 export const FIXTURE_WINDOW_ID = "fixture";
 export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
-export const FIXTURE_STATES = [{ state: "waiting" }, { state: "connected" }] as const;
+export const FIXTURE_STATES = [
+  { state: "waiting" },
+  { state: "connected" },
+  { state: "approval" },
+] as const;
 
-async function readPhase(): Promise<AddPhonePhase> {
+const target = { account: "alex-chen", service: "api.sigo.sh", computer: "Studio Mac" };
+async function readPhase(): Promise<string | undefined> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
-    if (!raw) return "waiting";
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return parsed["state"] === "connected" ? "connected" : "waiting";
+    const parsed: unknown = raw ? JSON.parse(raw) : undefined;
+    const state =
+      parsed && typeof parsed === "object" && "state" in parsed ? parsed.state : undefined;
+    return typeof state === "string" ? state : undefined;
   } catch {
-    return "waiting";
+    return undefined;
   }
 }
 
@@ -30,35 +36,55 @@ const phase = await readPhase();
 const compact = (await Storage.getItem("sigo_fixture_compact")) === "true";
 const initiallyClosed = (await Storage.getItem("sigo_fixture_closed")) === "true";
 const open = signal(!initiallyClosed);
-const account = signal<AccountSnapshot>({
-  phase: "signedIn",
-  serviceOrigin: "https://api.sigo.ai",
-  serverHost: "api.sigo.ai",
-  official: true,
-  accountId: "acc-1",
-  accountName: "alex-chen",
-  accountEmail: "alex@sigo.ai",
-  provider: "GitHub",
-  failureCode: "",
-  linkedNoticeServer: "",
-  linkedNoticeAccount: "",
-  credentialSource: "keychain",
-  canManagePersonalAccessTokens: true,
-  serviceSwitchError: "",
-  relayOrigin: "https://relay.sigo.ai",
-  hasCachedJwt: true,
-  jwtExpiresAtMs: Date.now() + 3600_000,
-  hasPendingConfirmation: false,
-  confirmId: 0,
-  confirmActionKind: "",
-  confirmTitle: "",
-  confirmMessage: "",
-  confirmTarget: "",
-  confirmLabel: "",
-  confirmCancelLabel: "",
-  confirmDestructive: false,
-  revision: 1,
-});
+const waiting: PhonePairingSnapshot = {
+  phase: "waiting",
+  target,
+  // Fixture drawing used only for layout. The native encoder is independently tested.
+  modules: Array.from({ length: 21 }, (_, y) =>
+    Array.from({ length: 21 }, (_, x) => ((x * 13 + y * 17) % 7 < 3 ? "1" : "0")).join(""),
+  ),
+  expiresAtMs: Date.now() + 292_000,
+};
+const approval: PhonePairingSnapshot = {
+  phase: "pending",
+  target,
+  deviceId: "fixture-device",
+  deviceName: "iPhone 17 Pro",
+  code: "ABCD-EFGH",
+  expiresAtMs: Date.now() + 292_000,
+};
+const snapshot = signal<PhonePairingSnapshot>(
+  phase === "connected"
+    ? { phase: "added", target, deviceName: "iPhone 17 Pro" }
+    : phase === "approval"
+      ? approval
+      : phase === "reconnecting"
+        ? { phase: "reconnecting", target, approvalPending: true, retryAvailable: true }
+        : phase === "ready"
+          ? { phase: "ready", target }
+          : phase === "expired"
+            ? { phase: "expired", target }
+            : waiting,
+);
+const pairing = {
+  snapshot,
+  approvePhone: async (id: string, code: string, expires: number) => {
+    const current = snapshot();
+    if (
+      current.phase !== "pending" ||
+      id !== current.deviceId ||
+      code !== current.code ||
+      expires !== current.expiresAtMs
+    )
+      return false;
+    snapshot.set({ phase: "added", target, deviceName: current.deviceName });
+    return true;
+  },
+  refresh: () => snapshot.set({ phase: "ready", target }),
+  retryStatus: () => snapshot.set(approval),
+  createCode: () => snapshot.set(waiting),
+  linkComputer: () => snapshot.set({ phase: "ready", target }),
+};
 
 mount(() => (
   <Window
@@ -75,13 +101,7 @@ mount(() => (
             onPress={() => open.set(true)}
           />
         ) : null}
-        <AddPhoneDialog
-          open={open}
-          onOpenChange={(next) => open.set(next)}
-          account={account}
-          initialPhase={phase}
-          connectedDeviceName="iPhone 17 Pro"
-        />
+        <AddPhoneDialog open={open} onOpenChange={(next) => open.set(next)} pairing={pairing} />
       </View>
     )}
   </Window>

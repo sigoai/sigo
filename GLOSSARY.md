@@ -95,8 +95,11 @@ One signed-in client's revocable hold on an account (a desktop app, a browser on
 _Avoid_: Login, device session (collides with trusted device access)
 
 **Desktop sign-in**:
-Signing the desktop app into an account through the system browser. One desktop sign-in yields two account sessions: one for the desktop app and one for that browser on Web. When the browser already has an account session, the user confirms with `Continue as <account>` instead of choosing a provider again.
+Signing the desktop app into an Account with approval in the system browser. The Desktop Account session and any Web Account session belong to their respective clients. When the browser already has an Account session, the user confirms with `Continue as <account>` instead of choosing a provider again.
 _Avoid_: Browser login, OAuth redirect (in product copy)
+
+**Desktop sign-in request**:
+A short-lived Accounts Service record for one Desktop sign-in attempt. It connects browser approval to the initiating Desktop and records the outcome of that handoff.
 
 ### Spaces & terminals
 

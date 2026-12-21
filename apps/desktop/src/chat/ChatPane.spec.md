@@ -9,6 +9,7 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 ## Structure
 
+- The pane or host provides the body background. In the workbench, the title bar and Chat share the pane's focused, unfocused, or solo surface (decision 0138).
 - Centered max-width 720px reading column inside a virtualized `<List>` with zero per-row local signals.
 - Body text uses `text-(--text-body-xl)` (15/24); user messages align right in `rounded-(--radius-bubble)` (`24px`) `bg-fill-regular` bubbles (queued messages at 55% opacity with `Queued` label).
 - Bottom stack shares the 720px reading column: pinned `ChatTaskBoard`, `ChatBackgroundStrip`, and floating `ChatComposer` with embedded `ChatRequestCard`.
@@ -42,7 +43,7 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 ## Tokens
 
-- `surface-pane`, `surface-card`, `surface-float`, `surface-popover`
+- `surface-card`, `surface-float`, `surface-popover`
 - `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `accent`, `danger`, `status-done`, `fg-diff-added`, `fg-diff-removed`
 - `fill-regular`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-primary`
 - `line`, `line-hair`, `line-well-focus`

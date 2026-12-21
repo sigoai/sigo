@@ -146,11 +146,16 @@ test("DeskShell keeps sidebar and titlebar persistent across Main Stage switches
     baselineMounts / 2,
   );
 
-  // 4. Empty state and CoreLost state keep TitleBar and Sidebar mounted.
+  // 4. Startup, empty, and CoreLost states keep TitleBar and Sidebar mounted.
   await app.press("id:btn-stage-empty");
   await app.waitFor("No terminals yet");
   expect(app.shows("id:desk-titlebar")).toBe(true);
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+
+  await app.press("id:btn-stage-connecting");
+  await app.waitFor("Loading terminals");
+  expect(app.shows("No terminals yet")).toBe(false);
+  expect(app.shows("id:empty-work-new-terminal")).toBe(false);
 
   await app.press("id:btn-stage-core-lost");
   await app.waitFor("Can't reach local core");

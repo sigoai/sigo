@@ -1,4 +1,3 @@
-import { AddDeviceRefused, type AddDeviceRefusal } from "@sigo/access/client";
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useState } from "react";
@@ -6,42 +5,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { paletteFor } from "../platform/theme/palette.ts";
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, hitSlopFor, Icon, type IconName } from "../ui/index.ts";
-import { isOfficial } from "./service-choice.ts";
-
-// IOSPair board "Scan to sign in": upper half is the camera viewfinder (in-app scanning); after scanning the
-// computer's "Add phone" QR code, the bottom sheet displays the Account and computer name, and tapping
-// "Sign in and connect" completes Account sign-in and device trust in one step.
-// Deep links from the system camera (`sigo://add?...`) open this screen directly with the QR payload populated.
-
-const PROVIDER_LABELS = { github: "GitHub", google: "Google", apple: "Apple" } as const;
-
-const refusalMessages: Record<AddDeviceRefusal | "failed", string> = {
-  login_rejected:
-    'This QR code has already been used or expired. Reopen "Add phone" on your computer and scan again.',
-  invalid_ticket:
-    'This QR code has already been used or expired. Reopen "Add phone" on your computer and scan again.',
-  not_in_account: "This computer is not linked to the signed-in account. Connection stopped.",
-  key_mismatch:
-    "The computer key returned by the service does not match the QR code. Connection stopped in case someone is impersonating this computer. Sign in with your account instead, or generate a new QR code on the computer.",
-  device_revoked:
-    "This phone was previously revoked on this computer. Run sigo devices restore on the computer, then scan again.",
-  failed: "Could not reach the computer or account service. Please try again.",
-};
-
-/** Signs in and connects, reducing the outcome to a displayable failure reason (avoiding try/catch in the component body). */
-async function connect(
-  code: AddDeviceCode,
-  onConfirm: (code: AddDeviceCode) => Promise<void>,
-): Promise<AddDeviceRefusal | "failed" | undefined> {
-  try {
-    await onConfirm(code);
-    return undefined;
-  } catch (error) {
-    return error instanceof AddDeviceRefused ? error.reason : "failed";
-  }
-}
+import { Button, hitSlopFor, Icon, type IconName } from "../ui/index.ts";
+import type { ReadyPairing } from "./add-device.ts";
+import { PairConfirmation } from "./pair-confirmation.tsx";
 
 function Viewfinder() {
   return (
@@ -50,75 +16,6 @@ function Viewfinder() {
       <View style={[styles.corner, styles.topRight]} />
       <View style={[styles.corner, styles.bottomLeft]} />
       <View style={[styles.corner, styles.bottomRight]} />
-    </View>
-  );
-}
-
-function ScannedSheet({
-  code,
-  onConfirm,
-}: {
-  code: AddDeviceCode;
-  onConfirm: (code: AddDeviceCode) => Promise<void>;
-}) {
-  const colors = useThemeColors();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<AddDeviceRefusal | "failed">();
-  const provider = code.provider ? `${PROVIDER_LABELS[code.provider]} account` : "Account";
-  const service = new URL(code.service);
-  const from = isOfficial(service) ? code.computer : `${code.computer} · ${service.host}`;
-
-  function confirm() {
-    setBusy(true);
-    setProblem(undefined);
-    void connect(code, onConfirm).then((result) => {
-      setBusy(false);
-      setProblem(result);
-    });
-  }
-
-  return (
-    <View
-      accessibilityLabel="Account found by scan"
-      style={[styles.sheet, { backgroundColor: colors.surfaceModal }]}
-      testID="pair-sheet"
-    >
-      <View style={[styles.grabber, { backgroundColor: colors.fgMuted }]} />
-      <View style={styles.account}>
-        <View style={[styles.avatar, { backgroundColor: colors.accentDim }]}>
-          <Text className="text-title-lg font-bold text-accent">
-            {code.account.slice(0, 1).toUpperCase()}
-          </Text>
-        </View>
-        <View style={styles.accountText}>
-          <Text className="text-title-lg font-bold text-fg">{code.account}</Text>
-          <Text className="text-body text-fg-muted">
-            {provider} · from {from}
-          </Text>
-        </View>
-      </View>
-      <View style={[styles.card, { backgroundColor: colors.fillStrong }]}>
-        <Icon name="laptop-outline" size={20} color={colors.fgMuted} />
-        <Text className="flex-1 text-body text-fg">
-          {code.computers
-            ? code.computers === 1
-              ? "After signing in you'll see the 1 computer on this account"
-              : `After signing in you'll see the ${code.computers} computers on this account`
-            : "After signing in you'll see the computers on this account"}
-        </Text>
-      </View>
-      {problem && (
-        <Callout tone="destructive" alert testID="pair-refused">
-          {refusalMessages[problem]}
-        </Callout>
-      )}
-      <View style={styles.spacer} />
-      <Button full size="large" loading={busy} onPress={confirm} testID="pair-confirm">
-        Sign in and connect
-      </Button>
-      <Text className="text-center text-label text-fg-muted">
-        The QR code works once. If it is not your computer, close this.
-      </Text>
     </View>
   );
 }
@@ -185,17 +82,18 @@ export function PairScreen({
   initialCode,
   onClose,
   onConfirm,
+  committed,
 }: {
   /** QR payload already present when opened via a system-camera deep link. */
   initialCode: AddDeviceCode | undefined;
   onClose: () => void;
-  /** Signs in and connects; caller leaves this screen on success. Throws AddDeviceRefused if refused. */
-  onConfirm: (code: AddDeviceCode) => Promise<void>;
+  onConfirm: (ready: ReadyPairing) => Promise<void>;
+  committed: () => ReadyPairing | undefined;
 }) {
   const insets = useSafeAreaInsets();
-  const [scanned, setScanned] = useState<AddDeviceCode>();
+  const [scanned, setScanned] = useState(initialCode);
   const [torch, setTorch] = useState(false);
-  const code = scanned ?? initialCode;
+  const code = scanned;
   return (
     <View style={styles.root} testID="pair-screen">
       <View style={styles.camera}>
@@ -213,7 +111,7 @@ export function PairScreen({
           style={styles.onViewfinder}
           className="text-title font-semibold"
         >
-          Scan to sign in
+          Scan to connect
         </Text>
         {code ? (
           <View style={styles.button} />
@@ -226,10 +124,11 @@ export function PairScreen({
         )}
       </View>
       {code && (
-        <ScannedSheet
-          key={`${code.environmentId}:${code.code}`}
+        <PairConfirmation
           code={code}
           onConfirm={onConfirm}
+          committed={committed}
+          onRescan={() => setScanned(undefined)}
         />
       )}
     </View>
@@ -299,36 +198,4 @@ const styles = StyleSheet.create({
   },
   onViewfinder: { color: viewfinder.fg },
   permission: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  sheet: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    top: "59%",
-    borderTopLeftRadius: 34,
-    borderTopRightRadius: 34,
-    paddingTop: 8,
-    paddingHorizontal: 20,
-    paddingBottom: 34,
-    gap: 12,
-  },
-  grabber: { alignSelf: "center", width: 36, height: 5, borderRadius: 999, opacity: 0.4 },
-  account: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 6 },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  accountText: { flex: 1 },
-  card: {
-    borderRadius: 18,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  spacer: { flex: 1 },
 });

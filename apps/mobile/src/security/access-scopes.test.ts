@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
+
 import { AccessRefused } from "@sigo/access/client";
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { queryKeys, remoteAccessStorageKey, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import type { TerminalInbox } from "@sigo/terminals/contract";
@@ -12,6 +15,7 @@ import {
   authorizeMobileEnvironment,
   authorizeMobileService,
   bindMobileAccessQueries,
+  commitMobileServiceReplacement,
   createMobileInboxSnapshotCache,
   restoreMobileAccessFences,
   clearMobileEnvironment,
@@ -21,13 +25,17 @@ import {
   saveMobileSnapshotKey,
 } from "./access-scopes.ts";
 
-const { storage, sqlite, errors, resetBots } = vi.hoisted(() => ({
+const { storage, sqlite, errors, resetBots, bearers } = vi.hoisted(() => ({
   storage: new Map<string, string>(),
+  bearers: new Map<string, string>(),
   sqlite: new Map<string, string>(),
   errors: { remove: "" },
   resetBots: vi.fn(),
 }));
 
+vi.mock("../account/account-client.ts", () => ({
+  readStoredBearer: (service: URL) => bearers.get(service.origin),
+}));
 vi.mock("@sigo/bots/headless", () => ({ botCleanup: { resetEnvironment: resetBots } }));
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
@@ -476,3 +484,118 @@ it("synchronously clears terminal, chat, and bot drafts on Environment revocatio
     botDrafts.clearAll();
   }
 });
+
+it("keeps leases, protected caches and snapshots if saving the replacement Account fails", async () => {
+  const scope = { origin: "https://failed-replacement.test", environmentId: "studio" };
+  const lease = mobileAccess.lease(scope);
+  const cache = createTestQueryClient();
+  const stop = bindMobileAccessQueries(cache);
+  const sessionKey = accountQueryKeys.session(scope.origin);
+  const inbox = createMobileInboxSnapshotCache(scope.origin);
+  const snapshot = sampleInbox(scope.environmentId, "Previous Account");
+  const snapshotKey = "A".repeat(43);
+  const terminal = {
+    serviceOrigin: scope.origin,
+    environmentId: scope.environmentId,
+    reference: { environmentId: scope.environmentId, coreId: "core-1", terminalId: "t1" },
+  };
+  bearers.set(scope.origin, "previous-session");
+  terminalDrafts.set(terminal, "terminal", "Unsent work");
+  await saveMobileSnapshotKey(lease, snapshotKey);
+  await inbox.save(scope.environmentId, snapshot);
+  const storedSnapshot = inbox.load(scope.environmentId);
+  expect(storedSnapshot).toBeDefined();
+  cache.setQueryData(sessionKey, "previous session");
+
+  try {
+    expect(() =>
+      commitMobileServiceReplacement(scope.origin, "new-session", () => {
+        throw new Error("Could not save the Account session.");
+      }),
+    ).toThrow("Could not save the Account session.");
+    restoreMobileAccessFences();
+    expect(lease.signal.aborted).toBe(false);
+    expect(await loadMobileSnapshotKey(lease)).toBe(snapshotKey);
+    expect(inbox.load(scope.environmentId)).toEqual(storedSnapshot);
+    expect(cache.getQueryData(sessionKey)).toBe("previous session");
+    expect(terminalDrafts.get(terminal, "terminal")).toBe("Unsent work");
+  } finally {
+    terminalDrafts.clear(terminal, "terminal");
+    stop();
+    cache.clear();
+  }
+});
+
+it("fences a committed replacement until snapshot erasure succeeds", async () => {
+  const scope = { origin: "https://committed-replacement.test", environmentId: "studio" };
+  const lease = mobileAccess.lease(scope);
+  const inbox = createMobileInboxSnapshotCache(scope.origin);
+  const snapshot = sampleInbox(scope.environmentId, "Previous Account");
+  await inbox.save(scope.environmentId, snapshot);
+  errors.remove = inboxSnapshotStorageKey(scope);
+  const finish = commitMobileServiceReplacement(scope.origin, "new-session", () => {
+    expect(lease.signal.aborted).toBe(false);
+    bearers.set(scope.origin, "new-session");
+  });
+
+  try {
+    expect(lease.signal.aborted).toBe(true);
+    expect(inbox.load(scope.environmentId)).toBeUndefined();
+    await expect(finish()).rejects.toThrow("SQLite unavailable");
+    expect(mobileAccess.isClosed(scope)).toBe(true);
+  } finally {
+    errors.remove = "";
+  }
+  await finish();
+  expect(mobileAccess.isClosed(scope)).toBe(false);
+  expect(inbox.load(scope.environmentId)).toBeUndefined();
+});
+
+it("lets a real Service closure supersede a replacement waiting for storage", async () => {
+  const origin = "https://superseded-replacement.test";
+  const scope = { origin, environmentId: "studio" };
+  const lease = mobileAccess.lease(scope);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const write = mobileAccess.run(lease, async () => {
+    started.resolve();
+    await release.promise;
+  });
+  await started.promise;
+
+  const finish = commitMobileServiceReplacement(origin, "new-session", () => {
+    bearers.set(origin, "new-session");
+  });
+  const completion = finish();
+  const signedOut = clearMobileService(origin);
+  release.resolve();
+  await expect(completion).rejects.toMatchObject({ name: "ServiceReplacementInterrupted" });
+  await Promise.all([write, signedOut]);
+  expect(mobileAccess.isClosed(scope)).toBe(true);
+  await expect(finish()).rejects.toMatchObject({ name: "ServiceReplacementInterrupted" });
+});
+
+it.each(["previous-session", "new-session"])(
+  "replays a staged Service fence on launch only for the committed credential (%s)",
+  async (bearer) => {
+    const scope = { origin: `https://restore-${bearer}.test`, environmentId: "studio" };
+    const lease = mobileAccess.lease(scope);
+    const inbox = createMobileInboxSnapshotCache(scope.origin);
+    const fence = `sigo.access-fence.service.${encodeURIComponent(scope.origin)}`;
+    const replacement = createHash("sha256").update("new-session").digest("hex");
+    // Simulate a process exit between writing the journal and finishing local cleanup.
+    await inbox.save(scope.environmentId, sampleInbox(scope.environmentId, "Previous Account"));
+    sqlite.set(fence, JSON.stringify({ kind: "service", origin: scope.origin, replacement }));
+    bearers.set(scope.origin, bearer);
+    try {
+      const committed = bearer === "new-session";
+      restoreMobileAccessFences();
+      expect(lease.signal.aborted).toBe(committed);
+      expect(inbox.load(scope.environmentId) === undefined).toBe(committed);
+      await vi.waitFor(() => expect(mobileAccess.isClosed(scope)).toBe(false));
+      expect(inbox.load(scope.environmentId) === undefined).toBe(committed);
+    } finally {
+      sqlite.delete(fence);
+    }
+  },
+);

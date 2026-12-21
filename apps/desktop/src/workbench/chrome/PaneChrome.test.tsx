@@ -101,25 +101,35 @@ test("PaneChrome renders 3-state focus, real Inbox status, conditional Chat togg
   expect(app.shows("id:pane-offline-retry-p1")).toBe(true);
 });
 
-test("mounted terminal panes receive the light palette when the appearance changes", async () => {
+test("mounted terminal panes share the card background across focus, solo, and appearance changes", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,
     height: 560,
     platform: "macos",
     colorScheme: "dark",
   });
-  const surface = "id:pane-surface-p1";
+  function expectPaneColors(paneId: string, background: string, foreground: string) {
+    expect(app.viewStyle(`id:pane-card-${paneId}`)?.backgroundColor).toBe(`${background}ff`);
+    expect(app.nativeProps(`id:pane-surface-${paneId}`)).toMatchObject({
+      name: "sigo.pane",
+      props: { palette: { background, foreground } },
+    });
+  }
+
+  expectPaneColors("p1", "#1d1d23", "#D4D4D9");
+  expectPaneColors("p2", "#15151a", "#D4D4D9");
+  await app.press("id:btn-focus-p2");
+  expectPaneColors("p1", "#15151a", "#D4D4D9");
+  expectPaneColors("p2", "#1d1d23", "#D4D4D9");
+
   await app.setColorScheme("light");
-  expect(app.nativeProps(surface)).toMatchObject({
-    name: "sigo.pane",
-    props: { palette: { background: "#FCFCFD", foreground: "#27272A" } },
-  });
+  expectPaneColors("p1", "#f6f6f7", "#27272A");
+  expectPaneColors("p2", "#ffffff", "#27272A");
+  await app.press("id:btn-p1-solo");
+  expectPaneColors("p1", "#ffffff", "#27272A");
 
   await app.setColorScheme("dark");
-  expect(app.nativeProps(surface)).toMatchObject({
-    name: "sigo.pane",
-    props: { palette: { background: "#0B0B0D", foreground: "#D4D4D9" } },
-  });
+  expectPaneColors("p1", "#15151a", "#D4D4D9");
 });
 
 test("terminal keyboard status follows attachment and control while preserving the terminal surface", async () => {

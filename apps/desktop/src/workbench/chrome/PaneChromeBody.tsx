@@ -9,9 +9,11 @@ import {
   type PaneSurfaceHandle,
   ViewportScrollPill,
 } from "../../terminal/index.ts";
+import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 
 export interface PaneChromeBodyProps {
   readonly paneId: string;
+  readonly surface: Accessor<PaneFocusSurface>;
   readonly isFilePane: Accessor<boolean>;
   readonly filePath: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
@@ -53,6 +55,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 visible={props.showTerminal()}
                 focused={props.focused() && props.showTerminal()}
+                backgroundToken={props.surface}
               />
               {() =>
                 props.keyboardStatus() ? (

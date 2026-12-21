@@ -227,31 +227,9 @@ The native Desktop shell holds no domain state—`herdr-core` owns terminals and
 
 Use the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md) to release the next patch or supply an explicit version.
 
-The **Desktop NSH package** workflow (`.github/workflows/desktop-nsh-package.yml`) runs when a new protected `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag is pushed on a commit reachable from `main`; the `release-desktop` skill only tags commits whose `ci-ok` job passed. CI packages the Apple Silicon (`arm64`) `Sigo.app`, bundles the `arm64` Rust Host daemon, signs inside-out with Developer ID + Hardened Runtime, notarizes and staples with Apple `notarytool`/`stapler`, builds the DMG and the complete-app `.tar.gz` update archive with its `.sha256`, verifies the bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`, uploads them as the `desktop-nsh-release-macos-aarch64` workflow artifact, and publishes the signed update feed at `https://updates.sigo.sh/nsh/stable/latest.json`. It creates no GitHub Release. Users install [herdr-core](https://herdr.dev/core/) separately.
+The [Desktop release workflow](.github/workflows/desktop-nsh-package.yml) verifies that a protected `desktop-vX.Y.Z` tag points to a commit on `main` with passing `ci-ok` and packaging preview evidence. It signs and notarizes the Apple Silicon DMG and publishes it on [GitHub Releases](https://github.com/sigoai/sigo/releases/latest). The same workflow advances the [signed Desktop update feed](https://updates.sigo.sh/nsh/stable/latest.json) after verifying the packaged archive. Users install [herdr-core](https://herdr.dev/core/) separately.
 
-```sh
-git fetch origin
-git tag -a desktop-v0.1.0 <verified-main-sha> -m "Sigo Desktop 0.1.0"
-git push origin desktop-v0.1.0
-```
-
-Check a downloaded archive against its `.sha256` file and the `sha256` in the signed `latest.json`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
-
-To test a package without releasing, open **Desktop NSH package** in **Actions**, choose **Run workflow**, and select a branch. Preview bundles are ad-hoc signed.
-
-Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
-
-| Secret                 | Description                                                           |
-| ---------------------- | --------------------------------------------------------------------- |
-| `MAC_CSC_LINK`         | Base64-encoded Developer ID Application `.p12` containing private key |
-| `MAC_CSC_KEY_PASSWORD` | Password for the `.p12` certificate                                   |
-| `APPLE_API_KEY_BASE64` | Base64-encoded App Store Connect team API private key (`.p8`)         |
-| `APPLE_API_KEY_ID`     | App Store Connect Key ID                                              |
-| `APPLE_API_ISSUER`     | App Store Connect Issuer ID                                           |
-
-See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) and [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md) for the release and packaging rules.
-
-In the tag-restricted `desktop-release` environment, configure the R2 update-feed credentials (`CLOUDFLARE_ACCOUNT_ID`, `R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY`), the `SIGO_DESKTOP_UPDATE_SIGNING_KEY` secret, and the `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` variable; see the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md#credentials).
+Use **Run workflow** on the Desktop NSH workflow for an ad-hoc signed preview. See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) for release policy and [Desktop release operations](./docs/agents/desktop-release-operations.md) for credentials and recovery.
 
 Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json). `packages/terminal-vt` provides pure TypeScript flow/layout helpers (`./flow` and `./layout`) for Mobile.
 

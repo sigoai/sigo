@@ -1,3 +1,4 @@
+import type { SigoAddPhoneModule } from "./sigo-native/add-phone.d.ts";
 import type { SigoFilesModule } from "./sigo-native/files.d.ts";
 import type { SigoModelsModule } from "./sigo-native/models.d.ts";
 import type {
@@ -18,6 +19,7 @@ import type {
   SigoShellModule,
 } from "./sigo-native/workbench.d.ts";
 
+export type * from "./sigo-native/add-phone.d.ts";
 export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/platform.d.ts";
 export type * from "./sigo-native/projection.d.ts";
@@ -27,6 +29,7 @@ export type * from "./sigo-native/workbench.d.ts";
 export const SigoShell: SigoShellModule;
 export const SigoLayout: SigoLayoutModule;
 export const SigoChat: SigoChatModule;
+export const SigoAddPhone: SigoAddPhoneModule;
 export const SigoAccount: SigoAccountModule;
 export const SigoComputers: SigoComputersModule;
 export const SigoUpdater: SigoUpdaterModule;

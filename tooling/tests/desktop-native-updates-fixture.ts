@@ -68,7 +68,7 @@ export async function startNativeUpdateFeedServer(
   function buildManifestPayload(): { bytes: Buffer; signature: string } {
     const archive = state.archiveBytes ?? Buffer.from("sigo-archive", "utf8");
     const sha256 = createHash("sha256").update(archive).digest("hex");
-    const releaseNotesUrl = `https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v${state.version}`;
+    const releaseNotesUrl = `https://github.com/sigoai/sigo/releases/tag/desktop-v${state.version}`;
 
     const baseManifest: Record<string, unknown> = {
       id: NSH_DESKTOP_APP_ID,
@@ -123,7 +123,7 @@ export async function startNativeUpdateFeedServer(
       const expiresAt = state.expiredMinimumVersion
         ? formatCanonicalUtcTimestamp(now - 1_000)
         : formatCanonicalUtcTimestamp(now + 86_400_000);
-      const releaseUrl = `https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v${state.minimumVersion}`;
+      const releaseUrl = `https://github.com/sigoai/sigo/releases/tag/desktop-v${state.minimumVersion}`;
       const envelope = signMinimumVersionPolicy(
         {
           schemaVersion: 1,

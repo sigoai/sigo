@@ -7,8 +7,8 @@ use sigo_types::time::UnixMs;
 
 use crate::config::Config;
 use crate::model::{
-    AccessError, AccessPolicy, DeviceTrust, OwnerDevicesSnapshot, PendingApproval,
-    PendingApprovalLink, RevokedDevice, TrustedDevice,
+    AccessError, AccessPolicy, DeviceTrust, OwnerDevicesSnapshot, PendingApproval, RevokedDevice,
+    TrustedDevice,
 };
 use crate::store::AccessStore;
 
@@ -83,20 +83,19 @@ impl OfflineAccess {
         device_id: &DeviceId,
         expected: Option<(&str, UnixMs)>,
     ) -> Result<bool, AccessError> {
-        let Some((expected_code, expected_expires_at)) = expected else {
-            return self.store.approve(device_id, None);
+        let Some(pending) = self.store.pending_approval_link(device_id) else {
+            return Ok(false);
         };
-        match self.store.pending_approval_link(device_id) {
-            Some(PendingApprovalLink {
-                receipt_digest,
-                code,
-                expires_at,
-                ..
-            }) if code == expected_code && expires_at == expected_expires_at => {
-                self.store.approve(device_id, Some(&receipt_digest))
-            }
-            _ => Ok(false),
+        // The running daemon verifies that QR enrollment still targets the linked Account.
+        if pending.from_ticket {
+            return Ok(false);
         }
+        if expected
+            .is_some_and(|(code, expiry)| code != pending.code || expiry != pending.expires_at)
+        {
+            return Ok(false);
+        }
+        self.store.approve(device_id, Some(&pending.receipt_digest))
     }
 
     pub fn deny_device(&self, device_id: &DeviceId) -> Result<bool, AccessError> {

@@ -3,7 +3,7 @@ import type { PaneChromeSliceVm, PaneChromeVm, PaneSummarySnapshot } from "sigo-
 import type { PaneViewMode } from "../../chat/index.ts";
 import type { DesktopMenuEntry } from "../../ui/index.ts";
 
-export type PaneFocusSurface = "solo" | "focused" | "dim";
+export type PaneFocusSurface = "surface-pane-solo" | "surface-pane" | "surface-pane-dim";
 
 export type ChatDetailMode = "normal" | "detailed";
 
@@ -45,19 +45,8 @@ export const MAX_PANE_FONT_SIZE_PX = 20;
  * - Multi-pane unfocused: `surface-pane-dim`
  */
 export function resolvePaneFocusSurface(focused: boolean, solo: boolean): PaneFocusSurface {
-  if (solo) return "solo";
-  return focused ? "focused" : "dim";
-}
-
-export function paneFocusSurfaceClass(surface: PaneFocusSurface): string {
-  switch (surface) {
-    case "solo":
-      return "bg-surface-pane-solo";
-    case "focused":
-      return "bg-surface-pane";
-    case "dim":
-      return "bg-surface-pane-dim";
-  }
+  if (solo) return "surface-pane-solo";
+  return focused ? "surface-pane" : "surface-pane-dim";
 }
 
 /**

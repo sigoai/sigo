@@ -8,11 +8,7 @@ export type {
 export { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
 export type { AccountDevicesSettingsPageProps } from "./AccountSettingsPage.tsx";
 export { AddPhoneContent, AddPhoneDialog } from "./AddPhoneDialog.tsx";
-export type {
-  AddPhoneContentProps,
-  AddPhoneDialogProps,
-  AddPhonePhase,
-} from "./AddPhoneDialog.tsx";
+export type { AddPhoneContentProps, AddPhoneDialogProps } from "./AddPhoneDialog.tsx";
 export { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
 export type { AddProviderInlinePanelProps } from "./AddProviderInlinePanel.tsx";
 export { DeskSettingsNav } from "./DeskSettingsNav.tsx";

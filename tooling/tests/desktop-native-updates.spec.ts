@@ -90,7 +90,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     // Clicking the tray update action opens the validated release URL.
     await session.client.clickTray("desktop-update-action");
     expect(await session.client.externalUrls()).toEqual([
-      "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
+      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     ]);
 
     // Dismissing persists 0600 preferences in app data dir (not SIGO_STATE_DIR).
@@ -172,8 +172,8 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await session.client.updaterOpenReleaseNotes();
     await session.client.updaterOpenDownloadUrl();
     expect(await session.client.externalUrls()).toEqual([
-      "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
-      "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
+      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
+      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     ]);
 
     // Tampered minimum-version signature fails closed.
@@ -228,7 +228,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
 
     await session.client.updaterOpenReleaseNotes();
     expect(await session.client.externalUrls()).toEqual([
-      "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
+      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     ]);
 
     // Subsequent restart must NOT announce completion a second time.
@@ -285,7 +285,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect((await session.client.updaterSnapshot()).state).toBe("updateComplete");
     expect(await session.client.updaterRestoredHandoff()).toEqual({
       targetVersion: "0.2.0",
-      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0",
+      releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
       route: "/computers/local",
       activeTab: "BBBB-tab",
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },

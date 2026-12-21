@@ -324,6 +324,46 @@ impl CarrierBridge {
 
         // Look up human-readable device details/code for the native confirmation prompt when available.
         let current_devices = client.list_devices().await.ok();
+        let action = match action {
+            BridgeOwnerAccessAction::ApproveOwnerDevice {
+                device_id,
+                expected_code,
+                expected_expires_at_ms,
+            } => {
+                let reviewed = current_devices.as_ref().and_then(|devices| {
+                    devices
+                        .approvals
+                        .iter()
+                        .find(|approval| approval.device_id == device_id)
+                });
+                let Some(reviewed) = reviewed else {
+                    return owner_error(
+                        request_id,
+                        BridgeSensitiveErrorCode::ServiceError,
+                        "Pending approval request was not found. Refresh Account and devices.",
+                        404,
+                    );
+                };
+                if expected_code
+                    .as_ref()
+                    .is_some_and(|code| *code != reviewed.code)
+                    || expected_expires_at_ms.is_some_and(|expiry| expiry != reviewed.expires_at_ms)
+                {
+                    return owner_error(
+                        request_id,
+                        BridgeSensitiveErrorCode::ServiceError,
+                        "Pending approval request changed. Match the latest verification code.",
+                        404,
+                    );
+                }
+                BridgeOwnerAccessAction::ApproveOwnerDevice {
+                    device_id,
+                    expected_code: Some(reviewed.code.clone()),
+                    expected_expires_at_ms: Some(reviewed.expires_at_ms),
+                }
+            }
+            action => action,
+        };
         let prompt = build_owner_confirmation_prompt(&action, current_devices.as_ref());
 
         let decision = match self.account.confirmation().confirm(prompt).await {

@@ -24,6 +24,10 @@ async function identifier(token: string) {
   return IDENTIFIER_PREFIX + encodeBase64Url(new Uint8Array(digest));
 }
 
+function accountIdFromValue(value: string) {
+  return value.startsWith(APP_ISSUER_PREFIX) ? value.slice(APP_ISSUER_PREFIX.length) : value;
+}
+
 /** better-auth plugin: `issue` (requires session), `redeem` (by token), `cancel` (requires session). */
 export function addDeviceLogin(): BetterAuthPlugin {
   return {
@@ -47,6 +51,22 @@ export function addDeviceLogin(): BetterAuthPlugin {
           return ctx.json({ token, expiresAt });
         },
       ),
+      previewAddDeviceLogin: createAuthEndpoint(
+        `${ADD_DEVICE_LOGIN_PATH}/preview`,
+        { method: "POST", body: tokenBodySchema },
+        async (ctx) => {
+          const pending = await ctx.context.internalAdapter.findVerificationValue(
+            await identifier(ctx.body.token),
+          );
+          const user =
+            pending && pending.expiresAt.getTime() > Date.now()
+              ? await ctx.context.internalAdapter.findUserById(accountIdFromValue(pending.value))
+              : null;
+          if (!user) throw ctx.error("UNAUTHORIZED", { message: "Invalid add-device login." });
+          ctx.setHeader("Cache-Control", "no-store");
+          return ctx.json({ id: user.id, name: user.name });
+        },
+      ),
       redeemAddDeviceLogin: createAuthEndpoint(
         `${ADD_DEVICE_LOGIN_PATH}/redeem`,
         { method: "POST", body: tokenBodySchema },
@@ -58,9 +78,7 @@ export function addDeviceLogin(): BetterAuthPlugin {
           const value = consumed?.value;
           if (!value) throw ctx.error("UNAUTHORIZED", { message: "Invalid add-device login." });
           const appSession = value.startsWith(APP_ISSUER_PREFIX);
-          const user = await ctx.context.internalAdapter.findUserById(
-            appSession ? value.slice(APP_ISSUER_PREFIX.length) : value,
-          );
+          const user = await ctx.context.internalAdapter.findUserById(accountIdFromValue(value));
           if (!user) throw ctx.error("UNAUTHORIZED", { message: "Invalid add-device login." });
           const session = await ctx.context.internalAdapter.createSession(
             user.id,

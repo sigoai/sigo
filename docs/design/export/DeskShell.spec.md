@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:a9a78ff063178174`
+- Source hash: `sha256:54cc0e89f2228dcb`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -336,7 +336,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“{{workEmpty.title}}”
       - h2 “{{workEmpty.title}}”
       - p “{{workEmpty.detail}}”
-      - button type=“button” “{{workEmpty.primary}}”
+      - if `{{workEmpty.hasPrimary}}`
+        - button type=“button” “{{workEmpty.primary}}”
       - if `{{workEmpty.hasSecondary}}`
         - button type=“button” “{{workEmpty.secondary}}”
   - if `{{hasNeutralWorkNotice}}`

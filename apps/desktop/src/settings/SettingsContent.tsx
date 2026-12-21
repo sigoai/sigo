@@ -164,6 +164,7 @@ export function SettingsContent(props: SettingsContentProps) {
                   return (
                     <AccountDevicesSettingsPage
                       theme={props.theme}
+                      windowOpen={() => props.shortcuts?.().settingsOpen ?? true}
                       {...(props.account ? { account: props.account } : {})}
                       {...(props.computers ? { computers: props.computers } : {})}
                     />

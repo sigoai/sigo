@@ -1346,7 +1346,7 @@
     {
       "board": "DeskAddPhone",
       "state": {
-        "state": "waiting|connected"
+        "state": "waiting|approval|connected"
       },
       "platform": "desktop",
       "target": {
@@ -1356,10 +1356,34 @@
       "status": "partial",
       "exceptions": [
         {
+          "state": { "state": "approval" },
+          "what": "The approval button occupies the persistent action row, and the Account, Service and Computer remain visible beside the reviewed Verification code",
+          "reason": "Decision 0161 keeps the action available in short windows and preserves the confirmed target through approval",
+          "ticket": "SIGO-1129"
+        },
+        {
+          "state": { "state": "approval" },
+          "what": "When the Host daemon is unavailable, shows status recovery and an Inbox cue while keeping the same approval attempt",
+          "reason": "Decision 0161 gives completion to Access and keeps submitted requests available in Inbox",
+          "ticket": "SIGO-1126"
+        },
+        {
           "state": { "state": "connected" },
           "what": "Completion actions occupy a persistent row below the scrollable body",
           "reason": "Decision 0161 keeps primary actions visible in short windows while pairing content scrolls",
           "ticket": "SIGO-1127"
+        },
+        {
+          "state": { "state": "waiting" },
+          "what": "Shows the Account, Service and Computer, real code expiry, and in-app scanning instructions. Includes prerequisite recovery and explicit creation",
+          "reason": "Decision 0161 supersedes the board's automatic sign-in, deferred install and QR placeholder copy. SIGO-1131 owns the integrated board and physical comparison.",
+          "ticket": "SIGO-1128"
+        },
+        {
+          "state": { "state": "connected" },
+          "what": "Shows Phone added and the phone name after Access confirms trust",
+          "reason": "Decision 0161 defines the completion wording.",
+          "ticket": "SIGO-1128"
         }
       ]
     },
@@ -2503,13 +2527,21 @@
     },
     {
       "board": "IOSPair",
-      "state": {},
+      "state": { "state": "scan|signedOut|reuse|switch|waiting|retry|expired" },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/pair-screen.tsx#PairScreen"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "signedOut|switch" },
+          "what": "Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs",
+          "reason": "Decision 0161 requires an authorized pairing target for either QR entry point",
+          "ticket": "SIGO-1126"
+        }
+      ]
     },
     {
       "board": "IOSStateEmpty",
@@ -3105,6 +3137,12 @@
       "fixture": "desktop-native:apps/desktop/src/inbox/MainInboxPins.fixture.tsx",
       "status": "partial",
       "exceptions": [
+        {
+          "state": { "pins": "pinned|menu" },
+          "what": "Pending new-device approvals appear above the local Inbox roster until decided or expired",
+          "reason": "Decision 0161 preserves the same Access request in Inbox after Add phone closes",
+          "ticket": "SIGO-1129"
+        },
         {
           "state": {
             "pins": "menu"
@@ -7931,6 +7969,18 @@
     {
       "board": "DeskStateEmptyWork",
       "state": {
+        "kind": "loading"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "state": {
         "kind": "noTerminals"
       },
       "platform": "desktop",
@@ -9002,7 +9052,15 @@
         "component": "apps/desktop/src/inbox/InboxPanel.tsx#InboxPanel"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "needsYou|overQuota|done" },
+          "what": "The sidebar can show a pending new-device approval above the existing Inbox groups",
+          "reason": "Decision 0161 places the same Access request in Inbox after Add phone closes",
+          "ticket": "SIGO-1129"
+        }
+      ]
     },
     {
       "board": "IOSWorkspaceJoin",

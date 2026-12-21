@@ -176,6 +176,20 @@ impl ConfirmationBroker {
     }
 }
 
+// A dismissed operation can drop its confirmation future without leaving the broker busy.
+struct PendingConfirmationGuard<'a> {
+    broker: &'a ConfirmationBroker,
+    id: u64,
+}
+
+impl Drop for PendingConfirmationGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self
+            .broker
+            .resolve(Some(self.id), ConfirmationDecision::Cancelled);
+    }
+}
+
 impl ConfirmationPort for ConfirmationBroker {
     fn confirm(
         &self,
@@ -240,6 +254,12 @@ impl ConfirmationPort for ConfirmationBroker {
                 return Ok(decision);
             }
 
+            let _pending = next_pending
+                .as_ref()
+                .map(|prompt| PendingConfirmationGuard {
+                    broker: self,
+                    id: prompt.id,
+                });
             let _ = self.pending_tx.send_replace(next_pending);
             match maybe_rx {
                 Some(rx) => match rx.await {

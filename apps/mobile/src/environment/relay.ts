@@ -1,6 +1,7 @@
 import { AddDeviceRefused } from "@sigo/access/client";
 import { type AddDeviceCodeRedemption } from "@sigo/access/contract";
-import { environmentTopic } from "@sigo/environment/client";
+import { createDaemonRpcClient } from "@sigo/daemon-protocol";
+import { environmentTopic, listTrustedDevices } from "@sigo/environment/client";
 import {
   ChannelPendingTrust,
   ChannelPrewarm,
@@ -9,12 +10,19 @@ import {
   type ChannelManager,
   type PrewarmIntent,
 } from "@sigo/relay/channel-client";
+import type { ConnectedChannel } from "@sigo/relay/channel-client";
 import { createStore } from "@sigo/state";
 
+import { AccountSessionExpired } from "../account/account-api.ts";
+import { readBearer } from "../account/account-client.ts";
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused } from "./join.ts";
-import { createMobileConnector } from "./relay-connect.ts";
+import {
+  createMobileConnector,
+  type PhoneConnectionOptions,
+  type RelayTarget,
+} from "./relay-connect.ts";
 import { channelKey, makeTarget, type Target } from "./relay-target.ts";
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
@@ -96,6 +104,15 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   return target.restoration;
 }
 
+/** Emitted only when the phone can open the target Computer over an admitted Access session. */
+export interface PhoneConnectionComplete {
+  readonly serviceOrigin: string;
+  readonly environmentId: string;
+  dispose(): void;
+  verify(signal: AbortSignal): Promise<void>;
+  promote(): Promise<void>;
+}
+
 /** Redeem one Add-device code, using only the environment identity verified from its QR code. */
 export async function redeemAddDeviceCode(
   service: URL,
@@ -103,16 +120,63 @@ export async function redeemAddDeviceCode(
   pin: string,
   redemption: AddDeviceCodeRedemption,
   signal: AbortSignal,
-) {
+  options?: PhoneConnectionOptions,
+): Promise<PhoneConnectionComplete> {
   const id = channelKey(service, environmentId);
-  manager.disconnect(id);
-  const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
-  target.pin = pin;
-  target.addDeviceCode = redemption;
-  targets.set(id, target);
+  const lifetime = new AbortController();
+  const active = AbortSignal.any([signal, lifetime.signal]);
+  const bearer = options?.bearer ?? (await readBearer(service));
+  if (!bearer) throw new AccountSessionExpired();
+  const target: RelayTarget = {
+    service,
+    environmentId,
+    pin,
+    addDeviceCode: redemption,
+    attempt: { ...options, bearer },
+    lifetime: lifetime.signal,
+    enroll: false,
+    trusted: false,
+  };
+  const connect = createMobileConnector(new Map([[id, target]]), new Set());
+  let connected: ConnectedChannel | undefined;
+  const dispose = () => {
+    lifetime.abort();
+    connected?.session.close();
+  };
+  async function confirmAccess(verifySignal: AbortSignal) {
+    const verification = AbortSignal.any([active, verifySignal]);
+    verification.throwIfAborted();
+    const session = connected?.session;
+    if (!session) throw new EnvironmentError(503, "channel_unavailable");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      await listTrustedDevices(rpc, verification);
+    } finally {
+      rpc.dispose();
+    }
+    verification.throwIfAborted();
+  }
+
   try {
-    await verifyRestored(target, signal);
+    connected = await connect(id, undefined, active);
+    await confirmAccess(active);
+    const complete = {
+      serviceOrigin: service.origin,
+      environmentId,
+      dispose,
+      verify: confirmAccess,
+      async promote() {
+        active.throwIfAborted();
+        await authorizeMobileEnvironment({ origin: service.origin, environmentId });
+      },
+    };
+    if (!options) {
+      await complete.promote();
+      dispose();
+    }
+    return complete;
   } catch (error) {
+    dispose();
     if (error instanceof AccessRefused && error.reason === "device_revoked")
       throw new AddDeviceRefused("device_revoked");
     throw error;

@@ -1,4 +1,4 @@
-import { mount, signal, Storage } from "nsh";
+import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import { ChatPane } from "../ChatPane.tsx";
@@ -335,16 +335,18 @@ const snapSignal = signal<ConversationSnapshotVm>(snapshot);
 
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} title="ChatThread" defaultSize={FIXTURE_SIZE}>
-    <ChatPane
-      paneId="thread-fixture"
-      terminalId={() => "t1"}
-      active={() => true}
-      theme={() => "dark"}
-      fontSizePx={() => 15}
-      onSwitchToTerminal={() => {}}
-      fixtureSnapshot={snapSignal}
-      initialJumpToLatest={st.jumpToLatest}
-      initialLiveExpanded={st.activity === "agents"}
-    />
+    <View class="flex-1 bg-surface-pane">
+      <ChatPane
+        paneId="thread-fixture"
+        terminalId={() => "t1"}
+        active={() => true}
+        theme={() => "dark"}
+        fontSizePx={() => 15}
+        onSwitchToTerminal={() => {}}
+        fixtureSnapshot={snapSignal}
+        initialJumpToLatest={st.jumpToLatest}
+        initialLiveExpanded={st.activity === "agents"}
+      />
+    </View>
   </Window>
 ));

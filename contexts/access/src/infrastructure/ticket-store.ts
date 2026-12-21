@@ -8,7 +8,7 @@ import {
 } from "../contract.ts";
 import { digest, newToken, transaction } from "./access-database.ts";
 
-// AddDeviceTicket ("Add phone" QR code): issued locally by the environment; scanning devices redeem it to become confirmed trusted devices.
+// AddDeviceTicket ("Add phone" QR code): issued locally by the environment; the fixture accepts immediate trust only when the policy permits it.
 
 /** Retain expired or redeemed tickets for an extra hour so the desktop can show "Connected" or "Expired". */
 const TICKET_RETENTION_MS = 60 * 60 * 1000;
@@ -29,7 +29,7 @@ export class AddDeviceTickets {
       .prepare("DELETE FROM add_device_tickets WHERE expires_at <= ?")
       .run(now - TICKET_RETENTION_MS);
     this.#db
-      .prepare("INSERT INTO add_device_tickets VALUES (?, ?, NULL, NULL)")
+      .prepare("INSERT INTO add_device_tickets (digest, expires_at) VALUES (?, ?)")
       .run(digest(code), expiresAt);
     return { code, expiresAt };
   }
@@ -44,7 +44,7 @@ export class AddDeviceTickets {
     ticket: string,
     deviceId: string,
     label: DeviceLabel | undefined,
-  ): "trusted" | "invalid" | "revoked" {
+  ): "trusted" | "invalid" | "revoked" | "update_required" {
     return transaction(this.#db, () => {
       const now = Date.now();
       if (
@@ -57,6 +57,9 @@ export class AddDeviceTickets {
         return "invalid";
       if (this.#db.prepare("SELECT 1 FROM revoked_devices WHERE id = ?").get(deviceId))
         return "revoked";
+      const policy = this.#db.prepare("SELECT policy FROM access_policy WHERE singleton = 1").get();
+      const trusted = this.#db.prepare("SELECT 1 FROM devices WHERE id = ?").get(deviceId);
+      if (policy && policy.policy !== "trust" && !trusted) return "update_required";
       this.#db
         .prepare("UPDATE add_device_tickets SET redeemed_at = ?, device_id = ? WHERE digest = ?")
         .run(now, deviceId, digest(ticket));
@@ -78,10 +81,12 @@ export class AddDeviceTickets {
   status(code: string): AddDeviceCodeStatus {
     const row = this.#db
       .prepare(
-        "SELECT t.expires_at, t.redeemed_at, d.name, d.kind FROM add_device_tickets t LEFT JOIN devices d ON d.id = t.device_id WHERE t.digest = ?",
+        "SELECT t.expires_at, t.redeemed_at, d.name, d.kind, d.confirmed, r.id AS revoked FROM add_device_tickets t LEFT JOIN devices d ON d.id = t.device_id LEFT JOIN revoked_devices r ON r.id = t.device_id WHERE t.digest = ?",
       )
       .get(digest(code));
+    if (typeof row?.revoked === "string") return { state: "revoked" };
     if (typeof row?.redeemed_at === "number") {
+      if (row.confirmed !== 1) return { state: "expired" };
       const kind = deviceKindSchema.safeParse(row.kind);
       return {
         state: "redeemed",

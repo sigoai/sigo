@@ -105,11 +105,13 @@ export function useAddPhoneAttempt(account: AddPhoneAccount) {
 
   const finish = useEffectEvent(refreshDevices);
   const expiresAt = attempt.kind === "active" ? attempt.expiresAt : undefined;
-  const waiting =
+  const observing =
     attempt.kind === "active" &&
-    (attempt.status === undefined || attempt.status.state === "waiting");
+    (attempt.status === undefined ||
+      attempt.status.state === "waiting" ||
+      attempt.status.state === "pending");
   useEffect(() => {
-    if (!waiting) return;
+    if (!observing) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -117,7 +119,7 @@ export function useAddPhoneAttempt(account: AddPhoneAccount) {
         const status = await check();
         if (stopped) return;
         if (status?.state === "redeemed") finish();
-        if (status?.state !== "waiting") return;
+        if (status?.state !== "waiting" && status?.state !== "pending") return;
       } catch {
         // Retain the active QR code and check again while the dialog is open.
       }
@@ -128,7 +130,7 @@ export function useAddPhoneAttempt(account: AddPhoneAccount) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [check, waiting, expiresAt]);
+  }, [check, observing, expiresAt]);
 
   return { attempt, issue };
 }

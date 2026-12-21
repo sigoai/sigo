@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0104 Desktop sign-in browser flow: simultaneous Web account session, Connected to Sigo landing page, Continue as, and Last used
 
+> [ADR-0094](../../adr/0094-desktop-sign-in-through-the-accounts-service.md) replaces the app URL callback, browser retry link, and Desktop completion signal for the new sign-in contract. The browser continues to offer an explicit account choice, and Web and Desktop Account sessions remain independent.
+
 > 2026-12-10 (SIGO-548 / SIGO-549): supplements [0080](./0080-no-welcome-sign-in-in-settings.md) for the browser half of Desktop sign-in. Boards: `WebPair` (`mode` axis: `web`, `desktop`, `desktopContinue`; `lastUsed` axis: `none`, `github`, `google`) and `WebDesktopConnected` (`state` axis: `success`, `webFailed`, `oauthFailed`).
 
 ## Background
