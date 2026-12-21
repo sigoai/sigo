@@ -19,7 +19,9 @@ pub(crate) fn validate_relative_path(value: &str) -> Result<&str, &'static str> 
         return Err("Absolute paths are not allowed.");
     }
     let bytes = value.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if let [drive, b':', ..] = bytes
+        && drive.is_ascii_alphabetic()
+    {
         return Err("Drive-qualified paths are not allowed.");
     }
     if value.contains('\\') {
@@ -71,11 +73,7 @@ pub(crate) fn is_valid_absolute_path(value: &str) -> bool {
     if value.starts_with('/') || value.starts_with("\\\\") {
         return true;
     }
-    let bytes = value.as_bytes();
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'/' || bytes[2] == b'\\')
+    matches!(value.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Component-aware containment check: returns `true` iff `candidate` equals `root_real` or

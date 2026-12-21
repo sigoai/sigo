@@ -15,7 +15,7 @@ use super::{
     ConnectedRemoteMachine, CoreFileReadFailure, RemotePlatform, SNIFF_BYTES, check_cancelled,
     join_remote_path, verify_posix_path_inside_root,
 };
-use crate::classification::{FILES_TEXT_MAX_LINES, classify_file_bytes};
+use crate::classification::{FILES_TEXT_MAX_LINES, byte_prefix, classify_file_bytes};
 use crate::diff::{
     FILES_DIFF_MAX_BYTES, FILES_DIFF_MAX_PAYLOAD_BYTES, LocalFileDiffResult, parse_unified_diff,
     synthesize_untracked_diff,
@@ -220,7 +220,7 @@ pub(crate) async fn compute_remote_file_diff(
         }
 
         let raw_bytes = text.as_bytes();
-        let sniff = &raw_bytes[..raw_bytes.len().min(SNIFF_BYTES)];
+        let sniff = byte_prefix(raw_bytes, SNIFF_BYTES);
         let classified = classify_file_bytes(sniff, raw_bytes.len() as u64);
         if classified.kind != FilesFileKind::Text {
             return Ok(LocalFileDiffResult {

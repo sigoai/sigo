@@ -18,6 +18,10 @@ const fn build_crc32_table() -> [u32; 256] {
     let mut table = [0u32; 256];
     let mut i = 0;
     while i < 256 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the loop bound keeps i below 256, which fits u32"
+        )]
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {

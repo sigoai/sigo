@@ -69,7 +69,10 @@ pub fn set_screen(grid: &mut Grid, screen: &Screen) {
 fn color(word: u32) -> Color {
     match (word >> 24) & 3 {
         1 => Color::Palette((word & 0xff) as u8),
-        2 => Color::Rgb((word >> 16) as u8, (word >> 8) as u8, word as u8),
+        2 => {
+            let [_, red, green, blue] = word.to_be_bytes();
+            Color::Rgb(red, green, blue)
+        }
         _ => Color::Default,
     }
 }

@@ -5,6 +5,8 @@
 //! Stroke width: light is max(1, round(cell_width / 8)) (~1px at 1x, ~2px at 2x), heavy is 2x; double is two light strokes separated by an equal-width gap.
 //! Centered stroke positions are independent of underlines outside [`super`] and only guarantee that strokes of the same kind align across adjacent cells.
 
+use crate::numeric::{clamp_to_index, f32_from_i32, saturating_i32};
+
 /// Returns true if this character is drawn as a geometric sprite.
 pub fn is_sprite(c: char) -> bool {
     matches!(c, '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}' | '\u{e0b0}'..='\u{e0bf}')
@@ -20,7 +22,7 @@ pub fn draw(c: char, width: u16, height: u16) -> Option<Vec<u8>> {
     match code {
         0x2500..=0x257f => box_drawing(&mut canvas, code),
         0x2580..=0x259f => block(&mut canvas, code),
-        0x2800..=0x28ff => braille(&mut canvas, (code - 0x2800) as u8),
+        0x2800..=0x28ff => braille(&mut canvas, u8::try_from(code - 0x2800).unwrap_or(u8::MAX)),
         _ => powerline(&mut canvas, code),
     }
     Some(canvas.data)
@@ -42,16 +44,16 @@ impl Canvas {
     }
 
     fn w(&self) -> f32 {
-        self.width as f32
+        f32_from_i32(self.width)
     }
 
     fn h(&self) -> f32 {
-        self.height as f32
+        f32_from_i32(self.height)
     }
 
     /// Light stroke width (device pixels).
     fn light(&self) -> i32 {
-        ((self.width as f32 / 8.0).round() as i32).max(1)
+        saturating_i32((f32_from_i32(self.width) / 8.0).round()).max(1)
     }
 
     /// Set rectangle `[x0, x1) x [y0, y1)` to `alpha` (clipped to the canvas).
@@ -59,8 +61,11 @@ impl Canvas {
         let (x0, x1) = (x0.clamp(0, self.width), x1.clamp(0, self.width));
         let (y0, y1) = (y0.clamp(0, self.height), y1.clamp(0, self.height));
         for y in y0..y1 {
-            let row = (y * self.width) as usize;
-            if let Some(span) = self.data.get_mut(row + x0 as usize..row + x1 as usize) {
+            let row = clamp_to_index(y * self.width);
+            if let Some(span) = self
+                .data
+                .get_mut(row + clamp_to_index(x0)..row + clamp_to_index(x1))
+            {
                 span.fill(alpha);
             }
         }
@@ -78,16 +83,17 @@ impl Canvas {
                 let mut hits = 0u32;
                 for sy in 0..SAMPLES {
                     for sx in 0..SAMPLES {
-                        let px = x as f32 + (sx as f32 + 0.5) / SAMPLES as f32;
-                        let py = y as f32 + (sy as f32 + 0.5) / SAMPLES as f32;
+                        let px = f32_from_i32(x) + (f32_from_i32(sx) + 0.5) / f32_from_i32(SAMPLES);
+                        let py = f32_from_i32(y) + (f32_from_i32(sy) + 0.5) / f32_from_i32(SAMPLES);
                         hits += u32::from(inside(px, py));
                     }
                 }
                 if hits == 0 {
                     continue;
                 }
-                let alpha = ((hits * 255 + 8) / (SAMPLES * SAMPLES) as u32) as u8;
-                if let Some(slot) = self.data.get_mut((y * self.width + x) as usize) {
+                let alpha = u8::try_from((hits * 255 + 8) / (SAMPLES * SAMPLES).unsigned_abs())
+                    .unwrap_or(u8::MAX);
+                if let Some(slot) = self.data.get_mut(clamp_to_index(y * self.width + x)) {
                     *slot = (*slot).max(alpha);
                 }
             }
@@ -243,7 +249,7 @@ fn box_drawing(canvas: &mut Canvas, code: u32) {
         }
         0x256d..=0x2570 => arc(canvas, code, light),
         0x2571..=0x2573 => {
-            let (w, h, half) = (canvas.w(), canvas.h(), light as f32 / 2.0);
+            let (w, h, half) = (canvas.w(), canvas.h(), f32_from_i32(light) / 2.0);
             let length = (w * w + h * h).sqrt();
             // Distance to the diagonal (point-to-line): ╱ connects top-right to bottom-left, ╲ connects top-left to bottom-right.
             let rising = move |x: f32, y: f32| (h * x + w * y - w * h).abs() / length <= half;
@@ -325,12 +331,12 @@ fn dashes(canvas: &mut Canvas, count: i32, size: i32, vertical: bool) {
     } else {
         canvas.height
     };
-    let part = extent / count as f32;
+    let part = extent / f32_from_i32(count);
     let gap = (part / 3.0).round().max(1.0);
     let (c0, c1) = ((across - size) / 2, (across - size) / 2 + size);
     for index in 0..count {
-        let start = (index as f32 * part + gap / 2.0).round() as i32;
-        let end = ((index + 1) as f32 * part - gap / 2.0).round() as i32;
+        let start = saturating_i32((f32_from_i32(index) * part + gap / 2.0).round());
+        let end = saturating_i32((f32_from_i32(index + 1) * part - gap / 2.0).round());
         if vertical {
             canvas.fill_rect(c0, start, c1, end);
         } else {
@@ -344,8 +350,8 @@ fn arc(canvas: &mut Canvas, code: u32, light: i32) {
     let (width, height) = (canvas.width, canvas.height);
     let x0 = (width - light) / 2;
     let y0 = (height - light) / 2;
-    let xc = x0 as f32 + light as f32 / 2.0;
-    let yc = y0 as f32 + light as f32 / 2.0;
+    let xc = f32_from_i32(x0) + f32_from_i32(light) / 2.0;
+    let yc = f32_from_i32(y0) + f32_from_i32(light) / 2.0;
     let radius = (canvas.w().min(canvas.h()) / 2.0).max(1.0);
     // Offset the circle center by radius in the direction the two strokes extend.
     let (sx, sy): (f32, f32) = match code {
@@ -355,7 +361,7 @@ fn arc(canvas: &mut Canvas, code: u32, light: i32) {
         _ => (1.0, -1.0),
     };
     let (ox, oy) = (xc + sx * radius, yc + sy * radius);
-    let half = light as f32 / 2.0;
+    let half = f32_from_i32(light) / 2.0;
     canvas.fill_shape(|x, y| {
         let (dx, dy) = (x - ox, y - oy);
         // Keep only the quadrant of the arc facing the cell center.
@@ -365,13 +371,13 @@ fn arc(canvas: &mut Canvas, code: u32, light: i32) {
         ((dx * dx + dy * dy).sqrt() - radius).abs() <= half
     });
     // Straight segments from the arc endpoints to the cell edges.
-    let horizontal_from = (ox.round() as i32).clamp(0, width);
+    let horizontal_from = saturating_i32(ox.round()).clamp(0, width);
     if sx > 0.0 {
         canvas.fill_rect(horizontal_from, y0, width, y0 + light);
     } else {
         canvas.fill_rect(0, y0, horizontal_from, y0 + light);
     }
-    let vertical_from = (oy.round() as i32).clamp(0, height);
+    let vertical_from = saturating_i32(oy.round()).clamp(0, height);
     if sy > 0.0 {
         canvas.fill_rect(x0, vertical_from, x0 + light, height);
     } else {
@@ -381,16 +387,22 @@ fn arc(canvas: &mut Canvas, code: u32, light: i32) {
 
 // ---------- Block elements ----------
 
+/// Eighths of a block element; callers pass a code-point distance in `1..=8`.
+fn eighths(distance: u32) -> i32 {
+    i32::try_from(distance).unwrap_or(8)
+}
+
 fn block(canvas: &mut Canvas, code: u32) {
     let (width, height) = (canvas.width, canvas.height);
     // Lower k/8 starts at height - round(height * k / 8), so upper and lower halves complement each other without overlap or gaps even at odd heights.
-    let lower = |k: i32| height - (height as f32 * k as f32 / 8.0).round() as i32;
-    let left = |k: i32| (width as f32 * k as f32 / 8.0).round() as i32;
+    let lower =
+        |k: i32| height - saturating_i32((f32_from_i32(height) * f32_from_i32(k) / 8.0).round());
+    let left = |k: i32| saturating_i32((f32_from_i32(width) * f32_from_i32(k) / 8.0).round());
     let (mid_x, mid_y) = (left(4), lower(4));
     match code {
         0x2580 => canvas.fill_rect(0, 0, width, mid_y),
-        0x2581..=0x2588 => canvas.fill_rect(0, lower((code - 0x2580) as i32), width, height),
-        0x2589..=0x258f => canvas.fill_rect(0, 0, left((0x2590 - code) as i32), height),
+        0x2581..=0x2588 => canvas.fill_rect(0, lower(eighths(code - 0x2580)), width, height),
+        0x2589..=0x258f => canvas.fill_rect(0, 0, left(eighths(0x2590 - code)), height),
         0x2590 => canvas.fill_rect(mid_x, 0, width, height),
         0x2591..=0x2593 => {
             let alpha = match code {
@@ -462,7 +474,7 @@ fn braille(canvas: &mut Canvas, bits: u8) {
 
 fn powerline(canvas: &mut Canvas, code: u32) {
     let (w, h) = (canvas.w(), canvas.h());
-    let half = canvas.light() as f32 / 2.0;
+    let half = f32_from_i32(canvas.light()) / 2.0;
     let middle = h / 2.0;
     // Distance to segment (x0, y0)-(x1, y1) within half stroke width.
     let near = move |x: f32, y: f32, (x0, y0): (f32, f32), (x1, y1): (f32, f32)| {

@@ -7,6 +7,7 @@
 pub mod account;
 mod add_phone;
 pub mod agent_mode;
+mod agent_output;
 #[cfg(target_os = "macos")]
 #[expect(
     unsafe_code,
@@ -145,10 +146,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let verified_agent = match agent_mode::read_agent_launch_from_process() {
             None => None,
             Some(Err(reason)) => {
-                use std::io::Write as _;
-                eprintln!("{}", agent_mode::agent_failure_message(&reason, None));
-                let _ = std::io::stderr().flush();
-                std::process::exit(1);
+                agent_output::fail(agent_mode::agent_failure_message(&reason, None));
             }
             Some(Ok(config)) => {
                 let origin_for_err = config.service_origin.clone();
@@ -161,20 +159,15 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
                             verified.expires_at_ms,
                             agent_mode::now_unix_ms(),
                         ) {
-                            use std::io::Write as _;
-                            eprintln!("{warning}");
-                            let _ = std::io::stderr().flush();
+                            agent_output::warn(warning);
                         }
                         Some(verified)
                     }
                     Err(reason) => {
-                        use std::io::Write as _;
-                        eprintln!(
-                            "{}",
-                            agent_mode::agent_failure_message(&reason, Some(&origin_for_err))
-                        );
-                        let _ = std::io::stderr().flush();
-                        std::process::exit(1);
+                        agent_output::fail(agent_mode::agent_failure_message(
+                            &reason,
+                            Some(&origin_for_err),
+                        ));
                     }
                 }
             }

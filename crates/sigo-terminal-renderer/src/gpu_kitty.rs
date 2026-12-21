@@ -7,6 +7,7 @@
 
 use rustc_hash::FxHashMap;
 
+use crate::numeric::{draw_index, f32_from_i64, f32_from_u32};
 use crate::scene::Metrics;
 
 /// u32 words per packed placement (must match `@sigo/terminal-vt` layout.ts `PLACEMENT_WORDS`).
@@ -41,8 +42,8 @@ pub fn parse_placements(words: &[u32]) -> Vec<KittyPlacement> {
         .map(|w| KittyPlacement {
             image: w[0],
             generation: w[1],
-            col: w[2] as i32,
-            row: w[3] as i32,
+            col: w[2].cast_signed(),
+            row: w[3].cast_signed(),
             x_offset: w[4],
             y_offset: w[5],
             width: w[6],
@@ -51,7 +52,7 @@ pub fn parse_placements(words: &[u32]) -> Vec<KittyPlacement> {
             source_y: w[9],
             source_width: w[10],
             source_height: w[11],
-            z: w[12] as i32,
+            z: w[12].cast_signed(),
             image_width: w[14],
             image_height: w[15],
         })
@@ -83,17 +84,18 @@ pub fn instance(
     {
         return None;
     }
-    let edge = |index: i64, size: f32| (index as f32 * size * metrics.dpr).round();
-    let x = edge(i64::from(p.col), metrics.cell_width) + p.x_offset as f32;
-    let y = edge(i64::from(p.row) + i64::from(offset), metrics.cell_height) + p.y_offset as f32;
-    let (iw, ih) = (p.image_width as f32, p.image_height as f32);
+    let edge = |index: i64, size: f32| (f32_from_i64(index) * size * metrics.dpr).round();
+    let x = edge(i64::from(p.col), metrics.cell_width) + f32_from_u32(p.x_offset);
+    let y =
+        edge(i64::from(p.row) + i64::from(offset), metrics.cell_height) + f32_from_u32(p.y_offset);
+    let (iw, ih) = (f32_from_u32(p.image_width), f32_from_u32(p.image_height));
     Some(KittyInstance {
-        rect: [x, y, p.width as f32, p.height as f32],
+        rect: [x, y, f32_from_u32(p.width), f32_from_u32(p.height)],
         uv: [
-            p.source_x as f32 / iw,
-            p.source_y as f32 / ih,
-            (p.source_x + p.source_width) as f32 / iw,
-            (p.source_y + p.source_height) as f32 / ih,
+            f32_from_u32(p.source_x) / iw,
+            f32_from_u32(p.source_y) / ih,
+            (f32_from_u32(p.source_x) + f32_from_u32(p.source_width)) / iw,
+            (f32_from_u32(p.source_y) + f32_from_u32(p.source_height)) / ih,
         ],
     })
 }
@@ -124,7 +126,7 @@ pub fn batches(
     drawn.sort_by_key(|(p, _)| (p.z, p.row, p.col, p.image));
     let mut out = KittyBatches::default();
     for (p, inst) in drawn {
-        let index = out.instances.len() as u32;
+        let index = draw_index(out.instances.len());
         out.instances.push(inst);
         let runs = if p.z < 0 {
             &mut out.below

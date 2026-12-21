@@ -84,11 +84,15 @@ impl SelectionRange {
             return None;
         }
         let max_col = cols.saturating_sub(1);
-        let vis_start_row = start.abs_row.saturating_sub(viewport_top_abs_row) as u16;
-        let vis_end_row = end
-            .abs_row
-            .min(vp_end.saturating_sub(1))
-            .saturating_sub(viewport_top_abs_row) as u16;
+        // Both rows are below `vp_end`, so their viewport-relative values fit `viewport_rows`.
+        let vis_start_row =
+            u16::try_from(start.abs_row.saturating_sub(viewport_top_abs_row)).unwrap_or(u16::MAX);
+        let vis_end_row = u16::try_from(
+            end.abs_row
+                .min(vp_end.saturating_sub(1))
+                .saturating_sub(viewport_top_abs_row),
+        )
+        .unwrap_or(u16::MAX);
 
         if self.mode == SelectionMode::Rectangle {
             return Some(ViewportSelectionSpan {

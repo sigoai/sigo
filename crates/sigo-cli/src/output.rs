@@ -1,3 +1,12 @@
+//! CLI output contract: command results, progress and failures go through [`OutputWriter`]; the free
+//! functions below are the only places outside it that write to the process streams (ADR-0096
+//! section 5).
+#![expect(
+    clippy::print_stderr,
+    reason = "the sigo CLI writes interactive prompts and pre-dispatch errors to stderr"
+)]
+
+use std::fmt::Display;
 use std::io::Write;
 
 use serde::Serialize;
@@ -140,4 +149,15 @@ impl<'a> OutputWriter<'a> {
         }
         error.code.exit_code()
     }
+}
+
+/// Writes an interactive prompt to stderr without a trailing newline.
+pub(crate) fn prompt(text: impl Display) {
+    eprint!("{text}");
+}
+
+/// Writes one error line to stderr for hidden internal commands that run before an
+/// [`OutputWriter`] exists.
+pub(crate) fn error_line(text: impl Display) {
+    eprintln!("{text}");
 }

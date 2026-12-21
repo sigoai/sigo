@@ -19,6 +19,7 @@ use crate::atlas::{Atlas, AtlasFull, Bitmap, Entry, GlyphKey};
 use crate::chrome::Rgba;
 use crate::font::{FaceId, FontStack, Resolved, ShapedGlyph, Style, Synthesis};
 use crate::glyphs::{GlyphInstance, atlas_flags};
+use crate::numeric::{saturating_u16, saturating_u32};
 
 const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
@@ -99,7 +100,7 @@ fn clusters(text: &str) -> Vec<(usize, usize)> {
 
 /// Quantized size for atlas keys (quarter device pixels).
 fn size_key(size: f32) -> u16 {
-    (size * 4.0).round().clamp(1.0, f32::from(u16::MAX)) as u16
+    saturating_u16((size * 4.0).round().clamp(1.0, f32::from(u16::MAX)))
 }
 
 /// UI text engine: the font stack with Inter as its primary family, plus interned platform clusters for atlas keys (never forgotten, so
@@ -295,12 +296,12 @@ fn place(
     if width <= 0.0 {
         return;
     }
-    let texel_x = u32::from(slot.x) + cut_left as u32;
+    let texel_x = u32::from(slot.x) + saturating_u32(cut_left);
     out.push(GlyphInstance {
         rect: [left + cut_left, top, width, f32::from(slot.height)],
         slot: [
             texel_x | u32::from(slot.y) << 16,
-            width as u32 | u32::from(slot.height) << 16,
+            saturating_u32(width) | u32::from(slot.height) << 16,
         ],
         color,
         flags: atlas_flags(&entry),

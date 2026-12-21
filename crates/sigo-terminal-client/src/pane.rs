@@ -30,6 +30,7 @@ use crate::file_drop::{
 };
 use crate::links::{DetectedLink, detect_link_at};
 use crate::mouse::{MouseController, MouseRouteOutcome};
+use crate::numeric::saturating_u16;
 use crate::paste::{
     CtrlVDecision, DEFAULT_IMAGE_CHUNK_BYTES, build_image_paste_records, decide_ctrl_v,
     encode_text_paste,
@@ -187,7 +188,7 @@ impl TerminalPane {
             at_bottom: sb_snap.at_bottom,
             search: TerminalSearchSnapshot::default(),
             font_family: font.family.clone(),
-            font_size_px: font.size_px.round() as u16,
+            font_size_px: saturating_u16(font.size_px.round()),
             password_input: false,
             keyboard_access: KeyboardAccessMode::Input.label(),
             is_remote_machine: config.is_remote_machine,
@@ -1281,9 +1282,12 @@ impl TerminalPane {
         bracketed: bool,
         timeout: Duration,
     ) -> Result<PasteResult, TerminalClientError> {
-        if bytes.is_empty() || bytes.len() > MAX_TERMINAL_IMAGE_BYTES as usize {
+        let Some(total) = u32::try_from(bytes.len())
+            .ok()
+            .filter(|len| *len > 0 && *len <= MAX_TERMINAL_IMAGE_BYTES)
+        else {
             return Ok(PasteResult::Invalid);
-        }
+        };
         let mut epoch = {
             let core = self
                 .core
@@ -1326,7 +1330,6 @@ impl TerminalPane {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(paste_id, tx);
 
-        let total = bytes.len() as u32;
         let mut offset = 0usize;
         let mut chunk_seq = 1u32;
         while offset < bytes.len() {
@@ -1339,7 +1342,8 @@ impl TerminalPane {
                 seq: chunk_seq,
                 image_type,
                 total,
-                offset: offset as u32,
+                // `offset < total`, and `total` fits `u32`.
+                offset: u32::try_from(offset).unwrap_or(total),
                 last,
                 bracketed,
                 data: bytes.get(offset..end).unwrap_or_default().to_vec(),
@@ -2010,7 +2014,7 @@ impl TerminalPane {
             at_bottom: sb.at_bottom,
             search: core.search.snapshot(),
             font_family: core.font.family.clone(),
-            font_size_px: core.font.size_px.round() as u16,
+            font_size_px: saturating_u16(core.font.size_px.round()),
             password_input: core.password_input,
             keyboard_access: core.keyboard_access.label(),
             is_remote_machine: core.is_remote_machine,

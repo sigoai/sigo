@@ -838,3 +838,127 @@ proptest! {
         );
     }
 }
+
+// --- Malformed input boundaries (SIGO-1173) ---
+
+/// Every byte decoder rejects empty input, truncated input and out-of-range length fields with a
+/// typed error instead of panicking.
+#[test]
+fn byte_decoders_reject_empty_truncated_and_overlong_input() {
+    use sigo_channel::crypto::{split_p256_point, validate_p256_point};
+    use sigo_channel::limits::{MAX_STREAM_METADATA, POINT_SIZE};
+
+    let point = environment_key().public_key;
+    assert_eq!(validate_p256_point(&[]), Err(HandshakeError::InvalidPoint));
+    assert_eq!(
+        validate_p256_point(&point[..POINT_SIZE - 1]),
+        Err(HandshakeError::InvalidPoint)
+    );
+    assert_eq!(split_p256_point(&[0x04]), Err(HandshakeError::InvalidPoint));
+    let with_tail = [&point[..], &[1, 2]].concat();
+    assert_eq!(split_p256_point(&with_tail), Ok((point, &[1_u8, 2][..])));
+
+    assert_eq!(decode_open(&[]), Err(MuxError::InvalidOpen));
+    assert_eq!(decode_open(&[0]), Err(MuxError::InvalidOpen));
+    let overlong = [vec![0, 0], vec![0; MAX_STREAM_METADATA + 1]].concat();
+    assert_eq!(decode_open(&overlong), Err(MuxError::InvalidOpen));
+
+    assert_eq!(
+        normalize_device_signature(&[]),
+        Err(DeviceSignatureError::InvalidLength)
+    );
+    assert_eq!(
+        normalize_device_signature(&[1; 63]),
+        Err(DeviceSignatureError::InvalidLength)
+    );
+    assert_eq!(
+        device_signature_to_der(&[1; 65]),
+        Err(DeviceSignatureError::InvalidLength)
+    );
+    assert!(!is_low_s_device_signature(&[]));
+
+    let der_cases: [&[u8]; 6] = [
+        // Empty input.
+        &[],
+        // A SEQUENCE whose length byte promises more than the input holds.
+        &[0x30, 0x7f, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01],
+        // An INTEGER whose length byte runs past the SEQUENCE.
+        &[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x05, 0x01],
+        // An INTEGER length beyond the 33-byte scalar limit.
+        &[0x30, 0x06, 0x02, 0x22, 0x01, 0x02, 0x01, 0x01],
+        // A header with no INTEGER body.
+        &[0x30, 0x06, 0x02],
+        // A truncated second INTEGER header.
+        &[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x02],
+    ];
+    for der in der_cases {
+        assert_eq!(
+            der_to_device_signature(der),
+            Err(DeviceSignatureError::InvalidEncoding),
+            "{der:02x?}"
+        );
+    }
+}
+
+/// Truncated handshake flights end the handshake with the error naming the defect.
+#[test]
+fn truncated_handshake_flights_fail_with_typed_errors() {
+    use sigo_channel::limits::{CERTIFIED_KEY_PREFACE, POINT_SIZE};
+
+    let point = environment_key().public_key;
+    assert_eq!(
+        respond(false, Vec::new()),
+        Err(HandshakeError::InvalidFlightLength)
+    );
+    assert_eq!(
+        respond(false, point.to_vec()),
+        Err(HandshakeError::InvalidFlightLength)
+    );
+    assert_eq!(
+        respond(true, Vec::new()),
+        Err(HandshakeError::InvalidCertifiedKeyPreface)
+    );
+    assert_eq!(
+        respond(true, vec![CERTIFIED_KEY_PREFACE]),
+        Err(HandshakeError::InvalidCertifiedKeyPreface)
+    );
+    let truncated_selector = [&[CERTIFIED_KEY_PREFACE][..], &point[..POINT_SIZE - 1]].concat();
+    assert_eq!(
+        respond(true, truncated_selector),
+        Err(HandshakeError::InvalidCertifiedKeyPreface)
+    );
+    let selector_only = [&[CERTIFIED_KEY_PREFACE][..], &point[..]].concat();
+    assert_eq!(
+        respond(true, selector_only),
+        Err(HandshakeError::InvalidCertifiedKeyPreface)
+    );
+
+    let initiate = |refresh: bool, flight: Vec<u8>| {
+        let environment = EnvironmentKey {
+            environment_id: ENVIRONMENT_ID.into(),
+            public_key: point,
+        };
+        let device = AwsLcDeviceSigner::from_scalar(&DEVICE_SCALAR).unwrap();
+        let mut config = InitiatorConfig::new(environment, device);
+        config.request_certificate_refresh = refresh;
+        let carrier = single_frame_carrier(flight);
+        block_on(negotiate_initiator(
+            Arc::new(AwsLcCryptoProvider),
+            carrier,
+            config,
+        ))
+        .map(drop)
+    };
+    assert_eq!(
+        initiate(false, Vec::new()),
+        Err(HandshakeError::InvalidFlightLength)
+    );
+    assert_eq!(
+        initiate(false, point[..POINT_SIZE - 1].to_vec()),
+        Err(HandshakeError::InvalidFlightLength)
+    );
+    assert_eq!(
+        initiate(true, vec![CERTIFIED_KEY_PREFACE]),
+        Err(HandshakeError::InvalidCertificateLength)
+    );
+}

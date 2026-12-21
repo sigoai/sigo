@@ -18,7 +18,8 @@ impl Rgb {
     pub const BLACK: Rgb = Rgb(0, 0, 0);
 
     pub fn from_u32(value: u32) -> Self {
-        Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
+        let [_, red, green, blue] = value.to_be_bytes();
+        Rgb(red, green, blue)
     }
 }
 
@@ -70,7 +71,7 @@ fn luminance(color: Rgb) -> f64 {
     static LINEAR: OnceLock<[f64; 256]> = OnceLock::new();
     let values = LINEAR.get_or_init(|| {
         std::array::from_fn(|index| {
-            let value = index as f64 / 255.0;
+            let value = f64::from(u8::try_from(index).unwrap_or(u8::MAX)) / 255.0;
             if value <= 0.04045 {
                 value / 12.92
             } else {
@@ -102,7 +103,8 @@ fn readable_text(text: Rgb, background: Rgb) -> Rgb {
     };
     let blend = |step: u16| {
         let channel = |from: u8, to: u8| {
-            ((u16::from(from) * (255 - step) + u16::from(to) * step) / 255) as u8
+            u8::try_from((u16::from(from) * (255 - step) + u16::from(to) * step) / 255)
+                .unwrap_or(u8::MAX)
         };
         Rgb(
             channel(text.0, target.0),
@@ -209,7 +211,7 @@ impl Theme {
         };
         let faint = cell.attrs & attrs::FAINT != 0;
         let mixed = |foreground: u8, background: u8| {
-            ((u16::from(foreground) + u16::from(background)) / 2) as u8
+            u8::try_from((u16::from(foreground) + u16::from(background)) / 2).unwrap_or(u8::MAX)
         };
         let faint_text = Rgb(
             mixed(text.0, background.0),

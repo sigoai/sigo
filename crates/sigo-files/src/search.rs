@@ -833,8 +833,9 @@ impl FilesPathIndex {
                 let mut batch_paths = Vec::new();
                 let mut estimated_bytes = 256usize;
 
-                while cursor < selected.len() && batch_entries.len() < FILES_SEARCH_CHUNK_SIZE {
-                    let item = &selected[cursor];
+                while batch_entries.len() < FILES_SEARCH_CHUNK_SIZE
+                    && let Some(item) = selected.get(cursor)
+                {
                     let next_bytes = estimate_entry_bytes(item);
                     if !batch_entries.is_empty()
                         && estimated_bytes + next_bytes > DEFAULT_MAX_CHUNK_BYTES
