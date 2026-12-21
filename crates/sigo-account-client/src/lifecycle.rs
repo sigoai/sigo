@@ -103,11 +103,17 @@ pub enum AccountLifecycle {
         provider: Option<AccountProvider>,
         linked_notice: Option<LinkedAccountNotice>,
     },
+    /// Creating a Service request before the browser can be opened.
+    StartingBrowserRequest {
+        attempt: String,
+        linked_notice: Option<LinkedAccountNotice>,
+    },
     /// HTTP handoff, before the Service has confirmed the credential is active.
     BrowserRequest {
         pending: PendingDesktopConfirmation,
         browser_url: Option<String>,
         staged: Option<Box<StoredDesktopSession>>,
+        retire_requested: bool,
         failure: Option<SignInFailure>,
         linked_notice: Option<LinkedAccountNotice>,
     },
@@ -130,7 +136,9 @@ impl AccountLifecycle {
     pub const fn phase(&self) -> AccountPhase {
         match self {
             Self::SignedOut { .. } => AccountPhase::SignedOut,
-            Self::SigningIn { .. } | Self::BrowserRequest { .. } => AccountPhase::SigningIn,
+            Self::SigningIn { .. }
+            | Self::StartingBrowserRequest { .. }
+            | Self::BrowserRequest { .. } => AccountPhase::SigningIn,
             Self::SignedIn { .. } => AccountPhase::SignedIn,
             Self::Failed { .. } => AccountPhase::Failed,
         }
@@ -142,6 +150,7 @@ impl AccountLifecycle {
             Self::SignedIn { account, .. } => Some(account),
             Self::SignedOut { .. }
             | Self::SigningIn { .. }
+            | Self::StartingBrowserRequest { .. }
             | Self::BrowserRequest { .. }
             | Self::Failed { .. } => None,
         }

@@ -29,6 +29,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// macOS / OS Keychain service identifier for the Sigo Desktop app.
 pub const DESKTOP_KEYCHAIN_SERVICE: &str = "sh.sigo.desktop";
 
+const DESKTOP_SIGN_IN_KEY: &str = "desktop-sign-in:v1";
+
 /// Long-lived Desktop account session stored in Keychain (never exposed to TSX or Web surfaces).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +65,34 @@ struct PendingDesktopConfirmationWire<'a> {
     expires_at: i64,
 }
 
+pub(crate) fn serialize_pending_confirmation<S>(
+    proof: &PendingDesktopConfirmation,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    PendingDesktopConfirmationWire {
+        request_id: &proof.request_id,
+        verifier: proof.verifier.expose_secret(),
+        expires_at: proof.expires_at,
+    }
+    .serialize(serializer)
+}
+
+fn serialize_optional_pending_confirmation<S>(
+    proof: &Option<&PendingDesktopConfirmation>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match proof {
+        Some(proof) => serialize_pending_confirmation(proof, serializer),
+        None => serializer.serialize_none(),
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredDesktopSessionWire<'a> {
@@ -70,8 +100,11 @@ struct StoredDesktopSessionWire<'a> {
     bearer: &'a str,
     account: &'a AccountProfile,
     credential_source: CredentialSource,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pending_confirmation: Option<PendingDesktopConfirmationWire<'a>>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_pending_confirmation"
+    )]
+    pending_confirmation: Option<&'a PendingDesktopConfirmation>,
 }
 
 /// Computes the deterministic Keychain item name for a Service origin.
@@ -87,6 +120,15 @@ pub fn desktop_keychain_account_key(service_origin: &str) -> String {
 
 /// Port for persisting and wiping the long-lived Desktop Account bearer credential.
 pub trait KeychainPort: Send + Sync {
+    /// Loads the versioned Desktop sign-in record.
+    fn load_desktop_sign_in(&self) -> Result<Option<SecretString>, AccountError>;
+
+    /// Atomically replaces the versioned Desktop sign-in record.
+    fn save_desktop_sign_in(&self, record: &SecretString) -> Result<(), AccountError>;
+
+    /// Clears the sign-in record once there are no attempts to recover or retire.
+    fn clear_desktop_sign_in(&self) -> Result<(), AccountError>;
+
     /// Loads a stored session for `service_origin`, if present.
     fn load_session(
         &self,
@@ -129,6 +171,29 @@ impl<K: KeychainBackend> PlatformKeychainPort<K> {
 }
 
 impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
+    fn load_desktop_sign_in(&self) -> Result<Option<SecretString>, AccountError> {
+        self.backend
+            .get(&self.service_name, DESKTOP_SIGN_IN_KEY)
+            .map_err(Self::map_err)
+    }
+
+    fn save_desktop_sign_in(&self, record: &SecretString) -> Result<(), AccountError> {
+        self.backend
+            .set(
+                &self.service_name,
+                DESKTOP_SIGN_IN_KEY,
+                record.expose_secret(),
+            )
+            .map_err(Self::map_err)
+    }
+
+    fn clear_desktop_sign_in(&self) -> Result<(), AccountError> {
+        self.backend
+            .delete(&self.service_name, DESKTOP_SIGN_IN_KEY)
+            .map_err(Self::map_err)?;
+        Ok(())
+    }
+
     fn load_session(
         &self,
         service_origin: &str,
@@ -156,13 +221,7 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             bearer: session.bearer.expose_secret(),
             account: &session.account,
             credential_source: session.credential_source,
-            pending_confirmation: session.pending_confirmation.as_ref().map(|pending| {
-                PendingDesktopConfirmationWire {
-                    request_id: &pending.request_id,
-                    verifier: pending.verifier.expose_secret(),
-                    expires_at: pending.expires_at,
-                }
-            }),
+            pending_confirmation: session.pending_confirmation.as_ref(),
         };
         let encoded = serde_json::to_string(&wire)
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;

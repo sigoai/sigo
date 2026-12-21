@@ -12,7 +12,7 @@ use sigo_service_client::pat::{
 use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use sigo_types::time::Clock;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, Notify, watch};
 
 mod desktop_sign_in;
 
@@ -78,6 +78,7 @@ impl AccountState {
                         pending,
                         browser_url: None,
                         staged: Some(Box::new(stored)),
+                        retire_requested: false,
                         failure: None,
                         linked_notice: linked_notice.clone(),
                     },
@@ -110,7 +111,8 @@ impl AccountState {
     fn view_model(&self, service_origin: &ServiceOrigin, official: bool) -> AccountViewModel {
         let server_host = server_host_from_origin(service_origin);
         let (account, provider, failure, linked_notice, credential_source) = match &self.lifecycle {
-            AccountLifecycle::SignedOut { linked_notice } => {
+            AccountLifecycle::SignedOut { linked_notice }
+            | AccountLifecycle::StartingBrowserRequest { linked_notice, .. } => {
                 (None, None, None, linked_notice.clone(), None)
             }
             AccountLifecycle::SigningIn {
@@ -185,6 +187,7 @@ pub struct AccountClient {
     clock: Arc<dyn Clock>,
     computer_name: Option<String>,
     state: Mutex<AccountState>,
+    desktop_sign_in_cleanup: Notify,
     view_tx: watch::Sender<AccountViewModel>,
 }
 
@@ -200,7 +203,12 @@ impl AccountClient {
             }
         };
 
-        let initial_state = AccountState::restored(restored, None);
+        let mut initial_state = AccountState::restored(restored, None);
+        desktop_sign_in::restore_browser_request(
+            ports.keychain.as_ref(),
+            &ports.service_origin,
+            &mut initial_state,
+        );
         let initial_view = initial_state.view_model(&ports.service_origin, ports.official);
         let (view_tx, _) = watch::channel(initial_view);
 
@@ -217,6 +225,7 @@ impl AccountClient {
             clock: ports.clock,
             computer_name: ports.computer_name,
             state: Mutex::new(initial_state),
+            desktop_sign_in_cleanup: Notify::new(),
             view_tx,
         }
     }
@@ -263,12 +272,14 @@ impl AccountClient {
 
     /// Switches the active Service origin live without restarting the app (`DP-047`).
     ///
-    /// Must be called while signed out. Reloads any Keychain session stored for the new origin.
+    /// Must be called while signed out. Retires any pending request before persisting the
+    /// new origin, then reloads the Keychain session for that origin.
     pub async fn switch_service_origin(
         &self,
         new_origin: ServiceOrigin,
         new_service: Arc<dyn ServiceAccountPort>,
         official: bool,
+        persist_origin: impl FnOnce() -> Result<(), AccountError>,
     ) -> Result<AccountViewModel, AccountError> {
         let mut guard = self.state.lock().await;
         if matches!(guard.lifecycle, AccountLifecycle::SignedIn { .. }) {
@@ -276,7 +287,14 @@ impl AccountClient {
                 "Sign out before switching the server address.".into(),
             ));
         }
-        self.cancel_browser_request(&mut guard).await?;
+        if let Err(error) = self.cancel_browser_request(&mut guard) {
+            self.publish(&guard);
+            return Err(error);
+        }
+        if let Err(error) = persist_origin() {
+            self.publish(&guard);
+            return Err(error);
+        }
         {
             let mut target = self
                 .target
@@ -292,6 +310,7 @@ impl AccountClient {
             .ok()
             .flatten();
         *guard = AccountState::restored(restored, guard.linked_notice.clone());
+        desktop_sign_in::restore_browser_request(self.keychain.as_ref(), &new_origin, &mut guard);
         Ok(self.publish(&guard))
     }
 
@@ -321,6 +340,7 @@ impl AccountClient {
         match &mut guard.lifecycle {
             AccountLifecycle::SignedOut { linked_notice }
             | AccountLifecycle::SigningIn { linked_notice, .. }
+            | AccountLifecycle::StartingBrowserRequest { linked_notice, .. }
             | AccountLifecycle::BrowserRequest { linked_notice, .. }
             | AccountLifecycle::Failed { linked_notice, .. } => {
                 *linked_notice = notice;
@@ -332,11 +352,16 @@ impl AccountClient {
 
     /// Reloads session state from Keychain (useful when an external test seeds the keychain file).
     pub async fn reload_from_keychain(&self) -> Result<AccountViewModel, AccountError> {
+        let mut guard = self.state.lock().await;
         let origin = self.service_origin();
         let loaded = self.keychain.load_session(origin.as_str())?;
-        let mut guard = self.state.lock().await;
-        if !matches!(&guard.lifecycle, AccountLifecycle::BrowserRequest { .. }) {
+        if !matches!(
+            &guard.lifecycle,
+            AccountLifecycle::BrowserRequest { .. }
+                | AccountLifecycle::StartingBrowserRequest { .. }
+        ) {
             *guard = AccountState::restored(loaded, guard.linked_notice.clone());
+            desktop_sign_in::restore_browser_request(self.keychain.as_ref(), &origin, &mut guard);
         }
         Ok(self.publish(&guard))
     }
@@ -347,6 +372,11 @@ impl AccountClient {
         provider: Option<AccountProvider>,
         computer_name_override: Option<&str>,
     ) -> Result<AccountViewModel, AccountError> {
+        let mut guard = self.state.lock().await;
+        if let Err(error) = self.cancel_browser_request(&mut guard) {
+            self.publish(&guard);
+            return Err(error);
+        }
         let pkce = generate_pkce()?;
         let effective_computer = computer_name_override.or(self.computer_name.as_deref());
         let origin = self.service_origin();
@@ -355,7 +385,6 @@ impl AccountClient {
 
         self.browser.open_external(&url_str)?;
 
-        let mut guard = self.state.lock().await;
         let linked_notice = guard.linked_notice.clone();
         guard.lifecycle = AccountLifecycle::SigningIn {
             state: pkce.state,
@@ -369,39 +398,38 @@ impl AccountClient {
 
     /// Reopens the exact pending browser sign-in URL so an existing browser flow stays valid (`DP-048`).
     pub async fn open_browser_again(&self) -> Result<AccountViewModel, AccountError> {
-        let browser_url = {
-            let guard = self.state.lock().await;
-            match &guard.lifecycle {
-                AccountLifecycle::SigningIn { browser_url, .. } => Some(browser_url.clone()),
-                AccountLifecycle::BrowserRequest { browser_url, .. } => browser_url.clone(),
-                AccountLifecycle::SignedOut { .. }
-                | AccountLifecycle::SignedIn { .. }
-                | AccountLifecycle::Failed { .. } => None,
+        let mut guard = self.state.lock().await;
+        match &mut guard.lifecycle {
+            AccountLifecycle::SigningIn { browser_url, .. } => {
+                self.browser.open_external(browser_url)?;
             }
-        };
-        if let Some(url) = browser_url {
-            self.browser.open_external(&url)?;
-            let mut guard = self.state.lock().await;
-            if let AccountLifecycle::BrowserRequest { failure, .. } = &mut guard.lifecycle
-                && *failure == Some(SignInFailure::BrowserUnavailable)
-            {
-                *failure = None;
-                self.publish(&guard);
+            AccountLifecycle::BrowserRequest {
+                browser_url: Some(url),
+                failure,
+                retire_requested: false,
+                ..
+            } => {
+                if self.browser.open_external(url).is_err() {
+                    *failure = Some(SignInFailure::BrowserUnavailable);
+                } else if *failure == Some(SignInFailure::BrowserUnavailable) {
+                    *failure = None;
+                }
             }
+            _ => {}
         }
-        Ok(self.view_model())
+        Ok(self.publish(&guard))
     }
 
     /// Cancels an in-flight browser sign-in and returns cleanly to `SignedOut` (`DP-048`).
     pub async fn cancel_sign_in(&self) -> AccountViewModel {
         let mut guard = self.state.lock().await;
-        if self.cancel_browser_request(&mut guard).await.is_err() {
-            if let AccountLifecycle::BrowserRequest { failure, .. } = &mut guard.lifecycle {
-                *failure = Some(SignInFailure::KeychainDenied);
-            }
+        if self.cancel_browser_request(&mut guard).is_err() {
             return self.publish(&guard);
         }
-        if matches!(guard.lifecycle, AccountLifecycle::SigningIn { .. }) {
+        if matches!(
+            guard.lifecycle,
+            AccountLifecycle::SigningIn { .. } | AccountLifecycle::StartingBrowserRequest { .. }
+        ) {
             let linked_notice = guard.linked_notice.clone();
             guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
         }
@@ -455,6 +483,7 @@ impl AccountClient {
                     let matches_state = match &guard.lifecycle {
                         AccountLifecycle::SigningIn { state, .. } => state == &callback_state,
                         AccountLifecycle::SignedOut { .. }
+                        | AccountLifecycle::StartingBrowserRequest { .. }
                         | AccountLifecycle::BrowserRequest { .. }
                         | AccountLifecycle::SignedIn { .. }
                         | AccountLifecycle::Failed { .. } => return Ok(true),
@@ -908,17 +937,19 @@ impl AccountClient {
     }
 
     async fn wipe_local_session(&self, reason: &str) -> Result<(), AccountError> {
-        let origin = self.service_origin();
-        let _ = self.keychain.clear_session(origin.as_str())?;
-        let (account_id, _) = {
+        let (origin, account_id) = {
             let mut guard = self.state.lock().await;
+            let origin = self.service_origin();
+            self.cancel_browser_request(&mut guard)?;
+            self.clear_browser_request_record(&origin)?;
+            let _ = self.keychain.clear_session(origin.as_str())?;
             let prev_id = guard.lifecycle.account().map(|a| a.id.clone());
             guard.bearer = None;
             guard.cached_jwt = None;
             let linked_notice = guard.linked_notice.clone();
             guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
-            let snapshot = self.publish(&guard);
-            (prev_id, snapshot)
+            self.publish(&guard);
+            (origin, prev_id)
         };
         self.sign_out_listener.on_signed_out(SignOutEvent {
             service_origin: origin.as_str().to_owned(),
