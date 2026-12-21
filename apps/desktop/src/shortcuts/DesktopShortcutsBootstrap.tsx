@@ -4,6 +4,7 @@ import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
   type NativeMenuItemVm,
+  type ScratchSnapshot,
   type ShortcutsSnapshot,
   SigoLayout,
   SigoScratch,
@@ -12,6 +13,10 @@ import {
 } from "sigo-native";
 
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import {
+  scratchMenuStateFromSnapshot,
+  scratchOwnsFocus,
+} from "../workbench/scratch/scratch-sheet-model.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
@@ -25,6 +30,7 @@ import {
 export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
 }
 
 /**
@@ -34,6 +40,7 @@ export interface DesktopShortcutsBootstrapProps {
 export function runDesktopCommand(
   action: DesktopCommandId,
   layoutSnap: LayoutShellSnapshot | undefined,
+  scratchSnap?: ScratchSnapshot,
 ): void {
   const focused = focusedWindow();
   if (focused?.id === SETTINGS_WINDOW_ID) {
@@ -91,6 +98,12 @@ export function runDesktopCommand(
       void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "up" }));
       return;
     case "toggle-pane-zoom":
+      if (scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)) {
+        void SigoScratch.toggleZoom().catch(() => {
+          // Non-fatal when Scratch is unavailable in standalone fixtures.
+        });
+        return;
+      }
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
       return;
     case "close-pane":
@@ -227,6 +240,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   effect(() => {
     const snap = props.shortcuts();
     const layoutSnap = props.layout?.();
+    const scratchSnap = props.scratch?.();
     const preferences = parseDesktopKeyboardPreferences(snap.preferencesJson);
     const effective = resolveDesktopBindings(preferences);
     const specs = buildNshKeymapSpecs(effective);
@@ -242,6 +256,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
         ) ?? false,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
+      ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
 
     // Register every effective shortcut via NSH `keymap.bind` with `repeat: false` and strict
@@ -254,7 +269,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
           () => {
             const currentShortcuts = props.shortcuts();
             if (currentShortcuts.diagnosticFocused) return;
-            runDesktopCommand(spec.action, props.layout?.());
+            runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
           },
           { when: spec.when, repeat: false },
         );
@@ -268,7 +283,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     try {
       Menu.setApplicationMenu(
         buildApplicationMenuTree(menuItems, (action) => {
-          runDesktopCommand(action, props.layout?.());
+          runDesktopCommand(action, props.layout?.(), props.scratch?.());
         }),
       );
     } catch {

@@ -14,6 +14,7 @@ import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
+import type { ScratchStageBounds } from "../scratch/scratch-sheet-model.ts";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
@@ -31,6 +32,7 @@ export interface DeskWorkbenchOverlaysProps {
   readonly newTerminalOpen: Accessor<boolean>;
   readonly onNewTerminalOpenChange: (open: boolean) => void;
   readonly slots?: DeskShellOverlaySlots;
+  readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
 }
 
 /**
@@ -54,25 +56,13 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   return (
     <View
       testID="desk-workbench-overlays"
-      class="absolute inset-0"
+      class="absolute inset-0 z-40"
       style={{ pointerEvents: "box-none" }}
     >
       {props.slots?.worktreePicker ? (
         props.slots.worktreePicker()
       ) : props.layout ? (
         <WorktreePickerOverlay layout={props.layout} />
-      ) : null}
-
-      {props.slots?.scratchSheet ? (
-        props.slots.scratchSheet()
-      ) : props.scratch ? (
-        <ScratchSheet
-          scratch={props.scratch}
-          snapshot={props.snapshot}
-          theme={props.resolvedTheme()}
-          sidebarCollapsed={props.sidebarCollapsed}
-          coreLost={props.coreLost}
-        />
       ) : null}
 
       {props.slots?.peek ? (
@@ -95,6 +85,19 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           ) : null}
         </>
       )}
+
+      {props.slots?.scratchSheet ? (
+        props.slots.scratchSheet()
+      ) : props.scratch ? (
+        <ScratchSheet
+          scratch={props.scratch}
+          snapshot={props.snapshot}
+          theme={props.resolvedTheme()}
+          sidebarCollapsed={props.sidebarCollapsed}
+          coreLost={props.coreLost}
+          {...(props.stageBounds ? { stageBounds: props.stageBounds } : {})}
+        />
+      ) : null}
 
       {props.slots?.newTerminal ? (
         props.slots.newTerminal()

@@ -60,7 +60,7 @@ mount(() => (
       account={account}
       onTargetWindow={(id) => confirmationWindow.set(id)}
     />
-    <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
+    <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} scratch={scratch} />
     <Window
       id="main"
       open={mainWindowOpen()}

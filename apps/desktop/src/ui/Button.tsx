@@ -103,10 +103,13 @@ export interface IconButtonProps {
   tone?: IconTone;
   disabled?: boolean;
   selected?: boolean;
+  /** Toggle-button state exposed as `aria-pressed` for screen readers. */
+  pressed?: boolean;
   accessibilityLabel: string;
   tooltip?: JSX.Element;
   class?: string;
   testID?: string;
+  onFocus?: () => void;
   onPress?: () => void;
 }
 
@@ -136,8 +139,10 @@ export function IconButton(props: IconButtonProps) {
       accessibilityLabel={props.accessibilityLabel}
       {...(props.disabled !== undefined && { disabled: props.disabled })}
       {...(props.selected !== undefined && { selected: props.selected })}
+      {...(props.pressed !== undefined && { accessibilityState: { pressed: props.pressed } })}
       {...(props.tooltip !== undefined && { tooltip: props.tooltip })}
       {...(props.testID !== undefined && { testID: props.testID })}
+      {...(props.onFocus !== undefined && { onFocus: props.onFocus })}
       {...(props.onPress !== undefined && { onPress: props.onPress })}
     >
       <Icon

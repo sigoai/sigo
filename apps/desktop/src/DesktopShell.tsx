@@ -45,6 +45,7 @@ import {
   type MainStageMode,
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
+import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -78,6 +79,23 @@ export interface DesktopShellProps {
  * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
  * never unmounted), optional Right Rail slot, and Overlay root.
  */
+/** Computes pane-grid bounds inside the 44px titlebar/resizable rail shell (`DeskShell.dc.html`). */
+function resolveStageBounds(
+  shellWidth: number,
+  shellHeight: number,
+  sidebarInlineWidth: number,
+  rightRailInlineWidth: number,
+): ScratchStageBounds | undefined {
+  const padding = 6;
+  const titleBarHeight = 44;
+  const x = sidebarInlineWidth + padding;
+  const y = titleBarHeight;
+  const width = shellWidth - sidebarInlineWidth - rightRailInlineWidth - padding * 2;
+  const height = shellHeight - titleBarHeight - padding;
+  if (width <= 0 || height <= 0) return undefined;
+  return { x, y, width, height };
+}
+
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
   const sidebarManualOverlayOpen = signal(false);
@@ -88,6 +106,7 @@ export function DesktopShell(props: DesktopShellProps) {
     if (props.windowOpen?.() === false) addPhoneOpen.set(false);
   });
   const newTerminalOpen = signal(false);
+  const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
   // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
@@ -126,6 +145,17 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
   const rightRailMode = computed(() => narrowLayout().rightRailMode);
+  const stageBounds = computed<ScratchStageBounds | undefined>(() => {
+    const size = shellSize();
+    if (size.width <= 0 || size.height <= 0) return undefined;
+    const layout = narrowLayout();
+    return resolveStageBounds(
+      size.width,
+      size.height,
+      layout.sidebarInlineWidth,
+      layout.rightRailInlineWidth,
+    );
+  });
 
   // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
   effect(() => {
@@ -337,6 +367,10 @@ export function DesktopShell(props: DesktopShellProps) {
     <View
       testID="desktop-shell-root"
       class="relative flex-1 flex-col bg-surface-ground overflow-hidden"
+      onLayout={(event) => {
+        const { width, height } = event.bounds.size;
+        if (width > 0 && height > 0) shellSize.set({ width, height });
+      }}
     >
       <View
         class="flex-1 flex-col"
@@ -393,6 +427,7 @@ export function DesktopShell(props: DesktopShellProps) {
           onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
           resolvedTheme={resolvedTheme}
           windowWidth={windowWidth}
+          stageBounds={stageBounds}
         />
       </View>
       {() =>

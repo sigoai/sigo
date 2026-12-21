@@ -220,6 +220,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             web_surface.clone(),
             runtime.spawner(),
         );
+        shortcuts.attach_scratch(scratch.clone());
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
         computer.start(&runtime, layout.clone(), scratch.clone());

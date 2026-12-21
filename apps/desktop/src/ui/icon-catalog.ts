@@ -15,7 +15,9 @@ import checkSvg from "./assets/icons/check.svg";
 import chevronDownSvg from "./assets/icons/chevron-down.svg";
 import chevronLeftSvg from "./assets/icons/chevron-left.svg";
 import chevronRightSvg from "./assets/icons/chevron-right.svg";
+import chevronsDownSvg from "./assets/icons/chevrons-down.svg";
 import chevronsUpDownSvg from "./assets/icons/chevrons-up-down.svg";
+import chevronsUpSvg from "./assets/icons/chevrons-up.svg";
 import circleXSvg from "./assets/icons/circle-x.svg";
 import clockSvg from "./assets/icons/clock.svg";
 import cloudSvg from "./assets/icons/cloud.svg";
@@ -68,9 +70,11 @@ import smartphoneSvg from "./assets/icons/smartphone.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
 import squareSvg from "./assets/icons/square.svg";
 import sunSvg from "./assets/icons/sun.svg";
+import terminalActiveSvg from "./assets/icons/terminal-active.svg";
 import terminalSvg from "./assets/icons/terminal.svg";
 import trash2Svg from "./assets/icons/trash-2.svg";
 import userSvg from "./assets/icons/user.svg";
+import xThinSvg from "./assets/icons/x-thin.svg";
 import xSvg from "./assets/icons/x.svg";
 import zoomInSvg from "./assets/icons/zoom-in.svg";
 import zoomOutSvg from "./assets/icons/zoom-out.svg";
@@ -96,6 +100,8 @@ export const ICON_ASSETS = {
   "chevron-down": chevronDownSvg,
   "chevron-left": chevronLeftSvg,
   "chevron-right": chevronRightSvg,
+  "chevrons-down": chevronsDownSvg,
+  "chevrons-up": chevronsUpSvg,
   "chevrons-up-down": chevronsUpDownSvg,
   "circle-x": circleXSvg,
   clock: clockSvg,
@@ -150,9 +156,11 @@ export const ICON_ASSETS = {
   square: squareSvg,
   sun: sunSvg,
   terminal: terminalSvg,
+  "terminal-active": terminalActiveSvg,
   "trash-2": trash2Svg,
   user: userSvg,
   x: xSvg,
+  "x-thin": xThinSvg,
   "zoom-in": zoomInSvg,
   "zoom-out": zoomOutSvg,
 } as const satisfies Readonly<Record<string, ImageAsset>>;

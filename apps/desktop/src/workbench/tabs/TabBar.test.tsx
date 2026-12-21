@@ -61,7 +61,12 @@ test("buildCreateMenuEntries greys out missing agents as Not installed and marks
       opencode: "available",
       antigravity: "missing",
     },
-    scratchRunning: true,
+    scratch: {
+      open: false,
+      canOpen: true,
+      disabledReason: "",
+      foregroundBusy: true,
+    },
     onCreateTerminal: () => {
       selected.push("terminal");
     },
@@ -89,7 +94,10 @@ test("buildCreateMenuEntries greys out missing agents as Not installed and marks
   byId.get("open-new-terminal-dialog")?.onSelect?.();
   byId.get("create-terminal")?.onSelect?.();
   expect(selected).toEqual(["dialog", "terminal"]);
-  expect(byId.get("create-scratch")?.checked).toBe(true);
+  expect(byId.get("create-scratch")?.label).toBe("New Scratch Terminal");
+  expect(byId.get("create-scratch")?.icon).toBe("terminal-active");
+  expect(byId.get("create-scratch")?.statusDot).toBe(true);
+  expect(byId.get("create-scratch")?.checked).toBeUndefined();
   expect(byId.get("create-agent-claude")?.disabled).toBe(false);
   expect(byId.get("create-agent-codex")?.disabled).toBe(true);
   expect(byId.get("create-agent-codex")?.label).toContain("Not installed");
@@ -204,4 +212,36 @@ test("TabBar renders canonical tabs, selective close button, native Create menu 
   // Close active tab (tab-1, restored active by Overflow 8).
   await app.press("id:workbench-tab-close-tab-1");
   await app.waitFor("text:close:tab-1");
+});
+
+test("Create menu Scratch row reflects open/hidden, foreground dot, and disabled hints", async () => {
+  const app = await open("./TabBar.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+  });
+
+  const openMenuAndRead = async () => {
+    await app.press("id:workbench-create-menu-button");
+    await app.press("id:btn-read-menu-probe");
+  };
+  const menuText = () => app.texts().find((text) => text.startsWith("tab-create=>")) ?? "";
+
+  await openMenuAndRead();
+  expect(menuText()).toContain("create-scratch:New Scratch Terminal|");
+  expect(menuText()).not.toContain("create-scratch:New Scratch Terminal[dot]");
+
+  await app.press("id:btn-toggle-scratch-busy");
+  await openMenuAndRead();
+  expect(menuText()).toContain("create-scratch:New Scratch Terminal[dot]");
+
+  await app.press("id:btn-toggle-scratch-open");
+  await openMenuAndRead();
+  expect(menuText()).toContain("create-scratch:Hide Scratch|");
+  expect(menuText()).not.toContain("Hide Scratch[dot]");
+
+  await app.press("id:btn-toggle-scratch-open");
+  await app.press("id:btn-toggle-scratch-offline");
+  await openMenuAndRead();
+  expect(menuText()).toContain("create-scratch:New Scratch Terminal[disabled][Computer offline]");
 });
