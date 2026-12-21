@@ -157,6 +157,18 @@ mount(() => (
               }}
             />
             <Button
+              testID="btn-stage-connecting"
+              size="sm"
+              label="Stage Connecting"
+              onPress={() => {
+                shellSnap.set({
+                  ...makeFixtureShellSnapshot(false),
+                  connectionState: "connecting",
+                });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: false });
+              }}
+            />
+            <Button
               testID="btn-stage-empty"
               size="sm"
               label="Stage Empty"

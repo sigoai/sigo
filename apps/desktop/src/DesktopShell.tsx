@@ -172,15 +172,22 @@ export function DesktopShell(props: DesktopShellProps) {
     return "connected";
   });
 
-  const emptyWorkKind = computed<EmptyWorkKind>(() =>
-    props.computerSnapshot?.().corePhase === "not_found" ? "noCore" : "noTerminals",
-  );
+  const emptyWorkKind = computed<EmptyWorkKind>(() => {
+    if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
+    if (
+      props.snapshot().connectionState !== "connected" ||
+      (props.layout && !props.layout().connected)
+    ) {
+      return "loading";
+    }
+    return "noTerminals";
+  });
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
     if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
-    if (!hasWorkbench()) return "emptyWork";
     if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
+    if (!hasWorkbench()) return "emptyWork";
     return "workbench";
   });
 

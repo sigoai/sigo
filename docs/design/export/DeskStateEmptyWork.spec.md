@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:1cdcc10a468f1c65`
+- Source hash: `sha256:efbea8460e6d595e`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,12 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | noTerminals / noCore | "noTerminals" |
+| `kind` | enum | loading / noTerminals / noCore | "noTerminals" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| kind=loading | desktop | partial | 0 |
 | kind=noTerminals | desktop | partial | 0 |
 | kind=noCore | desktop | partial | 0 |
 
@@ -29,6 +30,8 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 
 | State | Theme | File |
 | --- | --- | --- |
+| kind=loading | dark | `DeskStateEmptyWork/kind-loading.dark.png` |
+| kind=loading | light | `DeskStateEmptyWork/kind-loading.light.png` |
 | kind=noTerminals | dark | `DeskStateEmptyWork/kind-noTerminals.dark.png` |
 | kind=noTerminals | light | `DeskStateEmptyWork/kind-noTerminals.light.png` |
 | kind=noCore | dark | `DeskStateEmptyWork/kind-noCore.dark.png` |
@@ -57,9 +60,11 @@ The template has no copy.
 ### Script (default data and state-switched copy)
 
 - “herdr-core not found”
-- “Sigo looks for the default core at ~/.local/state/herdr/core.sock. Start herdr-core, or choose another core in Settings.”
+- “Start herdr-core, or choose another core in Settings.”
 - “Find again”
 - “Choose core in Settings”
+- “Loading terminals”
+- “Connecting to this computer and loading its workbench.”
 - “No terminals yet”
 - “Terminals run on this computer and keep running when you close Sigo.”
 - “New terminal”

@@ -684,7 +684,7 @@ impl UpdaterStore {
 
         let release_notes_url = manifest.release_notes_url.clone().unwrap_or_else(|| {
             format!(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v{}",
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v{}",
                 manifest.version
             )
         });
@@ -1835,7 +1835,7 @@ mod tests {
             version: "0.2.0".to_owned(),
             notes: Some("Native updater release".to_owned()),
             release_notes_url: Some(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0".to_owned(),
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             ),
             platforms,
             package: None,
@@ -1942,10 +1942,9 @@ mod tests {
             minimum_version: "0.2.0".to_owned(),
             published_at: format_rfc3339_utc(now - 60),
             expires_at: format_rfc3339_utc(now + 86_400),
-            download_url: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
-                .to_owned(),
+            download_url: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             release_notes_url: Some(
-                "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0".to_owned(),
+                "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0".to_owned(),
             ),
             reason: Some("Required upgrade".to_owned()),
         };
@@ -1992,7 +1991,7 @@ mod tests {
         });
         assert_eq!(
             shell.snapshot().unwrap().last_external_url,
-            "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
+            "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0"
         );
 
         // Dismiss attempt is ignored for required minimum version.
@@ -2093,7 +2092,7 @@ mod tests {
         let dir = temp_data_dir("handoff-once");
         let receipt = UpdateHandoffReceipt {
             target_version: "0.2.0".to_owned(),
-            release_notes_url: "https://github.com/sigoai/sigo/releases/tag/desktop-nsh-v0.2.0"
+            release_notes_url: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0"
                 .to_owned(),
             route: "/computers/local".to_owned(),
             active_tab: "BBBB-tab".to_owned(),
