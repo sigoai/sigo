@@ -10,9 +10,22 @@ import { fileURLToPath } from "node:url";
 
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = dirname(dirname(APP_DIR));
-// Minimum NSH CLI version; .github/actions/setup-nsh pins the same version (asserted by
-// tooling/tests/desktop-nsh-release.test.mjs).
-export const NSH_VERSION = "0.10.1";
+// The exact NSH version, read from the single source `nsh.json` `"nsh"` (`=X.Y.Z`). The workspace
+// nsh crates, the CLI cache path below and .github/actions/setup-nsh (via `version`) all follow it.
+export const NSH_VERSION = readPinnedNshVersion(join(APP_DIR, "nsh.json"));
+
+function readPinnedNshVersion(manifestPath) {
+  const requirement = JSON.parse(readFileSync(manifestPath, "utf8")).nsh;
+  const version =
+    typeof requirement === "string" ? /^=(\d+\.\d+\.\d+)$/.exec(requirement)?.[1] : undefined;
+  if (!version) {
+    throw new Error(
+      `${manifestPath} "nsh" must pin an exact version like "=0.10.1" (got ${JSON.stringify(requirement)}).`,
+    );
+  }
+  return version;
+}
+
 // `cargo install --root` layout produced by .github/actions/setup-nsh.
 export const DEFAULT_CACHE_BIN = join(
   homedir(),
@@ -40,7 +53,7 @@ export function resolveNshBin(env = process.env) {
     if (resolved) return resolved;
   }
   throw new Error(
-    `Unable to locate the \`nsh\` (>= ${NSH_VERSION}) CLI executable. Install \`nsh\` on PATH or set NSH_BIN.`,
+    `Unable to locate the \`nsh\` ${NSH_VERSION} CLI executable. Install it with \`cargo install --locked nsh-cli --version =${NSH_VERSION} --root ${dirname(dirname(DEFAULT_CACHE_BIN))}\`, or set NSH_BIN.`,
   );
 }
 
@@ -138,12 +151,15 @@ function main(argv) {
   const [command, ...rest] = argv;
   if (!command) {
     console.error(
-      "Usage: node apps/desktop/scripts/nsh-cli.mjs <run|check|build|test|package|package-automation> [args...]",
+      "Usage: node apps/desktop/scripts/nsh-cli.mjs <version|run|check|build|test|package|package-automation> [args...]",
     );
     return 2;
   }
 
   switch (command) {
+    case "version":
+      process.stdout.write(`${NSH_VERSION}\n`);
+      return 0;
     case "run":
     case "dev":
       return runNsh(["run", ".", ...rest]);
