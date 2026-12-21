@@ -20,6 +20,7 @@ import { NativeTrayBridge } from "./src/platform/index.ts";
 import { openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 
+const windowDemandSignal = SigoWindow.open();
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
@@ -38,7 +39,7 @@ const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
-const windowDemandOpen = await SigoWindow.open();
+const windowDemandOpen = await windowDemandSignal;
 
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
