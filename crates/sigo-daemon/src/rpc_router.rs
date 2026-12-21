@@ -96,6 +96,7 @@ pub struct DaemonWiring {
     pub allow_remote_writes: bool,
     pub claude_home: PathBuf,
     pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,
+    pub follow_ups_wake: Arc<tokio::sync::Notify>,
 }
 
 impl DaemonWiring {
@@ -110,6 +111,8 @@ impl DaemonWiring {
             claude_home: self.claude_home.clone(),
             allow_remote_writes: self.allow_remote_writes,
             explainer_outbox: Arc::clone(&self.explainer_outbox),
+            follow_ups_wake: Arc::clone(&self.follow_ups_wake),
+            link_changes: self.relay_state.link_generation(),
         })
     }
 
@@ -235,6 +238,7 @@ impl DaemonRouter {
             operation_approvals: wiring.operation_approvals.clone(),
             restart_tx: wiring.restart_tx.clone(),
             allow_remote_writes: wiring.allow_remote_writes,
+            agents: wiring.agents.clone(),
         });
         let core_deps = Arc::new(CoreManagementDeps {
             app_version: wiring.app_version.clone(),

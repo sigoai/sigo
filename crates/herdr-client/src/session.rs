@@ -609,6 +609,7 @@ struct CoreSessionInner {
     open: AtomicBool,
     heartbeat_paused: AtomicBool,
     last_activity_ms: AtomicU64,
+    last_event_heartbeat_ms: AtomicU64,
     activity_notify: Notify,
     close_rx: watch::Receiver<Option<CoreError>>,
     active_probe: ActiveProbeSlot,
@@ -821,6 +822,7 @@ impl CoreSession {
             open: AtomicBool::new(true),
             heartbeat_paused: AtomicBool::new(false),
             last_activity_ms: AtomicU64::new(0),
+            last_event_heartbeat_ms: AtomicU64::new(0),
             activity_notify: Notify::new(),
             close_rx,
             active_probe: Mutex::new(None),
@@ -1530,15 +1532,40 @@ impl Drop for RpcCancelGuard {
 }
 
 async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
+    // An active `events.subscribe` stream emits `heartbeat` every 15 s on the existing
+    // connection. Treat a recent inbound heartbeat as liveness so we do not open a duplicate
+    // short-lived hello socket every interval; if heartbeats stop, the active probe runs again
+    // and still detects a hung core or identity change.
+    const EVENT_HEARTBEAT_GRACE_MS: u64 = 2_000;
+    let interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
+    let heartbeat_limit_ms = interval_ms.saturating_add(EVENT_HEARTBEAT_GRACE_MS);
     while session.is_open() {
         if session.inner.heartbeat_paused.load(Ordering::Acquire) {
             session.inner.activity_notify.notified().await;
             continue;
         }
         let last_ms = session.inner.last_activity_ms.load(Ordering::Acquire);
-        let now_ms = session.inner.started_at.elapsed().as_millis() as u64;
+        let now_ms = session
+            .inner
+            .started_at
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
         let elapsed = Duration::from_millis(now_ms.saturating_sub(last_ms));
         if elapsed >= interval {
+            let last_event_heartbeat = session
+                .inner
+                .last_event_heartbeat_ms
+                .load(Ordering::Acquire);
+            let heartbeat_age_ms = now_ms.saturating_sub(last_event_heartbeat);
+            if last_event_heartbeat != 0 && heartbeat_age_ms < heartbeat_limit_ms {
+                let wait = Duration::from_millis(heartbeat_limit_ms - heartbeat_age_ms);
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = session.inner.activity_notify.notified() => {}
+                }
+                continue;
+            }
             if session.probe_now(HeartbeatTrigger::Idle).await.is_err() {
                 break;
             }
@@ -1729,6 +1756,18 @@ impl DriverState {
                 if let Some(ev) = self.event_channels.get(&CONTROL_CHANNEL) {
                     match parse_event_notification(&method, params) {
                         Ok(notif) => {
+                            if matches!(notif, CoreEventNotification::Heartbeat) {
+                                let now_ms = self
+                                    .inner
+                                    .started_at
+                                    .elapsed()
+                                    .as_millis()
+                                    .min(u128::from(u64::MAX))
+                                    as u64;
+                                self.inner
+                                    .last_event_heartbeat_ms
+                                    .store(now_ms, Ordering::Release);
+                            }
                             let _ = ev.tx.send(Ok(notif));
                         }
                         Err(err) => {
@@ -1818,6 +1857,18 @@ impl DriverState {
                                         params,
                                     }) => match parse_event_notification(&method, params) {
                                         Ok(notif) => {
+                                            if matches!(notif, CoreEventNotification::Heartbeat) {
+                                                let now_ms = self
+                                                    .inner
+                                                    .started_at
+                                                    .elapsed()
+                                                    .as_millis()
+                                                    .min(u128::from(u64::MAX))
+                                                    as u64;
+                                                self.inner
+                                                    .last_event_heartbeat_ms
+                                                    .store(now_ms, Ordering::Release);
+                                            }
                                             let _ = state.tx.send(Ok(notif));
                                         }
                                         Err(err) => {

@@ -27,7 +27,7 @@ use sigo_service_client::webhooks::{
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -95,6 +95,7 @@ pub struct RelayState {
     reconnect_count: Arc<AtomicU64>,
     link_notify: Arc<Notify>,
     wake_notify: Arc<Notify>,
+    link_generation: watch::Sender<u64>,
 }
 
 impl Default for RelayState {
@@ -105,12 +106,14 @@ impl Default for RelayState {
 
 impl RelayState {
     pub fn new() -> Self {
+        let (link_generation, _) = watch::channel(0u64);
         Self {
             health: Arc::new(AtomicI32::new(RelayHealthState::Unconfigured as i32)),
             last_latency_ms: Arc::new(AtomicI64::new(-1)),
             reconnect_count: Arc::new(AtomicU64::new(0)),
             link_notify: Arc::new(Notify::new()),
             wake_notify: Arc::new(Notify::new()),
+            link_generation,
         }
     }
 
@@ -144,8 +147,18 @@ impl RelayState {
     }
 
     /// Wakes the Relay supervisor to immediately re-read `account_link` from `environment.sqlite`.
+    ///
+    /// Also bumps the watch generation consumed by event-driven explainer workers so they
+    /// re-evaluate link ownership without polling SQLite.
     pub fn notify_link_changed(&self) {
+        let next = self.link_generation.borrow().saturating_add(1);
+        self.link_generation.send_replace(next);
         self.link_notify.notify_one();
+    }
+
+    /// Subscribes to account-link change notifications (initial value 0, incremented per change).
+    pub fn link_generation(&self) -> watch::Receiver<u64> {
+        self.link_generation.subscribe()
     }
 
     /// Signals an OS wake or network change so an active Relay connection probes/reconnects
@@ -967,4 +980,24 @@ fn network_addresses() -> Vec<InterfaceAddress> {
 #[cfg(not(unix))]
 fn network_addresses() -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn link_change_notifies_watch_generation_and_notify() {
+        let state = RelayState::new();
+        let mut generations = state.link_generation();
+        let notified = state.link_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        state.notify_link_changed();
+        assert!(generations.changed().await.is_ok());
+        assert_eq!(*generations.borrow(), 1);
+        tokio::time::timeout(Duration::from_secs(1), notified)
+            .await
+            .expect("link notify must wake waiters");
+    }
 }

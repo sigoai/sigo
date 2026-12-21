@@ -12,6 +12,8 @@ use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
 use sigo_types::time::{Clock, SystemClock};
+#[cfg(test)]
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -23,7 +25,6 @@ use crate::relay_link::read_environment_snapshot;
 pub use self::rpc::ExplainerPublicationRpc;
 
 const RETRY_MS: i64 = 30_000;
-const DRAIN_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 enum QueueError {
@@ -51,8 +52,11 @@ struct Inner {
     store: Outbox,
     credential: Option<ReplicaCredentialReader>,
     wake: Notify,
+    link_changes: watch::Receiver<u64>,
     sending: Mutex<()>,
     tasks: TaskTracker,
+    #[cfg(test)]
+    wakeups: AtomicU64,
 }
 
 impl ExplainerOutbox {
@@ -60,14 +64,18 @@ impl ExplainerOutbox {
         state_dir: &Path,
         credential: Option<ReplicaCredentialReader>,
         shutdown: watch::Receiver<bool>,
+        link_changes: watch::Receiver<u64>,
     ) -> Result<Self, StoreError> {
         let outbox = Self(Arc::new(Inner {
             state_dir: state_dir.to_owned(),
             store: Outbox::open(state_dir)?,
             credential,
             wake: Notify::new(),
+            link_changes,
             sending: Mutex::new(()),
             tasks: TaskTracker::new(),
+            #[cfg(test)]
+            wakeups: AtomicU64::new(0),
         }));
         outbox.0.tasks.spawn(outbox.clone().run(shutdown));
         Ok(outbox)
@@ -168,22 +176,42 @@ impl ExplainerOutbox {
     }
 
     async fn run(self, mut shutdown: watch::Receiver<bool>) {
+        let mut link_changes = self.0.link_changes.clone();
+        // Mark the initial link state as seen so only subsequent link changes wake the loop.
+        let _ = link_changes.borrow_and_update();
         while !*shutdown.borrow() {
+            #[cfg(test)]
+            self.0.wakeups.fetch_add(1, AtomicOrdering::Relaxed);
             let scope = self.scope();
+            let mut next_due_ms = None;
             if let Some(scope) = scope {
-                tokio::select! {
-                    result = self.drain_one(&scope) => {
-                        if matches!(result, Ok(true)) {
-                            continue;
+                loop {
+                    match self.drain_one(&scope).await {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::debug!(error = %error, "explainer outbox drain deferred");
                         }
                     }
-                    _ = shutdown.changed() => break,
+                    break;
                 }
+                next_due_ms = self.0.store.next_due_ms(&scope).ok().flatten();
             }
+            let wait = wait_duration(next_due_ms, SystemClock.now().0);
+            let wait_future = async {
+                match wait {
+                    Some(duration) => {
+                        tokio::time::sleep_until(tokio::time::Instant::now() + duration).await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            };
             tokio::select! {
-                _ = self.0.wake.notified() => {},
-                _ = tokio::time::sleep(DRAIN_INTERVAL) => {},
+                biased;
                 _ = shutdown.changed() => break,
+                _ = link_changes.changed() => {}
+                _ = self.0.wake.notified() => {}
+                _ = wait_future => {}
             }
         }
     }
@@ -254,6 +282,7 @@ impl ExplainerOutbox {
             return Ok(PublicationStatus::Queued);
         };
         if self.scope().as_ref() != Some(scope) {
+            self.defer(scope, &entry.id)?;
             return Ok(PublicationStatus::Queued);
         }
         let input = entry.input.as_request(&entry.id);
@@ -305,5 +334,64 @@ impl ExplainerOutbox {
         self.0
             .store
             .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
+    }
+}
+
+/// Converts the earliest queued retry deadline into a bounded wake delay.
+///
+/// `None` means there is no approved queued work (or the Computer is unlinked), so the
+/// outbox parks on explicit wake notifications with no timer.
+fn wait_duration(next_due_ms: Option<i64>, now_ms: i64) -> Option<Duration> {
+    let due_ms = next_due_ms?;
+    let remaining_ms = due_ms.saturating_sub(now_ms).max(10);
+    Some(Duration::from_millis(
+        u64::try_from(remaining_ms).unwrap_or(10),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("{label}-{}", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn wait_duration_returns_none_without_work_and_clamps_past_deadlines() {
+        assert_eq!(wait_duration(None, 100), None);
+        assert_eq!(
+            wait_duration(Some(250), 100),
+            Some(Duration::from_millis(150))
+        );
+        assert_eq!(
+            wait_duration(Some(50), 100),
+            Some(Duration::from_millis(10))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlinked_outbox_parks_with_zero_periodic_wakeups() {
+        let dir = temp_dir("sigo-outbox-park");
+        sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let (_link_tx, link_rx) = watch::channel(0u64);
+        let outbox = ExplainerOutbox::start(&dir, None, stop_rx, link_rx).unwrap();
+        // Let the runner perform its single startup pass and park.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let startup_wakeups = outbox.0.wakeups.load(AtomicOrdering::Relaxed);
+        assert_eq!(startup_wakeups, 1);
+
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(
+            outbox.0.wakeups.load(AtomicOrdering::Relaxed),
+            startup_wakeups,
+            "unlinked outbox must not poll while idle"
+        );
+
+        stop_tx.send(true).unwrap();
+        outbox.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
