@@ -143,7 +143,7 @@ The single contextual side panel slot on the right edge of the desktop and web w
 _Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
 
 **Scratch terminal**:
-The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
+The single kept-alive shell of a Files root, shared by every trusted device of its environment. It appears as **Scratch** in a desktop overlay and stays out of Inbox and terminal lists until **Open as pane** places it in the layout as an ordinary terminal.
 _Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
 
 **Space repository**:
