@@ -175,3 +175,44 @@ test("Desktop approval conflict requires a fresh status and another explicit con
   await expect(page.getByRole("heading", { name: "Finishing Desktop sign-in" })).toBeVisible();
   expect(approvalAttempts).toBe(2);
 });
+
+test("Review sign-in recovers a completed request after its approval response is lost", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const { service } = site;
+  const login = createDesktopPkce();
+  const post = (suffix: string, body: object) =>
+    service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH + suffix, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const created = await post("", { version: 1, challenge: login.challenge });
+  const { requestId, browserUrl } = z
+    .object({ requestId: z.string(), browserUrl: z.url() })
+    .parse(await created.json());
+  const requestPath = `/${requestId}`;
+  const approve = new URL(`${DESKTOP_SIGN_IN_REQUESTS_PATH}${requestPath}/approve`, service.origin);
+  let approvalAttempts = 0;
+  await page.route(approve.href, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    approvalAttempts++;
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
+  await signInAs(page, service, await signInOnWeb(service, github));
+  await page.goto(browserUrl);
+  await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Couldn't confirm Desktop sign-in" }),
+  ).toBeVisible();
+
+  const proof = { verifier: login.verifier };
+  expect((await post(`${requestPath}/claim`, proof)).status).toBe(200);
+  expect(await (await post(`${requestPath}/confirm`, proof)).json()).toEqual({ state: "complete" });
+  await page.getByRole("button", { name: "Review sign-in" }).click();
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+  expect(approvalAttempts).toBe(1);
+});

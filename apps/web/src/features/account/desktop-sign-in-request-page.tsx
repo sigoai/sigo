@@ -89,8 +89,10 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
   const checking = approval === "checking";
   const review = async () => {
     const updated = await status.refetch();
-    if (updated.isError || updated.data?.state !== "waiting") return;
-    await queryClient.invalidateQueries({ queryKey: accountQueryKeys.session(service.origin) });
+    if (!updated.isSuccess) return;
+    if (updated.data.state === "waiting") {
+      await queryClient.invalidateQueries({ queryKey: accountQueryKeys.session(service.origin) });
+    }
     setApproval("ready");
   };
   const heading = uncertain
