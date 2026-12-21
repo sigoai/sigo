@@ -297,3 +297,8 @@ export interface SigoMenuProbeModule {
   snapshotJson(): string;
   ackSelection(revision: number): void;
 }
+
+export interface SigoNativeMetricsModule {
+  recordTrayCommit(signatureJson: string): boolean;
+  snapshotJson(): string;
+}

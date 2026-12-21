@@ -31,6 +31,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod models;
+pub mod native_metrics;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -80,6 +81,9 @@ pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
+pub use crate::native_metrics::{
+    DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
 };
 pub use crate::power::PowerMonitor;
 pub use crate::projection::{
@@ -476,6 +480,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
     registry.module::<SigoMenuProbe>();
+    registry.module::<SigoNativeMetrics>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
@@ -596,6 +601,25 @@ impl SigoMenuProbe {
     /// Acknowledges that TSX processed the selection request for `revision`.
     pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
         menu_probe::shared().ack_selection(revision)
+    }
+}
+
+/// Native desktop runtime measurement bridge exposed to TSX via `SigoNativeMetrics`.
+#[module]
+pub struct SigoNativeMetrics;
+
+#[module]
+impl SigoNativeMetrics {
+    /// Records one native `Tray.set` commit and returns whether the displayed projection matched
+    /// the immediately previous commit.
+    pub fn record_tray_commit(signature_json: String) -> bool {
+        native_metrics::shared().record_tray_commit(&signature_json)
+    }
+
+    /// Returns the current process-wide runtime metrics snapshot JSON for diagnostics/tests.
+    pub fn snapshot_json() -> Result<String, ShellError> {
+        native_metrics::snapshot_json()
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize runtime metrics: {err}")))
     }
 }
 
@@ -1523,6 +1547,7 @@ impl SigoComputer {
     /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
     pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
         let active = root()?;
+        native_metrics::shared().record_tray_projection_fetch();
         let tray = active.computer.tray_snapshot()?;
         serde_json::to_string(&tray)
             .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))

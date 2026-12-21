@@ -270,6 +270,7 @@ impl EnvironmentClient {
 
     /// Executes `EnvironmentService/Status` (retries once after silent reconnect on transport drop).
     pub async fn status(&self) -> Result<DaemonStatus, EnvironmentClientError> {
+        crate::metrics::record_status_call();
         self.call_idempotent(|conn, options| {
             Box::pin(async move { conn.status(options.rpc_timeout).await })
         })
@@ -278,6 +279,7 @@ impl EnvironmentClient {
 
     /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).
     pub async fn diagnostics(&self) -> Result<DaemonDiagnostics, EnvironmentClientError> {
+        crate::metrics::record_diagnostics_call();
         self.call_idempotent(|conn, options| {
             Box::pin(async move { conn.diagnostics(options.rpc_timeout).await })
         })
@@ -683,6 +685,7 @@ impl EnvironmentClient {
 
     /// Requests an immediate reconnect attempt when disconnected or backing off.
     pub fn request_reconnect(&self) {
+        crate::metrics::record_reconnect_request();
         self.inner.wakeup.notify_one();
     }
 
@@ -1449,6 +1452,7 @@ impl EnvironmentClient {
         if self.inner.shutdown.is_cancelled() {
             return Err(EnvironmentClientError::Closed);
         }
+        crate::metrics::record_connect_attempt();
         let now = self.inner.clock.now();
         let seed = self.next_jitter_seed();
         let should_open = {
@@ -1492,6 +1496,7 @@ impl EnvironmentClient {
             self.publish_snapshot(&machine);
         }
 
+        crate::metrics::record_hello_call();
         match conn
             .hello(
                 &self.inner.options.app_version,

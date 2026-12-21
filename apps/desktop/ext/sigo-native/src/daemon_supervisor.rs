@@ -1009,6 +1009,7 @@ impl ComputerController {
     }
 
     fn refresh_projection(&self) -> ComputerSnapshot {
+        crate::native_metrics::shared().record_projection_refresh();
         let coord = self.coordinator.snapshot();
         let login = self.login_item.snapshot();
         let signed_in = self.account.snapshot().phase == "signedIn";
@@ -1016,6 +1017,9 @@ impl ComputerController {
             .menu_bar
             .sync_tray(coord.holder, coord.phase, signed_in)
             .ok();
+        if tray.is_some() {
+            crate::native_metrics::shared().record_tray_projection_sync();
+        }
         let power_state = self.power.current_state().label().to_owned();
 
         let env_snap = self.workbench.active_environment().map(|e| e.snapshot());
@@ -1180,6 +1184,7 @@ impl ComputerController {
                 if shutdown.is_cancelled() {
                     break;
                 }
+                crate::native_metrics::shared().record_periodic_supervisor_tick();
                 let Ok(_guard) = controller.lifecycle.try_lock() else {
                     let _ = controller.refresh_projection();
                     continue;
@@ -1196,6 +1201,7 @@ impl ComputerController {
 
                 // 1. Poll daemon holder liveness and respawn timers (DP-003, DP-024, DP-025).
                 let prev = controller.coordinator.snapshot();
+                crate::native_metrics::shared().record_daemon_liveness_poll();
                 if let Ok(next) = controller.coordinator.poll_liveness() {
                     let recovered_new_holder =
                         next.holder.pid().is_some() && next.holder.pid() != prev.holder.pid();
@@ -1263,6 +1269,7 @@ impl ComputerController {
                             .is_none_or(tokio::task::JoinHandle::is_finished)
                     {
                         last_probe = Instant::now();
+                        crate::native_metrics::shared().record_local_connect_probe();
                         let probe = controller.clone();
                         let cancellation = shutdown.clone();
                         probe_task = Some(stream_tracker.spawn(async move {

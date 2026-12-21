@@ -33,15 +33,16 @@ Timing gates only count on a quiet machine:
 
 ## Gate Coverage
 
-| Gate               | Script                          | What It Measures                                                                                                                                           | ADR-0087 Threshold                                                       |
-| ------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `gate1`            | `gates/gate1-key-to-pixel.ts`   | Product-path key-to-pixel latency on 120 Hz and 60 Hz displays vs Ghostty `hc attach` (`--dp088` runs 200 keys for `DP-088`)                               | NSH p50 `<=` Ghostty p50 at both 60 Hz and 120 Hz                        |
-| `gate2-startup`    | `gates/gate2-startup.ts`        | Cold and warm launch to interactive terminal prompt on packaged `Sigo.app`                                                                                 | Cold `<= 4000 ms`, warm `<= 2000 ms`                                     |
-| `gate2-throughput` | `gates/gate2-throughput.ts`     | 4-pane & 12-pane `cjk`, `seq`, `htop` flood throughput, main-thread CPU, and post-stop idle FPS                                                            | Frame p95 `<= 8.3 ms`, main-thread `< 30%`, idle `0 FPS`                 |
-| `gate5`            | `gates/gate5-memory.ts`         | 12-pane idle & active physical footprint (`/usr/bin/footprint`), RSS, optional `vmmap`, and WebKit XPC helper totals                                       | NSH footprint within ADR-0087 memory budget                              |
-| `gate7`            | `gates/gate7-multiplex-load.ts` | 11-pane `htop` (60 FPS ANSI+CJK) and 11-pane `mixed` (`4x cat 50MB + 4x seq 2M + 3x htop`) with 12th interactive pane + backend `herdr-core` CPU isolation | 12th pane p50 `<=` standalone Ghostty; client render p95 `<= 8.3 ms`     |
-| `gate8`            | `gates/gate8-resize-scroll.ts`  | Live window resize, native `sigo.divider` drag, windowed & native fullscreen tearing (DEC 2026), and 120 Hz inertial scrollback                            | 0 blank / 0 stale / 0 torn frames; present p95 `<= 8.3 ms`; idle `0 FPS` |
-| `gate9`            | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag & tab switches + 12-agent steady-state (`steady-agent.py`) CPU time measurement                                    | 0 stalls `> 1` frame; steady-state CPU within budget                     |
+| Gate                              | Script                          | What It Measures                                                                                                                                                                                                                                                                                                                             | ADR-0087 Threshold                                                                                                                                                                                                      |
+| --------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gate1`                           | `gates/gate1-key-to-pixel.ts`   | Product-path key-to-pixel latency on 120 Hz and 60 Hz displays vs Ghostty `hc attach` (`--dp088` runs 200 keys for `DP-088`)                                                                                                                                                                                                                 | NSH p50 `<=` Ghostty p50 at both 60 Hz and 120 Hz                                                                                                                                                                       |
+| `gate2-startup`                   | `gates/gate2-startup.ts`        | Cold and warm launch to interactive terminal prompt on packaged `Sigo.app`                                                                                                                                                                                                                                                                   | Cold `<= 4000 ms`, warm `<= 2000 ms`                                                                                                                                                                                    |
+| `gate2-throughput`                | `gates/gate2-throughput.ts`     | 4-pane & 12-pane `cjk`, `seq`, `htop` flood throughput, main-thread CPU, and post-stop idle FPS                                                                                                                                                                                                                                              | Frame p95 `<= 8.3 ms`, main-thread `< 30%`, idle `0 FPS`                                                                                                                                                                |
+| `gate5`                           | `gates/gate5-memory.ts`         | 12-pane idle & active physical footprint (`/usr/bin/footprint`), RSS, optional `vmmap`, and WebKit XPC helper totals                                                                                                                                                                                                                         | NSH footprint within ADR-0087 memory budget                                                                                                                                                                             |
+| `gate7`                           | `gates/gate7-multiplex-load.ts` | 11-pane `htop` (60 FPS ANSI+CJK) and 11-pane `mixed` (`4x cat 50MB + 4x seq 2M + 3x htop`) with 12th interactive pane + backend `herdr-core` CPU isolation                                                                                                                                                                                   | 12th pane p50 `<=` standalone Ghostty; client render p95 `<= 8.3 ms`                                                                                                                                                    |
+| `gate8`                           | `gates/gate8-resize-scroll.ts`  | Live window resize, native `sigo.divider` drag, windowed & native fullscreen tearing (DEC 2026), and 120 Hz inertial scrollback                                                                                                                                                                                                              | 0 blank / 0 stale / 0 torn frames; present p95 `<= 8.3 ms`; idle `0 FPS`                                                                                                                                                |
+| `gate9`                           | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag & tab switches + 12-agent steady-state (`steady-agent.py`) CPU time measurement                                                                                                                                                                                                                      | 0 stalls `> 1` frame; steady-state CPU within budget                                                                                                                                                                    |
+| `gate10` (`gate10-idle-recovery`) | `gates/gate10-idle-recovery.ts` | ADR-0093 formal idle/recovery baseline: 10 scenarios over isolated core/Host daemon/app, 5-minute warm steady windows, per-role CPU/wakeups/physical memory (Desktop, Host daemon, herdr-core, WebKit helpers, WindowServer, external), candidate commit/version/digest binding, equal-state menu commits, liveness probes and hidden frames | Zero extra menu commits, zero periodic liveness probes, zero hidden frames, idle Desktop/Host CPU mean `<= 1%`, disconnected idle daemon wakeups `<= 1/min`, quiet validity; active multi-pane retains existing budgets |
 
 ## Usage
 
@@ -66,7 +67,32 @@ node tooling/bench/desktop-nsh/run.mjs --gates gate9
 
 # Re-generate summary.json and REPORT.md from existing gate*.json files
 node tooling/bench/desktop-nsh/run.mjs --report-only .scratch/desktop-nsh-bench/sigo-1058
+
+# Run the formal idle/recovery baseline (Gate 10) against a packaged candidate:
+#   - five-minute warm steady window per scenario (300 s)
+#   - candidate identity bound to full commit, app version and package digest
+#   - requires the automation build because the runtime measurement hooks and pane controls
+#     are exposed only through the `sigo.automation.v1` seam
+node tooling/bench/desktop-nsh/run.mjs --gates gate10 \
+  --app apps/desktop/.nsh/out/automation/Sigo.app --mode automation \
+  --steady-duration 300 --steady-warmup 15 \
+  --candidate-commit "$(git rev-parse HEAD)" \
+  --package-archive .scratch/release/Sigo-0.1.27-macos-aarch64.tar.gz \
+  --package-digest "$(shasum -a 256 .scratch/release/Sigo-0.1.27-macos-aarch64.tar.gz | awk '{print $1}')" \
+  --out .scratch/desktop-nsh-bench/sigo-1140-idle
+
+# Focus one or more Gate 10 scenarios for diagnostics (verdict still reports missing scenarios)
+node tooling/bench/desktop-nsh/run.mjs --gates gate10 --scenarios foreground-idle-terminal,menu-only-desktop
 ```
+
+### Gate 10 runtime measurement hooks (ADR-0093)
+
+The app exposes monotonic counters only (no optimization behavior), read through the automation seam:
+
+- `test.runtimeMetrics.snapshot` returns `{ tray, desktop, environment }` counters: native `Tray.set` commits and equal-projection commits (`NativeTrayBridge` / `SigoNativeMetrics.recordTrayCommit`), tray projection fetches, supervisor periodic ticks/projection refreshes/tray syncs, daemon liveness polls, `connect_available_local` periodic probes, and `EnvironmentClient` connect/hello/ping/status/diagnostics/core-state calls.
+- `tooling/bench/desktop-nsh/lib/idle-metrics.ts` samples per-role process usage through the compiled `helpers/process-usage.c` (`proc_pid_rusage`) for CPU time, wakeups, and physical footprint, plus `ps`/`lsappinfo` role discovery. WindowServer CPU and external load remain separate.
+- Evidence is written to `gate10.json`; summary/REPORT.md include candidate identity and per-scenario quiet validity. A noisy run is invalid (`quiet.valid=false`) and fails with a rerun reason.
+- On 0.1.27-era behavior, the supervisor loops refresh/increment the tray snapshot every 250 ms and probe liveness on a 1 s cadence, so Gate 10 intentionally fails the zero-extra-commit and zero-liveness-probe assertions until downstream tickets drive those counters to zero.
 
 ## Unit Tests
 

@@ -308,6 +308,7 @@ pub trait EnvironmentStreamPort: Send + Sync {
 impl EnvironmentClient {
     /// Executes `EnvironmentService/Ping` (typed liveness check).
     pub async fn ping(&self) -> Result<(), EnvironmentClientError> {
+        crate::metrics::record_ping_call();
         self.call_idempotent_rpc(|conn, options| {
             Box::pin(async move { conn.ping(options.rpc_timeout).await })
         })
@@ -349,6 +350,7 @@ impl EnvironmentClient {
 
     /// Executes `CoreManagementService/GetCoreState` and updates the client's `CoreHealthMachine`.
     pub async fn get_core_state(&self) -> Result<CoreStateSnapshot, EnvironmentClientError> {
+        crate::metrics::record_core_state_call();
         let snapshot = self
             .call_idempotent_rpc(|conn, options| {
                 Box::pin(async move { conn.get_core_state(options.rpc_timeout).await })

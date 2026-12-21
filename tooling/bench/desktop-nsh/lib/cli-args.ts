@@ -2,6 +2,8 @@
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { IDLE_SCENARIO_IDS } from "./idle-thresholds.ts";
+import { idleScenarioIdSchema, type IdleScenarioId } from "./idle-types.ts";
 import { REPO_ROOT, resolvePackagedAppPath, type AppBuildMode } from "./product-env.ts";
 import { DEFAULT_MAX_LOAD } from "./quiet-guard.ts";
 import { gateIdSchema, type GateId } from "./types.ts";
@@ -14,6 +16,7 @@ export const ALL_GATES: readonly GateId[] = [
   "gate7",
   "gate8",
   "gate9",
+  "gate10-idle-recovery",
 ];
 
 export interface ParsedCliOptions {
@@ -35,6 +38,13 @@ export interface ParsedCliOptions {
   readonly skipQuietWait: boolean;
   readonly noDisplayLock: boolean;
   readonly reportOnlyDir?: string;
+  readonly steadyDurationSec: number;
+  readonly steadyWarmupSec: number;
+  readonly scenarios: readonly IdleScenarioId[];
+  readonly candidateCommit?: string;
+  readonly packageDigest?: string;
+  readonly packageArchivePath?: string;
+  readonly packageVersion?: string;
 }
 
 export function usageText(): string {
@@ -46,7 +56,7 @@ export function usageText(): string {
     "",
     "Options:",
     "  --gates <list|all>      Comma-separated gates: gate1, gate2, gate2-startup, gate2-throughput,",
-    "                          gate5, gate7, gate8, gate9, or all (default: all)",
+    "                          gate5, gate7, gate8, gate9, gate10, or all (default: all)",
     "  --out <dir>             Output directory for raw evidence, summary.json, and REPORT.md",
     "  --app <path>            Explicit path to packaged Sigo.app (defaults to apps/desktop/.nsh/out/<mode>/Sigo.app)",
     "  --mode <mode>           Build mode: automation | release (default: automation)",
@@ -62,6 +72,13 @@ export function usageText(): string {
     "  --skip-quiet-wait       Do not sleep waiting for load1 <= max-load (still records & validates load)",
     "  --no-display-lock       Skip tooling/accept/device-lock.sh --display (use only if caller holds lock)",
     "  --report-only <dir>     Re-aggregate existing gate*.json files in <dir> into summary.json and REPORT.md",
+    "  --steady-duration <sec> Gate 10 warm steady-state window per scenario (default: 300)",
+    "  --steady-warmup <sec>   Gate 10 warm-up settle before steady measurement (default: 15)",
+    "  --scenarios <list|all>  Gate 10 scenarios: all or comma-separated scenario ids (default: all)",
+    "  --candidate-commit <sha> Bind Gate 10 evidence to a full 40-character commit SHA",
+    "  --package-digest <sha256> Bind Gate 10 evidence to a 64-character package SHA-256 digest",
+    "  --package-archive <path> Hash a release package archive for candidate digest binding",
+    "  --package-version <ver> Verify/bind the packaged app version (e.g. 0.1.27)",
     "  --dry-run               Validate options and print execution plan without launching apps or benchmarks",
     "  -h, --help              Show this help text",
     "",
@@ -85,10 +102,15 @@ export function expandGateSelection(raw: string): GateId[] {
       }
       continue;
     }
+    if (token === "gate10" || token === "idle-recovery") {
+      const gate: GateId = "gate10-idle-recovery";
+      if (!out.includes(gate)) out.push(gate);
+      continue;
+    }
     const parsed = gateIdSchema.safeParse(token);
     if (!parsed.success) {
       throw new Error(
-        `Unknown gate "${token}". Expected one of: all, gate2, ${ALL_GATES.join(", ")}.`,
+        `Unknown gate "${token}". Expected one of: all, gate2, gate10, ${ALL_GATES.join(", ")}.`,
       );
     }
     if (!out.includes(parsed.data)) out.push(parsed.data);
@@ -119,6 +141,13 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
       "skip-quiet-wait": { type: "boolean", default: false },
       "no-display-lock": { type: "boolean", default: false },
       "report-only": { type: "string" },
+      "steady-duration": { type: "string", default: "300" },
+      "steady-warmup": { type: "string", default: "15" },
+      scenarios: { type: "string", default: "all" },
+      "candidate-commit": { type: "string" },
+      "package-digest": { type: "string" },
+      "package-archive": { type: "string" },
+      "package-version": { type: "string" },
     },
   });
 
@@ -155,6 +184,52 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     values.out ?? join(REPO_ROOT, ".scratch/desktop-nsh-bench", `run-${stamp}`),
   );
   const appBundlePath = resolvePackagedAppPath(appMode, values.app);
+  const steadyDurationSec = Number(values["steady-duration"]);
+  const steadyWarmupSec = Number(values["steady-warmup"]);
+  if (!Number.isFinite(steadyDurationSec) || steadyDurationSec <= 0) {
+    throw new Error(
+      `--steady-duration must be a positive number of seconds, got "${values["steady-duration"]}".`,
+    );
+  }
+  if (!Number.isFinite(steadyWarmupSec) || steadyWarmupSec < 0) {
+    throw new Error(
+      `--steady-warmup must be a non-negative number of seconds, got "${values["steady-warmup"]}".`,
+    );
+  }
+  const scenarioTokens = values.scenarios
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0);
+  let scenarios: IdleScenarioId[];
+  if (scenarioTokens.length === 0 || scenarioTokens.includes("all")) {
+    scenarios = [...IDLE_SCENARIO_IDS];
+  } else {
+    scenarios = [];
+    for (const token of scenarioTokens) {
+      const parsed = idleScenarioIdSchema.safeParse(token);
+      if (!parsed.success) {
+        throw new Error(
+          `Unknown scenario "${token}". Expected one of: all, ${IDLE_SCENARIO_IDS.join(", ")}.`,
+        );
+      }
+      if (!scenarios.includes(parsed.data)) scenarios.push(parsed.data);
+    }
+  }
+  const candidateCommit = values["candidate-commit"]?.trim();
+  if (candidateCommit !== undefined && !/^[0-9a-fA-F]{40}$/.test(candidateCommit)) {
+    throw new Error(
+      `--candidate-commit must be a full 40-character Git commit SHA, got "${values["candidate-commit"]}".`,
+    );
+  }
+  const packageDigest = values["package-digest"]?.trim();
+  if (packageDigest !== undefined && !/^[0-9a-fA-F]{64}$/.test(packageDigest)) {
+    throw new Error(
+      `--package-digest must be a 64-character SHA-256 hex digest, got "${values["package-digest"]}".`,
+    );
+  }
+  const packageArchivePath =
+    values["package-archive"] !== undefined ? resolve(values["package-archive"]) : undefined;
+  const packageVersion = values["package-version"]?.trim();
 
   return {
     help: values.help,
@@ -175,5 +250,12 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     skipQuietWait: values["skip-quiet-wait"],
     noDisplayLock: values["no-display-lock"],
     ...(values["report-only"] !== undefined && { reportOnlyDir: resolve(values["report-only"]) }),
+    steadyDurationSec,
+    steadyWarmupSec,
+    scenarios,
+    ...(candidateCommit !== undefined && { candidateCommit }),
+    ...(packageDigest !== undefined && { packageDigest }),
+    ...(packageArchivePath !== undefined && { packageArchivePath }),
+    ...(packageVersion !== undefined && { packageVersion }),
   };
 }
