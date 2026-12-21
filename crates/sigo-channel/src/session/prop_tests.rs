@@ -894,3 +894,91 @@ proptest! {
         })?;
     }
 }
+
+/// Each malformed peer frame ends the session with the error that names its defect, and never
+/// panics (SIGO-1173): an empty or truncated header, truncated OPEN/DATA/CREDIT payloads, and
+/// DATA length fields beyond the message limit.
+#[test]
+fn malformed_frames_fail_with_the_error_that_names_the_defect() {
+    let start = [DATA_START][..].to_vec();
+    let lengths = |original: u32, wire: u32| {
+        [
+            &[DATA_START][..],
+            &original.to_be_bytes(),
+            &wire.to_be_bytes(),
+        ]
+        .concat()
+    };
+    let cases: Vec<(&str, Vec<u8>, MuxError)> = vec![
+        ("empty frame", Vec::new(), MuxError::InvalidFrame),
+        (
+            "truncated header",
+            vec![FRAME_DATA, 0, 0, 0],
+            MuxError::InvalidFrame,
+        ),
+        (
+            "empty OPEN",
+            encode_mux_frame(FRAME_OPEN, 3, &[]),
+            MuxError::InvalidOpen,
+        ),
+        (
+            "truncated OPEN",
+            encode_mux_frame(FRAME_OPEN, 3, &[0]),
+            MuxError::InvalidOpen,
+        ),
+        (
+            "empty DATA",
+            encode_mux_frame(FRAME_DATA, 1, &[]),
+            MuxError::InvalidData,
+        ),
+        (
+            "START without lengths",
+            encode_mux_frame(FRAME_DATA, 1, &start),
+            MuxError::InvalidData,
+        ),
+        (
+            "START with truncated lengths",
+            encode_mux_frame(
+                FRAME_DATA,
+                1,
+                &[&start[..], &[0, 0, 0, 4, 0, 0, 0]].concat(),
+            ),
+            MuxError::InvalidData,
+        ),
+        (
+            "oversized original length",
+            encode_mux_frame(FRAME_DATA, 1, &lengths(u32::MAX, u32::MAX)),
+            MuxError::InvalidMessageLengths,
+        ),
+        (
+            "chunk past the announced length",
+            encode_mux_frame(FRAME_DATA, 1, &[&lengths(1, 1)[..], &[7, 7]].concat()),
+            MuxError::MessageLengthMismatch,
+        ),
+        (
+            "empty CREDIT",
+            encode_mux_frame(FRAME_CREDIT, 1, &[]),
+            MuxError::InvalidCredit,
+        ),
+        (
+            "truncated CREDIT",
+            encode_mux_frame(FRAME_CREDIT, 1, &[0, 0, 0, 1]),
+            MuxError::InvalidCredit,
+        ),
+        (
+            "oversized CREDIT",
+            encode_mux_frame(FRAME_CREDIT, 1, &[0, 0, 0, 0, 1, 0]),
+            MuxError::InvalidCredit,
+        ),
+    ];
+    for (name, frame, expected) in cases {
+        let error = simulate(async {
+            let ([_peer, carrier], _, _) = gated_pair(0, 64 * 1024);
+            let session =
+                MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
+            receive(&session, encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
+            receive(&session, frame).unwrap_err()
+        });
+        assert_eq!(error, expected, "{name}");
+    }
+}

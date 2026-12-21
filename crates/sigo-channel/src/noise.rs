@@ -118,8 +118,12 @@ impl<P: CryptoProvider> HandshakeState<P> {
         environment_id: &str,
         responder_static: &[u8; POINT_SIZE],
     ) -> Result<Self, HandshakeError> {
+        // Noise section 5.2: a protocol name no longer than HASHLEN is zero-padded to HASHLEN.
+        const _: () = assert!(NOISE_PROTOCOL_NAME.len() <= 32);
         let mut initial = [0u8; 32];
-        initial[..NOISE_PROTOCOL_NAME.len()].copy_from_slice(NOISE_PROTOCOL_NAME);
+        for (dst, src) in initial.iter_mut().zip(NOISE_PROTOCOL_NAME) {
+            *dst = *src;
+        }
         let mut state = Self {
             provider,
             cipher: None,

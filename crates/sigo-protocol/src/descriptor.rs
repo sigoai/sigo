@@ -76,6 +76,22 @@ struct MessageEntry {
     by_name: HashMap<String, usize>,
 }
 
+impl MessageEntry {
+    /// Resolves an index from `by_number` or `by_name`; the indexes come from `fields`, so a miss
+    /// means a corrupt descriptor rather than bad input.
+    fn field(&self, index: usize) -> Result<&FieldEntry, CodecError> {
+        self.fields.get(index).ok_or(CodecError::UnknownMessage)
+    }
+
+    fn field_by_number(&self, number: u32) -> Result<&FieldEntry, CodecError> {
+        let index = self
+            .by_number
+            .get(&number)
+            .ok_or(CodecError::UnknownMessage)?;
+        self.field(*index)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct FieldEntry {
     number: u32,
@@ -305,7 +321,7 @@ impl DescriptorRegistry {
             let Some(&field_idx) = msg.by_name.get(key) else {
                 return Err(CodecError::InvalidInput("unknown field"));
             };
-            let field = &msg.fields[field_idx];
+            let field = msg.field(field_idx)?;
             if seen_fields.contains(&field.number) {
                 return Err(CodecError::InvalidInput("duplicate field"));
             }
@@ -349,16 +365,8 @@ impl DescriptorRegistry {
         if !entry_msg.is_map_entry {
             return Err(CodecError::InvalidInput("invalid map entry descriptor"));
         }
-        let key_field = entry_msg
-            .by_number
-            .get(&1)
-            .map(|&idx| &entry_msg.fields[idx])
-            .ok_or(CodecError::UnknownMessage)?;
-        let val_field = entry_msg
-            .by_number
-            .get(&2)
-            .map(|&idx| &entry_msg.fields[idx])
-            .ok_or(CodecError::UnknownMessage)?;
+        let key_field = entry_msg.field_by_number(1)?;
+        let val_field = entry_msg.field_by_number(2)?;
 
         for (k, v) in obj {
             let key_val = parse_map_key_json(k, key_field.field_type)?;
@@ -568,7 +576,7 @@ impl DescriptorRegistry {
                 skip_unknown_field(wire_type, &mut buf)?;
                 continue;
             };
-            let field = &msg.fields[field_idx];
+            let field = msg.field(field_idx)?;
 
             if field.is_map {
                 if wire_type != WireType::LengthDelimited {
@@ -631,16 +639,8 @@ impl DescriptorRegistry {
             .messages
             .get(entry_type)
             .ok_or(CodecError::UnknownMessage)?;
-        let key_field = entry_msg
-            .by_number
-            .get(&1)
-            .map(|&idx| &entry_msg.fields[idx])
-            .ok_or(CodecError::UnknownMessage)?;
-        let val_field = entry_msg
-            .by_number
-            .get(&2)
-            .map(|&idx| &entry_msg.fields[idx])
-            .ok_or(CodecError::UnknownMessage)?;
+        let key_field = entry_msg.field_by_number(1)?;
+        let val_field = entry_msg.field_by_number(2)?;
 
         let mut key_val: Option<Value> = None;
         let mut value_val: Option<Value> = None;
@@ -1060,34 +1060,27 @@ fn read_length_delimited<'a>(buf: &mut &'a [u8]) -> Result<&'a [u8], CodecError>
         .map_err(|_| CodecError::MalformedWire("truncated length-delimited length"))?;
     let len = usize::try_from(len_u64)
         .map_err(|_| CodecError::MalformedWire("length-delimited size overflow"))?;
-    if buf.len() < len {
-        return Err(CodecError::MalformedWire(
-            "truncated length-delimited payload",
-        ));
-    }
-    let (head, tail) = buf.split_at(len);
+    let (head, tail) = buf.split_at_checked(len).ok_or(CodecError::MalformedWire(
+        "truncated length-delimited payload",
+    ))?;
     *buf = tail;
     Ok(head)
 }
 
 fn read_fixed_4(buf: &mut &[u8]) -> Result<[u8; 4], CodecError> {
-    if buf.len() < 4 {
-        return Err(CodecError::MalformedWire("truncated 32-bit fixed field"));
-    }
-    let mut raw = [0u8; 4];
-    raw.copy_from_slice(&buf[..4]);
-    *buf = &buf[4..];
-    Ok(raw)
+    let (raw, tail) = buf
+        .split_first_chunk::<4>()
+        .ok_or(CodecError::MalformedWire("truncated 32-bit fixed field"))?;
+    *buf = tail;
+    Ok(*raw)
 }
 
 fn read_fixed_8(buf: &mut &[u8]) -> Result<[u8; 8], CodecError> {
-    if buf.len() < 8 {
-        return Err(CodecError::MalformedWire("truncated 64-bit fixed field"));
-    }
-    let mut raw = [0u8; 8];
-    raw.copy_from_slice(&buf[..8]);
-    *buf = &buf[8..];
-    Ok(raw)
+    let (raw, tail) = buf
+        .split_first_chunk::<8>()
+        .ok_or(CodecError::MalformedWire("truncated 64-bit fixed field"))?;
+    *buf = tail;
+    Ok(*raw)
 }
 
 fn parse_map_key_json(key: &str, key_type: FieldType) -> Result<Value, CodecError> {
@@ -1480,6 +1473,79 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// A `StatusResponse` with every wire type the decoder reads: varints, strings and a nested
+    /// message.
+    fn status_wire_bytes() -> Vec<u8> {
+        StatusResponse {
+            daemon: Some(DaemonDescriptor {
+                environment_id: "env-42".to_owned(),
+                protocol_versions: vec![1, 2],
+                pid: 9876,
+                ..Default::default()
+            }),
+            link_state: "linked".to_owned(),
+            trusted_devices: 3,
+            ..Default::default()
+        }
+        .encode_to_vec()
+    }
+
+    #[test]
+    fn decoder_names_truncated_and_overlong_wire_fields() {
+        let reg = DescriptorRegistry::load();
+        let decode =
+            |bytes: &[u8]| reg.decode_proto_to_json("sigo.environment.v1.StatusResponse", bytes);
+        // Empty input is the all-defaults message.
+        assert!(decode(&[]).is_ok());
+        let cases: [(&[u8], &str); 6] = [
+            // StatusResponse.link_state (field 2) promises 5 bytes and carries 1.
+            (&[0x12, 0x05, b'a'], "truncated length-delimited payload"),
+            // A length field far beyond the input.
+            (
+                &[0x12, 0xff, 0xff, 0xff, 0xff, 0x0f],
+                "truncated length-delimited payload",
+            ),
+            // A length-delimited key with no length.
+            (&[0x12], "truncated length-delimited length"),
+            // Unknown field 99 as fixed32 and fixed64 with too few bytes.
+            (&[0x9d, 0x06, 0x01, 0x02], "truncated 32-bit fixed field"),
+            (
+                &[0x99, 0x06, 0x01, 0x02, 0x03, 0x04],
+                "truncated 64-bit fixed field",
+            ),
+            // A field key cut inside its varint.
+            (&[0x9d], "invalid field key"),
+        ];
+        for (bytes, reason) in cases {
+            assert_eq!(
+                decode(bytes),
+                Err(CodecError::MalformedWire(reason)),
+                "{bytes:02x?}"
+            );
+        }
+    }
+
+    proptest::proptest! {
+        #![proptest_config(sigo_types::proptest_config!(sigo_types::test_support::PropTier::Unit))]
+
+        #[test]
+        fn prop_damaged_wire_bytes_decode_or_fail_as_malformed(
+            cut in proptest::prelude::any::<proptest::sample::Index>(),
+            tail in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..32),
+        ) {
+            let reg = DescriptorRegistry::load();
+            let mut bytes = status_wire_bytes();
+            bytes.truncate(cut.index(bytes.len() + 1));
+            bytes.extend_from_slice(&tail);
+            match reg.decode_proto_to_json("sigo.environment.v1.StatusResponse", &bytes) {
+                Ok(_) | Err(CodecError::MalformedWire(_) | CodecError::InvalidInput(_)) => {}
+                Err(CodecError::UnknownMessage) => {
+                    proptest::prop_assert!(false, "the registry knows StatusResponse");
+                }
+            }
+        }
     }
 
     #[test]

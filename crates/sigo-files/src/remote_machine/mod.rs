@@ -122,14 +122,10 @@ fn check_cancelled(cancel: &watch::Receiver<bool>) -> Result<(), FilesError> {
 }
 
 pub(crate) fn is_windows_remote_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
     if path.starts_with("\\\\") {
         return true;
     }
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'/' || bytes[2] == b'\\')
+    matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 pub(crate) fn normalize_remote_root(raw: &str) -> String {
@@ -137,12 +133,7 @@ pub(crate) fn normalize_remote_root(raw: &str) -> String {
     if trimmed == "/" {
         return "/".to_owned();
     }
-    let bytes = trimmed.as_bytes();
-    if bytes.len() == 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'/' || bytes[2] == b'\\')
-    {
+    if matches!(trimmed.as_bytes(), [drive, b':', b'/' | b'\\'] if drive.is_ascii_alphabetic()) {
         return trimmed.to_owned();
     }
     trimmed.trim_end_matches(['/', '\\']).to_owned()
@@ -238,12 +229,12 @@ fn has_image_extension(path: &str) -> bool {
 /// Validates read-only git subcommands and prepends ADR-0009 hardening `-c` overrides.
 pub(crate) fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, FilesError> {
     let mut leading: Vec<&str> = Vec::new();
-    let mut idx = 0usize;
-    while idx < args.len() && args[idx] == "--no-optional-locks" {
+    let mut after_leading = args;
+    while let ["--no-optional-locks", tail @ ..] = after_leading {
         leading.push("--no-optional-locks");
-        idx += 1;
+        after_leading = tail;
     }
-    let Some(&subcommand) = args.get(idx) else {
+    let Some((&subcommand, rest)) = after_leading.split_first() else {
         return Err(FilesError::internal_error("Missing git subcommand."));
     };
     let allowed = matches!(
@@ -267,7 +258,6 @@ pub(crate) fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<Stri
             "Disallowed git subcommand: {subcommand}"
         )));
     }
-    let rest = &args[idx + 1..];
     let mut out: Vec<String> = Vec::with_capacity(GIT_HARDENING.len() + args.len() + 3);
     for h in GIT_HARDENING {
         out.push((*h).to_owned());
@@ -749,8 +739,7 @@ pub(crate) async fn list_remote_dir(
 
     // When expanding inside an ignored directory, `--directory` collapses the query to `<dir>/`.
     if !checked.is_empty()
-        && ignored_entries.len() == 1
-        && ignored_entries[0] == format!("{checked}/")
+        && matches!(ignored_entries.as_slice(), [only] if *only == format!("{checked}/"))
     {
         let expanded = exec_hardened_remote_git(
             machine,
@@ -963,6 +952,20 @@ pub(crate) async fn list_remote_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Short and empty path or argument lists never index past their end (SIGO-1173).
+    #[test]
+    fn short_remote_paths_and_git_args_are_handled() {
+        for path in ["", "C", "C:", "\\", "1:/"] {
+            assert!(!is_windows_remote_path(path), "{path}");
+        }
+        assert_eq!(normalize_remote_root(""), "");
+        assert_eq!(normalize_remote_root("C:/"), "C:/");
+        assert!(build_hardened_readonly_git_args(&[]).is_err());
+        assert!(build_hardened_readonly_git_args(&["--no-optional-locks"]).is_err());
+        let args = build_hardened_readonly_git_args(&["--no-optional-locks", "status"]).unwrap();
+        assert_eq!(args.last().map(String::as_str), Some("status"));
+    }
 
     #[test]
     fn detects_windows_paths_and_normalizes_posix_containment() {

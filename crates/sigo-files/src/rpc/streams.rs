@@ -92,21 +92,20 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
         LocalFileBody::Buffered(bytes) => {
             let total_len = bytes.len();
             let mut offset = 0usize;
-            let mut seq = 0u64;
-            while offset < total_len {
+            for (seq, chunk) in (0u64..).zip(bytes.chunks(FILES_CHUNK_BYTES)) {
                 if ctx.is_cancelled() {
                     return Err(cancelled_trailer(ctx));
                 }
                 if *op_rx.borrow() {
                     return Err(FilesError::cancelled().into_trailer());
                 }
-                let end = (offset + FILES_CHUNK_BYTES).min(total_len);
+                let end = offset + chunk.len();
                 let done = end == total_len;
                 let chunk_msg = ReadFileResponse {
                     frame: Some(read_file_response::Frame::Chunk(ReadFileChunkFrame {
                         seq,
                         offset: offset as u64,
-                        data: bytes[offset..end].to_vec(),
+                        data: chunk.to_vec(),
                         done,
                     })),
                 };
@@ -114,7 +113,6 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
                     return Ok(());
                 }
                 offset = end;
-                seq += 1;
             }
             Ok(())
         }

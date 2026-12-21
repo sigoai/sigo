@@ -83,9 +83,9 @@ pub(crate) fn classify_git_path(rel_path: &str) -> GitPathClass {
 pub(crate) fn is_inside_ignored_dir(rel_path: &str, ignored_dirs: &HashSet<String>) -> bool {
     for dir in ignored_dirs {
         if rel_path == dir
-            || (rel_path.len() > dir.len()
-                && rel_path.starts_with(dir.as_str())
-                && rel_path.as_bytes()[dir.len()] == b'/')
+            || rel_path
+                .strip_prefix(dir.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
         {
             return true;
         }
@@ -150,10 +150,10 @@ async fn resolve_ignored_directories(
     };
     let mut dirs = Vec::new();
     for raw in stdout.split(|&b| b == 0) {
-        if raw.is_empty() || !raw.ends_with(b"/") {
+        let Some(dir) = raw.strip_suffix(b"/") else {
             continue;
-        }
-        let s = String::from_utf8_lossy(&raw[..raw.len() - 1]);
+        };
+        let s = String::from_utf8_lossy(dir);
         if let Ok(valid) = validate_relative_path(&s)
             && !valid.is_empty()
         {
