@@ -718,7 +718,7 @@ impl SigoAddPhone {
                 if reopen {
                     account.open_browser_again().await
                 } else {
-                    account.begin_sign_in(None).await
+                    account.begin_sign_in().await
                 }
                 .map(|_| ())
             })
@@ -774,13 +774,12 @@ impl SigoAccount {
         }
     }
 
-    /// Starts system-browser sign-in (empty string chooses provider on the browser login page).
-    pub fn sign_in(provider: String, _cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+    /// Starts system-browser sign-in on the selected Service.
+    pub fn sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
-            let chosen = (!provider.trim().is_empty()).then_some(provider.as_str());
-            if let Err(err) = account.begin_sign_in(chosen).await {
+            if let Err(err) = account.begin_sign_in().await {
                 tracing::warn!(error = %err, "Desktop sign-in initiation failed");
             }
         });

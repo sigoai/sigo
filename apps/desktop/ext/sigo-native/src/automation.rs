@@ -2023,7 +2023,7 @@ async fn handle_account_sign_in(
     let result = if params.get("legacy").and_then(Value::as_bool) == Some(true) {
         account.begin_legacy_sign_in(provider).await
     } else {
-        account.begin_sign_in(provider).await
+        account.begin_sign_in().await
     };
     match result {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),

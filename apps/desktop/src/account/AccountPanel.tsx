@@ -136,7 +136,7 @@ export function AccountPanel(props: AccountPanelProps) {
               role="button"
               class="rounded-md bg-fill-selected px-3 py-2"
               onPress={() => {
-                void SigoAccount.signIn("");
+                void SigoAccount.signIn();
               }}
             >
               <Text class="text-fg">{isFailed ? "Try again" : "Sign in"}</Text>

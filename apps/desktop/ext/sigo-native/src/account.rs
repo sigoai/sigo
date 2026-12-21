@@ -697,26 +697,20 @@ impl AccountController {
         self.publish_now(&view)
     }
 
-    /// Begins system-browser Account sign-in.
-    pub async fn begin_sign_in(
-        &self,
-        provider: Option<&str>,
-    ) -> Result<AccountSnapshot, ShellError> {
-        if self.client.service_origin() == self.official_origin && provider.is_none() {
-            let request = self
-                .client
-                .begin_desktop_sign_in_request()
-                .await
-                .map_err(map_account_error)?;
-            if let Some(request_id) = request {
-                self.poll_sign_in_request(request_id);
-            }
-            return Ok(self.publish_now(&self.client.view_model()));
+    /// Begins versioned system-browser Account sign-in on the selected Service.
+    pub async fn begin_sign_in(&self) -> Result<AccountSnapshot, ShellError> {
+        let request = self
+            .client
+            .begin_desktop_sign_in_request()
+            .await
+            .map_err(map_account_error)?;
+        if let Some(request_id) = request {
+            self.poll_sign_in_request(request_id);
         }
-
-        self.begin_legacy_sign_in(provider).await
+        Ok(self.publish_now(&self.client.view_model()))
     }
 
+    #[cfg(feature = "automation")]
     pub(crate) async fn begin_legacy_sign_in(
         &self,
         provider: Option<&str>,

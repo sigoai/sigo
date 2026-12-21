@@ -10,6 +10,7 @@ import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import {
   createdPersonalAccessTokenSchema,
+  DESKTOP_SIGN_IN_REQUESTS_PATH,
   generatePersonalAccessToken,
   personalAccessTokenSessionSchema,
 } from "../../contexts/accounts/src/contract.ts";
@@ -373,7 +374,12 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     expect(signingIn.phase).toBe("signingIn");
     const [browserUrl] = await app.client.externalUrls();
     if (!browserUrl) throw new Error("Desktop did not open the browser");
-    expect(new URL(browserUrl).origin).toBe(selfHosted.origin.origin);
+    expect(new URL(browserUrl)).toMatchObject({
+      origin: selfHosted.origin.origin,
+      pathname: expect.stringMatching(
+        `^${DESKTOP_SIGN_IN_REQUESTS_PATH}/[A-Za-z0-9_-]{43}/browser$`,
+      ),
+    });
     await page.goto(browserUrl);
     await page.getByText("Continue with GitHub", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
