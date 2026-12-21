@@ -16,7 +16,7 @@
 # daily core, shared dev core, or formal service.
 set -Eeuo pipefail
 
-PREFIX=/tmp/sigo-accept.
+PREFIX=${SIGO_ACCEPT_ROOT_PREFIX:-/tmp/sigo-accept.}
 PYTHON=${PYTHON:-python3}
 ACTIVE_ROOT=""
 ACTIVE_CORE_STARTED=0

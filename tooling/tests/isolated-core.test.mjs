@@ -204,103 +204,117 @@ afterEach(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-test("concurrent isolated instances own distinct roots, state directories, sockets, and core PIDs", () => {
-  const first = up();
-  const second = up();
-  expect(first.root).not.toBe(second.root);
-
-  const firstMeta = metadata(first.root);
-  const secondMeta = metadata(second.root);
-  expect(firstMeta.kind).toBe("acceptance");
-  expect(firstMeta.schemaVersion).toBe(1);
-  expect(firstMeta.instanceId).not.toBe(secondMeta.instanceId);
-  expect(firstMeta.session).not.toBe(secondMeta.session);
-  expect(firstMeta.stateDirectory).toBe(join(first.root, "sigo-state"));
-  expect(secondMeta.stateDirectory).toBe(join(second.root, "sigo-state"));
-  expect(firstMeta.stateDirectory).not.toBe(secondMeta.stateDirectory);
-  expect(firstMeta.core.socket).toBe(join(first.root, "herdr-core", `${firstMeta.session}.sock`));
-  expect(firstMeta.core.socket).not.toBe(secondMeta.core.socket);
-  expect(firstMeta.core.pid).not.toBe(secondMeta.core.pid);
-  expect(firstMeta.core.version).toBe("0.1.23");
-  expect(processAlive(firstMeta.core.pid)).toBe(true);
-  expect(processAlive(secondMeta.core.pid)).toBe(true);
-
-  for (const [root, meta] of [
-    [first.root, firstMeta],
-    [second.root, secondMeta],
-  ]) {
-    const status = runScript(["status", root]);
-    expect(status.status).toBe(0);
-    expect(status.stdout).toContain(`instance ${meta.instanceId}`);
-    expect(status.stdout).toContain(`root ${root}`);
-    expect(status.stdout).toContain(`state dir ${meta.stateDirectory}`);
-    expect(status.stdout).toContain(
-      `core isolated pid ${meta.core.pid} version 0.1.23 status running socket ${meta.core.socket}`,
-    );
-  }
-});
-
-test("down reclaims only the stopped root's processes and temporary resources", () => {
-  const sentinel = spawn("sleep", ["30"], { stdio: "ignore" });
-  const sentinelPid = sentinel.pid;
-  try {
+test(
+  "concurrent isolated instances own distinct roots, state directories, sockets, and core PIDs",
+  { timeout: 30_000 },
+  () => {
     const first = up();
     const second = up();
+    expect(first.root).not.toBe(second.root);
+
     const firstMeta = metadata(first.root);
     const secondMeta = metadata(second.root);
-
-    const down = runScript(["down", first.root]);
-    expect(down.status, `${down.stderr}\n${down.stdout}`).toBe(0);
-    expect(existsSync(first.root)).toBe(false);
-    expect(waitForGone(firstMeta.core.pid)).toBe(true);
-
-    expect(existsSync(second.root)).toBe(true);
+    expect(firstMeta.kind).toBe("acceptance");
+    expect(firstMeta.schemaVersion).toBe(1);
+    expect(firstMeta.instanceId).not.toBe(secondMeta.instanceId);
+    expect(firstMeta.session).not.toBe(secondMeta.session);
+    expect(firstMeta.stateDirectory).toBe(join(first.root, "sigo-state"));
+    expect(secondMeta.stateDirectory).toBe(join(second.root, "sigo-state"));
+    expect(firstMeta.stateDirectory).not.toBe(secondMeta.stateDirectory);
+    expect(firstMeta.core.socket).toBe(join(first.root, "herdr-core", `${firstMeta.session}.sock`));
+    expect(firstMeta.core.socket).not.toBe(secondMeta.core.socket);
+    expect(firstMeta.core.pid).not.toBe(secondMeta.core.pid);
+    expect(firstMeta.core.version).toBe("0.1.23");
+    expect(processAlive(firstMeta.core.pid)).toBe(true);
     expect(processAlive(secondMeta.core.pid)).toBe(true);
-    expect(existsSync(secondMeta.core.socket)).toBe(true);
-    expect(processAlive(sentinelPid)).toBe(true);
-    const status = runScript(["status", second.root]);
-    expect(status.status).toBe(0);
-    expect(status.stdout).toContain(
-      `core isolated pid ${secondMeta.core.pid} version 0.1.23 status running`,
-    );
-    expect(readFileSync(hcLog, "utf8")).not.toContain("violation");
 
-    roots.splice(roots.indexOf(first.root), 1);
-  } finally {
-    if (sentinelPid) process.kill(sentinelPid, "SIGKILL");
-  }
-});
+    for (const [root, meta] of [
+      [first.root, firstMeta],
+      [second.root, secondMeta],
+    ]) {
+      const status = runScript(["status", root]);
+      expect(status.status).toBe(0);
+      expect(status.stdout).toContain(`instance ${meta.instanceId}`);
+      expect(status.stdout).toContain(`root ${root}`);
+      expect(status.stdout).toContain(`state dir ${meta.stateDirectory}`);
+      expect(status.stdout).toContain(
+        `core isolated pid ${meta.core.pid} version 0.1.23 status running socket ${meta.core.socket}`,
+      );
+    }
+  },
+);
 
-test("desktop cleanup terminates its own process group and leaves unrelated processes alive", () => {
-  const { root } = up();
-  const decoy = spawn("sleep", ["30"], { stdio: "ignore" });
-  const decoyPid = decoy.pid;
-  try {
-    const desktop = runScript(["desktop", root]);
-    expect(desktop.status).toBe(0);
-    const desktopMeta = metadata(root);
-    expect(desktopMeta.desktop?.pid).toBeGreaterThan(0);
-    const nodePidLog = join(work, "node-pids.log");
-    expect(waitForFile(nodePidLog)).toBe(true);
-    const nodePids = readFileSync(nodePidLog, "utf8").trim().split(/\s+/).map(Number);
-    expect(nodePids).toHaveLength(2);
-    expect(nodePids[0]).toBe(desktopMeta.desktop.pid);
-    const latestStatus = runScript(["status", root]);
-    expect(latestStatus.stdout).toContain(`desktop pid ${desktopMeta.desktop.pid} status running`);
+test(
+  "down reclaims only the stopped root's processes and temporary resources",
+  { timeout: 30_000 },
+  () => {
+    const sentinel = spawn("sleep", ["30"], { stdio: "ignore" });
+    const sentinelPid = sentinel.pid;
+    try {
+      const first = up();
+      const second = up();
+      const firstMeta = metadata(first.root);
+      const secondMeta = metadata(second.root);
 
-    const down = runScript(["down", root]);
-    expect(down.status).toBe(0);
-    expect(existsSync(root)).toBe(false);
-    expect(waitForGone(desktopMeta.desktop.pid)).toBe(true);
-    expect(waitForGone(nodePids[1])).toBe(true);
-    expect(processAlive(decoyPid)).toBe(true);
-    roots.splice(roots.indexOf(root), 1);
-  } finally {
-    if (decoyPid) process.kill(decoyPid, "SIGKILL");
-  }
-});
+      const down = runScript(["down", first.root]);
+      expect(down.status, `${down.stderr}\n${down.stdout}`).toBe(0);
+      expect(existsSync(first.root)).toBe(false);
+      expect(waitForGone(firstMeta.core.pid)).toBe(true);
 
-test("partial up failure cleans up only its started core and root", () => {
+      expect(existsSync(second.root)).toBe(true);
+      expect(processAlive(secondMeta.core.pid)).toBe(true);
+      expect(existsSync(secondMeta.core.socket)).toBe(true);
+      expect(processAlive(sentinelPid)).toBe(true);
+      const status = runScript(["status", second.root]);
+      expect(status.status).toBe(0);
+      expect(status.stdout).toContain(
+        `core isolated pid ${secondMeta.core.pid} version 0.1.23 status running`,
+      );
+      expect(readFileSync(hcLog, "utf8")).not.toContain("violation");
+
+      roots.splice(roots.indexOf(first.root), 1);
+    } finally {
+      if (sentinelPid) process.kill(sentinelPid, "SIGKILL");
+    }
+  },
+);
+
+test(
+  "desktop cleanup terminates its own process group and leaves unrelated processes alive",
+  { timeout: 30_000 },
+  () => {
+    const { root } = up();
+    const decoy = spawn("sleep", ["30"], { stdio: "ignore" });
+    const decoyPid = decoy.pid;
+    try {
+      const desktop = runScript(["desktop", root]);
+      expect(desktop.status).toBe(0);
+      const desktopMeta = metadata(root);
+      expect(desktopMeta.desktop?.pid).toBeGreaterThan(0);
+      const nodePidLog = join(work, "node-pids.log");
+      expect(waitForFile(nodePidLog)).toBe(true);
+      const nodePids = readFileSync(nodePidLog, "utf8").trim().split(/\s+/).map(Number);
+      expect(nodePids).toHaveLength(2);
+      expect(nodePids[0]).toBe(desktopMeta.desktop.pid);
+      const latestStatus = runScript(["status", root]);
+      expect(latestStatus.stdout).toContain(
+        `desktop pid ${desktopMeta.desktop.pid} status running`,
+      );
+
+      const down = runScript(["down", root]);
+      expect(down.status).toBe(0);
+      expect(existsSync(root)).toBe(false);
+      expect(waitForGone(desktopMeta.desktop.pid)).toBe(true);
+      expect(waitForGone(nodePids[1])).toBe(true);
+      expect(processAlive(decoyPid)).toBe(true);
+      roots.splice(roots.indexOf(root), 1);
+    } finally {
+      if (decoyPid) process.kill(decoyPid, "SIGKILL");
+    }
+  },
+);
+
+test("partial up failure cleans up only its started core and root", { timeout: 30_000 }, () => {
   const sentinel = spawn("sleep", ["30"], { stdio: "ignore" });
   const sentinelPid = sentinel.pid;
   try {

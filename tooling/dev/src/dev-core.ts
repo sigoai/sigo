@@ -149,7 +149,11 @@ export function readServerStatus(stdout: string): { pid: number; version: string
 }
 
 const ISOLATED_CORE_SCRIPT = join(repositoryRoot, "tooling/accept/isolated-core.sh");
-const ISOLATED_CORE_PREFIX = "/tmp/sigo-accept.";
+const DEFAULT_ISOLATED_CORE_PREFIX = "/tmp/sigo-accept.";
+
+function isolatedCorePrefix(env: NodeJS.ProcessEnv = process.env): string {
+  return env["SIGO_ACCEPT_ROOT_PREFIX"]?.trim() || DEFAULT_ISOLATED_CORE_PREFIX;
+}
 
 /** PIDs and versions recorded by the isolated core launcher in `<root>/core-status.json`. */
 export interface IsolatedCoreStatus {
@@ -167,9 +171,9 @@ export function readIsolatedCoreStatus(root: string): IsolatedCoreStatus | undef
 }
 
 function isolatedCoreRoot(root: string): boolean {
-  if (!root.startsWith(ISOLATED_CORE_PREFIX) || root.length === ISOLATED_CORE_PREFIX.length)
-    return false;
-  const name = root.slice(ISOLATED_CORE_PREFIX.length);
+  const prefix = isolatedCorePrefix();
+  if (!root.startsWith(prefix) || root.length === prefix.length) return false;
+  const name = root.slice(prefix.length);
   return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." && !name.includes("..");
 }
 

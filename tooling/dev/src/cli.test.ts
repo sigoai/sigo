@@ -26,6 +26,8 @@ let work: string;
 let bin: string;
 let hcLog: string;
 let hcPidLog: string;
+let acceptTag: string;
+let acceptPrefix: string;
 let rootsBefore: Set<string>;
 let stateDirsBefore: Set<string>;
 
@@ -35,7 +37,7 @@ function listAcceptRoots(): Set<string> {
   return new Set(
     (entries?.stdout ?? "")
       .split("\n")
-      .filter((name) => name.startsWith("sigo-accept."))
+      .filter((name) => name.startsWith(`${acceptTag}.`))
       .map((name) => join(parent, name)),
   );
 }
@@ -71,6 +73,8 @@ function waitForGone(pid: number, timeoutMs = 5_000): boolean {
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "sigo-dev-cli-"));
+  acceptTag = `sigo-cli-${process.pid}`;
+  acceptPrefix = `/tmp/${acceptTag}.`;
   bin = join(work, "bin");
   mkdirSync(bin, { recursive: true });
   hcLog = join(work, "hc.log");
@@ -177,6 +181,7 @@ test(
             ...process.env,
             PATH: `${bin}:${process.env["PATH"] ?? ""}`,
             SIGO_DEV_HOME: join(work, "dev-home"),
+            SIGO_ACCEPT_ROOT_PREFIX: acceptPrefix,
             HC_SOCKET: "/tmp/outer-daily-core.sock",
             HC_SESSION: "outer-daily",
             SIGO_STATE_DIR: "/tmp/outer-daily-state",
