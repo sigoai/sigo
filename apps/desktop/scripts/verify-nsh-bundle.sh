@@ -47,6 +47,19 @@ verify_bundle_dir() {
   local main_bin="$bundle/Contents/MacOS/Sigo"
   local daemon_bin="$bundle/Contents/Resources/host-daemon/sigo"
   local web_dist_dir="$bundle/Contents/Resources/web-dist"
+  local plist="$bundle/Contents/Info.plist"
+  local icon_file
+
+  # NSH writes AppIcon.icns and registers it for Finder and the Dock.
+  icon_file=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$plist" 2>/dev/null || true)
+  if [[ "${icon_file%.icns}" != "AppIcon" ]]; then
+    echo "$label must declare AppIcon in CFBundleIconFile." >&2
+    exit 1
+  fi
+  if [[ ! -s "$bundle/Contents/Resources/AppIcon.icns" ]]; then
+    echo "$label missing bundled app icon: Contents/Resources/AppIcon.icns" >&2
+    exit 1
+  fi
 
   if [[ ! -x "$main_bin" ]]; then
     echo "$label missing executable: $main_bin" >&2
@@ -105,7 +118,7 @@ verify_bundle_dir() {
   # Bundle version check.
   if [[ -n "$EXPECTED_VERSION" ]]; then
     local plist_version
-    plist_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$bundle/Contents/Info.plist")
+    plist_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")
     if [[ "$plist_version" != "$EXPECTED_VERSION" ]]; then
       echo "$label CFBundleShortVersionString mismatch: expected $EXPECTED_VERSION, got $plist_version" >&2
       exit 1
