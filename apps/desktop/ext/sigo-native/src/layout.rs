@@ -838,6 +838,7 @@ impl LayoutController {
     }
 
     // Until SIGO-1134 hands input to a waiting pane, discard input addressed to a stale responder.
+    #[cfg(target_os = "macos")]
     pub(crate) fn blocks_pending_pane_input(&self, responder_pane_id: &str) -> bool {
         let blocks = |view: &LayoutSceneView| {
             let focused = view.focused_pane_id.as_deref();
