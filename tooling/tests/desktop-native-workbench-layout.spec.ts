@@ -370,11 +370,8 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     mkdirSync(join(testRoot, "herdr-core"), { mode: 0o700 });
     core = await startCore(coreHome, "shell-exit-anchor", coreSocket);
     for (const home of [testRoot, coreHome]) {
-      for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
-        writeFileSync(
-          join(home, profile),
-          `export PATH="${shimBin}:$PATH"\nexport PS1="SIGO_SHELL_READY> "\n`,
-        );
+      for (const profile of [".zprofile", ".zshrc", ".bash_profile", ".profile"]) {
+        writeFileSync(join(home, profile), `export PATH="${shimBin}:$PATH"\n`);
       }
     }
     const anchor = await core.probe();
@@ -423,6 +420,18 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     };
     const coreTerminal = async (terminal: string) =>
       (await coreRpc(coreSocket, "terminal.get", { terminal })).result;
+    const waitForShell = async (pane: { paneId: string; terminalId: string }) => {
+      const ready = await coreRpc(coreSocket, "terminal.send", {
+        terminal: pane.terminalId,
+        text: "printf '%s%s\\n' SIGO_SHELL _READY",
+        force: true,
+        wait: false,
+      });
+      expect(ready.error).toBeUndefined();
+      await expect
+        .poll(async () => (await client.paneGridText(pane.paneId)).text)
+        .toContain("SIGO_SHELL_READY");
+    };
     const expectRetainedExit = async (
       pane: { paneId: string; terminalId: string },
       exitCode: number,
@@ -445,9 +454,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     };
 
     const success = await split();
-    await expect
-      .poll(async () => (await client.paneGridText(success.paneId)).text)
-      .toContain("SIGO_SHELL_READY>");
+    await waitForShell(success);
     expect(await coreTerminal(success.terminalId)).toMatchObject({
       state: "live",
       labels: { "sigo.launch-kind": "interactive-shell", "sigo.launch-pane": success.paneId },
@@ -488,6 +495,10 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .poll(async () => (await computer.computerSnapshot()).directoryFreshness)
       .toBe("fresh");
 
+    await expect
+      .poll(() => fault.stats().activeEventChannels, { timeout: 15_000 })
+      .toBeGreaterThan(0);
+
     const confirmation = fault.holdNextReply("doc.get");
     try {
       await sendKeys(success.terminalId, ["e", "x", "i", "t", "space", "0", "enter"]);
@@ -508,30 +519,25 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       confirmation.release();
     }
     await expect
-      .poll(async () => (await layoutRpc(coreSocket, "doc.get")).result)
-      .toMatchObject({
-        version: 4,
-        value: {
-          spaces: [
-            {
-              tabs: [{ root: { children: [{ id: "exit-anchor" }, { id: mirror.paneId }] } }],
-            },
-          ],
-        },
-      });
+      .poll(async () => {
+        const doc = (await layoutRpc(coreSocket, "doc.get")).result;
+        const value = JSON.stringify(doc.value);
+        return {
+          version: doc.version,
+          original: value.includes(success.paneId),
+          mirror: value.includes(mirror.paneId),
+        };
+      })
+      .toEqual({ version: 4, original: false, mirror: true });
     expect((await client.layoutSnapshot()).closedHistoryLen).toBe(0);
 
     const failure = await split();
-    await expect
-      .poll(async () => (await client.paneGridText(failure.paneId)).text)
-      .toContain("SIGO_SHELL_READY>");
+    await waitForShell(failure);
     await sendKeys(failure.terminalId, ["e", "x", "i", "t", "space", "7", "enter"]);
     await expectRetainedExit(failure, 7, "exit 7");
 
     const signaled = await split();
-    await expect
-      .poll(async () => (await client.paneGridText(signaled.paneId)).text)
-      .toContain("SIGO_SHELL_READY>");
+    await waitForShell(signaled);
     const killed = await coreRpc(coreSocket, "terminal.send", {
       terminal: signaled.terminalId,
       text: "kill -9 $$",

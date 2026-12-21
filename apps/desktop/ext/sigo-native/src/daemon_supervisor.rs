@@ -34,10 +34,11 @@ use sigo_types::time::SystemClock;
 use tokio::sync::watch;
 
 use crate::account::AccountController;
+use crate::layout::LayoutController;
 use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
 use crate::power::PowerMonitor;
-use crate::runtime::ShellRuntime;
+use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::workbench::WorkbenchManager;
 
@@ -422,9 +423,9 @@ impl ComputerController {
 
     /// Starts tracked background tasks watching account sign-in/out, daemon holder liveness,
     /// startup health recovery, and event-driven `EnvironmentStreamService` projection.
-    pub fn start(&self, runtime: &ShellRuntime) {
+    pub fn start(&self, runtime: &ShellRuntime, layout: LayoutController) {
         self.spawn_account_watcher(runtime);
-        self.spawn_supervisor_loop(runtime);
+        self.spawn_supervisor_loop(runtime, layout);
     }
 
     #[must_use]
@@ -1163,9 +1164,10 @@ impl ComputerController {
         });
     }
 
-    fn spawn_supervisor_loop(&self, runtime: &ShellRuntime) {
+    fn spawn_supervisor_loop(&self, runtime: &ShellRuntime, layout: LayoutController) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
+        let spawner = runtime.spawner();
         runtime.spawn_tracked(async move {
             let stream_tracker = tokio_util::task::TaskTracker::new();
             let mut stream_task: Option<(EnvironmentClient, tokio::task::JoinHandle<()>)> = None;
@@ -1230,6 +1232,8 @@ impl ComputerController {
                                 env.clone(),
                                 &stream_tracker,
                                 shutdown.clone(),
+                                layout.clone(),
+                                spawner.clone(),
                             );
                             stream_task = Some((env.clone(), task));
                         }
@@ -1294,6 +1298,8 @@ impl ComputerController {
         env: EnvironmentClient,
         tracker: &tokio_util::task::TaskTracker,
         shutdown: tokio_util::sync::CancellationToken,
+        layout: LayoutController,
+        spawner: RuntimeSpawner,
     ) -> tokio::task::JoinHandle<()> {
         let controller = self.clone();
         tracker.spawn(async move {
@@ -1327,6 +1333,7 @@ impl ComputerController {
                             {
                                 cursor = Some(c.clone());
                             }
+                            layout.observe_shell_completion(&env, &event, &spawner);
                             env.ingest_stream_event(&event).await;
                             let core_snap = env.core_health_snapshot().await;
                             if !controller

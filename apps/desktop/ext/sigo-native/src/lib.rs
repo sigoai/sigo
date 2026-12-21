@@ -201,7 +201,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
-        computer.start(&runtime);
+        computer.start(&runtime, layout.clone());
         let shortcuts = ShortcutsController::from_env();
         let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
         let inbox = InboxController::new(workbench.clone(), layout.clone());

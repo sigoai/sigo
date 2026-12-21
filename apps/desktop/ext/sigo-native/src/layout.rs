@@ -809,7 +809,39 @@ impl LayoutController {
         });
     }
 
-    pub(crate) fn handle_finished_shell(
+    pub(crate) fn observe_shell_completion(
+        &self,
+        env: &sigo_environment_client::EnvironmentClient,
+        event: &sigo_environment_client::EnvironmentStreamEvent,
+        spawner: &crate::runtime::RuntimeSpawner,
+    ) {
+        if let sigo_environment_client::EnvironmentStreamEvent::Delta {
+            core_id,
+            upserts,
+            freshness: sigo_environment_client::DirectoryFreshnessKind::Fresh,
+            ..
+        } = event
+        {
+            for terminal in upserts {
+                if let Some(completion) = &terminal.shell_completion
+                    && let Some(finished_ms) = terminal
+                        .finished_at_ms
+                        .and_then(|ms| u64::try_from(ms).ok())
+                {
+                    self.handle_finished_shell(
+                        env,
+                        core_id,
+                        &terminal.terminal_id,
+                        completion,
+                        finished_ms,
+                        spawner,
+                    );
+                }
+            }
+        }
+    }
+
+    fn handle_finished_shell(
         &self,
         env: &sigo_environment_client::EnvironmentClient,
         core_id: &str,
