@@ -42,8 +42,8 @@ pub use core_mgmt::{
     DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamCursor,
     EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
-    ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
-    ProjectedTerminalScratchInfo,
+    ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
+    ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo,
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,

@@ -14,6 +14,7 @@ fn mk_machine(id: &str, name: &str, state: MachineState) -> MachineView {
 
 fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
     ProjectedTerminal {
+        shell_completion: None,
         terminal_id: address.to_owned(),
         name: Some(name.to_owned()),
         title: name.to_owned(),

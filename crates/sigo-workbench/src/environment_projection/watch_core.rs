@@ -419,7 +419,8 @@ impl EnvironmentProjectionHub {
                 let existing = list.iter_mut().find(|t| t.terminal_id == stripped_addr);
                 if let Some(term) = existing {
                     term.title = cleaned;
-                    let proj = term.clone();
+                    let mut proj = term.clone();
+                    proj.shell_completion = None;
                     g.revision = g.revision.saturating_add(1);
                     let rev = g.revision;
                     let delta = EnvironmentDelta {
@@ -454,6 +455,15 @@ impl EnvironmentProjectionHub {
         // Prefer event payload for `Created` only when it carries `labels` (zero extra RPCs);
         // otherwise backfill via `terminal.get` so labels such as `sigo.scratch` are preserved
         // (NEVER `terminal.list`, preserving zero steady-state full-catalog reads).
+        let successful_finish_ms = if matches!(event_type, CoreEventType::Finished)
+            && data.get("reason").and_then(serde_json::Value::as_str) == Some("exited")
+            && data.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0)
+            && data.get("signal").is_some_and(serde_json::Value::is_null)
+        {
+            data.get("finished_ms").and_then(serde_json::Value::as_u64)
+        } else {
+            None
+        };
         let (fetched, raw_terminal) = if matches!(event_type, CoreEventType::Created)
             && data.get("labels").is_some()
             && let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data)
@@ -468,7 +478,19 @@ impl EnvironmentProjectionHub {
                     let mut raw = term.clone();
                     raw.address = terminal.clone();
                     term.address = stripped_addr.clone();
-                    (Some(project_core_terminal(&term)), Some(raw))
+                    let mut projected = project_core_terminal(&term);
+                    if successful_finish_ms.is_some()
+                        && term.finished_ms == successful_finish_ms
+                        && let Some(pane_id) =
+                            crate::shell_completion::completed_interactive_shell_pane(&term)
+                    {
+                        projected.shell_completion =
+                            Some(sigo_protocol::terminals::v1::ProjectedShellCompletion {
+                                pane_id: pane_id.to_owned(),
+                                created_ms: term.created_ms,
+                            });
+                    }
+                    (Some(projected), Some(raw))
                 }
                 Err(herdr_client::error::CoreError::Rpc(rpc)) if rpc.is_not_found() => (None, None),
                 Err(_) => return None,
@@ -489,9 +511,19 @@ impl EnvironmentProjectionHub {
                 &mut host.local_terminals
             };
 
-            let (upserts, removes) = if let Some(proj) = fetched {
+            let (upserts, removes) = if let Some(mut proj) = fetched {
                 if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr) {
+                    let previous_completion = existing
+                        .shell_completion
+                        .take()
+                        .filter(|_| existing.finished_at_ms == proj.finished_at_ms);
                     *existing = proj.clone();
+                    if proj.shell_completion == previous_completion {
+                        proj.shell_completion = None;
+                    }
+                    if existing.shell_completion.is_none() {
+                        existing.shell_completion = previous_completion;
+                    }
                 } else {
                     list.push(proj.clone());
                 }

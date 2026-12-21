@@ -163,6 +163,16 @@ message ClosePaneIntent {
   CloseDisposition disposition = 4;
 }
 
+// Removes a confirmed finished shell's pane without releasing its terminal or recording Undo.
+message CollapseFinishedShellIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  string terminal = 4;
+  uint64 created_ms = 5 [jstype = JS_NUMBER];
+  uint64 finished_ms = 6 [jstype = JS_NUMBER];
+}
+
 message CloseTabIntent {
   string space_id = 1;
   string tab_id = 2;
@@ -246,6 +256,7 @@ message EditLayoutRequest {
     MovePaneIntent move_pane = 12;
     RenamePaneIntent rename_pane = 13;
     RestoreClosedIntent restore_closed = 14;
+    CollapseFinishedShellIntent collapse_finished_shell = 15;
   }
 }
 

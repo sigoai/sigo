@@ -730,6 +730,12 @@ fn map_machine_target_status(status: MachineTargetStatus) -> ProjectedMachineTar
 
 fn map_projected_terminal(term: ProjectedTerminal) -> ProjectedTerminalInfo {
     ProjectedTerminalInfo {
+        shell_completion: term.shell_completion.map(|proof| {
+            crate::core_mgmt::ProjectedShellCompletionInfo {
+                pane_id: proof.pane_id,
+                created_ms: proof.created_ms,
+            }
+        }),
         terminal_id: term.terminal_id,
         name: term.name,
         title: term.title,
@@ -871,6 +877,7 @@ mod tests {
                             }),
                             freshness: DirectoryFreshness::Stale as i32,
                             terminals: vec![ProjectedTerminal {
+                                shell_completion: None,
                                 terminal_id: String::from("t1"),
                                 name: Some(String::from("claude")),
                                 title: String::from("Implementing feature"),
