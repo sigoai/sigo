@@ -4,7 +4,9 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
