@@ -70,7 +70,7 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       VERSION: ${{ needs.release-tag.outputs.version || inputs.version || '0.1.0' }}
       TARGET: aarch64-apple-darwin

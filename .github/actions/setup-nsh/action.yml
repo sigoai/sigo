@@ -20,7 +20,7 @@ runs:
         root="$HOME/.cache/sigo-nsh/nsh-v$NSH_VERSION"
         printf 'version=%s\nroot=%s\n' "$NSH_VERSION" "$root" >> "$GITHUB_OUTPUT"
     - id: cache
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.root }}/bin
         key: nsh-cli-v${{ steps.paths.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
@@ -46,3 +46,8 @@ runs:
         printf '%s\n' "$NSH_ROOT/bin" >> "$GITHUB_PATH"
         printf 'NSH_BIN=%s\n' "$executable" >> "$GITHUB_ENV"
         printf 'path=%s\n' "$executable" >> "$GITHUB_OUTPUT"
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.paths.outputs.root }}/bin
+        key: nsh-cli-v${{ steps.paths.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
