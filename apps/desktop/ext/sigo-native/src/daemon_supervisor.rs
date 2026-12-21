@@ -376,6 +376,7 @@ impl ComputerController {
         shell_store: ShellStore,
     ) -> Self {
         let state_dir = workbench.state_dir();
+        let window_open = workbench.window_demand().is_open();
         let login_item = LoginItemStore::from_env(&state_dir, shell_store.clone());
         let menu_bar = MenuBarController::new(shell_store.clone());
         let power = PowerMonitor::new();
@@ -398,7 +399,7 @@ impl ComputerController {
             open_at_login: login_snap.open_at_login,
             login_item_policy: login_snap.policy,
             started_hidden: login_snap.started_hidden,
-            window_open: login_snap.window_open,
+            window_open,
             ..ComputerSnapshot::default()
         };
         let (snapshot_tx, _) = watch::channel(initial.clone());
@@ -432,6 +433,27 @@ impl ComputerController {
         self.spawn_account_watcher(runtime);
         self.spawn_supervisor_loop(runtime);
         self.spawn_power_observer(runtime);
+        self.spawn_window_demand_watcher(runtime);
+    }
+
+    fn spawn_window_demand_watcher(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        let mut rx = self.workbench.window_demand().subscribe();
+        runtime.spawn_tracked(async move {
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let _ = rx.borrow_and_update();
+                        let _ = controller.refresh_projection();
+                    }
+                }
+            }
+        });
     }
 
     #[must_use]
@@ -1140,7 +1162,7 @@ impl ComputerController {
         snap.open_at_login = login.open_at_login;
         snap.login_item_policy = login.policy;
         snap.started_hidden = login.started_hidden;
-        snap.window_open = login.window_open;
+        snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
             snap.tray_status = tray_snap.status;
         }
