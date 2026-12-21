@@ -35,7 +35,7 @@ impl GitArgsError {
 pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, GitArgsError> {
     let mut leading: Vec<&str> = Vec::new();
     let mut idx = 0usize;
-    while idx < args.len() && args[idx] == "--no-optional-locks" {
+    while args.get(idx) == Some(&"--no-optional-locks") {
         leading.push("--no-optional-locks");
         idx += 1;
     }
@@ -63,7 +63,7 @@ pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, Gi
             "Disallowed git subcommand: {subcommand}"
         )));
     }
-    let rest = &args[idx + 1..];
+    let rest = args.get(idx + 1..).unwrap_or_default();
     let mut out: Vec<String> = Vec::with_capacity(GIT_HARDENING.len() + args.len() + 3);
     for h in GIT_HARDENING {
         out.push((*h).to_owned());
@@ -147,7 +147,10 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
         if out.len().saturating_add(n) > max_bytes {
             return Ok((out, true));
         }
-        out.extend_from_slice(&buf[..n]);
+        let chunk = buf
+            .get(..n)
+            .ok_or_else(|| io::Error::other("reader reported more bytes than its buffer"))?;
+        out.extend_from_slice(chunk);
     }
 }
 

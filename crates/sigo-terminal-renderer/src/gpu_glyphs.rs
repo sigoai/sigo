@@ -155,7 +155,7 @@ impl Batch {
                 queue.write_buffer(
                     &self.buffer,
                     offset,
-                    bytemuck::cast_slice(&glyphs[range.clone()]),
+                    bytemuck::cast_slice(glyphs.get(range.clone()).unwrap_or_default()),
                 );
             }
         }

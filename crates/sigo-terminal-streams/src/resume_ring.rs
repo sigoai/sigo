@@ -83,7 +83,7 @@ impl ResumeRing {
         let end_offset = start_offset.saturating_add(kept_len as u64);
         let mut bytes = VecDeque::new();
         bytes.reserve_exact(kept_len.max(cap.min(INITIAL_RING_CAPACITY)).min(cap));
-        bytes.extend(&snapshot.bytes[drop_prefix..]);
+        bytes.extend(snapshot.bytes.get(drop_prefix..).unwrap_or_default());
 
         let mut last_evicted_grid = snapshot.last_evicted_grid;
         let mut size_events = VecDeque::new();
@@ -160,7 +160,7 @@ impl ResumeRing {
             let skip = incoming - self.capacity;
             self.bytes.clear();
             self.ensure_bounded_capacity(self.capacity);
-            self.bytes.extend(&data[skip..]);
+            self.bytes.extend(data.get(skip..).unwrap_or_default());
             self.start_offset = self.end_offset.saturating_add(skip as u64);
             self.end_offset = self.end_offset.saturating_add(incoming as u64);
             self.evict_stale_sizes();
@@ -289,15 +289,8 @@ impl ResumeRing {
         }
 
         let (s1, s2) = self.bytes.as_slices();
-        let (part1, part2) = if rel_start < s1.len() {
-            let from_s1 = (s1.len() - rel_start).min(take);
-            let p1 = &s1[rel_start..rel_start + from_s1];
-            let rem = take - from_s1;
-            let p2 = &s2[..rem];
-            (p1, p2)
-        } else {
-            let s2_start = rel_start - s1.len();
-            (&s2[s2_start..s2_start + take], &[][..])
+        let Some((part1, part2)) = ring_window(s1, s2, rel_start, take) else {
+            return Ok(None);
         };
 
         encode_downstream_output_slices_into(mount_id, part1, part2, out)?;
@@ -313,15 +306,28 @@ impl ResumeRing {
         let take = (self.bytes.len().saturating_sub(rel_start)).min(max_bytes);
         let mut out = Vec::with_capacity(take);
         let (s1, s2) = self.bytes.as_slices();
-        if rel_start < s1.len() {
-            let from_s1 = (s1.len() - rel_start).min(take);
-            out.extend_from_slice(&s1[rel_start..rel_start + from_s1]);
-            let rem = take - from_s1;
-            out.extend_from_slice(&s2[..rem]);
-        } else {
-            let s2_start = rel_start - s1.len();
-            out.extend_from_slice(&s2[s2_start..s2_start + take]);
-        }
+        let (part1, part2) = ring_window(s1, s2, rel_start, take)?;
+        out.extend_from_slice(part1);
+        out.extend_from_slice(part2);
         Some(out)
+    }
+}
+
+/// Returns the `take` bytes starting at `rel_start` of a ring split into `VecDeque::as_slices`
+/// halves, or `None` when the window does not fit inside the ring.
+fn ring_window<'a>(
+    s1: &'a [u8],
+    s2: &'a [u8],
+    rel_start: usize,
+    take: usize,
+) -> Option<(&'a [u8], &'a [u8])> {
+    if let Some(from_s1) = s1.len().checked_sub(rel_start).filter(|len| *len > 0) {
+        let from_s1 = from_s1.min(take);
+        let p1 = s1.get(rel_start..rel_start + from_s1)?;
+        let p2 = s2.get(..take - from_s1)?;
+        Some((p1, p2))
+    } else {
+        let s2_start = rel_start - s1.len();
+        Some((s2.get(s2_start..s2_start.checked_add(take)?)?, &[]))
     }
 }

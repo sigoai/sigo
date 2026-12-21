@@ -78,9 +78,9 @@ fn luminance(color: Rgb) -> f64 {
             }
         })
     });
-    0.2126 * values[color.0 as usize]
-        + 0.7152 * values[color.1 as usize]
-        + 0.0722 * values[color.2 as usize]
+    // A `u8` index always fits the 256-entry table, so the compiler drops the bounds check.
+    let channel = |value: u8| values.get(usize::from(value)).copied().unwrap_or(0.0);
+    0.2126 * channel(color.0) + 0.7152 * channel(color.1) + 0.0722 * channel(color.2)
 }
 
 fn contrast(a: Rgb, b: Rgb) -> f64 {
@@ -126,7 +126,11 @@ impl Theme {
     fn resolve(&self, color: Color, fallback: Rgb) -> Rgb {
         match color {
             Color::Default => fallback,
-            Color::Palette(index) if index < 16 => self.palette[usize::from(index)],
+            Color::Palette(index) if index < 16 => self
+                .palette
+                .get(usize::from(index))
+                .copied()
+                .unwrap_or(fallback),
             Color::Palette(index) => extended(index),
             Color::Rgb(r, g, b) => Rgb(r, g, b),
         }

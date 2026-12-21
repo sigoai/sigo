@@ -60,7 +60,9 @@ impl Canvas {
         let (y0, y1) = (y0.clamp(0, self.height), y1.clamp(0, self.height));
         for y in y0..y1 {
             let row = (y * self.width) as usize;
-            self.data[row + x0 as usize..row + x1 as usize].fill(alpha);
+            if let Some(span) = self.data.get_mut(row + x0 as usize..row + x1 as usize) {
+                span.fill(alpha);
+            }
         }
     }
 
@@ -85,8 +87,9 @@ impl Canvas {
                     continue;
                 }
                 let alpha = ((hits * 255 + 8) / (SAMPLES * SAMPLES) as u32) as u8;
-                let slot = &mut self.data[(y * self.width + x) as usize];
-                *slot = (*slot).max(alpha);
+                if let Some(slot) = self.data.get_mut((y * self.width + x) as usize) {
+                    *slot = (*slot).max(alpha);
+                }
             }
         }
     }
@@ -221,7 +224,7 @@ fn box_lines(code: u32) -> Option<[Line; 4]> {
         table[0x7f] = [H, N, L, N];
         table
     };
-    let lines = TABLE[(code - 0x2500) as usize];
+    let lines = *TABLE.get((code - 0x2500) as usize)?;
     (lines != [N, N, N, N]).then_some(lines)
 }
 
@@ -390,7 +393,11 @@ fn block(canvas: &mut Canvas, code: u32) {
         0x2589..=0x258f => canvas.fill_rect(0, 0, left((0x2590 - code) as i32), height),
         0x2590 => canvas.fill_rect(mid_x, 0, width, height),
         0x2591..=0x2593 => {
-            let alpha = [64, 128, 191][(code - 0x2591) as usize];
+            let alpha = match code {
+                0x2591 => 64,
+                0x2592 => 128,
+                _ => 191,
+            };
             canvas.set_rect(0, 0, width, height, alpha);
         }
         0x2594 => canvas.fill_rect(0, 0, width, height - lower(1)),

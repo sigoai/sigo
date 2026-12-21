@@ -370,9 +370,9 @@ impl EnvironmentStore {
             return Ok(None);
         };
         if let Some(pin) = public.filter(|p| !p.is_empty())
-            && URL_SAFE_NO_PAD
-                .decode(pin.as_bytes())
-                .is_ok_and(|raw| raw.len() == P256_UNCOMPRESSED_POINT_SIZE && raw[0] == 0x04)
+            && URL_SAFE_NO_PAD.decode(pin.as_bytes()).is_ok_and(|raw| {
+                raw.len() == P256_UNCOMPRESSED_POINT_SIZE && raw.first() == Some(&0x04)
+            })
         {
             return Ok(Some(pin));
         }

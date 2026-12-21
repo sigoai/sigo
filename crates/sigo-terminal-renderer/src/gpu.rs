@@ -480,7 +480,7 @@ impl GpuRenderer {
                 self.shared.queue.write_buffer(
                     &self.instances,
                     offset,
-                    bytemuck::cast_slice(&instances[range.clone()]),
+                    bytemuck::cast_slice(instances.get(range.clone()).unwrap_or_default()),
                 );
             }
         }

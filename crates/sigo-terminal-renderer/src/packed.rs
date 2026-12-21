@@ -80,9 +80,12 @@ fn extra_codepoints(extras: &[u32], x: usize) -> &[u32] {
     let end = (1 + used).min(extras.len()).min(EXTRA_WORDS);
     let mut at = 1;
     while at + 2 <= end {
-        let kind = extras[at] >> 24;
-        let len = (extras[at] & 0xff_ffff) as usize;
-        let span = extras[at + 1] & 0xffff;
+        let Some(&[tag, span]) = extras.get(at..at + 2) else {
+            break;
+        };
+        let kind = tag >> 24;
+        let len = (tag & 0xff_ffff) as usize;
+        let span = span & 0xffff;
         let payload = at + 2;
         let words = match kind {
             1 => len,
@@ -256,9 +259,9 @@ pub fn apply_packed_rows(
         if y >= total_rows {
             return Err(RowError(format!("行号 {y} 超出 {total_rows} 行")));
         }
-        if !extra_spans.is_empty() {
-            let offset = extra_spans[index * 2] as usize;
-            let len = extra_spans[index * 2 + 1] as usize;
+        if let Some(&[offset, len]) = extra_spans.get(index * 2..index * 2 + 2) {
+            let offset = offset as usize;
+            let len = len as usize;
             let end = offset
                 .checked_add(len)
                 .ok_or_else(|| RowError(format!("第 {y} 行附加区索引溢出")))?;
@@ -272,13 +275,17 @@ pub fn apply_packed_rows(
     }
     let mut scratch = String::new();
     for (index, &y) in rows.iter().enumerate() {
-        let cell_slice = &cells[index * row_words..(index + 1) * row_words];
-        let extra_slice = if extra_spans.is_empty() {
-            &[][..]
-        } else {
-            let offset = extra_spans[index * 2] as usize;
-            let len = extra_spans[index * 2 + 1] as usize;
-            &extras[offset..offset + len]
+        let cell_slice = cells
+            .get(index * row_words..(index + 1) * row_words)
+            .unwrap_or_default();
+        let extra_slice = match extra_spans.get(index * 2..index * 2 + 2) {
+            Some(&[offset, len]) => {
+                let offset = offset as usize;
+                extras
+                    .get(offset..offset + len as usize)
+                    .unwrap_or_default()
+            }
+            _ => &[],
         };
         write_packed_row(grid, y, cell_slice, extra_slice, &mut scratch);
     }

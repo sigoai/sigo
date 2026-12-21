@@ -238,7 +238,7 @@ impl Write for RedactingEventWriter {
         let cap = MAX_LOG_LINE_BYTES.saturating_mul(4);
         if self.buffer.len() < cap {
             let take = (cap - self.buffer.len()).min(buf.len());
-            self.buffer.extend_from_slice(&buf[..take]);
+            self.buffer.extend(buf.iter().take(take));
         }
         Ok(buf.len())
     }
@@ -381,7 +381,7 @@ pub fn read_daemon_log_tail(state_dir: &Path, max_lines: usize) -> io::Result<St
         }
     }
     let start = all_lines.len().saturating_sub(max_lines);
-    let mut out = all_lines[start..].join("\n");
+    let mut out = all_lines.get(start..).unwrap_or_default().join("\n");
     if !out.is_empty() && ends_with_newline {
         out.push('\n');
     }
@@ -471,16 +471,18 @@ fn strip_terminal_escapes_and_controls(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
+    while let Some(&b) = bytes.get(i) {
         if b == 0x1b {
             // Strip CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`), or 2-byte ESC sequence.
             i += 1;
-            if i < bytes.len() {
-                match bytes[i] {
+            if let Some(&introducer) = bytes.get(i) {
+                match introducer {
                     b'[' => {
                         i += 1;
-                        while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        while bytes
+                            .get(i)
+                            .is_some_and(|byte| !(0x40..=0x7e).contains(byte))
+                        {
                             i += 1;
                         }
                         if i < bytes.len() {
@@ -489,12 +491,12 @@ fn strip_terminal_escapes_and_controls(input: &str) -> String {
                     }
                     b']' => {
                         i += 1;
-                        while i < bytes.len() {
-                            if bytes[i] == 0x07 {
+                        while let Some(&byte) = bytes.get(i) {
+                            if byte == 0x07 {
                                 i += 1;
                                 break;
                             }
-                            if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                            if byte == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
                                 i += 2;
                                 break;
                             }
@@ -583,7 +585,10 @@ fn redact_scheme_case_insensitive(input: &str, scheme_lower: &str) -> String {
     let bytes = input.as_bytes();
     while let Some(rel) = lower[cursor..].find(scheme_lower) {
         let start = cursor + rel;
-        let boundary_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let boundary_ok = !start
+            .checked_sub(1)
+            .and_then(|prev| bytes.get(prev))
+            .is_some_and(u8::is_ascii_alphanumeric);
         let val_start = start + scheme_lower.len();
         if !boundary_ok || val_start >= bytes.len() {
             out.push_str(&input[cursor..val_start]);
@@ -592,10 +597,12 @@ fn redact_scheme_case_insensitive(input: &str, scheme_lower: &str) -> String {
         }
         // Skip extra horizontal spaces after `Bearer`.
         let mut tok_start = val_start;
-        while tok_start < bytes.len() && bytes[tok_start] == b' ' {
+        while bytes.get(tok_start) == Some(&b' ') {
             tok_start += 1;
         }
-        let tok_len = bytes[tok_start..]
+        let tok_len = bytes
+            .get(tok_start..)
+            .unwrap_or_default()
             .iter()
             .take_while(|&&b| is_token_char(b))
             .count();
@@ -627,8 +634,10 @@ fn redact_header_value_to_eol(input: &str, header_lower: &str) -> String {
     let mut cursor = 0usize;
     while let Some(rel) = lower[cursor..].find(header_lower) {
         let start = cursor + rel;
-        let boundary_ok =
-            start == 0 || !(bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'-');
+        let boundary_ok = !start
+            .checked_sub(1)
+            .and_then(|prev| bytes.get(prev))
+            .is_some_and(|prev| prev.is_ascii_alphanumeric() || *prev == b'-');
         let after_colon = start + header_lower.len();
         if !boundary_ok {
             out.push_str(&input[cursor..after_colon]);
@@ -636,12 +645,15 @@ fn redact_header_value_to_eol(input: &str, header_lower: &str) -> String {
             continue;
         }
         let mut val_start = after_colon;
-        while val_start < bytes.len() && matches!(bytes[val_start], b' ' | b'\t') {
+        while matches!(bytes.get(val_start), Some(b' ' | b'\t')) {
             val_start += 1;
         }
         // Redact until newline or closing quote/brace in structured logs.
         let mut val_end = val_start;
-        while val_end < bytes.len() && !matches!(bytes[val_end], b'\n' | b'\r' | b'"' | b'}') {
+        while bytes
+            .get(val_end)
+            .is_some_and(|byte| !matches!(byte, b'\n' | b'\r' | b'"' | b'}'))
+        {
             val_end += 1;
         }
         out.push_str(&input[cursor..val_start]);
@@ -719,22 +731,26 @@ fn redact_sensitive_key_values(input: &str) -> String {
 
     while i < bytes.len() {
         // Check if a sensitive key starts at index `i` on a valid key boundary.
-        let prev_ok = i == 0
-            || matches!(
-                bytes[i - 1],
-                b' ' | b'\t'
-                    | b'\n'
-                    | b'\r'
-                    | b'"'
-                    | b'\''
-                    | b'?'
-                    | b'&'
-                    | b';'
-                    | b','
-                    | b'{'
-                    | b'('
-                    | b'['
-            );
+        let prev_ok = i
+            .checked_sub(1)
+            .and_then(|prev| bytes.get(prev))
+            .is_none_or(|prev| {
+                matches!(
+                    prev,
+                    b' ' | b'\t'
+                        | b'\n'
+                        | b'\r'
+                        | b'"'
+                        | b'\''
+                        | b'?'
+                        | b'&'
+                        | b';'
+                        | b','
+                        | b'{'
+                        | b'('
+                        | b'['
+                )
+            });
 
         if prev_ok
             && let Some((key_end, val_start, val_end)) = match_sensitive_kv(bytes, lower_bytes, i)
@@ -760,37 +776,36 @@ fn match_sensitive_kv(
 ) -> Option<(usize, usize, usize)> {
     let matched_key = SENSITIVE_KEYS.iter().find(|key| {
         let kb = key.as_bytes();
-        lower_bytes.len() >= start + kb.len() && &lower_bytes[start..start + kb.len()] == kb
+        lower_bytes
+            .get(start..)
+            .is_some_and(|rest| rest.starts_with(kb))
     })?;
     let mut pos = start + matched_key.len();
 
     // Optional closing quote around JSON/structured key name (`"token": "..."`).
-    if pos < bytes.len() && matches!(bytes[pos], b'"' | b'\'') {
+    if matches!(bytes.get(pos), Some(b'"' | b'\'')) {
         pos += 1;
     }
     // Skip optional spaces before `=` or `:`.
-    while pos < bytes.len() && bytes[pos] == b' ' {
+    while bytes.get(pos) == Some(&b' ') {
         pos += 1;
     }
-    if pos >= bytes.len() || !matches!(bytes[pos], b'=' | b':') {
+    if !matches!(bytes.get(pos), Some(b'=' | b':')) {
         return None;
     }
     pos += 1; // consume `=` or `:`
-    while pos < bytes.len() && bytes[pos] == b' ' {
+    while bytes.get(pos) == Some(&b' ') {
         pos += 1;
     }
-    if pos >= bytes.len() {
-        return None;
-    }
+    let first = *bytes.get(pos)?;
 
     // Quoted value (`"..."` or `'...'`): redact inner content, preserving quotes.
-    if matches!(bytes[pos], b'"' | b'\'') {
-        let quote = bytes[pos];
+    if matches!(first, b'"' | b'\'') {
+        let quote = first;
         let val_start = pos + 1;
         let mut end = val_start;
         let mut escaped = false;
-        while end < bytes.len() {
-            let b = bytes[end];
+        while let Some(&b) = bytes.get(end) {
             if escaped {
                 escaped = false;
                 end += 1;
@@ -810,12 +825,15 @@ fn match_sensitive_kv(
     }
 
     // Byte slice debug form (`[72, 101, 108, ...]`): redact the entire bracketed array.
-    if bytes[pos] == b'[' {
+    if first == b'[' {
         let mut end = pos + 1;
-        while end < bytes.len() && bytes[end] != b']' && bytes[end] != b'\n' {
+        while bytes
+            .get(end)
+            .is_some_and(|byte| !matches!(byte, b']' | b'\n'))
+        {
             end += 1;
         }
-        if end < bytes.len() && bytes[end] == b']' {
+        if bytes.get(end) == Some(&b']') {
             end += 1;
         }
         return Some((start + matched_key.len(), pos, end));
@@ -824,12 +842,12 @@ fn match_sensitive_kv(
     // Unquoted value: consume until whitespace or structural delimiter.
     let val_start = pos;
     let mut end = val_start;
-    while end < bytes.len()
-        && !matches!(
-            bytes[end],
+    while bytes.get(end).is_some_and(|byte| {
+        !matches!(
+            byte,
             b' ' | b'\t' | b'\n' | b'\r' | b'&' | b';' | b',' | b'}' | b')' | b'"' | b'\''
         )
-    {
+    }) {
         end += 1;
     }
     if end == val_start {

@@ -154,7 +154,7 @@ impl Grid {
     pub fn row(&self, y: u16) -> &[Cell] {
         let cols = usize::from(self.cols);
         let start = usize::from(y) * cols;
-        &self.cells[start..start + cols]
+        self.cells.get(start..start + cols).unwrap_or_default()
     }
 
     /// Text of one cell (empty for a blank cell).
@@ -246,13 +246,23 @@ impl Grid {
     #[inline]
     pub(crate) fn set_cell(&mut self, y: u16, x: usize, cell: Cell) {
         let index = usize::from(y) * usize::from(self.cols) + x;
-        self.cells[index] = cell;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "hot path: `apply_packed_rows` rejects `y >= rows` and passes at most `cols` cells per row, and `cells` holds `rows * cols` entries"
+        )]
+        let slot = &mut self.cells[index];
+        *slot = cell;
     }
 
     /// Mark row `y` as dirty (caller guarantees bounds).
     #[inline]
     pub(crate) fn mark_row_dirty(&mut self, y: u16) {
-        self.dirty[usize::from(y)] = true;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "hot path: callers pass `y < rows` (`apply_packed_rows` rejects larger rows) and `dirty` holds one flag per row"
+        )]
+        let dirty = &mut self.dirty[usize::from(y)];
+        *dirty = true;
     }
 
     /// Intern a grapheme cluster to obtain a key compatible with screen cells (used for interaction overlay history rows and preedit strings, SIGO-185).

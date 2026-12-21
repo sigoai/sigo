@@ -677,10 +677,13 @@ impl Overlay {
             baseline,
             dpr,
         } = metrics;
+        let Some((fixed, tail)) = slots.split_first_chunk_mut::<FIXED_LAYER_INSTANCES>() else {
+            return;
+        };
         if let Some(link) = self.link
             && link.end_col >= link.start_col
         {
-            slots[0] = solid(
+            fixed[0] = solid(
                 [
                     f32::from(link.start_col) * cell_width,
                     f32::from(link.row) * cell_height + baseline + 1.5,
@@ -701,12 +704,12 @@ impl Overlay {
                 THUMB_ALPHA
             };
             // Scrollbar does not shift with sub-row scrolling (PINNED).
-            slots[1] = pinned(
+            fixed[1] = pinned(
                 [bar.left - STRIP_LEFT, 0.0, STRIP_WIDTH, height],
                 theme.background,
                 dpr,
             );
-            slots[2] = pinned_capsule(
+            fixed[2] = pinned_capsule(
                 [bar.left, bar.thumb_top, BAR_WIDTH, bar.thumb_height],
                 over_gray(theme.background, thumb_alpha * bar.opacity),
                 theme.background,
@@ -715,8 +718,9 @@ impl Overlay {
         }
         let rows = grid.rows();
         let cols = grid.cols();
-        let (predicted, rest) =
-            slots[FIXED_LAYER_INSTANCES..].split_at_mut(self.prediction.len() * 2);
+        let Some((predicted, rest)) = tail.split_at_mut_checked(self.prediction.len() * 2) else {
+            return;
+        };
         // Predicted echo: cell background covers underlying cells and original cursor; thin bottom underline marks prediction; see [`Self::prediction`].
         for (cell, pair) in self
             .prediction(grid)
@@ -737,7 +741,10 @@ impl Overlay {
                 dpr,
             );
         }
-        let (preedit_slots, caret_slots) = rest.split_at_mut(self.preedit.len() * 2);
+        let Some((preedit_slots, caret_slots)) = rest.split_at_mut_checked(self.preedit.len() * 2)
+        else {
+            return;
+        };
         let pairs = preedit_slots.as_chunks_mut::<2>().0;
         for (cell, pair) in self.preedit.iter().zip(pairs) {
             if cell.row >= rows || cell.col >= cols {

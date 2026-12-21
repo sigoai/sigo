@@ -96,11 +96,10 @@ async fn bounded_blob(git: &mut Git<'_>, commit: &str, path: &str) -> Result<Str
         .await?
         .ok_or(SourceError::Unavailable)?;
     let tree = tree.strip_suffix(&[0]).ok_or(SourceError::Unavailable)?;
-    let tab = tree
-        .iter()
-        .position(|byte| *byte == b'\t')
-        .ok_or(SourceError::Unavailable)?;
-    let (header, name) = (&tree[..tab], &tree[tab + 1..]);
+    let mut parts = tree.splitn(2, |byte| *byte == b'\t');
+    let (Some(header), Some(name)) = (parts.next(), parts.next()) else {
+        return Err(SourceError::Unavailable);
+    };
     let mut fields = header.split(|byte| *byte == b' ');
     let (Some(_), Some(b"blob"), Some(oid), None) =
         (fields.next(), fields.next(), fields.next(), fields.next())

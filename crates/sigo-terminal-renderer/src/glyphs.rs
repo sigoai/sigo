@@ -97,7 +97,7 @@ pub fn build_cells(
     out.clear();
     let overlay = inputs.overlay;
     let needs_restyle = restyle && overlay.has_restyle();
-    let row = &row[..row.len().min(usize::from(grid.cols()))];
+    let row = row.get(..usize::from(grid.cols())).unwrap_or(row);
     scratch.paints.clear();
     scratch.paints.reserve(row.len());
     for (x, cell) in row.iter().enumerate() {
@@ -169,7 +169,12 @@ pub fn build_cells(
             height: row_height,
             cells: cell.width,
         };
-        if let Err(full) = place_single(&cluster, resolved, scratch.paints[x], inputs, out) {
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`scratch.paints` gets one entry per cell of `row` in the loop above and `x` enumerates the same `row`"
+        )]
+        let paint = scratch.paints[x];
+        if let Err(full) = place_single(&cluster, resolved, paint, inputs, out) {
             failed = Err(full);
         }
     }
@@ -318,7 +323,13 @@ fn trim_right(mut bitmap: Bitmap) -> Bitmap {
     let channels = if bitmap.color { 4 } else { 1 };
     let (width, height) = (usize::from(bitmap.width), usize::from(bitmap.height));
     let stride = width * channels;
-    let alpha = |x: usize, y: usize| bitmap.data[y * stride + x * channels + channels - 1];
+    let alpha = |x: usize, y: usize| {
+        bitmap
+            .data
+            .get(y * stride + x * channels + channels - 1)
+            .copied()
+            .unwrap_or(0)
+    };
     let used = (0..width)
         .rev()
         .find(|x| (0..height).any(|y| alpha(*x, y) != 0))
@@ -336,7 +347,7 @@ fn trim_right(mut bitmap: Bitmap) -> Bitmap {
 
 fn trim_rows(data: &[u8], stride: usize, used: usize) -> Vec<u8> {
     data.chunks_exact(stride)
-        .flat_map(|row| row[..used].iter().copied())
+        .flat_map(|row| row.iter().take(used).copied())
         .collect()
 }
 

@@ -347,21 +347,22 @@ impl Scene {
         let cursor_layer_len = layer_end - cursor_start;
         self.cursor_layer_scratch
             .resize(cursor_layer_len, Instance::default());
-        Self::build_cursor(
-            grid,
-            inputs,
-            &mut self.cursor_layer_scratch[..CURSOR_INSTANCES],
-        );
-        inputs.overlay.build(
-            &mut self.cursor_layer_scratch[CURSOR_INSTANCES..],
-            grid,
-            inputs.theme,
-            inputs.metrics,
-        );
-        let cursor_layer_changed = update.resized
-            || self.instances[cursor_start..layer_end] != self.cursor_layer_scratch[..];
+        let (cursor_slots, overlay_slots) = self
+            .cursor_layer_scratch
+            .split_at_mut_checked(CURSOR_INSTANCES)
+            .unwrap_or_default();
+        Self::build_cursor(grid, inputs, cursor_slots);
+        inputs
+            .overlay
+            .build(overlay_slots, grid, inputs.theme, inputs.metrics);
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the resize branch above sizes `instances` to cells + CURSOR_INSTANCES + layer + cols, so `cursor_start..layer_end` (end of cells to start of the above row) is in bounds"
+        )]
+        let cursor_layer = &mut self.instances[cursor_start..layer_end];
+        let cursor_layer_changed = update.resized || *cursor_layer != *self.cursor_layer_scratch;
         if cursor_layer_changed {
-            self.instances[cursor_start..layer_end].copy_from_slice(&self.cursor_layer_scratch);
+            cursor_layer.copy_from_slice(&self.cursor_layer_scratch);
             push_range(&mut update.ranges, cursor_start..layer_end);
         }
         update.overlay_glyphs = self.build_overlay_glyphs(grid, inputs) || update.resized;
@@ -372,6 +373,10 @@ impl Scene {
         update
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`update` sizes `row_glyphs`, `row_glyph_offsets` and `row_glyph_lens` to `rows`, `dirty_rows` only holds `y < rows`, and `glyphs` is the concatenation of the rows at those offsets, so every `offset..offset + len` and `base..` lies inside `glyphs`"
+    )]
     fn sync_glyphs(
         &mut self,
         full_rebuild: bool,
@@ -455,6 +460,10 @@ impl Scene {
             }
             let start = usize::from(y) * cols;
             self.build_row(grid, y, inputs, start);
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "`y < self.rows` and `update` sizes `row_glyphs` to `rows`"
+            )]
             let row = &mut self.row_glyphs[usize::from(y)];
             if let Err(full) = glyphs::build_row(grid, y, inputs, &mut self.glyph_scratch, row) {
                 failed = Err(full);
@@ -471,7 +480,9 @@ impl Scene {
         let cols = usize::from(self.cols);
         let Some(row) = inputs.overlay.above_row(grid) else {
             if self.above_active {
-                self.instances[start..start + cols].fill(Instance::default());
+                if let Some(above) = self.instances.get_mut(start..start + cols) {
+                    above.fill(Instance::default());
+                }
                 self.above_glyphs.clear();
                 self.above_active = false;
             }
@@ -480,7 +491,11 @@ impl Scene {
         self.above_active = true;
         let height = (inputs.metrics.row_edge(1) - inputs.metrics.row_edge(0)) as f32;
         self.fill_row(row, 0, None, inputs, start);
-        for slot in &mut self.instances[start..start + cols] {
+        for slot in self
+            .instances
+            .get_mut(start..start + cols)
+            .unwrap_or_default()
+        {
             slot.rect[1] -= height;
         }
         let result = glyphs::build_cells(
@@ -504,6 +519,10 @@ impl Scene {
     }
 
     /// Write a row of cells as instances at row `y`; apply selection/match restyling when `restyle` provides a viewport row index.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "callers pass `start` = y * cols (or the above row start), and `update` sizes `instances` so `start + col` with `col < cols` is in bounds; `ensure_col_edges` keeps `cols + 3` edges and `cell.width <= 2`, so `col + width <= cols + 1`"
+    )]
     fn fill_row(
         &mut self,
         row: &[Cell],
@@ -600,7 +619,7 @@ impl Scene {
             )
         };
         let color = pack(inputs.theme.cursor, 255);
-        for (slot, rect) in slots.iter_mut().zip(&rects[..count]) {
+        for (slot, rect) in slots.iter_mut().zip(rects.iter().take(count)) {
             *slot = Instance {
                 rect: rect.map(|value| value * dpr),
                 fg: color,
