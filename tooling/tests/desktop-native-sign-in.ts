@@ -9,7 +9,25 @@ import {
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
-import type { NativeDesktopSession } from "./desktop-native-fixture.ts";
+import type { NativeDesktopClient, NativeDesktopSession } from "./desktop-native-fixture.ts";
+
+export async function waitForDesktopSignInBrowserUrl(client: NativeDesktopClient): Promise<string> {
+  const path = new RegExp(`^${DESKTOP_SIGN_IN_REQUESTS_PATH}/[A-Za-z0-9_-]{43}/browser$`);
+  let browserUrl: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        browserUrl = (await client.externalUrls()).findLast((url) =>
+          path.test(new URL(url).pathname),
+        );
+        return browserUrl;
+      },
+      { timeout: 15_000, message: "Desktop opens the sign-in request" },
+    )
+    .toBeDefined();
+  if (!browserUrl) throw new Error("Desktop did not open its sign-in request");
+  return browserUrl;
+}
 
 export async function signInNativeDesktop(
   session: NativeDesktopSession,
@@ -18,13 +36,11 @@ export async function signInNativeDesktop(
 ) {
   await session.client.clearExternalUrls();
   expect((await session.client.accountSignIn()).phase).toBe("signingIn");
-  const browserUrl = (await session.client.externalUrls()).at(-1);
-  if (!browserUrl) throw new Error("Desktop did not open its sign-in request");
+  const browserUrl = await waitForDesktopSignInBrowserUrl(session.client);
   const opened = new URL(browserUrl);
   expect(opened.origin).toBe(service.origin.origin);
   expect(opened.hash).toBe("");
   const path = opened.pathname.replace(/\/browser$/, "");
-  expect(path).toMatch(new RegExp(`^${DESKTOP_SIGN_IN_REQUESTS_PATH}/[A-Za-z0-9_-]{43}$`));
 
   const bearer = await signInOnWeb(service, github);
   const headers = { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" };

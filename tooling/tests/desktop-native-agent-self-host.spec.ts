@@ -28,6 +28,7 @@ import {
   NativeDesktopClient,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { waitForDesktopSignInBrowserUrl } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop E2E verification for SIGO-1062 parity closure:
@@ -372,8 +373,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     await app.client.clearExternalUrls();
     const signingIn = await app.client.accountSignIn();
     expect(signingIn.phase).toBe("signingIn");
-    const [browserUrl] = await app.client.externalUrls();
-    if (!browserUrl) throw new Error("Desktop did not open the browser");
+    const browserUrl = await waitForDesktopSignInBrowserUrl(app.client);
     expect(new URL(browserUrl)).toMatchObject({
       origin: selfHosted.origin.origin,
       pathname: expect.stringMatching(

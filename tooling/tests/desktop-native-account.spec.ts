@@ -20,7 +20,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
-import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { signInNativeDesktop, waitForDesktopSignInBrowserUrl } from "./desktop-native-sign-in.ts";
 
 // Native NSH Desktop Account E2E verification (ADR-0087 §5 & §7, SIGO-1050).
 // Covers parity items DP-039 (Add phone one-time login handoff), DP-046 (CLI-linked signed-out
@@ -115,8 +115,7 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     session = await launchNativeDesktop(root, options);
     await routeGitHub(page, github);
     expect((await session.client.accountSignIn()).phase).toBe("signingIn");
-    const browserUrl = (await session.client.externalUrls()).at(-1);
-    if (!browserUrl) throw new Error("Desktop did not open the browser");
+    const browserUrl = await waitForDesktopSignInBrowserUrl(session.client);
     await session.close();
     session = await launchNativeDesktop(root, options);
     expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
@@ -177,9 +176,8 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     // A pending request shows the Computer name and reopening preserves its URL.
     const signingIn = await session.client.accountSignIn();
     expect(signingIn.phase).toBe("signingIn");
-    const firstUrls = await session.client.externalUrls();
-    expect(firstUrls).toHaveLength(1);
-    const browserUrl = new URL(firstUrls[0]!);
+    const browserUrl = new URL(await waitForDesktopSignInBrowserUrl(session.client));
+    expect(await session.client.externalUrls()).toEqual([browserUrl.href]);
     const status = await service.fetch(browserUrl.pathname.replace(/\/browser$/, ""));
     expect(desktopSignInBrowserSchema.parse(await status.json())).toEqual({
       state: "waiting",
