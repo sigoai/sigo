@@ -7,6 +7,7 @@ import type {
 
 import { NEW_TERMINAL_DIALOG_COMMAND_TITLE } from "../../shortcuts/desktop-command-routing.ts";
 import { getBrandAsset, type DesktopMenuEntry } from "../../ui/index.ts";
+import { type ScratchMenuState, scratchDisabledHint } from "../scratch/scratch-sheet-model.ts";
 
 /** Maximum capsule width for a single tab in points (`DeskShell.dc.html`, Decision 0084). */
 export const TAB_MAX_WIDTH = 220;
@@ -192,7 +193,7 @@ export function isRemoteVersionConflict(error: unknown): boolean {
 
 export interface CreateMenuActions {
   readonly availability: AgentAvailabilityVm;
-  readonly scratchRunning: boolean;
+  readonly scratch?: ScratchMenuState;
   readonly onCreateTerminal: () => void;
   readonly onOpenNewTerminal?: () => void;
   readonly onToggleScratch: () => void;
@@ -245,14 +246,26 @@ export function buildCreateMenuEntries(actions: CreateMenuActions): readonly Des
       icon: "terminal",
       ...(actions.onOpenNewTerminal ? { onSelect: actions.onOpenNewTerminal } : { disabled: true }),
     },
-    {
-      id: "create-scratch",
-      label: actions.scratchRunning ? "Scratch (Running)" : "New Scratch Terminal",
-      icon: "terminal",
-      shortcut: "mod+j",
-      ...(actions.scratchRunning ? { checked: true } : {}),
-      onSelect: actions.onToggleScratch,
-    },
+    (() => {
+      const scratch = actions.scratch ?? {
+        open: false,
+        canOpen: true,
+        disabledReason: "",
+        foregroundBusy: false,
+      };
+      const disabled = !scratch.open && (!scratch.canOpen || scratch.disabledReason.length > 0);
+      const statusDot = !scratch.open && !disabled && scratch.foregroundBusy && scratch.canOpen;
+      const hint = disabled ? scratchDisabledHint(scratch.disabledReason) : undefined;
+      return {
+        id: "create-scratch",
+        label: scratch.open ? "Hide Scratch" : "New Scratch Terminal",
+        icon: statusDot ? ("terminal-active" as const) : ("terminal" as const),
+        ...(disabled ? { disabled: true } : { shortcut: "mod+j" }),
+        ...(hint !== undefined ? { hint } : {}),
+        ...(statusDot ? { statusDot: true } : {}),
+        onSelect: actions.onToggleScratch,
+      };
+    })(),
     { type: "separator" },
     ...agentItems,
     { type: "separator" },

@@ -15,6 +15,7 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::scratch::ScratchController;
 use crate::workbench::WorkbenchManager;
 
 const PREFERENCES_FILE: &str = "keyboard-preferences.json";
@@ -78,6 +79,8 @@ pub struct NativeMenuItemVm {
     /// Display-only accelerator string (`""` when handled via `keymap.bind`).
     pub accelerator: String,
     pub enabled: bool,
+    /// Hidden Scratch has an active foreground process (Create/View menu status).
+    pub status_dot: bool,
     pub generation: u64,
     pub target_space_id: String,
 }
@@ -310,6 +313,7 @@ struct ShortcutsInner {
 pub struct ShortcutsController {
     inner: Arc<RwLock<ShortcutsInner>>,
     tx: watch::Sender<ShortcutsSnapshot>,
+    scratch: Arc<RwLock<Option<ScratchController>>>,
 }
 
 impl ShortcutsController {
@@ -341,7 +345,31 @@ impl ShortcutsController {
                 scratch_enabled: true,
             })),
             tx,
+            scratch: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// Attaches the desktop Scratch controller so `toggle-pane-zoom` routes to the Scratch sheet
+    /// whenever Scratch owns logical focus (`Decision 0113`, `SIGO-1190`).
+    pub fn attach_scratch(&self, scratch: ScratchController) {
+        if let Ok(mut guard) = self.scratch.write() {
+            *guard = Some(scratch);
+        }
+    }
+
+    fn scratch_owns_focus(&self) -> Option<ScratchController> {
+        let scratch = self
+            .scratch
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        let snap = scratch.snapshot();
+        let owns = snap.open
+            && matches!(
+                snap.focus_target.as_str(),
+                "scratch-input" | "scratch-header" | "scratch-search"
+            );
+        owns.then_some(scratch)
     }
 
     /// Returns the current acyclic snapshot.
@@ -488,6 +516,7 @@ impl ShortcutsController {
                 inner.snapshot.menu_target_pane_id = payload.target_pane_id.clone();
                 let next_gen = inner.snapshot.menu_generation;
                 let scratch_available = inner.scratch_enabled || inner.snapshot.scratch_open;
+                let scratch_open = inner.snapshot.scratch_open;
                 inner.snapshot.menu_items = payload
                     .menu_items
                     .into_iter()
@@ -495,7 +524,15 @@ impl ShortcutsController {
                         item.generation = next_gen;
                         item.target_space_id = payload.target_space_id.clone();
                         if item.id == "toggle-scratch" {
-                            item.enabled = item.enabled && scratch_available;
+                            let enabled = item.enabled && scratch_available;
+                            let status_dot = item.status_dot && !scratch_open && scratch_available;
+                            apply_scratch_item_state(
+                                &mut item,
+                                scratch_open,
+                                enabled,
+                                status_dot,
+                                next_gen,
+                            );
                         }
                         item
                     })
@@ -612,13 +649,14 @@ impl ShortcutsController {
     /// Toggles the Scratch visibility state without disturbing active pane PTY sizing (`DP-107`).
     pub fn toggle_scratch(&self) -> ShortcutsSnapshot {
         self.commit(|inner| {
-            inner.snapshot.scratch_open = !inner.snapshot.scratch_open;
+            let open = !inner.snapshot.scratch_open;
+            inner.snapshot.scratch_open = open;
             inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
             let generation = inner.snapshot.menu_generation;
+            let enabled = inner.scratch_enabled || open;
             for item in &mut inner.snapshot.menu_items {
                 if item.id == "toggle-scratch" {
-                    item.enabled = true;
-                    item.generation = generation;
+                    apply_scratch_item_state(item, open, enabled, false, generation);
                 }
             }
         })
@@ -626,21 +664,27 @@ impl ShortcutsController {
 
     /// Synchronizes Scratch open state and native `"toggle-scratch"` menu generation (`DP-112`).
     pub fn set_scratch_open(&self, open: bool) -> ShortcutsSnapshot {
-        self.set_scratch_menu_state(open, true)
+        self.set_scratch_menu_state(open, true, false)
     }
 
-    /// Synchronizes Scratch sheet visibility and runtime availability (offline/core-lost/no root
-    /// disable the native `"toggle-scratch"` item) for the macOS menu (`Decision 0113`).
-    pub fn set_scratch_menu_state(&self, open: bool, can_open: bool) -> ShortcutsSnapshot {
+    /// Synchronizes Scratch sheet visibility, runtime availability, and hidden foreground activity
+    /// (offline/core-lost/no root disable the native `"toggle-scratch"` item) for the macOS menu
+    /// (`Decision 0113`).
+    pub fn set_scratch_menu_state(
+        &self,
+        open: bool,
+        can_open: bool,
+        foreground_busy: bool,
+    ) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.scratch_open = open;
             inner.scratch_enabled = can_open;
             inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
             let generation = inner.snapshot.menu_generation;
+            let status_dot = !open && can_open && foreground_busy;
             for item in &mut inner.snapshot.menu_items {
                 if item.id == "toggle-scratch" {
-                    item.enabled = can_open || open;
-                    item.generation = generation;
+                    apply_scratch_item_state(item, open, can_open || open, status_dot, generation);
                 }
             }
         })
@@ -1446,6 +1490,10 @@ impl ShortcutsController {
                 Ok(true)
             }
             "toggle-pane-zoom" => {
+                if let Some(scratch) = self.scratch_owns_focus() {
+                    let _ = scratch.toggle_zoom();
+                    return Ok(true);
+                }
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::ToggleZoomPane)
                     .await
@@ -1857,7 +1905,7 @@ fn key_from_dom_code_or_key(code: &str, key: &str) -> (i32, u32) {
     (0, ch)
 }
 
-fn resolve_data_dir() -> PathBuf {
+pub(crate) fn resolve_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("SIGO_TEST_DATA_DIR")
         && !dir.is_empty()
     {
@@ -1879,6 +1927,28 @@ fn resolve_data_dir() -> PathBuf {
         return PathBuf::from(home).join(".config").join("sigo");
     }
     std::env::temp_dir().join("sigo-shortcuts")
+}
+
+fn apply_scratch_item_state(
+    item: &mut NativeMenuItemVm,
+    open: bool,
+    enabled: bool,
+    status_dot: bool,
+    generation: u64,
+) {
+    item.title = String::from(if open {
+        "Hide Scratch"
+    } else {
+        "Toggle Scratch"
+    });
+    item.display_label = if item.shortcut_label.is_empty() {
+        item.title.clone()
+    } else {
+        format!("{}  {}", item.title, item.shortcut_label)
+    };
+    item.enabled = enabled;
+    item.status_dot = status_dot && !open;
+    item.generation = generation;
 }
 
 fn validate_preferences_json(raw: &str) -> Result<String, ShortcutError> {
@@ -2151,6 +2221,7 @@ mod tests {
                     display_label: String::from("New terminal"),
                     accelerator: String::new(),
                     enabled: true,
+                    status_dot: false,
                     generation: 0,
                     target_space_id: String::from("sp-old"),
                 }],
@@ -2252,6 +2323,61 @@ mod tests {
         assert_eq!(zoomed.handled_by, "host");
         assert_eq!(zoomed.snapshot.page_zoom_steps, 1);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn scratch_menu_item_tracks_open_state_availability_and_hidden_foreground_dot() {
+        let dir = temp_dir("scratch-menu");
+        let controller = ShortcutsController::new(dir.clone());
+        let _ = controller
+            .sync_runtime_bindings(RuntimeSyncPayload {
+                menu_items: vec![NativeMenuItemVm {
+                    id: String::from("toggle-scratch"),
+                    menu: String::from("view"),
+                    title: String::from("Toggle Scratch"),
+                    shortcut_label: String::from("⌘J"),
+                    display_label: String::from("Toggle Scratch  ⌘J"),
+                    accelerator: String::new(),
+                    enabled: true,
+                    status_dot: false,
+                    generation: 0,
+                    target_space_id: String::new(),
+                }],
+                registered_bindings: Vec::new(),
+                terminal_pass_chords: Vec::new(),
+                target_space_id: String::new(),
+                target_pane_id: String::new(),
+            })
+            .unwrap();
+        let hidden = controller.set_scratch_menu_state(false, true, true);
+        let item = hidden
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Toggle Scratch");
+        assert_eq!(item.display_label, "Toggle Scratch  ⌘J");
+        assert!(item.enabled);
+        assert!(item.status_dot);
+        let open = controller.set_scratch_menu_state(true, true, false);
+        let item = open
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Hide Scratch");
+        assert_eq!(item.display_label, "Hide Scratch  ⌘J");
+        assert!(item.enabled);
+        assert!(!item.status_dot);
+        let offline = controller.set_scratch_menu_state(false, false, true);
+        let item = offline
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Toggle Scratch");
+        assert!(!item.enabled);
+        assert!(!item.status_dot);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

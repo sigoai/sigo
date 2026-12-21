@@ -214,6 +214,8 @@ export interface NativeMenuItemVm {
   readonly displayLabel: string;
   readonly accelerator: string;
   readonly enabled: boolean;
+  /** Hidden Scratch has an active foreground process (Create/View menu status). */
+  readonly statusDot: boolean;
   readonly generation: number;
   readonly targetSpaceId: string;
 }

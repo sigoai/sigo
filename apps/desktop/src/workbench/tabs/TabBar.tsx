@@ -10,6 +10,7 @@ import {
 
 import { IconButton, popupMenu, Scroll, Tabs, toast } from "../../ui/index.ts";
 import { type PaneDragPayload, registerTabBarDropMeasurer } from "../drag/index.ts";
+import { scratchMenuStateFromSnapshot } from "../scratch/scratch-sheet-model.ts";
 import { createAgentAvailabilityCache } from "./agent-availability-cache.ts";
 import {
   adaptLayoutToTabBarSlice,
@@ -103,7 +104,10 @@ export function TabBar(props: TabBarProps) {
   const tabs = computed(() => slice().tabs);
   const spaceId = computed(() => slice().spaceId);
   const spaceName = computed(() => slice().spaceName || "Space");
-  const scratchRunning = computed(() => Boolean(props.scratch?.().terminalId));
+  const scratchMenuState = computed(() => {
+    const current = props.scratch?.();
+    return current ? scratchMenuStateFromSnapshot(current) : undefined;
+  });
 
   const availabilityCore = computed(() => {
     if (props.actions?.getAgentAvailability || !props.layout) return slice().environmentId;
@@ -288,7 +292,7 @@ export function TabBar(props: TabBarProps) {
 
     const entries = buildCreateMenuEntries({
       availability: agentAvailability.snapshot(),
-      scratchRunning: scratchRunning(),
+      ...(scratchMenuState() ? { scratch: scratchMenuState()! } : {}),
       ...(props.onOpenNewTerminal ? { onOpenNewTerminal: props.onOpenNewTerminal } : {}),
       onCreateTerminal: () => {
         if (props.actions?.onCreateTerminal) {

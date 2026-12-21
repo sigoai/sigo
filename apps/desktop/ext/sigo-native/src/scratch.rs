@@ -12,6 +12,7 @@
 //! so stale async results can never reopen the sheet, move focus, or route input to an old target.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -80,6 +81,10 @@ const SCRATCH_PADDING_Y_PX: f32 = 20.0;
 const SCRATCH_CELL_W_PX: f32 = 8.4;
 const SCRATCH_CELL_H_PX: f32 = 18.0;
 const MAX_PENDING_INPUT_BYTES: usize = 64 * 1024;
+/// Device-local Scratch sheet height preference in the desktop data directory (`0600`).
+const SCRATCH_SHEET_FILE: &str = "scratch-sheet.json";
+const SCRATCH_SHEET_VERSION: u32 = 1;
+const MAX_STORED_HEIGHT_PX: f64 = 4000.0;
 
 /// Acyclic, read-only Scratch sheet view-model exposed to NSH TSX via `SigoScratch.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
@@ -416,6 +421,59 @@ enum CompleteOpen {
     },
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScratchSheetPreference {
+    version: u32,
+    height_px: f64,
+}
+
+fn load_sheet_height(path: &Path) -> Option<f32> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let parsed: ScratchSheetPreference = serde_json::from_str(&raw).ok()?;
+    if parsed.version != SCRATCH_SHEET_VERSION
+        || !parsed.height_px.is_finite()
+        || !(f64::from(MIN_HEIGHT_PX)..=MAX_STORED_HEIGHT_PX).contains(&parsed.height_px)
+    {
+        return None;
+    }
+    Some(parsed.height_px as f32)
+}
+
+fn save_sheet_height(path: &Path, height_px: f32) {
+    let rounded = (f64::from(height_px) * 100.0).round() / 100.0;
+    let Ok(content) = serde_json::to_string(&ScratchSheetPreference {
+        version: SCRATCH_SHEET_VERSION,
+        height_px: rounded,
+    }) else {
+        return;
+    };
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, format!("{content}\n")).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+}
+
 struct ScratchCore {
     phase: Phase,
     generation: u64,
@@ -550,6 +608,8 @@ impl ScratchCore {
         self.rows = rows;
     }
 
+    /// Records measured outer sheet dimensions for exact PTY grid sizing without changing the
+    /// remembered height ratio / drag preference (`SIGO-1190`).
     fn set_sheet_size(&mut self, width_px: f64, height_px: f64) {
         if width_px.is_finite() && width_px > 0.0 {
             self.sheet_width_px = width_px as f32;
@@ -558,13 +618,11 @@ impl ScratchCore {
             let stage_h = self.stage_height.max(1.0);
             let min = MIN_HEIGHT_PX.min(stage_h);
             let max = (stage_h * MAX_HEIGHT_RATIO).floor().max(min);
-            let effective = (height_px as f32).clamp(min, max);
-            if !self.zoomed {
-                self.height_px = effective;
-                self.height_user_set = true;
-                self.height_ratio = (effective / stage_h).clamp(0.0, MAX_HEIGHT_RATIO);
-                self.sheet_height_px = effective;
-            }
+            self.sheet_height_px = if self.zoomed {
+                (height_px as f32).max(1.0)
+            } else {
+                (height_px as f32).clamp(min, max)
+            };
         }
         let (cols, rows) = compute_grid(self.sheet_width_px, self.sheet_height_px);
         self.cols = cols;
@@ -1448,7 +1506,7 @@ impl ScratchCore {
 
 struct ScratchInner {
     core: ScratchCore,
-    last_menu_state: (bool, bool),
+    last_menu_state: (bool, bool, bool),
     pending_space_picker_focus: Option<(u64, FocusReturn)>,
 }
 
@@ -1464,6 +1522,7 @@ pub struct ScratchController {
     spawner: RuntimeSpawner,
     snapshot_tx: watch::Sender<ScratchSnapshot>,
     revision: Arc<AtomicU64>,
+    sheet_store_path: PathBuf,
 }
 
 impl ScratchController {
@@ -1475,12 +1534,25 @@ impl ScratchController {
         web_surface: WebSurfaceController,
         spawner: RuntimeSpawner,
     ) -> Self {
-        let initial = ScratchSnapshot::default();
+        let sheet_store_path = crate::shortcuts::resolve_data_dir().join(SCRATCH_SHEET_FILE);
+        let mut core = ScratchCore::default();
+        if let Some(height) = load_sheet_height(&sheet_store_path) {
+            core.height_px = height;
+            core.height_user_set = true;
+            core.recompute_geometry();
+        }
+        let initial_core_snap = core.snapshot();
+        let last_menu_state = (
+            initial_core_snap.open,
+            initial_core_snap.can_open,
+            initial_core_snap.foreground_busy,
+        );
+        let initial = initial_core_snap;
         let (snapshot_tx, _) = watch::channel(initial);
         Self {
             inner: Arc::new(Mutex::new(ScratchInner {
-                core: ScratchCore::default(),
-                last_menu_state: (false, true),
+                core,
+                last_menu_state,
                 pending_space_picker_focus: None,
             })),
             workbench,
@@ -1490,6 +1562,7 @@ impl ScratchController {
             spawner,
             snapshot_tx,
             revision: Arc::new(AtomicU64::new(0)),
+            sheet_store_path,
         }
     }
 
@@ -1575,7 +1648,7 @@ impl ScratchController {
                 guard.core.revision = rev;
                 after = guard.core.snapshot();
                 publish = Some(after.clone());
-                let state = (after.open, after.can_open);
+                let state = (after.open, after.can_open, after.foreground_busy);
                 if state != guard.last_menu_state {
                     guard.last_menu_state = state;
                     menu_state = Some(state);
@@ -1586,8 +1659,9 @@ impl ScratchController {
         if let Some(snap) = publish {
             let _ = self.snapshot_tx.send_replace(snap);
         }
-        if let Some((open, can_open)) = menu_state {
-            self.shortcuts.set_scratch_menu_state(open, can_open);
+        if let Some((open, can_open, foreground_busy)) = menu_state {
+            self.shortcuts
+                .set_scratch_menu_state(open, can_open, foreground_busy);
         }
         (result, snap)
     }
@@ -2492,7 +2566,9 @@ impl ScratchController {
             (grid, pane)
         });
         self.resize_active_scratch_pane(&pane, grid);
-        self.snapshot()
+        let snap = self.snapshot();
+        save_sheet_height(&self.sheet_store_path, snap.height_px as f32);
+        snap
     }
 
     /// Reports the measured sheet outer size so the Scratch PTY grid matches it exactly.
@@ -3811,6 +3887,13 @@ mod tests {
         core.set_sheet_height(500.0);
         let snap = core.snapshot();
         assert_eq!(snap.height_px, 500);
+        // Measured outer sheet size updates the PTY grid contract without clobbering the ratio.
+        core.set_sheet_size(1168.0, 502.0);
+        let snap = core.snapshot();
+        assert_eq!(snap.sheet_width_px, 1168);
+        assert_eq!(snap.sheet_height_px, 502);
+        assert_eq!(snap.height_px, 500);
+        assert!((snap.height_ratio - 500.0 / 900.0).abs() < 1e-4);
         core.set_zoomed(true);
         let snap = core.snapshot();
         assert!(snap.zoomed);
@@ -3861,6 +3944,24 @@ mod tests {
         assert!(core.begin_open_as_pane().is_some());
         assert!(core.begin_open_as_pane().is_none());
         assert!(core.snapshot().open_as_pane_busy);
+    }
+
+    #[test]
+    fn sheet_height_preference_roundtrips_and_ignores_corrupt_or_out_of_range_files() {
+        let dir = std::env::temp_dir().join(format!("sigo-scratch-pref-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SCRATCH_SHEET_FILE);
+        assert_eq!(load_sheet_height(&path), None);
+        std::fs::write(&path, "{not json").unwrap();
+        assert_eq!(load_sheet_height(&path), None);
+        std::fs::write(&path, r#"{"version":7,"heightPx":480}"#).unwrap();
+        assert_eq!(load_sheet_height(&path), None);
+        std::fs::write(&path, r#"{"version":1,"heightPx":9000}"#).unwrap();
+        assert_eq!(load_sheet_height(&path), None);
+        save_sheet_height(&path, 480.0);
+        assert_eq!(load_sheet_height(&path), Some(480.0));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

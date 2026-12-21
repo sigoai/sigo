@@ -69,3 +69,41 @@ test("native application menu and Command palette expose New terminal...", () =>
   expect(paletteNewTerminal?.title).toBe("New terminal...");
   expect(paletteNewTerminal?.kind).toBe("command");
 });
+
+test("native View menu Scratch item follows open state, availability, and hidden foreground activity", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const base = {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    hasActiveSpace: true,
+    hasFocusedPane: true,
+    hasFocusedTerminal: true,
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  };
+  const hidden = buildDesktopMenuItems(effective, {
+    ...base,
+    scratch: { open: false, canOpen: true, disabledReason: "", foregroundBusy: true },
+  }).find((item) => item.id === "toggle-scratch");
+  expect(hidden?.title).toBe("Toggle Scratch");
+  expect(hidden?.displayLabel).toBe("Toggle Scratch  ⌘J");
+  expect(hidden?.enabled).toBe(true);
+  expect(hidden?.statusDot).toBe(true);
+
+  const open = buildDesktopMenuItems(effective, {
+    ...base,
+    scratch: { open: true, canOpen: true, disabledReason: "", foregroundBusy: false },
+  }).find((item) => item.id === "toggle-scratch");
+  expect(open?.title).toBe("Hide Scratch");
+  expect(open?.displayLabel).toBe("Hide Scratch  ⌘J");
+  expect(open?.enabled).toBe(true);
+  expect(open?.statusDot).toBe(false);
+
+  const offline = buildDesktopMenuItems(effective, {
+    ...base,
+    scratch: { open: false, canOpen: false, disabledReason: "offline", foregroundBusy: true },
+  }).find((item) => item.id === "toggle-scratch");
+  expect(offline?.title).toBe("Toggle Scratch");
+  expect(offline?.enabled).toBe(false);
+  expect(offline?.statusDot).toBe(false);
+});

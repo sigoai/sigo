@@ -17,6 +17,7 @@ import {
 } from "@sigo/keymap";
 import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
+import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
 import { desktopCommandTitle } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
@@ -323,6 +324,7 @@ export interface DesktopMenuContext {
   readonly hasFocusedTerminal: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
+  readonly scratch?: ScratchMenuState;
 }
 
 /**
@@ -342,7 +344,13 @@ export function buildDesktopMenuItems(
   }
 
   return DESKTOP_COMMAND_IDS.map((action) => {
-    const title = desktopCommandTitle(action, context.sidebarCollapsed);
+    const scratch = context.scratch;
+    const scratchToggle = action === "toggle-scratch" && scratch !== undefined;
+    const title = scratchToggle
+      ? scratch.open
+        ? "Hide Scratch"
+        : "Toggle Scratch"
+      : desktopCommandTitle(action, context.sidebarCollapsed);
     const primaryLabel = byAction.get(action)?.[0] ?? "";
     const displayLabel = primaryLabel ? `${title}  ${primaryLabel}` : title;
     const paletteEntry =
@@ -355,7 +363,14 @@ export function buildDesktopMenuItems(
       (action !== "new-terminal" || context.hasActiveSpace) &&
       (action !== "new-tab" || context.hasActiveSpace) &&
       (action !== "close-pane" || context.hasFocusedPane) &&
-      (!action.startsWith("split-") || context.hasFocusedTerminal);
+      (!action.startsWith("split-") || context.hasFocusedTerminal) &&
+      (!scratchToggle || scratch.open || scratch.canOpen);
+    const statusDot =
+      scratchToggle &&
+      !scratch.open &&
+      scratch.foregroundBusy &&
+      scratch.canOpen &&
+      scratch.disabledReason.length === 0;
 
     return {
       id: action,
@@ -366,6 +381,7 @@ export function buildDesktopMenuItems(
       // Display-only label: key dispatch flows through NSH `keymap.bind` (never double-fires).
       accelerator: "",
       enabled,
+      statusDot,
       generation: context.menuGeneration,
       targetSpaceId: context.activeSpaceId,
     };
