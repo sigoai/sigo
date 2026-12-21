@@ -118,7 +118,7 @@ ignored = [
   "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
 ]
 
-# Community idiom lints. `warn` entries fail the gate under `-D warnings`.
+# Community idiom lints (ADR-0096 section 5). `warn` entries fail the gate under `-D warnings`.
 [workspace.lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unreachable_pub = "warn"
@@ -146,7 +146,7 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 redundant_clone = "warn"
-# Style lints that `cargo clippy --fix` resolves.
+# Style lints that `cargo clippy --fix` resolves (ADR-0096 section 5).
 redundant_closure_for_method_calls = "warn"
 ignored_unit_patterns = "warn"
 map_unwrap_or = "warn"
