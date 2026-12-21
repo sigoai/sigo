@@ -360,11 +360,9 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     chmodSync(testRoot, 0o700);
     const shimBin = join(testRoot, "bin");
     mkdirSync(shimBin, { mode: 0o700 });
-    writeFileSync(
-      join(shimBin, "claude"),
-      "#!/bin/sh\nprintf 'AGENT_LAST_OUTPUT\\n'\nread -r reply\n",
-      { mode: 0o700 },
-    );
+    writeFileSync(join(shimBin, "claude"), "#!/bin/sh\nprintf 'AGT!\\n'\nread -r reply\n", {
+      mode: 0o700,
+    });
     const coreHome = join(testRoot, "core");
     const coreSocket = join(testRoot, "herdr-core", "default.sock");
     mkdirSync(join(testRoot, "herdr-core"), { mode: 0o700 });
@@ -423,14 +421,14 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     const waitForShell = async (pane: { paneId: string; terminalId: string }) => {
       const ready = await coreRpc(coreSocket, "terminal.send", {
         terminal: pane.terminalId,
-        text: "printf '%s%s\\n' SIGO_SHELL _READY",
+        text: "printf '%s%s\\n' Y5 OK",
         force: true,
         wait: false,
       });
       expect(ready.error).toBeUndefined();
       await expect
         .poll(async () => (await client.paneGridText(pane.paneId)).text)
-        .toContain("SIGO_SHELL_READY");
+        .toContain("Y5OK");
     };
     const expectRetainedExit = async (
       pane: { paneId: string; terminalId: string },
@@ -534,7 +532,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     const failure = await split();
     await waitForShell(failure);
     await sendKeys(failure.terminalId, ["e", "x", "i", "t", "space", "7", "enter"]);
-    await expectRetainedExit(failure, 7, "exit 7");
+    await expectRetainedExit(failure, 7, "Y5OK");
 
     const signaled = await split();
     await waitForShell(signaled);
@@ -558,12 +556,12 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       )
       .toMatchObject({ terminalId: signaled.terminalId, exited: true });
 
-    const command = await split("printf 'COMMAND_LAST_OUTPUT\\n'; read -r reply");
+    const command = await split("printf 'CMD!\\n'; read -r reply");
     await expect
       .poll(async () => (await client.paneGridText(command.paneId)).text)
-      .toContain("COMMAND_LAST_OUTPUT");
+      .toContain("CMD!");
     await sendKeys(command.terminalId, ["enter"]);
-    await expectRetainedExit(command, 0, "COMMAND_LAST_OUTPUT");
+    await expectRetainedExit(command, 0, "CMD!");
 
     const withAgent = await client.layoutDispatchIntent({
       type: "createAgentTab",
@@ -571,11 +569,9 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     });
     const agent = withAgent.panes.find((item) => item.paneId === withAgent.focusedPaneId);
     if (!agent || !agent.terminalId) throw new Error("The agent tab has no terminal.");
-    await expect
-      .poll(async () => (await client.paneGridText(agent.paneId)).text)
-      .toContain("AGENT_LAST_OUTPUT");
+    await expect.poll(async () => (await client.paneGridText(agent.paneId)).text).toContain("AGT!");
     await sendKeys(agent.terminalId, ["enter"]);
-    await expectRetainedExit(agent, 0, "AGENT_LAST_OUTPUT");
+    await expectRetainedExit(agent, 0, "AGT!");
 
     await client.layoutDispatchIntent({ type: "selectTab", tabId: "exit-tab" });
     await client.layoutDispatchIntent({
