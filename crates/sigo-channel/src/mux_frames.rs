@@ -98,17 +98,20 @@ pub fn encode_open(options: &StreamOptions, frame_size: usize) -> Result<Vec<u8>
 
 /// Decodes and validates an OPEN frame payload.
 pub fn decode_open(bytes: &[u8]) -> Result<StreamOptions, MuxError> {
-    if bytes.len() < 2 || bytes.len() > MAX_STREAM_METADATA + 2 {
+    let [priority, flags, metadata @ ..] = bytes else {
+        return Err(MuxError::InvalidOpen);
+    };
+    if metadata.len() > MAX_STREAM_METADATA {
         return Err(MuxError::InvalidOpen);
     }
-    let priority = StreamPriority::from_wire(bytes[0])?;
-    let flags = bytes[1];
+    let priority = StreamPriority::from_wire(*priority)?;
+    let flags = *flags;
     if flags > 1 || (flags == 1 && priority.is_terminal()) {
         return Err(MuxError::InvalidOpen);
     }
     Ok(StreamOptions {
         priority,
         compressible: flags == 1,
-        metadata: bytes[2..].to_vec(),
+        metadata: metadata.to_vec(),
     })
 }
