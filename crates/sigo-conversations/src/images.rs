@@ -12,11 +12,11 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
 /// Max size of an uploaded image (8 MiB, aligned with `MAX_TERMINAL_IMAGE_BYTES`).
-pub const MAX_TERMINAL_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_TERMINAL_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// Chunk size sent over the wire (32 KiB, aligned with `TERMINAL_IMAGE_CHUNK_BYTES`).
-pub const TERMINAL_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
+pub(crate) const TERMINAL_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
 /// Max simultaneous in-flight image uploads per channel.
-pub const CONVERSATIONS_MAX_IMAGE_UPLOADS: usize = 4;
+pub(crate) const CONVERSATIONS_MAX_IMAGE_UPLOADS: usize = 4;
 
 const MAX_SIDE: u32 = 8192;
 const MAX_PIXELS: u64 = 16 * 1024 * 1024;
@@ -231,7 +231,7 @@ fn valid_webp(bytes: &[u8]) -> bool {
 }
 
 /// Validates image bytes against the declared MIME type (ADR-0027).
-pub fn valid_terminal_image(bytes: &[u8], media_type: &str) -> bool {
+pub(crate) fn valid_terminal_image(bytes: &[u8], media_type: &str) -> bool {
     match media_type {
         "image/png" => valid_png(bytes),
         "image/gif" => valid_gif(bytes),
@@ -312,20 +312,20 @@ struct InFlightSave {
 }
 
 /// Callback invoked once all slices of an upload arrive.
-pub type SaveImageFn = std::sync::Arc<
+pub(crate) type SaveImageFn = std::sync::Arc<
     dyn Fn(
             TerminalRef,
             String,
             Vec<u8>,
             watch::Receiver<bool>,
-        ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<String, ImageFailureReason>> + Send>,
-        > + Send
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = Result<String, ImageFailureReason>> + Send>>
+        + Send
         + Sync,
 >;
 
 /// Per-channel image upload tracker supporting atomic `image_cancel` without closing the channel.
-pub struct ChatImageUploads {
+pub(crate) struct ChatImageUploads {
     pending: HashMap<(u64, u64), PendingUpload>,
     in_flight: HashMap<(u64, u64), InFlightSave>,
     out_tx: mpsc::UnboundedSender<ChannelResponse>,
@@ -334,7 +334,7 @@ pub struct ChatImageUploads {
 }
 
 impl ChatImageUploads {
-    pub fn new(
+    pub(crate) fn new(
         out_tx: mpsc::UnboundedSender<ChannelResponse>,
         save_fn: Option<SaveImageFn>,
     ) -> Self {
@@ -347,7 +347,7 @@ impl ChatImageUploads {
         }
     }
 
-    pub fn receive(&mut self, id: u64, slice: ImageSlice, reference: Option<TerminalRef>) {
+    pub(crate) fn receive(&mut self, id: u64, slice: ImageSlice, reference: Option<TerminalRef>) {
         let seq = slice.seq;
         let key = (id, seq);
 
@@ -467,7 +467,7 @@ impl ChatImageUploads {
     }
 
     /// Atomically cancels an in-progress or saving upload without sending a reply or closing the channel.
-    pub fn cancel(&mut self, id: u64, seq: u64) {
+    pub(crate) fn cancel(&mut self, id: u64, seq: u64) {
         let key = (id, seq);
         self.pending.remove(&key);
         if let Some(in_flight) = self.in_flight.remove(&key) {
@@ -477,7 +477,7 @@ impl ChatImageUploads {
     }
 
     /// Drops all uploads associated with subscription `id`.
-    pub fn drop_subscription(&mut self, id: u64) {
+    pub(crate) fn drop_subscription(&mut self, id: u64) {
         self.pending.retain(|&(sub_id, _), _| sub_id != id);
         let keys: Vec<(u64, u64)> = self
             .in_flight
@@ -494,7 +494,7 @@ impl ChatImageUploads {
     }
 
     /// Aborts all uploads on channel close.
-    pub fn close_all(&mut self) {
+    pub(crate) fn close_all(&mut self) {
         self.pending.clear();
         self.tasks.close();
         for (_, in_flight) in self.in_flight.drain() {
@@ -504,7 +504,7 @@ impl ChatImageUploads {
     }
 
     #[cfg(test)]
-    pub fn pending_count(&self) -> usize {
+    pub(crate) fn pending_count(&self) -> usize {
         self.pending.len()
     }
 

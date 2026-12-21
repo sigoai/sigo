@@ -33,7 +33,7 @@ pub(super) struct ProjectedRepository {
 
 pub(super) type GitMetadataToken = (String, u128, u64);
 
-pub type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>)>;
+pub(super) type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>)>;
 
 /// Computes a lightweight `.git` metadata fingerprint for all Spaces in `doc` using only
 /// filesystem `stat()`/`read_to_string()` calls (zero `git` subprocesses).
@@ -41,7 +41,7 @@ pub type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>
 /// Used by `LayoutService/WatchLayout` to skip redundant `git worktree list` polls when neither
 /// Space places nor repository `.git` metadata changed, preventing idle subprocess churn and
 /// matching the TS watcher's `.git`-triggered recomputation semantics.
-pub fn space_repositories_fingerprint(
+pub(crate) fn space_repositories_fingerprint(
     doc: Option<&Value>,
     terminal_cwds: &HashMap<String, String>,
 ) -> SpaceRepositoryFingerprint {
@@ -66,7 +66,7 @@ pub fn space_repositories_fingerprint(
 }
 
 pub(super) fn stat_token(path: &Path) -> Option<(u128, u64)> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = fs::metadata(path).ok()?;
     let mtime = meta
         .modified()
         .ok()
@@ -79,12 +79,12 @@ pub(super) fn resolve_git_dirs_fast(place: &Path) -> Option<(PathBuf, PathBuf)> 
     let mut cur = Some(place);
     while let Some(dir) = cur {
         let dot_git = dir.join(".git");
-        if let Ok(meta) = std::fs::metadata(&dot_git) {
+        if let Ok(meta) = fs::metadata(&dot_git) {
             if meta.is_dir() {
                 return Some((dot_git.clone(), dot_git));
             }
             if meta.is_file()
-                && let Ok(content) = std::fs::read_to_string(&dot_git)
+                && let Ok(content) = fs::read_to_string(&dot_git)
                 && let Some(raw) = content
                     .lines()
                     .next()
@@ -96,17 +96,19 @@ pub(super) fn resolve_git_dirs_fast(place: &Path) -> Option<(PathBuf, PathBuf)> 
                 } else {
                     dir.join(target)
                 };
-                let common_dir = std::fs::read_to_string(git_dir.join("commondir"))
+                let common_dir = fs::read_to_string(git_dir.join("commondir"))
                     .ok()
-                    .map(|c| {
-                        let trimmed = c.trim();
-                        if Path::new(trimmed).is_absolute() {
-                            PathBuf::from(trimmed)
-                        } else {
-                            git_dir.join(trimmed)
-                        }
-                    })
-                    .unwrap_or_else(|| git_dir.clone());
+                    .map_or_else(
+                        || git_dir.clone(),
+                        |c| {
+                            let trimmed = c.trim();
+                            if Path::new(trimmed).is_absolute() {
+                                PathBuf::from(trimmed)
+                            } else {
+                                git_dir.join(trimmed)
+                            }
+                        },
+                    );
                 return Some((git_dir, common_dir));
             }
         }
@@ -129,14 +131,14 @@ pub(super) fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
 
     let head_path = git_dir.join("HEAD");
     record_stat(&mut out, "HEAD".to_owned(), &head_path);
-    if let Ok(head_text) = std::fs::read_to_string(&head_path) {
+    if let Ok(head_text) = fs::read_to_string(&head_path) {
         let head_line = head_text.lines().next().unwrap_or("").trim();
         out.push((format!("HEAD:val:{head_line}"), 0, 0));
         if let Some(ref_name) = head_line.strip_prefix("ref:") {
             let trimmed = ref_name.trim();
             let ref_path = common_dir.join(trimmed);
             record_stat(&mut out, format!("ref:{trimmed}"), &ref_path);
-            if let Ok(ref_val) = std::fs::read_to_string(&ref_path) {
+            if let Ok(ref_val) = fs::read_to_string(&ref_path) {
                 out.push((format!("ref:val:{}", ref_val.trim()), 0, 0));
             }
         }
@@ -153,7 +155,7 @@ pub(super) fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
         record_stat(&mut out, rel.to_owned(), &common_dir.join(rel));
     }
 
-    if let Ok(read_dir) = std::fs::read_dir(common_dir.join("worktrees")) {
+    if let Ok(read_dir) = fs::read_dir(common_dir.join("worktrees")) {
         let mut names: Vec<String> = read_dir
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
@@ -170,7 +172,7 @@ pub(super) fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
 /// Projects per-Space repository metadata (ADR-0009, SIGO-198) for `LayoutService/ReadLayout`.
 ///
 /// Returns `(repositories_json, pending_repositories)` matching `projectSpaceRepositories` in TS.
-pub async fn project_space_repositories(
+pub(crate) async fn project_space_repositories(
     doc: Option<&Value>,
     terminal_cwds: &HashMap<String, String>,
 ) -> (HashMap<String, String>, Vec<String>) {
@@ -279,7 +281,7 @@ pub(super) async fn compute_repository_projection_json(place: &str) -> Option<St
 /// - Always resolves target next to the MAIN worktree (`worktrees[0]`), even when `base_dir` is a linked worktree.
 /// - Blocks repo hooks (`core.hooksPath=/dev/null`), fsmonitor, repo-scoped filter drivers, and submodule recursion.
 /// - Treats an existing worktree at `target` on the same `branch` as idempotent success.
-pub async fn add_new_worktree(
+pub(crate) async fn add_new_worktree(
     base_dir: &str,
     name: &str,
     branch: &str,
@@ -295,7 +297,7 @@ pub async fn add_new_worktree(
 
     let entries = git_worktree_list(base_dir)
         .await
-        .map_err(|_| "worktree_failed")?;
+        .map_err(|()| "worktree_failed")?;
     let main = entries.first().ok_or("worktree_failed")?;
     let main_canonical = canonicalize_path(&main.path).unwrap_or_else(|_| main.path.clone());
     let main_path = Path::new(&main_canonical);
@@ -323,7 +325,7 @@ pub async fn add_new_worktree(
 
     if !git_valid_branch(branch, base_dir)
         .await
-        .map_err(|_| "worktree_failed")?
+        .map_err(|()| "worktree_failed")?
     {
         return Err("invalid_branch");
     }
@@ -334,7 +336,7 @@ pub async fn add_new_worktree(
 
     if git_has_local_branch(branch, base_dir)
         .await
-        .map_err(|_| "worktree_failed")?
+        .map_err(|()| "worktree_failed")?
     {
         return Err("worktree_exists");
     }

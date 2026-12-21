@@ -28,15 +28,15 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::task::TaskTracker;
 
 /// Maximum concurrent in-flight pastes/uploads per mount.
-pub const MAX_PASTES_PER_MOUNT: usize = 4;
+pub(crate) const MAX_PASTES_PER_MOUNT: usize = 4;
 /// Timeout for `hc machine` `terminal.put` transfer (matches `TERMINAL_IMAGE_MACHINE_PUT_TIMEOUT_MS`).
-pub const MACHINE_PUT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const MACHINE_PUT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Per-RPC timeout for local `terminal.put_*` calls.
 const CORE_FILE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Route information describing the live terminal instance for a file landing transfer.
 #[derive(Debug, Clone)]
-pub struct TerminalLandingRoute {
+pub(crate) struct TerminalLandingRoute {
     pub socket_path: PathBuf,
     pub core_id: String,
     pub address: String,
@@ -47,20 +47,20 @@ pub struct TerminalLandingRoute {
 
 /// Additional routing metadata when the terminal lives on a remote `hc machine`.
 #[derive(Debug, Clone)]
-pub struct MachineLandingTarget {
+pub(crate) struct MachineLandingTarget {
     pub host_core_id: String,
     pub machine_name: String,
 }
 
 /// Completed file landed on the target core.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LandedTerminalFile {
+pub(crate) struct LandedTerminalFile {
     pub path: String,
     pub foreground: Option<String>,
 }
 
 /// File extension corresponding to each supported `TerminalImageType`.
-pub const fn terminal_image_extension(image_type: TerminalImageType) -> &'static str {
+pub(crate) const fn terminal_image_extension(image_type: TerminalImageType) -> &'static str {
     match image_type {
         TerminalImageType::Png => "png",
         TerminalImageType::Jpeg => "jpg",
@@ -174,7 +174,7 @@ impl LocalCoreFileTransfer {
             )
             .await?;
         let expected_bytes = u64::from(offset) + data.len() as u64;
-        if reply.get("bytes").and_then(|v| v.as_u64()) != Some(expected_bytes) {
+        if reply.get("bytes").and_then(serde_json::Value::as_u64) != Some(expected_bytes) {
             return Err(FileLandingError::Rejected(
                 "invalid terminal.put_chunk reply",
             ));
@@ -196,7 +196,7 @@ impl LocalCoreFileTransfer {
             )
             .await?;
         self.begun = false;
-        let bytes = reply.get("bytes").and_then(|v| v.as_u64());
+        let bytes = reply.get("bytes").and_then(serde_json::Value::as_u64);
         let path = reply
             .get("path")
             .and_then(|v| v.as_str())
@@ -288,7 +288,7 @@ async fn put_machine_terminal_file(
                 },
             )
             .await?;
-        let landed_bytes = reply.get("bytes").and_then(|v| v.as_u64());
+        let landed_bytes = reply.get("bytes").and_then(serde_json::Value::as_u64);
         let Some(path) = reply
             .get("path")
             .and_then(|v| v.as_str())
@@ -315,7 +315,7 @@ async fn put_machine_terminal_file(
 // ---- Per-mount paste / file upload coordinator ----
 
 #[derive(Debug, Clone)]
-pub enum LandingKind {
+pub(crate) enum LandingKind {
     Image {
         image_type: TerminalImageType,
         bracketed: bool,
@@ -327,7 +327,7 @@ pub enum LandingKind {
 
 /// Incoming chunk for an image paste or file upload.
 #[derive(Debug, Clone)]
-pub struct LandingChunk {
+pub(crate) struct LandingChunk {
     pub paste_id: u32,
     pub epoch: u32,
     pub total: u32,
@@ -337,7 +337,7 @@ pub struct LandingChunk {
 }
 
 /// Callbacks injected by the terminal records mount for settling pastes and writing paths.
-pub trait MountLandingCallbacks: Send + Sync + 'static {
+pub(crate) trait MountLandingCallbacks: Send + Sync + 'static {
     fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
     fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
     fn reply_paste(&self, paste_id: u32, result: PasteResult);
@@ -367,14 +367,14 @@ struct ActiveTransfer {
 }
 
 /// Manages concurrent image pastes and file uploads on a single mounted terminal.
-pub struct MountImages {
+pub(crate) struct MountImages {
     callbacks: Arc<dyn MountLandingCallbacks>,
     transfers: HashMap<u32, ActiveTransfer>,
     tasks: TaskTracker,
 }
 
 impl MountImages {
-    pub fn new(callbacks: Arc<dyn MountLandingCallbacks>, tasks: TaskTracker) -> Self {
+    pub(crate) fn new(callbacks: Arc<dyn MountLandingCallbacks>, tasks: TaskTracker) -> Self {
         Self {
             callbacks,
             transfers: HashMap::new(),
@@ -382,7 +382,7 @@ impl MountImages {
         }
     }
 
-    pub fn receive(&mut self, chunk: LandingChunk, route: Option<TerminalLandingRoute>) {
+    pub(crate) fn receive(&mut self, chunk: LandingChunk, route: Option<TerminalLandingRoute>) {
         let is_file_upload = matches!(chunk.kind, LandingKind::FileUpload { .. });
         if chunk.total > MAX_TERMINAL_IMAGE_BYTES {
             self.reply_rejected(chunk.paste_id, is_file_upload, chunk.offset == 0);
@@ -461,21 +461,21 @@ impl MountImages {
     }
 
     /// Client cancelled this paste (`paste_cancel`).
-    pub fn cancel(&mut self, paste_id: u32) {
+    pub(crate) fn cancel(&mut self, paste_id: u32) {
         if let Some(transfer) = self.transfers.remove(&paste_id) {
             Self::stop_transfer(transfer, true);
         }
     }
 
     /// Chunk was rejected (stale epoch / not held): abort silently without emitting a `paste` reply.
-    pub fn drop_transfer(&mut self, paste_id: u32) {
+    pub(crate) fn drop_transfer(&mut self, paste_id: u32) {
         if let Some(transfer) = self.transfers.remove(&paste_id) {
             Self::stop_transfer(transfer, false);
         }
     }
 
     /// Cancel all in-flight `file_upload` transfers (on hide or control epoch change).
-    pub fn cancel_files(&mut self) {
+    pub(crate) fn cancel_files(&mut self) {
         let ids: Vec<u32> = self
             .transfers
             .iter()
@@ -490,7 +490,7 @@ impl MountImages {
     }
 
     /// Subsequent user input arrived: cancel all uncommitted pastes/uploads.
-    pub fn supersede(&mut self) {
+    pub(crate) fn supersede(&mut self) {
         let all: Vec<ActiveTransfer> = self.transfers.drain().map(|(_, t)| t).collect();
         for t in all {
             if !t.tx.is_closed() {
@@ -500,7 +500,7 @@ impl MountImages {
     }
 
     /// Mount or channel ended: abort all transfers without emitting replies.
-    pub fn dispose(&mut self) {
+    pub(crate) fn dispose(&mut self) {
         let all: Vec<ActiveTransfer> = self.transfers.drain().map(|(_, t)| t).collect();
         for t in all {
             Self::stop_transfer(t, false);

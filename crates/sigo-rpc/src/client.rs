@@ -208,12 +208,9 @@ impl RpcClient {
                     stream.reset();
                     continue;
                 }
-                let header = match decode_open_header(&stream.options().metadata) {
-                    Ok(h) => h,
-                    Err(_) => {
-                        stream.reset();
-                        continue;
-                    }
+                let Ok(header) = decode_open_header(&stream.options().metadata) else {
+                    stream.reset();
+                    continue;
                 };
                 let call = RpcCallStream {
                     stream: Arc::new(stream),

@@ -1205,7 +1205,7 @@ impl EnvironmentClient {
             .reconnect
             .lock()
             .await
-            .record_log(crate::reconnect::ClientConnectionLogEntry {
+            .record_log(ClientConnectionLogEntry {
                 at_ms: now.0,
                 stage: "restart".to_owned(),
                 code: "planned_restart".to_owned(),
@@ -1293,7 +1293,7 @@ impl EnvironmentClient {
                 .inner
                 .relay_detail
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             detail.revoked = false;
             detail.offline = false;
         }
@@ -1398,7 +1398,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match err {
             EnvironmentClientError::ApprovalPending {
                 verification_code,
@@ -1432,7 +1432,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *detail = RelayStateDetail::default();
     }
 
@@ -1641,7 +1641,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let snapshot = match machine.state() {
             ConnectionState::Connected {
@@ -1942,7 +1942,7 @@ mod tests {
             let alive = Arc::new(AtomicBool::new(true));
             *self.last_alive.lock().unwrap() = Some(Arc::clone(&alive));
             Box::pin(async move {
-                Ok(Box::new(FakeConnection { pid, alive }) as Box<dyn EnvironmentConnectionPort>)
+                Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(FakeConnection { pid, alive }))
             })
         }
     }
@@ -1955,7 +1955,7 @@ mod tests {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-sigo"),
             },
-            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            Arc::<FakeConnector>::clone(&connector),
             clock,
             EnvironmentClientOptions::default(),
         )
@@ -2034,7 +2034,7 @@ mod tests {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-sigo-restart"),
             },
-            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            Arc::<FakeConnector>::clone(&connector),
             clock,
             EnvironmentClientOptions::default(),
         )
@@ -2283,7 +2283,7 @@ mod tests {
                     }),
                 });
                 Box::pin(async move {
-                    Ok(Box::new(FakeDisplayStream { events }) as Box<dyn InboxDisplayStreamPort>)
+                    Ok::<Box<dyn InboxDisplayStreamPort>, _>(Box::new(FakeDisplayStream { events }))
                 })
             }
 
@@ -2344,8 +2344,9 @@ mod tests {
             {
                 let recorded_branch = Arc::clone(&self.recorded_branch);
                 Box::pin(async move {
-                    Ok(Box::new(ExtendedFakeConn { recorded_branch })
-                        as Box<dyn EnvironmentConnectionPort>)
+                    Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(ExtendedFakeConn {
+                        recorded_branch,
+                    }))
                 })
             }
         }
@@ -2359,7 +2360,7 @@ mod tests {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-sigo-ext"),
             },
-            connector as Arc<dyn EnvironmentConnector>,
+            connector,
             clock,
             EnvironmentClientOptions::default(),
         )
@@ -2782,8 +2783,9 @@ mod tests {
             {
                 let seen_paths = Arc::clone(&self.seen_paths);
                 Box::pin(async move {
-                    Ok(Box::new(ModelAccessFakeConn { seen_paths })
-                        as Box<dyn EnvironmentConnectionPort>)
+                    Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(ModelAccessFakeConn {
+                        seen_paths,
+                    }))
                 })
             }
         }

@@ -22,12 +22,12 @@ use crate::streams::TerminalStreamManager;
 use sigo_access::SessionCaller;
 
 /// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
-pub struct Workbench {
+pub(crate) struct Workbench {
     streams: TerminalStreamManager,
 }
 
 impl Workbench {
-    pub fn new(streams: TerminalStreamManager) -> Self {
+    pub(crate) fn new(streams: TerminalStreamManager) -> Self {
         Self { streams }
     }
 }
@@ -56,7 +56,7 @@ impl WorkbenchService<DaemonAuthorizer> for Workbench {
 
 /// Handles workbench catalog projection with `local_owner` controlling whether local core socket
 /// paths and local git checkout roots are resolved (disabled for remote Trusted device callers).
-pub async fn handle_get_catalog_for_caller(
+pub(crate) async fn handle_get_catalog_for_caller(
     streams: &TerminalStreamManager,
     local_owner: bool,
 ) -> EnvironmentCatalog {
@@ -95,7 +95,7 @@ pub async fn handle_get_catalog_for_caller(
             if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
                 if !machine_name.is_empty() && !stripped_addr.is_empty() {
                     let mut cloned = term.clone();
-                    cloned.address = stripped_addr.to_owned();
+                    stripped_addr.clone_into(&mut cloned.address);
                     machine_raw
                         .entry(machine_name.to_owned())
                         .or_default()
@@ -178,7 +178,7 @@ pub async fn handle_get_catalog_for_caller(
 }
 
 /// Handles `WorkbenchService/ReadScreen` for a local core terminal or Remote machine terminal.
-pub async fn handle_read_screen(
+pub(crate) async fn handle_read_screen(
     streams: &TerminalStreamManager,
     req: ReadScreenRequest,
 ) -> Result<ReadScreenResponse, Trailer> {

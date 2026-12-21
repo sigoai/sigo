@@ -131,8 +131,8 @@ impl InboxService {
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous);
             tokio::select! {
-                _ = ctx.cancelled() => return Ok(()),
-                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
+                () = ctx.cancelled() => return Ok(()),
+                () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -239,8 +239,8 @@ impl InboxService {
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous_inbox);
             tokio::select! {
-                _ = ctx.cancelled() => return Ok(()),
-                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
+                () = ctx.cancelled() => return Ok(()),
+                () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -338,7 +338,7 @@ impl InboxService {
             current
         } else if fail_if_no_core {
             let ensure = tokio::select! {
-                _ = push.cancelled() => return,
+                () = push.cancelled() => return,
                 () = session_token.cancelled() => {
                     sink.reset();
                     return;
@@ -364,7 +364,7 @@ impl InboxService {
                     break current;
                 }
                 let wait_outcome = tokio::select! {
-                    _ = push.cancelled() => 0u8,
+                    () = push.cancelled() => 0u8,
                     () = session_token.cancelled() => 1u8,
                     res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                     res = approvals_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
@@ -407,9 +407,9 @@ impl InboxService {
         loop {
             let retry_screen = self.has_unresolved_screen_permission(&previous);
             let wait_outcome = tokio::select! {
-                _ = push.cancelled() => 0u8,
+                () = push.cancelled() => 0u8,
                 () = session_token.cancelled() => 1u8,
-                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
+                () = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = handoff_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },

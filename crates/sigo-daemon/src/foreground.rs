@@ -286,7 +286,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                         _ = stop_rx.wait_for(|&stopped| stopped) => {
                             daemon.stop().await;
                         }
-                        _ = cloud_host.wait_stop() => {
+                        () = cloud_host.wait_stop() => {
                             daemon.stop().await;
                         }
                         maybe_req = daemon.recv_restart_request() => {
@@ -298,7 +298,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                                 daemon.stop().await;
                             }
                         }
-                        _ = async {
+                        () = async {
                             if let Some(ref mut s) = sigusr2 {
                                 s.recv().await;
                             } else {
@@ -335,14 +335,14 @@ fn spawn_signal_watcher(stop_tx: watch::Sender<bool>) {
             let mut sigterm = signal(SignalKind::terminate()).ok();
             let mut sigint = signal(SignalKind::interrupt()).ok();
             tokio::select! {
-                _ = async {
+                () = async {
                     if let Some(ref mut s) = sigterm {
                         s.recv().await;
                     } else {
                         std::future::pending::<()>().await;
                     }
                 } => {}
-                _ = async {
+                () = async {
                     if let Some(ref mut s) = sigint {
                         s.recv().await;
                     } else {

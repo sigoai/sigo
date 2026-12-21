@@ -53,12 +53,12 @@ impl BotActivityPort for RuntimeActivityTracker {
 }
 
 /// Reads Bot activity through the Runtime-owned `BotsStore` without exposing store queries.
-pub struct BotStoreDirectory {
+pub(crate) struct BotStoreDirectory {
     store: sigo_bots::BotsStore,
 }
 
 impl BotStoreDirectory {
-    pub fn new(store: sigo_bots::BotsStore) -> Self {
+    pub(crate) fn new(store: sigo_bots::BotsStore) -> Self {
         Self { store }
     }
 }
@@ -70,12 +70,12 @@ impl BotDirectoryPort for BotStoreDirectory {
 }
 
 /// Adapts `ModelAccessServiceState` to the Bots `ModelAccessPort`.
-pub struct ModelAccessAdapter {
+pub(crate) struct ModelAccessAdapter {
     state: Arc<ModelAccessServiceState>,
 }
 
 impl ModelAccessAdapter {
-    pub fn new(state: Arc<ModelAccessServiceState>) -> Self {
+    pub(crate) fn new(state: Arc<ModelAccessServiceState>) -> Self {
         Self { state }
     }
 }
@@ -120,12 +120,12 @@ impl ModelAccessPort for ModelAccessAdapter {
 }
 
 /// Adapts `SkillsServiceState` to the Bots `SkillsPort`.
-pub struct SkillsAdapter {
+pub(crate) struct SkillsAdapter {
     state: Arc<SkillsServiceState>,
 }
 
 impl SkillsAdapter {
-    pub fn new(state: Arc<SkillsServiceState>) -> Self {
+    pub(crate) fn new(state: Arc<SkillsServiceState>) -> Self {
         Self { state }
     }
 }
@@ -168,12 +168,12 @@ impl SkillsPort for SkillsAdapter {
 }
 
 /// Adapts `ConnectorsServiceState` to the Bots `ConnectorsPort`.
-pub struct ConnectorsAdapter {
+pub(crate) struct ConnectorsAdapter {
     state: Arc<ConnectorsServiceState>,
 }
 
 impl ConnectorsAdapter {
-    pub fn new(state: Arc<ConnectorsServiceState>) -> Self {
+    pub(crate) fn new(state: Arc<ConnectorsServiceState>) -> Self {
         Self { state }
     }
 }
@@ -193,12 +193,12 @@ impl ConnectorsPort for ConnectorsAdapter {
 }
 
 /// Adapts `RoutinesServiceState` to the Bots `RoutinesPort`.
-pub struct RoutinesAdapter {
+pub(crate) struct RoutinesAdapter {
     state: Arc<RoutinesServiceState>,
 }
 
 impl RoutinesAdapter {
-    pub fn new(state: Arc<RoutinesServiceState>) -> Self {
+    pub(crate) fn new(state: Arc<RoutinesServiceState>) -> Self {
         Self { state }
     }
 }

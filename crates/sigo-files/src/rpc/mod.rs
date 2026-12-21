@@ -112,8 +112,7 @@ where
     C: WorkbenchCall,
     F: FnOnce(
         watch::Receiver<bool>,
-    )
-        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
 {
     let ctx = caller.rpc_context();
     if ctx.is_cancelled() {
@@ -134,7 +133,7 @@ where
                 Err(FilesError::timeout("Operation timed out.").into_trailer())
             }
         },
-        _ = ctx.cancelled() => {
+        () = ctx.cancelled() => {
             let _ = op_tx.send(true);
             Err(cancelled_trailer(ctx))
         }

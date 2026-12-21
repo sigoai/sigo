@@ -58,7 +58,7 @@ pub fn is_replica_collection(collection: &str) -> bool {
 
 pub fn is_valid_workspace_key(key: &str) -> bool {
     let bytes = key.as_bytes();
-    (2..=5).contains(&bytes.len()) && bytes.iter().all(|b| b.is_ascii_uppercase())
+    (2..=5).contains(&bytes.len()) && bytes.iter().all(u8::is_ascii_uppercase)
 }
 
 pub fn format_task_identifier(workspace_key: &str, number: i64) -> String {

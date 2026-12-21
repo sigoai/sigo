@@ -92,9 +92,9 @@ fn normalize_legacy_json(value: &mut serde_json::Value) {
             }
             if let Some(serde_json::Value::String(state)) = map.get_mut("state") {
                 if state == "needs_you" {
-                    *state = "blocked".to_owned();
+                    "blocked".clone_into(state);
                 } else if state == "in_progress" {
-                    *state = "working".to_owned();
+                    "working".clone_into(state);
                 }
             }
             for child in map.values_mut() {

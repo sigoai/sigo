@@ -144,7 +144,7 @@ impl ConversationProjection {
             return;
         }
         let mut prefix = ConversationProjection::new(self.terminal_label.clone());
-        prefix.agent_name = self.agent_name.clone();
+        prefix.agent_name.clone_from(&self.agent_name);
         for entry in entries {
             prefix.apply_entry(entry);
         }
@@ -181,7 +181,7 @@ impl ConversationProjection {
     pub fn apply_config_selected(&mut self, config_id: &str, value: &str) {
         for opt in &mut self.config_options {
             if opt.id == config_id {
-                opt.value = value.to_owned();
+                value.clone_into(&mut opt.value);
                 if let Some(choice) = opt.choices.iter().find(|c| c.value == value) {
                     opt.label = Some(choice.name.clone());
                 }
@@ -247,12 +247,12 @@ impl ConversationProjection {
                 }
                 match state {
                     InboxAgentState::NeedsYou => {
-                        self.inbox_request = request.clone();
+                        self.inbox_request.clone_from(&request);
                         self.clear_streaming_flags();
-                        let token = request
-                            .as_ref()
-                            .map(|r| format!("inbox:{}:{}", r.turn, r.blocked_at))
-                            .unwrap_or_else(|| String::from("inbox:pending"));
+                        let token = request.as_ref().map_or_else(
+                            || String::from("inbox:pending"),
+                            |r| format!("inbox:{}:{}", r.turn, r.blocked_at),
+                        );
                         let should_create = self
                             .active_permission
                             .as_ref()
@@ -740,7 +740,7 @@ impl ConversationProjection {
                     return;
                 }
                 if replace || self.active_plan.is_empty() {
-                    self.active_plan = tasks.clone();
+                    self.active_plan.clone_from(&tasks);
                 } else {
                     for task in &tasks {
                         if let Some(existing) =
@@ -943,7 +943,7 @@ impl ConversationProjection {
                 row.title = title;
                 row.what = what;
                 row.text = body;
-                row.file = file.clone();
+                row.file.clone_from(&file);
                 row.tool_kind = Some(tool_kind);
             }
             idx
@@ -1017,7 +1017,7 @@ impl ConversationProjection {
         if let Some(meta) = meta
             && let Some(row) = self.raw_rows.get_mut(meta.raw_index)
         {
-            row.status = status.as_str().to_owned();
+            status.as_str().clone_into(&mut row.status);
             row.exit_code = exit_code;
             row.duration_ms = duration_ms;
             if let Some(tk) = row.tool_kind {
@@ -1057,8 +1057,7 @@ impl ConversationProjection {
             role: String::from("tool"),
             title: file
                 .as_ref()
-                .map(|f| format!("Edited · {f}"))
-                .unwrap_or_else(|| String::from("Tool result")),
+                .map_or_else(|| String::from("Tool result"), |f| format!("Edited · {f}")),
             what: file.clone().unwrap_or_default(),
             text: String::new(),
             output,
@@ -1166,7 +1165,7 @@ fn group_tool_runs(raw: &[ChatRow]) -> Vec<ChatRow> {
             let status = match item.status.as_str() {
                 "running" => {
                     any_running = true;
-                    current_what = item.what.clone();
+                    current_what.clone_from(&item.what);
                     ToolStatus::Running
                 }
                 "failed" => {

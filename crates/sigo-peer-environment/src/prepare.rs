@@ -213,9 +213,8 @@ pub(crate) async fn prepare_peer(
         Err(ServiceError::Unauthorized) => return PrepareOutcome::Error("sign_in_required"),
         Err(_) => return PrepareOutcome::Error("failed"),
     };
-    let meta = match client.discover().await {
-        Ok(meta) => meta,
-        Err(_) => return PrepareOutcome::Error("failed"),
+    let Ok(meta) = client.discover().await else {
+        return PrepareOutcome::Error("failed");
     };
     let Ok(relay_origin) = meta.relay_origin() else {
         return PrepareOutcome::Error("failed");

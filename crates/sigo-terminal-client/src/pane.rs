@@ -338,7 +338,7 @@ impl TerminalPane {
         let mut guard = self
             .wake_sink
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = sink;
         let should_wake = guard.is_some() && self.visible.load(Ordering::Acquire);
         drop(guard);
@@ -610,7 +610,10 @@ impl TerminalPane {
     /// deliberately bypasses the terminal machine's queue for input that may request control.
     pub fn submit_pending_text(&self, text: &str, secure_entry: bool) -> PendingTextSubmission {
         let mut core = self.lock_core();
-        let tx = self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner());
+        let tx = self
+            .upstream_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if tx.is_closed() || core.unmounted_reason.is_some() {
             return PendingTextSubmission::Disconnected;
         }
@@ -725,7 +728,7 @@ impl TerminalPane {
         let tx = self
             .upstream_tx
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for rec in records {
             let _ = tx.send(rec);
@@ -773,7 +776,7 @@ impl TerminalPane {
         let tx = self
             .upstream_tx
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for rec in records {
             let _ = tx.send(rec);
@@ -811,7 +814,7 @@ impl TerminalPane {
         let upstream_tx = self
             .upstream_tx
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let _ = upstream_tx.send(UpstreamRecord::Resize {
             mount_id: self.mount_id,
@@ -1248,7 +1251,7 @@ impl TerminalPane {
             core.needs_full_render = true;
             let changed = core.hovered_link != detected;
             if changed {
-                core.hovered_link = detected.clone();
+                core.hovered_link.clone_from(&detected);
             }
             (detected, changed)
         };
@@ -1285,7 +1288,7 @@ impl TerminalPane {
             let core = self
                 .core
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             core.machine.state().epoch()
         };
         if epoch.is_none() {
@@ -1297,7 +1300,7 @@ impl TerminalPane {
                     let core = self
                         .core
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     core.machine.state().epoch()
                 };
                 if epoch.is_some() {
@@ -1320,7 +1323,7 @@ impl TerminalPane {
         let (tx, rx) = oneshot::channel();
         self.pending_pastes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(paste_id, tx);
 
         let total = bytes.len() as u32;
@@ -1344,13 +1347,13 @@ impl TerminalPane {
             let send_failed = self
                 .upstream_tx
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .send(record)
                 .is_err();
             if send_failed {
                 self.pending_pastes
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(&paste_id);
                 return Err(TerminalClientError::StreamClosed);
             }
@@ -1364,7 +1367,7 @@ impl TerminalPane {
             Err(_) => {
                 self.pending_pastes
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(&paste_id);
                 Ok(PasteResult::Failed)
             }
@@ -1375,7 +1378,7 @@ impl TerminalPane {
         let waiter = self
             .pending_pastes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&paste_id);
         if let Some(tx) = waiter {
             let _ = tx.send(result);
@@ -1732,7 +1735,7 @@ impl TerminalPane {
         let mut core = self
             .core
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let disposition = core.resume.on_resume_started(cursor, snapshot);
         if disposition == ResumeDisposition::ResetForFreshSnapshot {
             let grid = core.machine.grid();
@@ -1752,7 +1755,10 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let actions = {
             let mut core = self.lock_core();
-            *self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner()) = new_tx;
+            *self
+                .upstream_tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
             let grid = core.machine.grid();
             let auto_take = core.auto_take;
             let _ = core.machine.transition(TerminalEvent::StreamReset);
@@ -1873,7 +1879,7 @@ impl TerminalPane {
     fn lock_core(&self) -> std::sync::MutexGuard<'_, PaneCore> {
         self.core
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn mark_dirty_and_wake(&self) {
@@ -1888,7 +1894,7 @@ impl TerminalPane {
         let sink = self
             .wake_sink
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(sink) = sink {
             sink.wake();
@@ -1899,7 +1905,7 @@ impl TerminalPane {
         let tx = self
             .upstream_tx
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         for action in actions {
             let record = match action {
@@ -1910,7 +1916,7 @@ impl TerminalPane {
                     let mode = self
                         .core
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .resume
                         .mount_mode(
                             true,

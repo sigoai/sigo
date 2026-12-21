@@ -169,7 +169,7 @@ impl SimDriver {
             .load_bot_durable_state(BOT_ID)
             .expect("load state")
             .expect("seeded bot state");
-        oracle.computer_name = "Sim Mac".to_owned();
+        "Sim Mac".clone_into(&mut oracle.computer_name);
         let clock = FakeClock::new(UnixMs(BASE_NOW));
         let db_path = state_dir.join("bots.sqlite");
         let inspect = Connection::open(&db_path).expect("open inspect connection");
@@ -227,7 +227,7 @@ impl SimDriver {
             .load_bot_durable_state(&self.bot_id)
             .expect("load durable state")
             .expect("bot state exists");
-        loaded.computer_name = self.oracle.computer_name.clone();
+        loaded.computer_name.clone_from(&self.oracle.computer_name);
         assert_eq!(loaded.bot_id, self.oracle.bot_id);
         assert_eq!(loaded.bot_name, self.oracle.bot_name);
         assert_eq!(loaded.bot_active, self.oracle.bot_active);
@@ -447,11 +447,7 @@ impl SimDriver {
         }
         for (turn_id, tainted) in &taint_before {
             if *tainted {
-                let after = self
-                    .oracle
-                    .turn(turn_id)
-                    .map(|turn| turn.tainted)
-                    .unwrap_or(false);
+                let after = self.oracle.turn(turn_id).is_some_and(|turn| turn.tainted);
                 assert!(after, "taint cleared on turn {turn_id}");
             }
         }
@@ -559,7 +555,7 @@ impl SimDriver {
         for effect in &effects {
             match effect {
                 TurnEffect::ExpireDecisionCard { card, .. } => {
-                    expected_expired.push(card.id.clone())
+                    expected_expired.push(card.id.clone());
                 }
                 TurnEffect::InterruptTurn {
                     turn,

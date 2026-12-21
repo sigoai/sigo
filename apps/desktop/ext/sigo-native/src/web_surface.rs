@@ -230,7 +230,7 @@ impl WebSurfaceController {
                 String::new()
             }
         };
-        let reduced_motion = store.snapshot().map(|s| s.reduced_motion).unwrap_or(false);
+        let reduced_motion = store.snapshot().is_ok_and(|s| s.reduced_motion);
         let account_snap = account.snapshot();
         let launch_system_browser = {
             #[cfg(feature = "automation")]
@@ -347,7 +347,7 @@ impl WebSurfaceController {
                 }
                 if service_origin_changed {
                     controller_acct.update_snapshot(|snap| {
-                        snap.service_origin = next.service_origin.clone();
+                        snap.service_origin.clone_from(&next.service_origin);
                     });
                     #[cfg(target_os = "macos")]
                     crate::appkit::webview::update_service_origin(next.service_origin.clone());
@@ -448,7 +448,7 @@ impl WebSurfaceController {
         }
         self.update_snapshot(|snap| {
             if snap.active_title.is_empty() {
-                snap.active_title = title.to_owned();
+                title.clone_into(&mut snap.active_title);
             }
         });
     }
@@ -470,8 +470,7 @@ impl WebSurfaceController {
         let should_launch = self
             .inner
             .lock()
-            .map(|guard| guard.launch_system_browser)
-            .unwrap_or(false);
+            .is_ok_and(|guard| guard.launch_system_browser);
         if should_launch {
             open_in_os_browser(url);
         }
@@ -512,8 +511,8 @@ impl WebSurfaceController {
                 .iter_mut()
                 .find(|t| t.tab_id == tid)
             {
-                existing.route = normalized_route.clone();
-                existing.title = tab_title.clone();
+                existing.route.clone_from(&normalized_route);
+                existing.title.clone_from(&tab_title);
                 existing.active = true;
             } else {
                 if guard.snapshot.open_tabs.len() >= MAX_WEB_TABS {
@@ -528,8 +527,8 @@ impl WebSurfaceController {
             }
             guard.snapshot.visible = true;
             guard.snapshot.peek_open = false;
-            guard.snapshot.active_tab_id = tid.clone();
-            guard.snapshot.active_route = normalized_route.clone();
+            guard.snapshot.active_tab_id.clone_from(&tid);
+            guard.snapshot.active_route.clone_from(&normalized_route);
             guard.snapshot.active_title = tab_title;
             guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
             let snap = self.publish_locked(&mut guard);
@@ -612,9 +611,9 @@ impl WebSurfaceController {
                 None
             };
             if let Some((next_id, next_route, next_title)) = &next_active {
-                guard.snapshot.active_tab_id = next_id.clone();
-                guard.snapshot.active_route = next_route.clone();
-                guard.snapshot.active_title = next_title.clone();
+                guard.snapshot.active_tab_id.clone_from(next_id);
+                guard.snapshot.active_route.clone_from(next_route);
+                guard.snapshot.active_title.clone_from(next_title);
             } else if guard.snapshot.open_tabs.is_empty() {
                 guard.snapshot.active_tab_id.clear();
                 guard.snapshot.active_title.clear();
@@ -671,9 +670,9 @@ impl WebSurfaceController {
 
         let snap = self.update_snapshot(|snap| {
             snap.peek_open = true;
-            snap.peek_tab_id = peek_tab_id.clone();
-            snap.peek_route = normalized.clone();
-            snap.peek_title = peek_title.clone();
+            snap.peek_tab_id.clone_from(&peek_tab_id);
+            snap.peek_route.clone_from(&normalized);
+            snap.peek_title.clone_from(&peek_title);
             snap.visible = false;
         });
 
@@ -701,14 +700,11 @@ impl WebSurfaceController {
         };
         let pinned_id = format!(
             "explainer-tab-{}",
-            self.inner
-                .lock()
-                .map(|mut g| {
-                    let seq = g.next_tab_seq;
-                    g.next_tab_seq = seq.saturating_add(1);
-                    seq
-                })
-                .unwrap_or(1)
+            self.inner.lock().map_or(1, |mut g| {
+                let seq = g.next_tab_seq;
+                g.next_tab_seq = seq.saturating_add(1);
+                seq
+            })
         );
         self.open_tab(Some(pinned_id), route, Some(title))
     }
@@ -806,13 +802,13 @@ impl WebSurfaceController {
             if let Some(t) = theme
                 && t != BridgeThemePreference::Unspecified
             {
-                guard.snapshot.theme = t.as_str().to_owned();
-                guard.snapshot.resolved_theme = resolve_theme(&guard.snapshot.theme).to_owned();
+                t.as_str().clone_into(&mut guard.snapshot.theme);
+                resolve_theme(&guard.snapshot.theme).clone_into(&mut guard.snapshot.resolved_theme);
             }
             if let Some(d) = density
                 && d != BridgeDensityPreference::Unspecified
             {
-                guard.snapshot.density = d.as_str().to_owned();
+                d.as_str().clone_into(&mut guard.snapshot.density);
             }
             if let Some(rm) = reduced_motion {
                 guard.snapshot.reduced_motion = rm;
@@ -1203,8 +1199,8 @@ impl WebSurfaceController {
         let previous_account = self.snapshot().account_id;
         let will_recreate = previous_account != account_id && !account_id.is_empty();
         self.update_snapshot(|snap| {
-            snap.service_origin = service_origin.to_owned();
-            snap.account_id = account_id.to_owned();
+            service_origin.clone_into(&mut snap.service_origin);
+            account_id.clone_into(&mut snap.account_id);
             if will_recreate {
                 // Hold outgoing bridge frames until the recreated per-account WKWebView emits WebSurfaceReady.
                 snap.ready = false;

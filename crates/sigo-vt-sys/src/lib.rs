@@ -554,12 +554,12 @@ impl RawTerminal {
     ) -> Option<(usize, Vec<u32>)> {
         let mut out = vec![0u32; usize::try_from(max_matches).unwrap_or(0).saturating_mul(4)];
         let needle_ptr = if needle.is_empty() {
-            ptr::NonNull::<u8>::dangling().as_ptr()
+            NonNull::<u8>::dangling().as_ptr()
         } else {
             needle.as_ptr()
         };
         let out_ptr = if out.is_empty() {
-            ptr::NonNull::<u32>::dangling().as_ptr()
+            NonNull::<u32>::dangling().as_ptr()
         } else {
             out.as_mut_ptr()
         };

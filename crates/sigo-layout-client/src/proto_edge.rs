@@ -131,7 +131,7 @@ impl LayoutTransportPort for EnvironmentLayoutTransport {
                     req.encode_to_vec(),
                 )
                 .await?;
-            Ok(Box::new(ProtoWatchStream { stream }) as Box<dyn LayoutWatchStreamPort>)
+            Ok::<Box<dyn LayoutWatchStreamPort>, _>(Box::new(ProtoWatchStream { stream }))
         })
     }
 }

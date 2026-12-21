@@ -44,13 +44,13 @@ use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_access::{AccessManager, DeviceTrust, SessionCaller};
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
-pub const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
+pub(crate) const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
 
 /// Relay control-frame prefix for outgoing Remote Live Preview responses (matches `@sigo/cloud-environments/contract`).
-pub const RELAY_PREVIEW_RESPONSE: &str = "preview:res ";
+pub(crate) const RELAY_PREVIEW_RESPONSE: &str = "preview:res ";
 
 /// Security CSP applied to all proxied preview documents so preview code cannot escape into Sigo's origin.
-pub const LIVE_PREVIEW_CSP: &str =
+pub(crate) const LIVE_PREVIEW_CSP: &str =
     "sandbox allow-scripts allow-forms allow-popups allow-downloads; frame-ancestors 'none'";
 
 const ERROR_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
@@ -94,7 +94,7 @@ const STRIPPED_UPSTREAM_HEADERS: &[&str] = &[
 // No `Debug`: the path and cookie carry preview grants and session secrets.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PreviewProxyRequest {
+pub(crate) struct PreviewProxyRequest {
     pub request_id: String,
     pub method: String,
     pub path: String,
@@ -108,7 +108,7 @@ pub struct PreviewProxyRequest {
 // No `Debug`: the headers can carry a preview session cookie.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PreviewProxyResponse {
+pub(crate) struct PreviewProxyResponse {
     pub request_id: String,
     pub status: u16,
     pub headers: BTreeMap<String, String>,
@@ -116,14 +116,14 @@ pub struct PreviewProxyResponse {
 }
 
 #[derive(Debug, Clone)]
-pub struct IssuePreviewGrantInput {
+pub(crate) struct IssuePreviewGrantInput {
     pub target_url: String,
     /// Present for Relay Trusted devices so device revocation immediately invalidates grants/sessions.
     pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
-pub struct IssuedPreviewGrant {
+pub(crate) struct IssuedPreviewGrant {
     pub grant_token: SecretString,
     pub redeem_path: SecretString,
     pub preview_origin: Option<String>,
@@ -162,7 +162,7 @@ struct RedeemedPreviewSession {
 
 // No `Debug`: the headers can carry a preview session cookie.
 #[derive(Clone)]
-pub struct PreviewOutcome {
+pub(crate) struct PreviewOutcome {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
     pub body: Vec<u8>,
@@ -186,7 +186,7 @@ struct BrokerState {
 /// Thread-safe, lazily-started Live Preview broker shared by the loopback gateway, Relay control
 /// link, and Protobuf `OpenLivePreview` / `WakeLivePreview` RPC handlers.
 #[derive(Clone)]
-pub struct LivePreviewBroker {
+pub(crate) struct LivePreviewBroker {
     state: Arc<Mutex<BrokerState>>,
     listener: Arc<AsyncMutex<Option<IsolatedListenerHandle>>>,
     access: Option<AccessManager>,
@@ -199,13 +199,13 @@ impl Default for LivePreviewBroker {
 }
 
 impl LivePreviewBroker {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_dependencies(None)
     }
 
     /// Builds a broker whose isolated preview origin and Relay tunnel validate device trust
     /// against the constructor-injected access manager.
-    pub fn with_access(access: AccessManager) -> Self {
+    pub(crate) fn with_access(access: AccessManager) -> Self {
         Self::with_dependencies(Some(access))
     }
 
@@ -225,12 +225,12 @@ impl LivePreviewBroker {
 
     /// Returns the isolated preview origin (`http://127.0.0.1:<port>`) if already started.
     #[cfg(test)]
-    pub fn isolated_origin(&self) -> Option<String> {
+    pub(crate) fn isolated_origin(&self) -> Option<String> {
         self.state.lock_unpoisoned().isolated_origin.clone()
     }
 
     /// Lazily binds and starts the dedicated isolated `127.0.0.1:0` preview HTTP server.
-    pub async fn start_isolated_server(&self) -> std::io::Result<String> {
+    pub(crate) async fn start_isolated_server(&self) -> std::io::Result<String> {
         let mut guard = self.listener.lock().await;
         if let Some(ref existing) = *guard {
             return Ok(existing.origin.clone());
@@ -272,7 +272,7 @@ impl LivePreviewBroker {
     }
 
     /// Issues a single-use grant bound to a strictly validated loopback upstream URL.
-    pub fn issue_grant(&self, input: IssuePreviewGrantInput) -> Option<IssuedPreviewGrant> {
+    pub(crate) fn issue_grant(&self, input: IssuePreviewGrantInput) -> Option<IssuedPreviewGrant> {
         let target = parse_loopback_preview_target(&input.target_url)?;
         let now = SystemClock.now().0;
 
@@ -307,14 +307,14 @@ impl LivePreviewBroker {
 
     /// True while any unexpired grant or session exists.
     #[cfg(test)]
-    pub fn has_active_sessions(&self) -> bool {
+    pub(crate) fn has_active_sessions(&self) -> bool {
         let mut st = self.state.lock_unpoisoned();
         prune_expired(&mut st, SystemClock.now().0);
         !st.grants.is_empty() || !st.sessions.is_empty()
     }
 
     /// Immediately removes all grants and sessions owned by `device_id`.
-    pub fn revoke_device(&self, device_id: &str) {
+    pub(crate) fn revoke_device(&self, device_id: &str) {
         let mut st = self.state.lock_unpoisoned();
         st.grants
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
@@ -323,7 +323,7 @@ impl LivePreviewBroker {
     }
 
     /// Handles a remote Live Preview request tunneled over the authenticated Relay control socket.
-    pub async fn handle_tunneled_request(
+    pub(crate) async fn handle_tunneled_request(
         &self,
         request: PreviewProxyRequest,
     ) -> PreviewProxyResponse {
@@ -361,7 +361,7 @@ impl LivePreviewBroker {
     }
 
     /// Core request handler shared by the isolated loopback origin and Relay tunnel.
-    pub async fn process_request(
+    pub(crate) async fn process_request(
         &self,
         method: &str,
         raw_target: &str,
@@ -525,7 +525,7 @@ impl LivePreviewBroker {
     }
 
     /// Cleanly tears down the isolated preview listener (if running) and clears all grants/sessions.
-    pub async fn close(&self) {
+    pub(crate) async fn close(&self) {
         {
             let mut st = self.state.lock_unpoisoned();
             st.grants.clear();
@@ -544,16 +544,16 @@ impl LivePreviewBroker {
 /// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH` (ADR-0081).
 /// Constructor-injected dependencies of the `LivePreviewService` implementation.
 #[derive(Clone)]
-pub struct LivePreviewDeps {
+pub(crate) struct LivePreviewDeps {
     pub runtime: RuntimeSupervisor,
 }
 
-pub struct LivePreview {
+pub(crate) struct LivePreview {
     state: Arc<LivePreviewDeps>,
 }
 
 impl LivePreview {
-    pub fn new(state: Arc<LivePreviewDeps>) -> Self {
+    pub(crate) fn new(state: Arc<LivePreviewDeps>) -> Self {
         Self { state }
     }
 }
@@ -1104,7 +1104,7 @@ fn is_stripped_upstream_header(lower_name: &str) -> bool {
     STRIPPED_UPSTREAM_HEADERS.contains(&lower_name)
 }
 
-pub fn json_error_outcome(
+pub(crate) fn json_error_outcome(
     status: u16,
     error: &str,
     extra_headers: &[(&str, &str)],

@@ -26,7 +26,7 @@ fn error_response(code: &str) -> MutateEnvironmentResponse {
 
 /// Marks the active local `account_link` row as unlinked using CAS semantics on
 /// `(service, account_id, linked_at)`.
-pub fn mark_account_link_unlinked_cas(
+pub(crate) fn mark_account_link_unlinked_cas(
     state_dir: &Path,
     service: &str,
     account_id: &str,
@@ -42,7 +42,7 @@ pub fn mark_account_link_unlinked_cas(
 }
 
 /// Executes `EnvironmentService/MutateEnvironment` (rename/unlink with remote-write gating).
-pub async fn handle_mutate_environment(
+pub(crate) async fn handle_mutate_environment(
     state_dir: &Path,
     allow_remote_writes: bool,
     relay_state: &RelayState,
@@ -162,7 +162,10 @@ pub async fn handle_mutate_environment(
 }
 
 /// Executes `EnvironmentService/RefreshLink`: wakes the Relay supervisor to re-read `environment.sqlite`.
-pub fn handle_refresh_link(state_dir: &Path, relay_state: &RelayState) -> RefreshLinkResponse {
+pub(crate) fn handle_refresh_link(
+    state_dir: &Path,
+    relay_state: &RelayState,
+) -> RefreshLinkResponse {
     relay_state.notify_link_changed();
     match read_environment_snapshot(state_dir).ok().flatten() {
         None => RefreshLinkResponse {

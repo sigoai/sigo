@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
 
-pub const UNREADABLE_CREDENTIAL: &str =
+pub(crate) const UNREADABLE_CREDENTIAL: &str =
     "The stored credential could not be read. Reconnect to continue.";
 
 const MIG_V1_SQL: &str = "
@@ -103,7 +103,7 @@ const CONNECTORS_MIGRATIONS: &[Migration] = &[Migration {
 }];
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.
-pub const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+pub(crate) const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "connectors",
     migrations: CONNECTORS_MIGRATIONS,
 };
@@ -111,7 +111,7 @@ pub const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 /// Decrypted secret payload stored envelope-encrypted inside `conn_connections`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StoredConnectionSecret {
+pub(crate) struct StoredConnectionSecret {
     #[serde(default)]
     pub access_token: Option<SecretString>,
     #[serde(default)]
@@ -142,7 +142,7 @@ struct ConnectionSecretPayload<'a> {
 
 /// Stored PKCE OAuth state row in `conn_oauth_states`.
 #[derive(Debug, Clone)]
-pub struct StoredOAuthState {
+pub(crate) struct StoredOAuthState {
     pub state: String,
     pub connector_id: String,
     pub bot_id: Option<String>,
@@ -160,7 +160,7 @@ pub struct StoredOAuthState {
 }
 
 #[derive(Debug, Clone)]
-pub struct UpsertConnectionInput {
+pub(crate) struct UpsertConnectionInput {
     pub connector_id: String,
     pub kind: String,
     pub display_name: String,
@@ -176,7 +176,7 @@ pub struct UpsertConnectionInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct SetGrantInput {
+pub(crate) struct SetGrantInput {
     pub bot_id: String,
     pub connection_id: String,
     pub level: String,
@@ -263,7 +263,7 @@ impl From<StoredMcpFrozenTool> for McpFrozenTool {
 
 /// Thread-safe Connectors SQLite store operating on `conn_*` tables inside `bots.sqlite`.
 #[derive(Clone)]
-pub struct ConnectorStore {
+pub(crate) struct ConnectorStore {
     sqlite: SqliteStore,
     vault: Option<ConnectorVault>,
     state_dir: std::path::PathBuf,
@@ -273,7 +273,7 @@ pub struct ConnectorStore {
 impl ConnectorStore {
     /// Applies the copy-rehearsed `connectors` namespace migrations onto `sqlite` and initializes
     /// the local envelope-encryption vault without crashing if the vault key is unreadable.
-    pub fn open(
+    pub(crate) fn open(
         sqlite: SqliteStore,
         state_dir: &Path,
         environment_id: String,
@@ -293,7 +293,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn environment_id(&self) -> &str {
+    pub(crate) fn environment_id(&self) -> &str {
         &self.environment_id
     }
 
@@ -304,7 +304,7 @@ impl ConnectorStore {
         ConnectorVault::load_or_create(&self.state_dir)
     }
 
-    pub fn list_connections(&self) -> Result<Vec<ConnectionView>, StoreError> {
+    pub(crate) fn list_connections(&self) -> Result<Vec<ConnectionView>, StoreError> {
         let env_id = self.environment_id.clone();
         self.sqlite.read(|conn| {
             let manifests = load_all_manifests(conn)?;
@@ -327,7 +327,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn get_connection(
+    pub(crate) fn get_connection(
         &self,
         connection_id: &str,
     ) -> Result<Option<ConnectionView>, StoreError> {
@@ -337,7 +337,10 @@ impl ConnectorStore {
             .read(|conn| query_connection_by_id(conn, &env_id, &conn_id))
     }
 
-    pub fn list_grants(&self, bot_id: Option<&str>) -> Result<Vec<ConnectionGrant>, StoreError> {
+    pub(crate) fn list_grants(
+        &self,
+        bot_id: Option<&str>,
+    ) -> Result<Vec<ConnectionGrant>, StoreError> {
         let env_id = self.environment_id.clone();
         let bot_id = bot_id.map(str::to_owned);
         self.sqlite.read(|conn| {
@@ -371,7 +374,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn get_grant(
+    pub(crate) fn get_grant(
         &self,
         bot_id: &str,
         connection_id: &str,
@@ -391,7 +394,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn set_grant(&self, input: SetGrantInput) -> Result<ConnectionGrant, StoreError> {
+    pub(crate) fn set_grant(&self, input: SetGrantInput) -> Result<ConnectionGrant, StoreError> {
         self.sqlite.write(move |conn| {
             upsert_grant_tx(conn, &input)?;
             Ok(ConnectionGrant {
@@ -404,7 +407,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn upsert_connection_with_optional_grant(
+    pub(crate) fn upsert_connection_with_optional_grant(
         &self,
         input: UpsertConnectionInput,
         grant_spec: Option<(String, String, bool)>,
@@ -441,7 +444,7 @@ impl ConnectorStore {
             .map_err(ConnectorStoreError::from)
     }
 
-    pub fn save_mcp_connection_and_manifest(
+    pub(crate) fn save_mcp_connection_and_manifest(
         &self,
         input: UpsertConnectionInput,
         build_manifest: impl FnOnce(&str) -> McpFrozenManifest + Send + 'static,
@@ -487,7 +490,7 @@ impl ConnectorStore {
             .map_err(ConnectorStoreError::from)
     }
 
-    pub fn save_mcp_manifest(
+    pub(crate) fn save_mcp_manifest(
         &self,
         manifest: McpFrozenManifest,
         now_ms: i64,
@@ -505,7 +508,7 @@ impl ConnectorStore {
 
     /// Reads and decrypts the secret for `connection_id`. Returns `Err(CorruptedCredential)` if
     /// encrypted columns exist but fail AES-GCM authentication or JSON parsing.
-    pub fn get_decrypted_secret(
+    pub(crate) fn get_decrypted_secret(
         &self,
         connection_id: &str,
     ) -> Result<Option<StoredConnectionSecret>, ConnectorStoreError> {
@@ -530,7 +533,7 @@ impl ConnectorStore {
         decrypt_secret_row(self.vault.as_ref(), &row)
     }
 
-    pub fn mark_reauth_required(
+    pub(crate) fn mark_reauth_required(
         &self,
         connection_id: &str,
         reason: &str,
@@ -555,7 +558,10 @@ impl ConnectorStore {
 
     /// Verifies every encrypted connection row on startup and quarantines ONLY those whose
     /// credential blob cannot be decrypted, leaving all healthy connections intact.
-    pub fn quarantine_unreadable_connections(&self, now_ms: i64) -> Result<usize, StoreError> {
+    pub(crate) fn quarantine_unreadable_connections(
+        &self,
+        now_ms: i64,
+    ) -> Result<usize, StoreError> {
         let env_id = self.environment_id.clone();
         let rows: Vec<SecretRow> = self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
@@ -591,7 +597,7 @@ impl ConnectorStore {
         Ok(quarantined)
     }
 
-    pub fn disconnect_connection(
+    pub(crate) fn disconnect_connection(
         &self,
         connection_id: &str,
         now_ms: i64,
@@ -621,7 +627,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn delete_connection(&self, connection_id: &str) -> Result<bool, StoreError> {
+    pub(crate) fn delete_connection(&self, connection_id: &str) -> Result<bool, StoreError> {
         let env_id = self.environment_id.clone();
         let conn_id = connection_id.to_owned();
         self.sqlite.write(move |conn| {
@@ -644,7 +650,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn save_oauth_state(&self, state: StoredOAuthState) -> Result<(), StoreError> {
+    pub(crate) fn save_oauth_state(&self, state: StoredOAuthState) -> Result<(), StoreError> {
         let env_id = self.environment_id.clone();
         self.sqlite.write(move |conn| {
             let scopes_json = serde_json::to_string(&state.scopes)
@@ -677,7 +683,7 @@ impl ConnectorStore {
         })
     }
 
-    pub fn consume_oauth_state(
+    pub(crate) fn consume_oauth_state(
         &self,
         state: &str,
         now_ms: i64,

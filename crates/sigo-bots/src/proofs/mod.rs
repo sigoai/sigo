@@ -1,7 +1,7 @@
 //! Bot Delivery Proofs, view-only diff retrieval, and Live Preview preparation for `sigo-bots`
 //! (ADR-0038, ADR-0072, Decision 0050, SIGO-866).
 
-pub mod git_diff;
+pub(crate) mod git_diff;
 pub(crate) mod store;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -170,7 +170,7 @@ struct SubmitPayloadJson {
 
 /// Formats task delivery elapsed duration matching TS `formatDeliveryElapsed`
 /// (`"42s elapsed"`, `"18m elapsed"`, `"1h 12m elapsed"`).
-pub fn format_delivery_elapsed(duration_ms: i64) -> String {
+pub(crate) fn format_delivery_elapsed(duration_ms: i64) -> String {
     let safe_ms = duration_ms.max(0);
     let seconds = ((safe_ms + 500) / 1_000).max(1);
     if seconds < 60 {
@@ -191,7 +191,7 @@ pub fn format_delivery_elapsed(duration_ms: i64) -> String {
 
 /// Validates that a Live Preview upstream target is a safe local loopback HTTP(S) endpoint.
 /// Rejects LAN/metadata IPs, arbitrary hostnames, credentials, and non-HTTP schemes.
-pub fn is_loopback_preview_url(raw_url: &str) -> bool {
+pub(crate) fn is_loopback_preview_url(raw_url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(raw_url) else {
         return false;
     };
@@ -459,7 +459,7 @@ impl ProofCoordinator {
                 return Ok(refused_preview("asleep", proof.preview.note));
             }
             let mut woken_preview = proof.preview.clone();
-            woken_preview.state = "ready".to_owned();
+            "ready".clone_into(&mut woken_preview.state);
             woken_preview.note =
                 Some("End-to-end encrypted, opens only on your trusted devices".to_owned());
 

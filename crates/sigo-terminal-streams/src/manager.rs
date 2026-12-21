@@ -301,8 +301,7 @@ impl TerminalStreams {
             let lookup_id = decoded
                 .as_ref()
                 .filter(|_| same_daemon)
-                .map(|d| d.stream_id.as_str())
-                .unwrap_or(cur.id.as_str());
+                .map_or(cur.id.as_str(), |d| d.stream_id.as_str());
             let existing = self.inner.streams.lock().await.get(lookup_id).cloned();
             if let Some(stream) = existing {
                 let can_resume = {
@@ -531,8 +530,7 @@ impl TerminalStreams {
                                 }
                                 pump_stream.data_notify.notify_waiters();
                             }
-                            Some(Ok(AttachFrame::Resize(grid)))
-                            | Some(Ok(AttachFrame::SizeControl { grid, .. })) => {
+                            Some(Ok(AttachFrame::Resize(grid) | AttachFrame::SizeControl { grid, .. })) => {
                                 {
                                     let mut g = pump_stream.state.lock_unpoisoned();
                                     g.cols = grid.cols;

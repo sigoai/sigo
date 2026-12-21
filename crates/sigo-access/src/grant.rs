@@ -16,12 +16,12 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
-pub const BOOTSTRAP_GRANT_TYPE: &str = "sigo-grant+jwt";
-pub const BOOTSTRAP_GRANT_LIFETIME_SECS: i64 = 60;
-pub const CLOCK_SKEW_SECS: i64 = 30;
+pub(crate) const BOOTSTRAP_GRANT_TYPE: &str = "sigo-grant+jwt";
+pub(crate) const BOOTSTRAP_GRANT_LIFETIME_SECS: i64 = 60;
+pub(crate) const CLOCK_SKEW_SECS: i64 = 30;
 pub const APPROVAL_LIFETIME_MS: i64 = 10 * 60 * 1000;
 pub const ADD_DEVICE_TICKET_LIFETIME_MS: i64 = 5 * 60 * 1000;
-pub const MAX_GRANT_LEN: usize = 4096;
+pub(crate) const MAX_GRANT_LEN: usize = 4096;
 
 const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const DISCOVERY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);

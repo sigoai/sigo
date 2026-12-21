@@ -100,7 +100,7 @@ pub(super) async fn upload_local_core_file(
             },
         )
         .await;
-    if begin.map(|r| r.transfer != transfer).unwrap_or(true) {
+    if begin.map_or(true, |r| r.transfer != transfer) {
         session.close("put_begin failed");
         return Err(());
     }
@@ -124,7 +124,7 @@ pub(super) async fn upload_local_core_file(
                 },
             )
             .await;
-        if reply.map(|r| r.bytes != end).unwrap_or(true) {
+        if reply.map_or(true, |r| r.bytes != end) {
             upload_err = true;
             break;
         }

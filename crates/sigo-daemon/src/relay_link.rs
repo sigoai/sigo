@@ -51,7 +51,7 @@ const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELA
 
 /// Configurable timing knobs for Relay heartbeat, wake detection, and fast reconnect.
 #[derive(Debug, Clone)]
-pub struct RelayTimingConfig {
+pub(crate) struct RelayTimingConfig {
     pub heartbeat_interval: Duration,
     pub pong_timeout: Duration,
     pub wake_probe_timeout: Duration,
@@ -77,7 +77,7 @@ impl Default for RelayTimingConfig {
 
 /// Local account link + identity snapshot read from `environment.sqlite` (read-only).
 #[derive(Debug, Clone)]
-pub struct LinkedEnvironmentSnapshot {
+pub(crate) struct LinkedEnvironmentSnapshot {
     pub environment_id: String,
     pub service_origin: String,
     pub account_id: String,
@@ -160,7 +160,7 @@ impl RelayState {
 ///
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without sidecar
 /// files are readable without mutating the database.
-pub fn read_environment_snapshot(
+pub(crate) fn read_environment_snapshot(
     state_dir: &Path,
 ) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
     let Some(snapshot) = EnvironmentStore::new(state_dir).read_link_snapshot()? else {
@@ -185,7 +185,7 @@ fn read_trusted_device_count(state_dir: &Path) -> u32 {
 
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
 /// relay_subsystem_token -> session_token -> rpc_call_token`) tracked in `tracker`.
-pub fn spawn_relay_supervisor_tracked(
+pub(crate) fn spawn_relay_supervisor_tracked(
     router: Arc<DaemonRouter>,
     timing: RelayTimingConfig,
     relay_token: CancellationToken,
@@ -208,7 +208,7 @@ pub fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
                 Err(err) => {
@@ -222,7 +222,7 @@ pub fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
             };
@@ -240,25 +240,22 @@ pub fn spawn_relay_supervisor_tracked(
                 tokio::select! {
                     biased;
                     () = relay_token.cancelled() => break,
-                    _ = rpc_state.relay_state.link_notify.notified() => continue,
+                    () = rpc_state.relay_state.link_notify.notified() => continue,
                 }
             };
 
-            let service_origin = match ServiceOrigin::parse(&snapshot.service_origin) {
-                Ok(origin) => origin,
-                Err(_) => {
-                    rpc_state.relay_state.set(RelayHealthState::Unconfigured);
-                    rpc_state.supervision.degrade(
-                        "relay",
-                        DegradedCapabilityCode::RelayDisconnected,
-                        "Invalid Service origin recorded for this Computer.",
-                        "sigo computer link",
-                    );
-                    tokio::select! {
-                        biased;
-                        () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
-                    }
+            let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
+                rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                rpc_state.supervision.degrade(
+                    "relay",
+                    DegradedCapabilityCode::RelayDisconnected,
+                    "Invalid Service origin recorded for this Computer.",
+                    "sigo computer link",
+                );
+                tokio::select! {
+                    biased;
+                    () = relay_token.cancelled() => break,
+                    () = rpc_state.relay_state.link_notify.notified() => continue,
                 }
             };
 
@@ -275,7 +272,7 @@ pub fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
             };
@@ -321,8 +318,8 @@ async fn run_linked_relay_loop(
             tokio::select! {
                 biased;
                 () = relay_token.cancelled() => {}
-                _ = tokio::time::sleep(timing.max_reconnect_delay) => {}
-                _ = rpc_state.relay_state.link_notify.notified() => {}
+                () = tokio::time::sleep(timing.max_reconnect_delay) => {}
+                () = rpc_state.relay_state.link_notify.notified() => {}
             }
             return;
         }
@@ -426,12 +423,12 @@ async fn run_linked_relay_loop(
                 tokio::select! {
                     biased;
                     () = link_token.cancelled() => break,
-                    _ = tokio::time::sleep(backoff) => {}
-                    _ = rpc_state.relay_state.wake_notify.notified() => {
+                    () = tokio::time::sleep(backoff) => {}
+                    () = rpc_state.relay_state.wake_notify.notified() => {
                         backoff = timing.initial_reconnect_delay;
                         continue;
                     }
-                    _ = rpc_state.relay_state.link_notify.notified() => {
+                    () = rpc_state.relay_state.link_notify.notified() => {
                         if !link_still_matches(&rpc_state.state_dir, &snapshot) {
                             break;
                         }
@@ -540,7 +537,7 @@ async fn publish_channel_keys_loop(
         tokio::select! {
             biased;
             () = link_token.cancelled() => break,
-            _ = tokio::time::sleep(next_wait) => {}
+            () = tokio::time::sleep(next_wait) => {}
         }
     }
 }
@@ -561,7 +558,7 @@ async fn connect_and_hold(
         biased;
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(timing.connect_timeout, client.discover()) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(meta)) => match ServiceOrigin::parse(&meta.relay) {
             Ok(origin) => {
@@ -600,7 +597,7 @@ async fn connect_and_hold(
             timing.connect_timeout,
             RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(conn)) => conn,
         Ok(Err(err)) => {
@@ -690,13 +687,13 @@ async fn connect_and_hold(
                 let _ = conn.close().await;
                 break HoldOutcome::LinkChanged;
             }
-            _ = rpc_state.relay_state.link_notify.notified() => {
+            () = rpc_state.relay_state.link_notify.notified() => {
                 if !link_still_matches(&rpc_state.state_dir, snapshot) {
                     let _ = conn.close().await;
                     break HoldOutcome::LinkChanged;
                 }
             }
-            _ = rpc_state.relay_state.wake_notify.notified() => {
+            () = rpc_state.relay_state.wake_notify.notified() => {
                 // Explicit wake/network-change signal: send urgent ping with short deadline or reconnect!
                 if conn.send_ping().await.is_err() {
                     break HoldOutcome::WakeReconnect;
@@ -705,7 +702,7 @@ async fn connect_and_hold(
                 let deadline = tokio::time::Instant::now() + timing.wake_probe_timeout;
                 pending_ping = Some((now, deadline));
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = pong_deadline {
                     tokio::time::sleep_until(deadline).await;
                 } else {
@@ -915,7 +912,7 @@ fn spawn_relay_data_tunnel(
     let cleanup_set = Arc::clone(active_tunnels);
     let cleanup_ticket = ticket.clone();
     tasks.spawn(async move {
-        let mut data_channel = match tokio::select! {
+        let Ok(Ok(mut data_channel)) = (tokio::select! {
             biased;
             () = session_token.cancelled() => {
                 cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
@@ -925,12 +922,9 @@ fn spawn_relay_data_tunnel(
                 Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS),
                 RelayDataChannel::connect_host(&relay_origin, &environment_id, &ticket),
             ) => res,
-        } {
-            Ok(Ok(ch)) => ch,
-            _ => {
-                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
-                return;
-            }
+        }) else {
+            cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
+            return;
         };
 
         let dial_timeout = (!pooled).then_some(Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS));

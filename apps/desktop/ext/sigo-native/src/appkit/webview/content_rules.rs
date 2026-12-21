@@ -41,7 +41,7 @@ fn escape_webkit_regex(input: &str) -> String {
 ///
 /// Never emits regex disjunction (`|`) because macOS WebKit Content Blocker rejects disjunctions.
 #[must_use]
-pub fn build_content_rule_list(service_origin: Option<&str>) -> String {
+pub(crate) fn build_content_rule_list(service_origin: Option<&str>) -> String {
     let mut rules: Vec<serde_json::Value> = vec![
         serde_json::json!({
             "trigger": {
@@ -132,7 +132,7 @@ pub fn build_content_rule_list(service_origin: Option<&str>) -> String {
 
 /// Deterministic content-rule-list store identifier derived from the serialized rule list JSON.
 #[must_use]
-pub fn rule_list_identifier(rule_list_json: &str) -> String {
+pub(crate) fn rule_list_identifier(rule_list_json: &str) -> String {
     format!("sigo-web-policy-{}", account_store_uuid(rule_list_json))
 }
 

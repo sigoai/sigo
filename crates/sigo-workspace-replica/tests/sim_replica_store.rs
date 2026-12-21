@@ -359,8 +359,7 @@ impl Model {
     fn account_for(&self, workspace_id: &str) -> &str {
         self.account_by_ws
             .get(workspace_id)
-            .map(String::as_str)
-            .unwrap_or(OWNER_ACCOUNT)
+            .map_or(OWNER_ACCOUNT, String::as_str)
     }
 
     fn overlay_entries(&self, workspace_id: &str) -> Vec<&ModelEntry> {
@@ -485,10 +484,10 @@ impl Model {
                         && current.deleted_at.is_none()
                     {
                         if let Some(title) = obj.get("title").and_then(Value::as_str) {
-                            current.title = title.to_owned();
+                            title.clone_into(&mut current.title);
                         }
                         if let Some(status_id) = obj.get("statusId").and_then(Value::as_str) {
-                            current.status_id = status_id.to_owned();
+                            status_id.clone_into(&mut current.status_id);
                         }
                         if let Some(priority) = obj
                             .get("priority")
@@ -806,8 +805,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
 
 fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     let clock = Arc::new(FakeClock::new(UnixMs(FIXED_NOW)));
-    let store =
-        WorkspaceReplicaStore::open_in_memory(Arc::clone(&clock) as Arc<dyn Clock>).unwrap();
+    let store = WorkspaceReplicaStore::open_in_memory(Arc::<FakeClock>::clone(&clock)).unwrap();
     let owner = owner_scope();
     let revoked = revoked_scope();
     let workspace = |id: &str, key: &str, name: &str, role: WorkspaceRole| Workspace {

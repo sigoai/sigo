@@ -106,9 +106,9 @@ impl EnvironmentConnector for LocalUnixConnector {
             let client = LocalDaemonClient::connect(state_dir, timeout)
                 .await
                 .map_err(map_local_error)?;
-            Ok(Box::new(LocalUnixConnection {
+            Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(LocalUnixConnection {
                 client: Mutex::new(Some(client)),
-            }) as Box<dyn EnvironmentConnectionPort>)
+            }))
         })
     }
 }
@@ -125,7 +125,7 @@ impl LocalUnixConnection {
         let guard = self
             .client
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let client = guard.as_ref().ok_or(EnvironmentClientError::Closed)?;
         f(client)
     }
@@ -523,7 +523,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             call.close_requests();
-            Ok(Box::new(MuxRpcResponseStream { call }) as Box<dyn RpcResponseStreamPort>)
+            Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(MuxRpcResponseStream { call }))
         })
     }
 
@@ -698,7 +698,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .stream_environment(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(Box::new(LocalEnvironmentStream::new(stream)) as Box<dyn EnvironmentStreamPort>)
+            Ok::<Box<dyn EnvironmentStreamPort>, _>(Box::new(LocalEnvironmentStream::new(stream)))
         })
     }
 
@@ -733,9 +733,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .stream_inbox(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(Box::new(LocalInboxStream {
+            Ok::<Box<dyn InboxStreamPort>, _>(Box::new(LocalInboxStream {
                 stream: Some(stream),
-            }) as Box<dyn InboxStreamPort>)
+            }))
         })
     }
 
@@ -788,9 +788,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .stream_inbox_display(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(Box::new(LocalInboxDisplayStream {
+            Ok::<Box<dyn InboxDisplayStreamPort>, _>(Box::new(LocalInboxDisplayStream {
                 stream: Some(stream),
-            }) as Box<dyn InboxDisplayStreamPort>)
+            }))
         })
     }
 
@@ -927,7 +927,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         let client = self
             .client
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(client) = client {
             client.close();

@@ -174,7 +174,7 @@ pub fn diff_runtime_state(
         });
     }
     if previous.live_activity != next.live_activity {
-        update.live_activity = next.live_activity.clone();
+        update.live_activity.clone_from(&next.live_activity);
     }
     if previous.degraded_connectors != next.degraded_connectors {
         update.degraded_connectors = Some(RuntimeConnectorDegradationList {
@@ -201,19 +201,19 @@ pub fn apply_runtime_state_update(
         next.demand = update.demand;
     }
     if let Some(list) = &update.bots {
-        next.bots = list.items.clone();
+        next.bots.clone_from(&list.items);
     }
     if let Some(list) = &update.routines {
-        next.routines = list.items.clone();
+        next.routines.clone_from(&list.items);
     }
     if let Some(list) = &update.push_alerts {
-        next.push_alerts = list.items.clone();
+        next.push_alerts.clone_from(&list.items);
     }
     if update.live_activity.is_some() {
-        next.live_activity = update.live_activity.clone();
+        next.live_activity.clone_from(&update.live_activity);
     }
     if let Some(list) = &update.degraded_connectors {
-        next.degraded_connectors = list.items.clone();
+        next.degraded_connectors.clone_from(&list.items);
     }
     next
 }

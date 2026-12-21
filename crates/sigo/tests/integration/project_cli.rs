@@ -40,7 +40,7 @@ fn spawn_mock_service(
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let origin = format!("http://{addr}");
-            state.lock().unwrap().origin = origin.clone();
+            state.lock().unwrap().origin.clone_from(&origin);
             addr_tx.send(origin).unwrap();
 
             loop {

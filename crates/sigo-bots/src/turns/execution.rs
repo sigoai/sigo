@@ -9,10 +9,10 @@ impl TurnEngine {
         tool_name: &str,
         args: &Value,
         tainted: bool,
-    ) -> self::tools::ExecutedToolOutcome {
+    ) -> tools::ExecutedToolOutcome {
         if matches!(tool_name, "read_skill" | "save_skill") {
             let Some(skills) = self.ports.skills.as_ref() else {
-                return self::tools::ExecutedToolOutcome {
+                return tools::ExecutedToolOutcome {
                     result: ToolExecutionResult {
                         text: format!("Skills service is unavailable for tool \"{tool_name}\"."),
                         is_error: true,
@@ -28,7 +28,7 @@ impl TurnEngine {
             } else {
                 skills.execute_save_skill(bot_id, turn_id, tainted, args)
             };
-            return self::tools::ExecutedToolOutcome {
+            return tools::ExecutedToolOutcome {
                 result: ToolExecutionResult {
                     text: out.result.text,
                     is_error: out.result.is_error,
@@ -69,9 +69,9 @@ impl TurnEngine {
         bot_id: &str,
         tool_name: &str,
         args: &Value,
-    ) -> self::tools::ExecutedToolOutcome {
+    ) -> tools::ExecutedToolOutcome {
         let Some(routines) = self.ports.routines.as_ref() else {
-            return self::tools::ExecutedToolOutcome {
+            return tools::ExecutedToolOutcome {
                 result: ToolExecutionResult {
                     text: format!("Routines service is unavailable for tool \"{tool_name}\"."),
                     is_error: true,
@@ -173,7 +173,7 @@ impl TurnEngine {
                 details: None,
             },
         };
-        self::tools::ExecutedToolOutcome {
+        tools::ExecutedToolOutcome {
             result,
             memory_receipt: None,
             documents_updated: false,
@@ -185,7 +185,7 @@ impl TurnEngine {
         &self,
         bot_id: &str,
         args: &Value,
-    ) -> self::tools::ExecutedToolOutcome {
+    ) -> tools::ExecutedToolOutcome {
         let allowed = ["github", "linear", "sentry", "slack"];
         let requested: Vec<String> = args
             .get("connectorIds")
@@ -249,7 +249,7 @@ impl TurnEngine {
                 details: None,
             },
         };
-        self::tools::ExecutedToolOutcome {
+        tools::ExecutedToolOutcome {
             result,
             memory_receipt: None,
             documents_updated: false,
@@ -580,8 +580,7 @@ impl TurnEngine {
                     .get("connectionId")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| connection_id.clone());
+                    .map_or_else(|| connection_id.clone(), ToOwned::to_owned);
                 let effective_args =
                     if let Some(nested) = arguments.get("args").filter(|v| v.is_object()) {
                         nested.clone()

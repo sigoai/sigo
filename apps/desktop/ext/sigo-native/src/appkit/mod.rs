@@ -3,13 +3,13 @@
 //! Native macOS views (`sigo.pane`, `sigo.input`, `sigo.webview`) register here. Only modules
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
-pub mod divider;
-pub mod glyph_cache;
-pub mod pane;
+pub(crate) mod divider;
+pub(crate) mod glyph_cache;
+pub(crate) mod pane;
 pub(crate) mod pane_edit;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
-pub mod webview;
+pub(crate) mod webview;
 #[cfg(any(feature = "automation", test))]
 pub(crate) mod window_placement;
 
@@ -26,7 +26,7 @@ pub(crate) fn require_main_thread() -> MainThreadMarker {
 }
 
 /// Registers Sigo-owned native AppKit components with the NSH macOS backend.
-pub fn register(components: &Components) {
+pub(crate) fn register(components: &Components) {
     pane::register(components);
     pane_edit::register(components);
     divider::register(components);
@@ -35,7 +35,7 @@ pub fn register(components: &Components) {
 
 /// Gracefully joins background GPU submitter and glyph cache worker threads and disables Secure
 /// Keyboard Entry on shutdown.
-pub fn shutdown() {
+pub(crate) fn shutdown() {
     pane::secure_input::disable_if_active();
     pane::GpuContext::shutdown_global();
     glyph_cache::AsyncGlyphCache::shutdown_global();

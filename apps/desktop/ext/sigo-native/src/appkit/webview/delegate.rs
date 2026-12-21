@@ -281,7 +281,7 @@ define_class!(
             complete: &Block<dyn Fn(*mut NSString)>,
         ) {
             let msg = prompt.to_string();
-            let default_str = default_text.map(|s| s.to_string()).unwrap_or_default();
+            let default_str = default_text.map(ToString::to_string).unwrap_or_default();
             if self.ivars().auto_dialog {
                 let reply = NSString::from_str(&default_str);
                 complete.call((Retained::as_ptr(&reply).cast_mut(),));

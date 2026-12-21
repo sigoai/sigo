@@ -378,7 +378,7 @@ async fn wait_daemon_ready(state_dir: &Path, timeout: Duration) -> (u32, String)
                 )
                 .await
         {
-            let pid = hello.daemon.as_ref().map(|d| d.pid as u32).unwrap_or(0);
+            let pid = hello.daemon.as_ref().map_or(0, |d| d.pid as u32);
             let ver = hello.app_version.clone();
             client.close();
             if pid > 0 {

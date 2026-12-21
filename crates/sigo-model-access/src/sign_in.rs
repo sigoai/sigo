@@ -22,14 +22,14 @@ use crate::config::ActivityPort;
 use tokio_util::task::TaskTracker;
 
 /// Marks a terminal Sigo opened to sign in to a coding plan; its value is the coding plan ID.
-pub const SIGN_IN_TERMINAL_LABEL: &str = "sigo.sign_in";
+pub(crate) const SIGN_IN_TERMINAL_LABEL: &str = "sigo.sign_in";
 /// Sigo task name label displayed in terminal UI.
-pub const TERMINAL_NAME_LABEL: &str = "sigo.name";
+pub(crate) const TERMINAL_NAME_LABEL: &str = "sigo.name";
 
 const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
-pub enum SignInError {
+pub(crate) enum SignInError {
     #[error("invalid coding plan: {0}")]
     InvalidCodingPlan(String),
     #[error("No reachable herdr-core on this computer.")]
@@ -44,7 +44,7 @@ fn shell_quote(text: &str) -> String {
 
 /// Builds the login shell command line running the coding agent's login command with fds 3/4/5
 /// restored so the agent owns the terminal's PTY.
-pub fn sign_in_command_line(sign_in_command: &str, executable_path: Option<&str>) -> String {
+pub(crate) fn sign_in_command_line(sign_in_command: &str, executable_path: Option<&str>) -> String {
     let mut parts = sign_in_command.split_whitespace();
     let name = parts.next().unwrap_or("");
     let args: Vec<String> = parts.map(shell_quote).collect();
@@ -59,7 +59,7 @@ pub fn sign_in_command_line(sign_in_command: &str, executable_path: Option<&str>
 }
 
 /// Resolves candidate local `herdr-core` socket paths without spawning any process.
-pub fn resolve_local_core_sockets() -> Vec<PathBuf> {
+pub(crate) fn resolve_local_core_sockets() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(hc_socket) = std::env::var("HC_SOCKET")
         && !hc_socket.trim().is_empty()
@@ -133,7 +133,7 @@ async fn connect_first_local_core() -> Result<CoreSession, SignInError> {
 /// Starts a coding-plan sign-in terminal on the local `herdr-core` and spawns a background watcher
 /// that holds a `RuntimeActivityTracker` active lease until the terminal exits, then invokes
 /// `on_exit` to refresh CLI discovery and update readiness.
-pub async fn start_coding_plan_sign_in<F, Fut>(
+pub(crate) async fn start_coding_plan_sign_in<F, Fut>(
     environment_id: String,
     coding_plan: &str,
     executable_path: Option<&str>,

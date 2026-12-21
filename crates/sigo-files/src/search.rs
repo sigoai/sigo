@@ -30,19 +30,19 @@ use crate::paths::{is_inside_root, validate_relative_path};
 use crate::watch::{LocalFilesWatcher, WatchNotification};
 
 /// Maximum matching entries streamed per `Search` RPC (ADR-0038).
-pub const FILES_SEARCH_MAX_RESULTS: usize = 2_000;
+pub(crate) const FILES_SEARCH_MAX_RESULTS: usize = 2_000;
 /// Server-side deadline for indexing and streaming search results.
-pub const FILES_SEARCH_DEADLINE: Duration = Duration::from_secs(15);
+pub(crate) const FILES_SEARCH_DEADLINE: Duration = Duration::from_secs(15);
 /// Maximum accepted search query length in UTF-16 code units.
-pub const FILES_SEARCH_MAX_QUERY_LENGTH: usize = 512;
+pub(crate) const FILES_SEARCH_MAX_QUERY_LENGTH: usize = 512;
 /// Default number of matching entries batched into a single `SearchResponse` chunk.
-pub const FILES_SEARCH_CHUNK_SIZE: usize = 200;
+pub(crate) const FILES_SEARCH_CHUNK_SIZE: usize = 200;
 /// Maximum number of files indexed by the bounded non-repository filesystem walk.
-pub const FILES_SEARCH_NON_REPO_MAX_FILES: usize = 50_000;
+pub(crate) const FILES_SEARCH_NON_REPO_MAX_FILES: usize = 50_000;
 /// Maximum directory nesting depth traversed by the bounded non-repository walk.
-pub const FILES_SEARCH_NON_REPO_MAX_DEPTH: usize = 24;
+pub(crate) const FILES_SEARCH_NON_REPO_MAX_DEPTH: usize = 24;
 /// Maximum highlight spans attached to a single matched path.
-pub const FILES_SEARCH_MAX_SPANS_PER_ENTRY: usize = 32;
+pub(crate) const FILES_SEARCH_MAX_SPANS_PER_ENTRY: usize = 32;
 /// 64 MiB stdout buffer so `git ls-files -z` scales smoothly past 100,000+ tracked paths.
 const GIT_LS_FILES_MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 /// Target byte budget per streamed search chunk (matches TS 40 KiB cap).
@@ -51,7 +51,7 @@ const DEFAULT_MAX_CHUNK_BYTES: usize = 40 * 1024;
 const SCAN_ABORT_CHECK_STRIDE: usize = 4_096;
 
 #[derive(Debug, Clone)]
-pub struct IndexedPathEntry {
+pub(crate) struct IndexedPathEntry {
     pub path: String,
     pub lower_path: String,
     pub base_start: usize,
@@ -60,21 +60,21 @@ pub struct IndexedPathEntry {
 }
 
 #[derive(Debug)]
-pub struct RootPathIndex {
+pub(crate) struct RootPathIndex {
     pub entries: Vec<IndexedPathEntry>,
     pub paths: HashSet<String>,
     pub index_truncated: bool,
 }
 
 #[derive(Debug, Clone)]
-pub struct ParsedSearchQuery {
+pub(crate) struct ParsedSearchQuery {
     pub raw_lower: String,
     pub tokens: Vec<String>,
     pub is_ascii: bool,
 }
 
 #[derive(Debug, Clone)]
-pub struct MatchedCandidate {
+pub(crate) struct MatchedCandidate {
     pub tier: u8,
     pub entry: FilesSearchEntry,
 }
@@ -96,7 +96,7 @@ fn to_indexed_entry(rel_path: String, kind: FilesEntryKind) -> IndexedPathEntry 
     }
 }
 
-pub fn parse_search_query(query: &str) -> Option<ParsedSearchQuery> {
+pub(crate) fn parse_search_query(query: &str) -> Option<ParsedSearchQuery> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return None;
@@ -199,7 +199,7 @@ fn merge_spans(mut raw: Vec<(u32, u32)>) -> Vec<FilesSearchMatchSpan> {
 
 /// Matches a single indexed path against a parsed query.
 /// Prefers exact substring matches (including spaces); falls back to multi-token matching.
-pub fn match_indexed_path(
+pub(crate) fn match_indexed_path(
     entry: &IndexedPathEntry,
     query: &ParsedSearchQuery,
 ) -> Option<MatchedCandidate> {
@@ -261,7 +261,7 @@ pub fn match_indexed_path(
 }
 
 /// Collects sorted newly-introduced root-relative ancestor directories for `paths`.
-pub fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>) -> Vec<String> {
+pub(crate) fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>) -> Vec<String> {
     let mut added = Vec::new();
     for rel_path in paths {
         let mut search_from = 0usize;
@@ -286,7 +286,7 @@ fn estimate_entry_bytes(entry: &FilesSearchEntry) -> usize {
     entry.path.len() * 2 + 48 + entry.matches.len() * 14
 }
 
-pub fn should_invalidate_from_watch(notice: &WatchNotification) -> bool {
+pub(crate) fn should_invalidate_from_watch(notice: &WatchNotification) -> bool {
     if notice.git_meta_changed || notice.overflow {
         return true;
     }
@@ -711,7 +711,7 @@ impl FilesPathIndex {
                 _ = cancel.wait_for(|&c| c) => {
                     return Err(FilesError::cancelled());
                 }
-                _ = notified => {}
+                () = notified => {}
             }
         }
     }
@@ -748,9 +748,9 @@ impl FilesPathIndex {
             }]);
         };
 
-        let effective_limit = limit
-            .map(|l| (l as usize).clamp(1, FILES_SEARCH_MAX_RESULTS))
-            .unwrap_or(FILES_SEARCH_MAX_RESULTS);
+        let effective_limit = limit.map_or(FILES_SEARCH_MAX_RESULTS, |l| {
+            (l as usize).clamp(1, FILES_SEARCH_MAX_RESULTS)
+        });
 
         let index = self.obtain_index(resolved, deadline, cancel).await?;
         if *cancel.borrow() {

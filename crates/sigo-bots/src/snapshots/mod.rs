@@ -1,8 +1,8 @@
 //! Encrypted Bot snapshots, generational R2 cold archive pages, and Local <-> Cloud Bot migration
 //! inside `sigo-bots` (ADR-0030, ADR-0072, SIGO-867).
 
-pub mod crypto;
-pub mod migration;
+pub(crate) mod crypto;
+pub(crate) mod migration;
 mod migration_helpers;
-pub mod publisher;
-pub mod service;
+pub(crate) mod publisher;
+pub(crate) mod service;

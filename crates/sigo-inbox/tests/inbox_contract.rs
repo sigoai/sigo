@@ -85,7 +85,8 @@ fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
 
     let dir = temp_dir("marks");
     let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
-    let config = Config::new("env-1", &dir, TaskTracker::new()).with_clock(clock.clone());
+    let config =
+        Config::new("env-1", &dir, TaskTracker::new()).with_clock(Arc::<FakeClock>::clone(&clock));
     let mut events = config.subscribe_events();
     let store = InboxMarksStore::with_snooze_ms(config, SupervisionRegistry::new(), 60_000);
 
@@ -406,7 +407,8 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
 async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
     let t0 = 1_700_000_000_000u64;
     let clock = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
-    let config = Config::new("env-1", "/tmp", TaskTracker::new()).with_clock(clock.clone());
+    let config = Config::new("env-1", "/tmp", TaskTracker::new())
+        .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
         config,
         HANDOFF_DWELL_MS,

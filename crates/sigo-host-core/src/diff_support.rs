@@ -3,11 +3,11 @@
 use sigo_protocol::files::v1::{FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind};
 
 /// Files over 512 KiB do not provide a diff.
-pub const FILES_DIFF_MAX_BYTES: u64 = 512 * 1024;
+pub(crate) const FILES_DIFF_MAX_BYTES: u64 = 512 * 1024;
 /// Maximum structured hunks permitted in one diff response.
-pub const FILES_DIFF_MAX_HUNKS: usize = 10_000;
+pub(crate) const FILES_DIFF_MAX_HUNKS: usize = 10_000;
 
-pub struct ParsedUnifiedDiff {
+pub(crate) struct ParsedUnifiedDiff {
     pub hunks: Vec<FilesDiffHunk>,
     pub added: u64,
     pub removed: u64,
@@ -47,7 +47,7 @@ fn parse_hunk_header(line: &str) -> Option<(u64, u64, u64, u64)> {
 }
 
 /// Parses raw unified diff output into structured `FilesDiffHunk` values with 1-based line numbers.
-pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
+pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
     if stdout.is_empty() {
         return ParsedUnifiedDiff {
             hunks: Vec::new(),

@@ -27,7 +27,7 @@ pub struct BrainMessage {
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
 #[derive(Debug, Clone)]
-pub struct BrainToolSpec {
+pub(crate) struct BrainToolSpec {
     pub name: String,
     pub description: String,
     pub parameters: Value,
@@ -35,7 +35,7 @@ pub struct BrainToolSpec {
 
 /// Incremental event emitted while a model invocation is streaming.
 #[derive(Debug, Clone)]
-pub enum ProviderStreamEvent {
+pub(crate) enum ProviderStreamEvent {
     Thinking,
     TextDelta(String),
     ToolStarted { name: String },
@@ -44,7 +44,7 @@ pub enum ProviderStreamEvent {
 
 /// Tool invocation requested by the model.
 #[derive(Debug, Clone)]
-pub struct ModelToolCall {
+pub(crate) struct ModelToolCall {
     pub id: String,
     pub name: String,
     pub arguments: Value,
@@ -52,7 +52,7 @@ pub struct ModelToolCall {
 
 /// Structured failure report from a model invocation.
 #[derive(Debug, Clone)]
-pub struct ProviderFailure {
+pub(crate) struct ProviderFailure {
     pub failure_code: String,
     pub summary: String,
     pub agent_name: Option<String>,
@@ -64,7 +64,7 @@ pub struct ProviderFailure {
 
 /// Terminal outcome of one model step.
 #[derive(Debug, Clone)]
-pub enum ProviderStepOutcome {
+pub(crate) enum ProviderStepOutcome {
     Completed {
         text: String,
         tool_calls: Vec<ModelToolCall>,
@@ -98,7 +98,7 @@ pub enum ResolvedBrainTarget {
 
 /// Request for a single model generation step.
 #[derive(Clone)]
-pub struct ProviderInvokeRequest {
+pub(crate) struct ProviderInvokeRequest {
     pub bot_id: String,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
@@ -111,7 +111,7 @@ pub struct ProviderInvokeRequest {
 
 /// Runs one model generation step (Coding plan CLI subprocess or direct HTTP API), streaming
 /// incremental events to `event_tx` and honoring cooperative cancellation via `cancel_rx`.
-pub async fn invoke_brain_provider(
+pub(crate) async fn invoke_brain_provider(
     req: ProviderInvokeRequest,
     event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
     cancel_rx: watch::Receiver<bool>,

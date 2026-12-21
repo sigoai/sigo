@@ -223,7 +223,8 @@ fn probe_entry() -> InboxEntry {
 async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     let t0 = 1_700_000_000_000u64;
     let clock = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
-    let config = Config::new("env-1", "/tmp", TaskTracker::new()).with_clock(clock.clone());
+    let config = Config::new("env-1", "/tmp", TaskTracker::new())
+        .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
         config,
         HANDOFF_DWELL_MS,

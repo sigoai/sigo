@@ -420,7 +420,7 @@ impl CryptoProvider for RecordingProvider {
         panic!("the transport only seals and opens")
     }
 
-    fn ecdh_p256_ephemeral(&self, _: &(), _: &[u8; 65]) -> Result<SecretKey32, HandshakeError> {
+    fn ecdh_p256_ephemeral(&self, (): &(), _: &[u8; 65]) -> Result<SecretKey32, HandshakeError> {
         panic!("the transport only seals and opens")
     }
 

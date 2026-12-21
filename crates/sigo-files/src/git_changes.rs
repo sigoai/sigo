@@ -29,37 +29,37 @@ use crate::paths::{is_inside_root, validate_relative_path};
 use crate::watch::LocalFilesWatcher;
 
 /// Server-side deadline for computing working-tree status + numstat (ADR-0038).
-pub const FILES_CHANGES_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const FILES_CHANGES_DEADLINE: Duration = Duration::from_secs(10);
 /// Trailing debounce on filesystem watch events before recomputing status (ADR-0038).
-pub const FILES_CHANGES_DEBOUNCE: Duration = Duration::from_millis(300);
+pub(crate) const FILES_CHANGES_DEBOUNCE: Duration = Duration::from_millis(300);
 /// Minimum interval between status runs for the same Files root (ADR-0038).
-pub const FILES_CHANGES_MIN_INTERVAL: Duration = Duration::from_secs(1);
+pub(crate) const FILES_CHANGES_MIN_INTERVAL: Duration = Duration::from_secs(1);
 /// Maximum changed file entries transmitted in one working-tree snapshot.
-pub const FILES_CHANGES_MAX_ENTRIES: usize = 20_000;
+pub(crate) const FILES_CHANGES_MAX_ENTRIES: usize = 20_000;
 /// Maximum concurrent active working-tree change subscriptions per session.
-pub const FILES_MAX_ACTIVE_CHANGES: usize = 16;
+pub(crate) const FILES_MAX_ACTIVE_CHANGES: usize = 16;
 
 const GIT_MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 const UNTRACKED_LINE_COUNT_MAX_FILES: usize = 200;
 const UNTRACKED_LINE_COUNT_MAX_BYTES: u64 = 512 * 1024;
 /// Git's canonical empty tree object hash, used as fallback when a repository has an unborn HEAD.
-pub const GIT_EMPTY_TREE_HASH: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+pub(crate) const GIT_EMPTY_TREE_HASH: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedStatusEntry {
+pub(crate) struct ParsedStatusEntry {
     pub path: String,
     pub status: FilesChangeStatus,
     pub untracked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParsedNumstatEntry {
+pub(crate) struct ParsedNumstatEntry {
     pub added: Option<u64>,
     pub removed: Option<u64>,
     pub binary: bool,
 }
 
-pub fn is_unborn_head_stderr(stderr: &[u8]) -> bool {
+pub(crate) fn is_unborn_head_stderr(stderr: &[u8]) -> bool {
     let lower = String::from_utf8_lossy(stderr).to_ascii_lowercase();
     lower.contains("ambiguous argument 'head'")
         || lower.contains("unknown revision")
@@ -103,7 +103,7 @@ fn classify_unmerged_xy(xy: &str) -> FilesChangeStatus {
 }
 
 /// Parses NUL-terminated `git status --porcelain=v2 -z --untracked-files=all --no-renames` output.
-pub fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry> {
+pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry> {
     if stdout.is_empty() {
         return Vec::new();
     }
@@ -190,7 +190,7 @@ pub fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry> {
 }
 
 /// Parses NUL-terminated `git diff --numstat -z HEAD` output.
-pub fn parse_diff_numstat(stdout: &[u8]) -> HashMap<String, ParsedNumstatEntry> {
+pub(crate) fn parse_diff_numstat(stdout: &[u8]) -> HashMap<String, ParsedNumstatEntry> {
     let mut result = HashMap::new();
     if stdout.is_empty() {
         return result;
@@ -319,14 +319,14 @@ fn count_untracked_file_lines_sync(root_path: &Path, rel_path: &str) -> ParsedNu
     }
 }
 
-pub enum ComputeChangesOutcome {
+pub(crate) enum ComputeChangesOutcome {
     Ok(FilesChangesSnapshot),
     Unavailable(FilesChangesUnavailableReason),
     Cancelled,
 }
 
 /// Computes working-tree changes relative to `HEAD` using hardened read-only Git subprocesses.
-pub async fn compute_working_tree_changes(
+pub(crate) async fn compute_working_tree_changes(
     root_handle: &str,
     root_path: &Path,
     deadline: Duration,
@@ -795,7 +795,7 @@ async fn run_changes_root_loop(
                     }
                 }
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = next_timer {
                     tokio::time::sleep_until(deadline).await;
                 } else {

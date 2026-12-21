@@ -64,7 +64,7 @@ fn build_diff_meta(spec: DiffMetaSpec<'_>) -> FilesFileDiffMeta {
 }
 
 /// Parameters for [`compute_remote_file_diff`].
-pub struct RemoteFileDiffRequest<'a> {
+pub(crate) struct RemoteFileDiffRequest<'a> {
     pub root: &'a ResolvedLocalRoot,
     pub platform: RemotePlatform,
     pub root_handle: &'a str,
@@ -74,7 +74,7 @@ pub struct RemoteFileDiffRequest<'a> {
 }
 
 /// Computes a structured unified diff relative to `HEAD` on a remote `hc machine` Git root.
-pub async fn compute_remote_file_diff(
+pub(crate) async fn compute_remote_file_diff(
     machine: &ConnectedRemoteMachine,
     req: RemoteFileDiffRequest<'_>,
     cancel: &mut watch::Receiver<bool>,
@@ -448,7 +448,7 @@ pub async fn compute_remote_file_diff(
 }
 
 /// Computes a remote Git working-tree changes snapshot for `RemoteFilesPoller`.
-pub async fn compute_remote_working_tree_changes(
+pub(crate) async fn compute_remote_working_tree_changes(
     machine: &ConnectedRemoteMachine,
     root_handle: &str,
     root_path: &str,

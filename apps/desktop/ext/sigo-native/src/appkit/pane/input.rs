@@ -105,7 +105,7 @@ define_class!(
             self.with_pane(|pane| {
                 pane.set_keyboard_access(KeyboardAccessMode::Input);
                 activated_link = handle_mouse_down(self, pane, event, MouseButton::Left, cell);
-                pane_ref = Some(pane.clone());
+                pane_ref = Some(Arc::clone(pane));
             });
             if let (Some(target), Some(pane)) = (activated_link, pane_ref)
                 && let Ok((_, wb)) = crate::workbench_handles()

@@ -88,13 +88,13 @@ struct EncryptedVaultEnvelope {
 /// Environment-local AES-256-GCM vault encrypting webhook X25519 private keys and optional HMAC
 /// secrets at rest inside `bots.sqlite` (`routines-vault.key`, `0600`).
 #[derive(Clone, Debug)]
-pub struct RoutineVault {
+pub(crate) struct RoutineVault {
     master_key: SecretKey32,
 }
 
 impl RoutineVault {
     /// Loads or creates `<state_dir>/routines-vault.key` (`0600`).
-    pub fn load_or_create(state_dir: &Path) -> Result<Self, RoutineCryptoError> {
+    pub(crate) fn load_or_create(state_dir: &Path) -> Result<Self, RoutineCryptoError> {
         ensure_private_dir(state_dir).map_err(|source| RoutineCryptoError::Permissions {
             action: "create state dir",
             source,
@@ -138,7 +138,7 @@ impl RoutineVault {
         Ok(Self { master_key })
     }
 
-    pub fn encrypt(&self, plaintext: &str) -> Result<String, RoutineCryptoError> {
+    pub(crate) fn encrypt(&self, plaintext: &str) -> Result<String, RoutineCryptoError> {
         let rng = SystemRandom::new();
         let mut iv = [0u8; 12];
         rng.fill(&mut iv)
@@ -164,7 +164,7 @@ impl RoutineVault {
         })
     }
 
-    pub fn decrypt(&self, envelope_json: &str) -> Result<SecretString, RoutineCryptoError> {
+    pub(crate) fn decrypt(&self, envelope_json: &str) -> Result<SecretString, RoutineCryptoError> {
         let envelope: EncryptedVaultEnvelope =
             serde_json::from_str(envelope_json).map_err(|source| RoutineCryptoError::Json {
                 action: "parse vault envelope",
@@ -348,7 +348,7 @@ fn derive_box_key_iv_aad(
 
 /// Unseals a webhook box using the endpoint's X25519 PKCS#8 private key, matching `openWebhookPayload`
 /// in `contexts/cloud-environments/src/domain/sealed-box.ts` byte-for-byte.
-pub fn open_webhook_payload(
+pub(crate) fn open_webhook_payload(
     private_key_pkcs8_b64: &str,
     ingress_public_key: &str,
     route_id: &str,
@@ -488,7 +488,7 @@ fn lookup_header_ci<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> Op
 }
 
 /// Verifies an inbound webhook HMAC-SHA256 signature in constant time (fail-closed).
-pub fn verify_webhook_hmac(
+pub(crate) fn verify_webhook_hmac(
     raw_body: &[u8],
     headers: &BTreeMap<String, String>,
     secret: &str,
@@ -519,7 +519,7 @@ pub fn verify_webhook_hmac(
 
 /// Derives a deterministic deduplication key for an inbound webhook delivery matching TS
 /// `extractWebhookDedupKey`.
-pub fn extract_webhook_dedup_key(
+pub(crate) fn extract_webhook_dedup_key(
     delivery_id: &str,
     headers: &BTreeMap<String, String>,
     raw_body: &[u8],
@@ -540,7 +540,7 @@ pub fn extract_webhook_dedup_key(
 }
 
 /// Builds the public `hooks.<service>` origin matching TS `buildWebhookHooksOrigin`.
-pub fn build_webhook_hooks_origin(service_origin: Option<&str>) -> String {
+pub(crate) fn build_webhook_hooks_origin(service_origin: Option<&str>) -> String {
     let Some(raw) = service_origin.map(str::trim).filter(|s| !s.is_empty()) else {
         return "https://hooks.sigo.sh".to_owned();
     };
@@ -565,12 +565,12 @@ pub fn build_webhook_hooks_origin(service_origin: Option<&str>) -> String {
     format!("{}://hooks.{base_host}", url.scheme())
 }
 
-pub fn build_webhook_ingress_url(origin: &str, raw_token: &str) -> String {
+pub(crate) fn build_webhook_ingress_url(origin: &str, raw_token: &str) -> String {
     let base = origin.strip_suffix('/').unwrap_or(origin);
     format!("{base}/wh/{raw_token}")
 }
 
-pub fn build_masked_webhook_url(origin: &str) -> String {
+pub(crate) fn build_masked_webhook_url(origin: &str) -> String {
     let base = origin.strip_suffix('/').unwrap_or(origin);
     format!("{base}/wh/••••••••")
 }
@@ -683,7 +683,7 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
     (pass3, redacted)
 }
 
-pub fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let mut out = String::with_capacity(64);
     for b in digest {

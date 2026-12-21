@@ -85,9 +85,9 @@ async fn schema_plan_owns_notifications_sqlite_and_registration_uses_injected_cl
     let device = device_id('c');
     let fixed_ms = 1_700_000_000_000i64;
     let clock_impl = Arc::new(FakeClock::new(UnixMs(fixed_ms)));
-    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
-    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 60_000);
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
     let access = Arc::new(FakeAccess::new());
     access.add_trusted(device.clone());
     let manager = NotificationsManager::new(
@@ -137,15 +137,15 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
     fs::create_dir_all(&state_dir).unwrap();
     let device = device_id('d');
     let clock_impl = Arc::new(FakeClock::new(UnixMs(now_ms() as i64)));
-    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
-    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 60_000);
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
     let access = Arc::new(FakeAccess::new());
     access.add_trusted(device.clone());
     let manager = NotificationsManager::new(
         direct_expo_config(&state_dir, clock, tasks),
         Arc::new(inbox.clone()),
-        access.clone(),
+        Arc::<FakeAccess>::clone(&access),
         Arc::new(FakeTerminal::new()),
         Arc::new(FakeLink::new()),
     );
@@ -177,18 +177,18 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
     fs::create_dir_all(&state_dir).unwrap();
     let device = device_id('e');
     let clock_impl = Arc::new(FakeClock::new(UnixMs(now_ms() as i64)));
-    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
 
     // First daemon lifetime: device trusted and registered, then revoked while the daemon is down.
     {
         let tasks = TaskTracker::new();
-        let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 60_000);
+        let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
         let access = Arc::new(FakeAccess::new());
         access.add_trusted(device.clone());
         let manager = NotificationsManager::new(
-            direct_expo_config(&state_dir, clock.clone(), tasks),
+            direct_expo_config(&state_dir, Arc::clone(&clock), tasks),
             Arc::new(inbox.clone()),
-            access.clone(),
+            Arc::<FakeAccess>::clone(&access),
             Arc::new(FakeTerminal::new()),
             Arc::new(FakeLink::new()),
         );
@@ -203,7 +203,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
 
     // Immediate restart: the new daemon reconciles registrations against current trusted devices.
     let tasks2 = TaskTracker::new();
-    let inbox2 = FakeInbox::new(&state_dir, tasks2.clone(), clock.clone(), 60_000);
+    let inbox2 = FakeInbox::new(&state_dir, tasks2.clone(), Arc::clone(&clock), 60_000);
     let access2 = Arc::new(FakeAccess::new());
     let manager2 = NotificationsManager::new(
         direct_expo_config(&state_dir, clock, tasks2),

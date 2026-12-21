@@ -25,7 +25,7 @@ fn trim_preview_budget(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Parameters for [`prepare_remote_file_read`].
-pub struct RemoteFileReadRequest<'a> {
+pub(crate) struct RemoteFileReadRequest<'a> {
     pub root: &'a ResolvedLocalRoot,
     pub platform: RemotePlatform,
     pub root_handle: &'a str,
@@ -62,7 +62,7 @@ struct RemoteBinaryReplyArgs<'a> {
 }
 
 /// Reads a file on a remote `hc machine` via core `file.read` (text) and POSIX argv `cat` (images).
-pub async fn prepare_remote_file_read(
+pub(crate) async fn prepare_remote_file_read(
     machine: &ConnectedRemoteMachine,
     req: RemoteFileReadRequest<'_>,
     cancel: &mut watch::Receiver<bool>,

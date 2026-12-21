@@ -214,7 +214,7 @@ impl WorkspaceReplicaStore {
                 let parent = raw.and_then(|r| parse_replica_task(&workspace, &r).ok());
                 project_one(parent_id, parent)
             });
-            task.project_id = project_id.clone();
+            task.project_id.clone_from(&project_id);
 
             let project = match project_id {
                 Some(ref pid) => read_projected_project_rows(

@@ -19,7 +19,7 @@ use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 /// CoreManager adapter for the workbench `CoreStatePort`.
-pub struct DaemonCoreState {
+pub(crate) struct DaemonCoreState {
     core_manager: CoreManager,
 }
 
@@ -38,7 +38,7 @@ impl CoreStatePort for DaemonCoreState {
 }
 
 /// EnvironmentStore/account-link adapter for the workbench `EnvironmentScopePort`.
-pub struct DaemonEnvironmentScope {
+pub(crate) struct DaemonEnvironmentScope {
     state_dir: PathBuf,
     account_linker: AccountLinker,
 }
@@ -63,7 +63,7 @@ impl EnvironmentScopePort for DaemonEnvironmentScope {
 }
 
 /// AgentProjectionManager adapter for the workbench `AgentProjectionPort`.
-pub struct DaemonAgentProjectionPort {
+pub(crate) struct DaemonAgentProjectionPort {
     agents: AgentProjectionManager,
     tasks: TaskTracker,
 }
@@ -115,7 +115,7 @@ fn map_doc_event(event: InboxDocInvalidatedEvent) -> DocInvalidatedEvent {
 }
 
 /// Host daemon adapter for the workbench `AgentLaunchHookPort` over `sigo-conversations`.
-pub struct DaemonAgentLaunchHooks;
+pub(crate) struct DaemonAgentLaunchHooks;
 
 impl AgentLaunchHookPort for DaemonAgentLaunchHooks {
     fn prepare_agent_chat_hook(&self, agent: &str, state_dir: &Path) -> Option<AgentChatHook> {
@@ -133,13 +133,13 @@ impl AgentLaunchHookPort for DaemonAgentLaunchHooks {
     }
 }
 
-pub fn core_state(core_manager: &CoreManager) -> Arc<dyn CoreStatePort> {
+pub(crate) fn core_state(core_manager: &CoreManager) -> Arc<dyn CoreStatePort> {
     Arc::new(DaemonCoreState {
         core_manager: core_manager.clone(),
     })
 }
 
-pub fn environment_scope(
+pub(crate) fn environment_scope(
     state_dir: &Path,
     account_linker: &AccountLinker,
 ) -> Arc<dyn EnvironmentScopePort> {
@@ -150,7 +150,7 @@ pub fn environment_scope(
 }
 
 /// Builds the shared Environment projection hub with CoreManager and AccountLinker adapters.
-pub fn new_environment_hub(
+pub(crate) fn new_environment_hub(
     state_dir: &Path,
     core_manager: &CoreManager,
     account_linker: &AccountLinker,
@@ -162,7 +162,7 @@ pub fn new_environment_hub(
 }
 
 /// Builds the three Workbench managers over one shared configuration and stream handle.
-pub fn build_managers(
+pub(crate) fn build_managers(
     config: Config,
     streams: &TerminalStreamManager,
 ) -> (
@@ -183,7 +183,7 @@ pub fn build_managers(
 }
 
 /// Builds the Workbench service configuration over the daemon's core, environment, and agents.
-pub fn workbench_config(
+pub(crate) fn workbench_config(
     state_dir: &Path,
     streams: &TerminalStreamManager,
     agents: &AgentProjectionManager,

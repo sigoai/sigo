@@ -81,8 +81,7 @@ pub(super) fn read_agent_limit_files(stdout: &str) -> (ParsedLimitReading, Parse
     let codex = sections
         .get("codex")
         .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))
-        .map(read_codex_limit_line)
-        .unwrap_or(ParsedLimitReading::None);
+        .map_or(ParsedLimitReading::None, read_codex_limit_line);
 
     (claude, codex)
 }

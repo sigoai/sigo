@@ -46,7 +46,7 @@ impl PowerMonitor {
     pub fn current_state(&self) -> CorePowerStatus {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .state
     }
 
@@ -83,7 +83,7 @@ impl PowerMonitor {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.state = report.state;
             guard.last_event_at_ms = ts;
         }
@@ -94,7 +94,7 @@ impl PowerMonitor {
     pub fn mark_idle(&self) {
         self.inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .state = CorePowerStatus::Idle;
     }
 }

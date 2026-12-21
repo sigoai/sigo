@@ -23,7 +23,7 @@ struct AnswerReceipt {
     checked: bool,
 }
 
-pub fn run(
+pub(crate) fn run(
     needs_you: bool,
     choices: Vec<String>,
     checked: bool,

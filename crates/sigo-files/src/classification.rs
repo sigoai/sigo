@@ -6,16 +6,16 @@
 use sigo_protocol::files::v1::FilesFileKind;
 
 /// Text files larger than 512 KiB return the first 2,000 lines plus total line count.
-pub const FILES_TEXT_MAX_BYTES: u64 = 512 * 1024;
+pub(crate) const FILES_TEXT_MAX_BYTES: u64 = 512 * 1024;
 /// Line cap for oversized text files (> 512 KiB).
-pub const FILES_TEXT_MAX_LINES: u64 = 2_000;
+pub(crate) const FILES_TEXT_MAX_LINES: u64 = 2_000;
 /// Maximum previewable image size (8 MiB, ADR-0038).
-pub const FILES_IMAGE_MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const FILES_IMAGE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// Streaming payload chunk size (64 KiB, ADR-0038).
-pub const FILES_CHUNK_BYTES: usize = 64 * 1024;
+pub(crate) const FILES_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileClassification {
+pub(crate) struct FileClassification {
     pub kind: FilesFileKind,
     pub mime: &'static str,
 }
@@ -201,7 +201,7 @@ fn looks_like_svg(sample: &[u8]) -> bool {
 }
 
 /// Classifies a file from its leading sniff bytes and total byte size.
-pub fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassification {
+pub(crate) fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassification {
     if total_size == 0 || sample.is_empty() {
         return FileClassification {
             kind: FilesFileKind::Text,
@@ -258,7 +258,7 @@ pub fn classify_file_bytes(sample: &[u8], total_size: u64) -> FileClassification
 }
 
 /// Counts lines in a UTF-8 byte buffer using POSIX line semantics (trailing LF does not add an extra line).
-pub fn count_text_lines(bytes: &[u8]) -> u64 {
+pub(crate) fn count_text_lines(bytes: &[u8]) -> u64 {
     if bytes.is_empty() {
         return 0;
     }

@@ -418,7 +418,7 @@ async fn download_archive_bounded(
 
 /// Installs the Sigo command shim into `directory` without clobbering any unrelated command.
 pub fn install_command_shim(directory: &Path) -> Result<PathBuf, CommandShimError> {
-    if !directory.is_absolute() || directory.to_string_lossy().chars().any(|c| c.is_control()) {
+    if !directory.is_absolute() || directory.to_string_lossy().chars().any(char::is_control) {
         return Err(CommandShimError::PathNotAbsolute);
     }
     let mut builder = fs::DirBuilder::new();
@@ -763,9 +763,7 @@ pub fn run_update(
     };
 
     let command_path = if install_command {
-        let target_dir = bin_dir
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local").join("bin"));
+        let target_dir = bin_dir.map_or_else(|| home.join(".local").join("bin"), PathBuf::from);
         match install_command_shim(&target_dir) {
             Ok(path) => Some(path.to_string_lossy().into_owned()),
             Err(err) => {
@@ -886,7 +884,7 @@ pub fn maybe_update_older_local_daemon_if_running(
         client.close();
         match hello {
             Ok(resp) => {
-                let daemon_pid = resp.daemon.as_ref().map(|d| d.pid as u32).unwrap_or(0);
+                let daemon_pid = resp.daemon.as_ref().map_or(0, |d| d.pid as u32);
                 if daemon_pid != holder.pid {
                     return Err(());
                 }

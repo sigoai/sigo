@@ -15,14 +15,14 @@ use sigo_protocol::conversations::v1::{ConversationEntry, conversation_entry};
 use tokio::sync::watch;
 
 /// Consecutive malformed lines before a transcript is treated as unreadable (ADR-0012 fail-safe).
-pub const UNREADABLE_LINE_RUN: usize = 5;
+pub(crate) const UNREADABLE_LINE_RUN: usize = 5;
 
 /// Active tail poll interval while a client is watching a conversation.
 const ACTIVE_TAIL_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Result of parsing a single JSONL transcript line.
 #[derive(Debug, Clone)]
-pub enum TranscriptLineResult {
+pub(crate) enum TranscriptLineResult {
     Entries {
         entries: Vec<ConversationEntry>,
         /// On a Claude user message: the `parentUuid` it follows. A later message sharing the same
@@ -35,7 +35,7 @@ pub enum TranscriptLineResult {
 }
 
 /// Extracts the stable entry ID used for deduplication.
-pub fn entry_id(entry: &ConversationEntry) -> &str {
+pub(crate) fn entry_id(entry: &ConversationEntry) -> &str {
     match entry.kind.as_ref() {
         Some(conversation_entry::Kind::Message(m)) => &m.id,
         Some(conversation_entry::Kind::Thinking(t)) => &t.id,
@@ -51,7 +51,7 @@ pub fn entry_id(entry: &ConversationEntry) -> &str {
 }
 
 /// Extracts the optional ISO timestamp of an entry.
-pub fn entry_at(entry: &ConversationEntry) -> Option<&str> {
+pub(crate) fn entry_at(entry: &ConversationEntry) -> Option<&str> {
     match entry.kind.as_ref() {
         Some(conversation_entry::Kind::Message(m)) => m.at.as_deref(),
         Some(conversation_entry::Kind::Thinking(t)) => t.at.as_deref(),
@@ -67,7 +67,7 @@ pub fn entry_at(entry: &ConversationEntry) -> Option<&str> {
 }
 
 /// Stateful incremental byte-offset reader for a single JSONL file.
-pub struct TranscriptReader {
+pub(crate) struct TranscriptReader {
     path: PathBuf,
     offset: u64,
     seen: HashSet<String>,
@@ -77,13 +77,16 @@ pub struct TranscriptReader {
 }
 
 /// Result of reading new complete lines since the last byte offset.
-pub struct ReadDelta {
+pub(crate) struct ReadDelta {
     pub entries: Vec<ConversationEntry>,
     pub became_unreadable: bool,
 }
 
 impl TranscriptReader {
-    pub fn new(path: PathBuf, parse: Box<dyn FnMut(&str) -> TranscriptLineResult + Send>) -> Self {
+    pub(crate) fn new(
+        path: PathBuf,
+        parse: Box<dyn FnMut(&str) -> TranscriptLineResult + Send>,
+    ) -> Self {
         Self {
             path,
             offset: 0,
@@ -94,14 +97,14 @@ impl TranscriptReader {
         }
     }
 
-    pub fn is_unreadable(&self) -> bool {
+    pub(crate) fn is_unreadable(&self) -> bool {
         self.unreadable
     }
 
     /// Reads newly appended complete lines (`\n`-terminated) from disk.
     /// Incomplete trailing lines (including split UTF-8 sequences) stay buffered on disk until
     /// their terminating `\n` arrives. Truncation/rotation resets offset to 0 cleanly.
-    pub fn read_delta(&mut self) -> std::io::Result<ReadDelta> {
+    pub(crate) fn read_delta(&mut self) -> std::io::Result<ReadDelta> {
         let mut file = File::open(&self.path)?;
         let file_len = file.metadata()?.len();
         if file_len < self.offset {
@@ -185,7 +188,7 @@ impl TranscriptReader {
 }
 
 /// Active transcript tail handle: owns the background polling task and aborts it on stop/drop.
-pub struct ActiveTail {
+pub(crate) struct ActiveTail {
     stop_tx: watch::Sender<bool>,
     tasks: tokio::task::JoinSet<()>,
 }
@@ -193,7 +196,7 @@ pub struct ActiveTail {
 impl ActiveTail {
     /// Reads the initial transcript snapshot synchronously (in a blocking task) and, if readable,
     /// spawns a live incremental tail task that stops cleanly on `stop()` or drop.
-    pub async fn start(
+    pub(crate) async fn start(
         path: PathBuf,
         parse: Box<dyn FnMut(&str) -> TranscriptLineResult + Send>,
         on_entries: Box<dyn Fn(Vec<ConversationEntry>) + Send + Sync>,
@@ -220,7 +223,7 @@ impl ActiveTail {
                 ticker.tick().await;
                 loop {
                     tokio::select! {
-                        _ = async { let _ = stop_rx.wait_for(|&v| v).await; } => break,
+                        () = async { let _ = stop_rx.wait_for(|&v| v).await; } => break,
                         _ = ticker.tick() => {
                             let step = tokio::task::spawn_blocking(move || {
                                 let res = reader.read_delta();
@@ -251,7 +254,7 @@ impl ActiveTail {
         Ok((delta.entries, unreadable, Self { stop_tx, tasks }))
     }
 
-    pub fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         let _ = self.stop_tx.send(true);
         self.tasks.abort_all();
     }

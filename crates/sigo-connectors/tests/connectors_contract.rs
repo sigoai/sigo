@@ -150,7 +150,7 @@ impl Fixture {
             dir.clone(),
             TaskTracker::new(),
         )
-        .with_clock(clock.clone());
+        .with_clock(Arc::<FakeClock>::clone(&clock));
         let active = Arc::new(AtomicUsize::new(0));
         let max_leases = Arc::new(AtomicUsize::new(0));
         let state = Arc::new(

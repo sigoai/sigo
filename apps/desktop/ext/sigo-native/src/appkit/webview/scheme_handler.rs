@@ -125,8 +125,7 @@ impl SigoSchemeHandler {
         self.ivars()
             .csp
             .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_else(|_| policy::build_csp(None))
+            .map_or_else(|_| policy::build_csp(None), |guard| guard.clone())
     }
 
     fn owner_addr(&self) -> usize {

@@ -215,8 +215,7 @@ pub fn resolve_agent_automation_socket() -> PathBuf {
     }
     let base = std::env::var_os("SIGO_STATE_DIR")
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+        .map_or_else(std::env::temp_dir, PathBuf::from);
     base.join(format!("sigo-agent-{}.sock", std::process::id()))
 }
 
@@ -243,7 +242,7 @@ pub fn spawn_agent_link_and_announce(
             }
             tokio::select! {
                 () = shutdown.cancelled() => return,
-                _ = tokio::time::sleep(Duration::from_millis(100).min(remaining)) => {}
+                () = tokio::time::sleep(Duration::from_millis(100).min(remaining)) => {}
                 res = connected_rx.changed() => {
                     if res.is_err() {
                         break workbench.active_environment();

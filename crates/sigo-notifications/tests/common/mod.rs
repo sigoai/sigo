@@ -39,17 +39,17 @@ use tokio_util::task::TaskTracker;
 use url::Url;
 use uuid::Uuid;
 
-pub const ENV_ID: &str = "env-1";
-pub const CORE_ID: &str = "core-1";
+pub(crate) const ENV_ID: &str = "env-1";
+pub(crate) const CORE_ID: &str = "core-1";
 
-pub fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64
 }
 
-pub fn temp_dir(prefix: &str) -> PathBuf {
+pub(crate) fn temp_dir(prefix: &str) -> PathBuf {
     let dir = PathBuf::from("/tmp").join(format!(
         "{prefix}-{}-{}",
         std::process::id(),
@@ -59,11 +59,11 @@ pub fn temp_dir(prefix: &str) -> PathBuf {
     dir
 }
 
-pub fn device_id(seed: char) -> DeviceId {
+pub(crate) fn device_id(seed: char) -> DeviceId {
     DeviceId::try_from(seed.to_string().repeat(64)).unwrap()
 }
 
-pub async fn wait_for(timeout: Duration, mut pred: impl FnMut() -> bool) {
+pub(crate) async fn wait_for(timeout: Duration, mut pred: impl FnMut() -> bool) {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         if pred() {
@@ -77,7 +77,7 @@ pub async fn wait_for(timeout: Duration, mut pred: impl FnMut() -> bool) {
     }
 }
 
-pub fn make_terminal(
+pub(crate) fn make_terminal(
     address: &str,
     state: &str,
     turn: u64,
@@ -116,7 +116,7 @@ pub fn make_terminal(
     .expect("valid terminal")
 }
 
-pub fn reference(address: &str) -> TerminalReference {
+pub(crate) fn reference(address: &str) -> TerminalReference {
     TerminalReference::try_new(ENV_ID.to_owned(), CORE_ID.to_owned(), address.to_owned()).unwrap()
 }
 
@@ -141,12 +141,12 @@ struct FakeInboxInner {
 /// Public-port Inbox fake backed by real `InboxMarksStore` and `DesktopHandoffTracker` using a
 /// temporary `inbox.sqlite` and the shared clock.
 #[derive(Clone)]
-pub struct FakeInbox {
+pub(crate) struct FakeInbox {
     inner: Arc<FakeInboxInner>,
 }
 
 impl FakeInbox {
-    pub fn new(
+    pub(crate) fn new(
         state_dir: &Path,
         tasks: TaskTracker,
         clock: Arc<dyn Clock>,
@@ -180,7 +180,7 @@ impl FakeInbox {
         }
     }
 
-    pub fn emit(&self, terminal: herdr_client::types::Terminal, origin: ProjectionOrigin) {
+    pub(crate) fn emit(&self, terminal: herdr_client::types::Terminal, origin: ProjectionOrigin) {
         let projected = project_inbox(
             ENV_ID,
             &[CoreTerminals {
@@ -203,14 +203,14 @@ impl FakeInbox {
         let _ = self.inner.version_tx.send(next);
     }
 
-    pub fn mark_snooze(&self, identity: &InboxEntryIdentity) {
+    pub(crate) fn mark_snooze(&self, identity: &InboxEntryIdentity) {
         self.inner
             .marks
             .mark(PersistedMarkAction::Snooze, identity)
             .unwrap();
     }
 
-    pub fn settle(&self) {
+    pub(crate) fn settle(&self) {
         let projected = self
             .inner
             .current
@@ -222,7 +222,7 @@ impl FakeInbox {
         }
     }
 
-    pub fn current_entries(&self) -> Vec<InboxEntry> {
+    pub(crate) fn current_entries(&self) -> Vec<InboxEntry> {
         self.inner
             .current
             .lock_unpoisoned()
@@ -231,11 +231,11 @@ impl FakeInbox {
             .unwrap_or_default()
     }
 
-    pub fn handoff_current(&self) -> Option<sigo_inbox::InboxHandoff> {
+    pub(crate) fn handoff_current(&self) -> Option<sigo_inbox::InboxHandoff> {
         self.inner.handoff.current()
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         self.inner.marks.close();
         self.inner.handoff.close();
     }
@@ -309,26 +309,26 @@ impl InboxPort for FakeInbox {
 
 /// Fake narrow TerminalPort with observable tail, observation state, and device-observe callback.
 #[derive(Default)]
-pub struct FakeTerminal {
+pub(crate) struct FakeTerminal {
     tail: Mutex<Vec<String>>,
     observed: AtomicBool,
     on_observe: Mutex<Option<DeviceObserveCallback>>,
 }
 
 impl FakeTerminal {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn set_tail(&self, lines: Vec<String>) {
+    pub(crate) fn set_tail(&self, lines: Vec<String>) {
         *self.tail.lock_unpoisoned() = lines;
     }
 
-    pub fn set_observed(&self, observed: bool) {
+    pub(crate) fn set_observed(&self, observed: bool) {
         self.observed.store(observed, Ordering::SeqCst);
     }
 
-    pub fn device_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
+    pub(crate) fn device_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
         let callback = self.on_observe.lock_unpoisoned().clone();
         if let Some(callback) = callback {
             callback(core_id, terminal_id);
@@ -364,27 +364,27 @@ impl TerminalPort for FakeTerminal {
 
 /// Fake DeviceAccessPort with trusted device set and DeviceRevoked event dispatch.
 #[derive(Default)]
-pub struct FakeAccess {
+pub(crate) struct FakeAccess {
     trusted: Mutex<HashSet<DeviceId>>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<AccessEvent>>>,
 }
 
 impl FakeAccess {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn add_trusted(&self, device: DeviceId) {
+    pub(crate) fn add_trusted(&self, device: DeviceId) {
         self.trusted.lock_unpoisoned().insert(device);
     }
 
-    pub fn revoke(&self, device: &DeviceId) {
+    pub(crate) fn revoke(&self, device: &DeviceId) {
         self.trusted.lock_unpoisoned().remove(device);
         let mut subscribers = self.subscribers.lock_unpoisoned();
         subscribers.retain(|tx| tx.send(AccessEvent::DeviceRevoked(device.clone())).is_ok());
     }
 
-    pub fn trusted_ids(&self) -> Vec<DeviceId> {
+    pub(crate) fn trusted_ids(&self) -> Vec<DeviceId> {
         self.trusted.lock_unpoisoned().iter().cloned().collect()
     }
 }
@@ -407,16 +407,16 @@ impl DeviceAccessPort for FakeAccess {
 
 /// Fake LinkedEnvironmentPort; tests set the linked Environment identity explicitly.
 #[derive(Default)]
-pub struct FakeLink {
+pub(crate) struct FakeLink {
     current: Mutex<Option<LinkedEnvironment>>,
 }
 
 impl FakeLink {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn set_linked(&self, env_id: &str, service_origin: &str) {
+    pub(crate) fn set_linked(&self, env_id: &str, service_origin: &str) {
         let signer = EnvironmentSigner::generate().unwrap();
         let identity_pkcs8: SecretBytes = signer.pkcs8_der().clone();
         *self.current.lock_unpoisoned() = Some(LinkedEnvironment {
@@ -436,7 +436,7 @@ impl LinkedEnvironmentPort for FakeLink {
 
 /// Stub BotPushSnapshotPort for Bot alert and Live Activity tests.
 #[derive(Default)]
-pub struct StubBots {
+pub(crate) struct StubBots {
     pub alerts: Mutex<Vec<BotPushAlert>>,
     pub live_activity: Mutex<BotLiveActivitySummary>,
 }
@@ -452,23 +452,23 @@ impl BotPushSnapshotPort for StubBots {
 }
 
 #[derive(Debug, Clone)]
-pub struct RecordedHttpRequest {
+pub(crate) struct RecordedHttpRequest {
     pub method: String,
     pub path: String,
     pub auth: Option<String>,
     pub body: String,
 }
 
-pub type MockHttpHandler = Arc<dyn Fn(&RecordedHttpRequest) -> (u16, String) + Send + Sync>;
+pub(crate) type MockHttpHandler = Arc<dyn Fn(&RecordedHttpRequest) -> (u16, String) + Send + Sync>;
 
-pub struct MockHttp {
+pub(crate) struct MockHttp {
     pub origin: Url,
     pub recorded: Arc<Mutex<Vec<RecordedHttpRequest>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl MockHttp {
-    pub async fn start(handler: MockHttpHandler) -> Self {
+    pub(crate) async fn start(handler: MockHttpHandler) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let recorded = Arc::new(Mutex::new(Vec::new()));
@@ -552,12 +552,12 @@ impl MockHttp {
         }
     }
 
-    pub fn stop(self) {
+    pub(crate) fn stop(self) {
         self.task.abort();
     }
 }
 
-pub fn decrypt_sealed(key_bytes: &[u8; 32], registration: &str, sealed_b64: &str) -> Value {
+pub(crate) fn decrypt_sealed(key_bytes: &[u8; 32], registration: &str, sealed_b64: &str) -> Value {
     let packet = STANDARD.decode(sealed_b64).unwrap();
     let iv: [u8; 12] = packet[..12].try_into().unwrap();
     let mut ct_tag = packet[12..].to_vec();
@@ -572,10 +572,10 @@ pub fn decrypt_sealed(key_bytes: &[u8; 32], registration: &str, sealed_b64: &str
     serde_json::from_slice(plain).unwrap()
 }
 
-pub fn clock_now(clock: &Arc<FakeClock>) -> UnixMs {
+pub(crate) fn clock_now(clock: &Arc<FakeClock>) -> UnixMs {
     clock.now()
 }
 
-pub fn parse_device(seed: char) -> DeviceId {
+pub(crate) fn parse_device(seed: char) -> DeviceId {
     device_id(seed)
 }

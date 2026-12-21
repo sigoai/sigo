@@ -65,12 +65,12 @@ impl FrameAck {
         let mut guard = self
             .done
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         while *guard < target {
             guard = self
                 .cv
                 .wait(guard)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 
@@ -78,7 +78,7 @@ impl FrameAck {
         let mut guard = self
             .done
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = guard.saturating_add(1);
         self.cv.notify_all();
     }
@@ -128,7 +128,7 @@ impl GpuContext {
             let handle = ctx
                 .submit_thread
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
             if let Some(handle) = handle {
                 let _ = handle.join();
@@ -205,7 +205,7 @@ impl GpuContext {
         let _submission = self
             .submission
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         surface.configure(self.pool.shared().device(), config);
     }
 
@@ -287,7 +287,7 @@ fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>, submission: &Mutex<()
     }
     let _submission = submission
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     queue.submit(cmds);
     for (frame, ack, started_at, metrics, viewport) in pending {
         queue.present(frame);

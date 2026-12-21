@@ -209,7 +209,7 @@ pub fn daemon_registration(state_directory: &Path) -> Result<ServiceRegistration
     let log_file = canonical_state.join("logs").join(format!("{label}.log"));
 
     for path in [&home, &definition, &log_file] {
-        if path.to_string_lossy().chars().any(|c| c.is_control()) {
+        if path.to_string_lossy().chars().any(char::is_control) {
             return Err(ServiceError::Usage {
                 message: "Service paths must not contain control characters.".to_owned(),
                 next: "sigo daemon --help".to_owned(),
@@ -241,8 +241,7 @@ pub fn systemd_user_dir(home: &Path) -> PathBuf {
 fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> PathBuf {
     let config = xdg_config_home
         .filter(|p| !p.is_empty() && Path::new(p).is_absolute())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+        .map_or_else(|| home.join(".config"), PathBuf::from);
     config.join("systemd").join("user")
 }
 
@@ -250,7 +249,7 @@ fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> Path
 ///
 /// The service manager resolves `current` at every start, so selecting a runtime in the store is
 /// enough for the next start to run it. A definition never names a version directory.
-pub fn runtime_launcher(home: &Path) -> PathBuf {
+pub(crate) fn runtime_launcher(home: &Path) -> PathBuf {
     runtime_store_dir(home).join("current").join("sigo")
 }
 
@@ -384,7 +383,7 @@ pub fn resolve_current_runtime(
     }
 
     let executable = release.join("sigo");
-    if executable.to_string_lossy().chars().any(|c| c.is_control()) {
+    if executable.to_string_lossy().chars().any(char::is_control) {
         return Err(unavailable());
     }
     let exe_meta = fs::symlink_metadata(&executable).map_err(|_| unavailable())?;
@@ -533,7 +532,7 @@ fn render_service_definition(reg: &ServiceRegistration) -> String {
 
 /// Whether the definition on disk differs from the one this release renders, including a missing
 /// definition.
-pub fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
+pub(crate) fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
     match fs::read_to_string(&reg.definition) {
         Ok(current) => Ok(current != render_service_definition(reg)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(true),
@@ -546,7 +545,7 @@ pub fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, Se
 
 /// Atomically writes the definition this release renders (`0600`) and creates the log file
 /// (`0600`). The service manager reads it at the next registration or restart.
-pub fn write_service_definition(reg: &ServiceRegistration) -> Result<(), ServiceError> {
+pub(crate) fn write_service_definition(reg: &ServiceRegistration) -> Result<(), ServiceError> {
     create_private_dir(&reg.state_directory)?;
     if let Some(parent) = reg.definition.parent() {
         create_private_dir(parent)?;
@@ -586,10 +585,10 @@ pub fn has_service_definition(reg: &ServiceRegistration) -> Result<bool, Service
 
 /// Acquires the registration concurrency lock (`BEGIN IMMEDIATE` + 10s busy timeout).
 fn acquire_registration_lock(home: &Path) -> Result<Connection, ServiceError> {
-    let lock_root = runtime_store_dir(home)
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| home.join(crate::paths::DEFAULT_STATE_DIR_NAME));
+    let lock_root = runtime_store_dir(home).parent().map_or_else(
+        || home.join(crate::paths::DEFAULT_STATE_DIR_NAME),
+        Path::to_path_buf,
+    );
     create_private_dir(&lock_root)?;
     let lock_path = lock_root.join("daemon-registration.lock");
     let conn = Connection::open_with_flags(

@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::inbox::{AgentState, InboxEntry, InboxGroup};
 use sigo_host_core::ensure_private_socket_dir;
 
-pub const CLI_CACHE_DIR: &str = "cli-cache";
+pub(crate) const CLI_CACHE_DIR: &str = "cli-cache";
 pub const LOCAL_AGENT_CACHE_FILE: &str = "local-agents.json";
 pub const MAX_CACHED_NAMES: usize = 1_000;
 pub const MAX_CACHE_BYTES: u64 = 2 * 1024 * 1024;

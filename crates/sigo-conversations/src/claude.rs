@@ -23,7 +23,7 @@ use crate::adapter::{
     AdapterPaths, BoxFuture, ChatAdapter, ReadFeedRequest, ResolvedConversation, ResolvedSession,
     ScreenState, TerminalFacts, VersionRange,
 };
-pub use crate::adapter::{FeedEvent, OpenFeed};
+pub(crate) use crate::adapter::{FeedEvent, OpenFeed};
 use crate::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::claude_screen::{detect_claude_screen, read_claude_input_draft};
 use crate::commands::list_claude_commands;
@@ -32,17 +32,17 @@ use crate::tail::{ActiveTail, TranscriptLineResult, entry_at};
 use crate::{ASK_MAX_QUESTIONS, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, PERMISSION_MAX_FILES};
 
 /// Lines of output, excerpt, or diff kept per tool result.
-pub const TOOL_OUTPUT_MAX_LINES: usize = 200;
+pub(crate) const TOOL_OUTPUT_MAX_LINES: usize = 200;
 /// Characters of output kept per tool result.
-pub const TOOL_OUTPUT_MAX_CHARS: usize = 32 * 1024;
+pub(crate) const TOOL_OUTPUT_MAX_CHARS: usize = 32 * 1024;
 /// Characters kept for a background subagent's finish notice preview.
-pub const NOTICE_RESULT_MAX_CHARS: usize = 2000;
+pub(crate) const NOTICE_RESULT_MAX_CHARS: usize = 2000;
 /// Max tasks kept in a plan entry.
-pub const PLAN_MAX_TASKS: usize = 50;
+pub(crate) const PLAN_MAX_TASKS: usize = 50;
 /// Max characters per task text in a plan entry.
-pub const PLAN_TASK_MAX_CHARS: usize = 256;
+pub(crate) const PLAN_TASK_MAX_CHARS: usize = 256;
 /// Max characters for next-message suggestion.
-pub const CONVERSATIONS_MAX_SUGGESTION_CHARS: usize = 500;
+pub(crate) const CONVERSATIONS_MAX_SUGGESTION_CHARS: usize = 500;
 
 const INPUT_VALUE_MAX_CHARS: usize = 500;
 const INPUT_MAX_KEYS: usize = 12;
@@ -50,9 +50,9 @@ const NESTED_LINE_MAX_CHARS: usize = 500;
 const FIND_SUBAGENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Verified Claude Code semver range `[2.1.0, 3.0.0)`.
-pub const CLAUDE_VERSION_RANGE: VersionRange = VersionRange::new([2, 1, 0], [3, 0, 0]);
+pub(crate) const CLAUDE_VERSION_RANGE: VersionRange = VersionRange::new([2, 1, 0], [3, 0, 0]);
 
-pub fn supported_claude_version(version: &str) -> bool {
+pub(crate) fn supported_claude_version(version: &str) -> bool {
     CLAUDE_VERSION_RANGE.contains(version)
 }
 
@@ -198,7 +198,7 @@ impl ChatAdapter for ClaudeAdapter {
 }
 
 #[derive(Debug, Clone)]
-pub struct ClaudeSessionFile {
+pub(crate) struct ClaudeSessionFile {
     pub pid: u32,
     pub session_id: String,
     pub cwd: Option<String>,
@@ -206,7 +206,7 @@ pub struct ClaudeSessionFile {
 }
 
 #[derive(Debug, Clone)]
-pub struct ClaudeConversation {
+pub(crate) struct ClaudeConversation {
     pub pid: u32,
     pub session_id: String,
     pub transcript_path: PathBuf,
@@ -217,7 +217,7 @@ fn is_valid_claude_session_id(s: &str) -> bool {
 }
 
 /// Reads `<claude_home>/sessions/<pid>.json` strictly without guessing.
-pub fn read_claude_session_file(
+pub(crate) fn read_claude_session_file(
     claude_home: &Path,
     pid: Option<u32>,
 ) -> Result<ClaudeSessionFile, UnavailableReason> {
@@ -266,7 +266,7 @@ pub fn read_claude_session_file(
 }
 
 /// Locates `<claude_home>/projects/<dir>/<session_id>.jsonl` without ever guessing by time or dir.
-pub fn find_claude_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
+pub(crate) fn find_claude_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
     let projects_dir = claude_home.join("projects");
     let entries = fs::read_dir(&projects_dir).ok()?;
     for entry in entries.flatten() {
@@ -279,7 +279,7 @@ pub fn find_claude_transcript(claude_home: &Path, session_id: &str) -> Option<Pa
 }
 
 /// Exact mapping only (ADR-0012): `pid -> sessions/<pid>.json -> projects/*/<sessionId>.jsonl`.
-pub fn resolve_claude_conversation(
+pub(crate) fn resolve_claude_conversation(
     claude_home: &Path,
     pid: Option<u32>,
 ) -> Result<ClaudeConversation, UnavailableReason> {
@@ -523,7 +523,7 @@ fn parse_queued_attachment(
     }
     let text = text_of_content(Some(prompt_val));
     if let Some(mut notice) = parse_task_notice(&text) {
-        notice.id = uuid.to_owned();
+        uuid.clone_into(&mut notice.id);
         notice.mid_turn = Some(true);
         notice.at = at;
         return TranscriptLineResult::Entries {
@@ -1140,7 +1140,7 @@ fn build_tool_result_entry(
 
     // 5. Generic output / error with optional `Exit code N` prefix and `<tool_use_error>` wrapper.
     let (exit_code, rest) = if let Some(after) = content.strip_prefix("Exit code ") {
-        let digits_len = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+        let digits_len = after.bytes().take_while(u8::is_ascii_digit).count();
         if digits_len > 0 {
             let parsed = after[..digits_len].parse::<i32>().ok();
             let after_digits = &after[digits_len..];
@@ -1199,7 +1199,7 @@ fn to_nested_entry(entry: ConversationEntry, parent: &str) -> Option<Conversatio
 
 /// Parses one Claude Code JSONL transcript line.
 /// When `parent` is `Some(tool_use_id)`, parses a subagent sidechain transcript line.
-pub fn parse_claude_line(line: &str, parent: Option<&str>) -> TranscriptLineResult {
+pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> TranscriptLineResult {
     let Ok(Value::Object(record)) = serde_json::from_str::<Value>(line) else {
         return TranscriptLineResult::Malformed;
     };
@@ -1479,7 +1479,7 @@ pub fn parse_claude_line(line: &str, parent: Option<&str>) -> TranscriptLineResu
 }
 
 /// Extracts Claude Code's next-message suggestion from its terminal screen text (decision 0127).
-pub fn claude_suggestion(screen: &str) -> Option<String> {
+pub(crate) fn claude_suggestion(screen: &str) -> Option<String> {
     let lines: Vec<&str> = screen.split('\n').collect();
     let is_rule = |line: &str| {
         let trimmed = line.trim();
@@ -1531,8 +1531,7 @@ fn list_subagents(transcript_path: &Path) -> Vec<SubagentFile> {
     let stem = transcript_path
         .to_string_lossy()
         .strip_suffix(".jsonl")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| transcript_path.to_path_buf());
+        .map_or_else(|| transcript_path.to_path_buf(), PathBuf::from);
     let dir = stem.join("subagents");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
@@ -1696,7 +1695,7 @@ fn lines_of(text: &str) -> Vec<&str> {
 }
 
 /// Computes diff hunks turning `old_text` into `new_text`.
-pub fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<ToolHunk> {
+pub(crate) fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<ToolHunk> {
     let before = lines_of(old_text.unwrap_or(""));
     let after = lines_of(new_text);
     if old_text.is_none_or(str::is_empty) {
@@ -1766,7 +1765,7 @@ fn claude_change_file(path: String, before: Option<&str>, after: &str) -> Permis
 }
 
 /// Converts a Claude Code `PermissionRequest` hook report into a `PermissionEntry` (decision 0141).
-pub fn claude_permission_entry(
+pub(crate) fn claude_permission_entry(
     json: &Value,
     session_id: &str,
     at_ms: i64,
@@ -1944,7 +1943,10 @@ pub fn claude_permission_entry(
 }
 
 /// Reads a Claude Code `PermissionRequest` report file at `path`, dated by mtime.
-pub fn read_claude_permission(path: &Path, session_id: &str) -> Option<(ConversationEntry, i64)> {
+pub(crate) fn read_claude_permission(
+    path: &Path,
+    session_id: &str,
+) -> Option<(ConversationEntry, i64)> {
     let raw = fs::read_to_string(path).ok()?;
     let meta = fs::metadata(path).ok()?;
     let mtime_ms = meta
@@ -1960,7 +1962,7 @@ pub fn read_claude_permission(path: &Path, session_id: &str) -> Option<(Conversa
 
 /// Starts tailing a Claude Code conversation, its subagents, its permission hook report,
 /// and its session file (for `/clear` switches).
-pub async fn start_claude_feed(
+pub(crate) async fn start_claude_feed(
     claude_home: PathBuf,
     conversation: ClaudeConversation,
     permission_path: Option<PathBuf>,
@@ -2026,7 +2028,7 @@ pub async fn start_claude_feed(
                 ticker.tick().await;
                 loop {
                     tokio::select! {
-                        _ = perm_cancel.cancelled() => break,
+                        () = perm_cancel.cancelled() => break,
                         _ = ticker.tick() => {
                             let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
                             let pp = perm_path.clone();
@@ -2064,7 +2066,7 @@ pub async fn start_claude_feed(
             ticker.tick().await;
             loop {
                 tokio::select! {
-                    _ = watch_cancel.cancelled() => break,
+                    () = watch_cancel.cancelled() => break,
                     _ = ticker.tick() => {
                         let home_clone = watch_home.clone();
                         let session = tokio::task::spawn_blocking(move || {
@@ -2079,7 +2081,7 @@ pub async fn start_claude_feed(
                         }
                         current_session = found.session_id.clone();
                         if let Ok(mut guard) = watch_session.lock() {
-                            *guard = current_session.clone();
+                            (*guard).clone_from(&current_session);
                         }
                         if let Ok(mut guard) = watch_tails.lock() {
                             for tail in guard.iter_mut() {
@@ -2161,8 +2163,8 @@ pub async fn start_claude_feed(
                                 break;
                             }
                             tokio::select! {
-                                _ = watch_cancel.cancelled() => return,
-                                _ = tokio::time::sleep(poll_ms) => {}
+                                () = watch_cancel.cancelled() => return,
+                                () = tokio::time::sleep(poll_ms) => {}
                             }
                         }
                     }
@@ -2240,8 +2242,7 @@ async fn start_claude_conversation_tail(
                         if let Some(sub) = found {
                             let inserted = tr
                                 .lock()
-                                .map(|mut g| g.insert(sub.tool_use_id.clone()))
-                                .unwrap_or(false);
+                                .is_ok_and(|mut g| g.insert(sub.tool_use_id.clone()));
                             if !inserted {
                                 return;
                             }
@@ -2269,8 +2270,8 @@ async fn start_claude_conversation_tail(
                             return;
                         }
                         tokio::select! {
-                            _ = st.cancelled() => return,
-                            _ = tokio::time::sleep(poll_ms) => {}
+                            () = st.cancelled() => return,
+                            () = tokio::time::sleep(poll_ms) => {}
                         }
                     }
                 });
@@ -2291,8 +2292,7 @@ async fn start_claude_conversation_tail(
     for sub in subagents {
         let already = tracked_subagents
             .lock()
-            .map(|mut g| !g.insert(sub.tool_use_id.clone()))
-            .unwrap_or(true);
+            .map_or(true, |mut g| !g.insert(sub.tool_use_id.clone()));
         if already {
             continue;
         }
@@ -2361,12 +2361,12 @@ mod tests {
                 Some(conversation_entry::Kind::Message(m))
                     if m.kind == MessageKind::User as i32 =>
                 {
-                    user += 1
+                    user += 1;
                 }
                 Some(conversation_entry::Kind::Message(m))
                     if m.kind == MessageKind::Assistant as i32 =>
                 {
-                    assistant += 1
+                    assistant += 1;
                 }
                 Some(conversation_entry::Kind::Thinking(_)) => thinking += 1,
                 Some(conversation_entry::Kind::ToolCall(_)) => tool_call += 1,

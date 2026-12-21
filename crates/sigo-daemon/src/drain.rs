@@ -14,16 +14,16 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// Environment variable bounding the Phase 2 drain window for shutdown and hot upgrades.
-pub const ENV_UPGRADE_DRAIN_MS: &str = "SIGO_UPGRADE_DRAIN_MS";
+pub(crate) const ENV_UPGRADE_DRAIN_MS: &str = "SIGO_UPGRADE_DRAIN_MS";
 
 /// Default bounded drain window when `SIGO_UPGRADE_DRAIN_MS` is unset (ADR-0082).
-pub const DEFAULT_UPGRADE_DRAIN_MS: u64 = 2_000;
+pub(crate) const DEFAULT_UPGRADE_DRAIN_MS: u64 = 2_000;
 
 /// Upper bound for `SIGO_UPGRADE_DRAIN_MS` so a misconfigured environment cannot stall shutdown.
-pub const MAX_UPGRADE_DRAIN_MS: u64 = 60_000;
+pub(crate) const MAX_UPGRADE_DRAIN_MS: u64 = 60_000;
 
 /// Hard cap for Phase 3 task joining after child tokens are cancelled.
-pub const HARD_CANCEL_WAIT_MS: u64 = 5_000;
+pub(crate) const HARD_CANCEL_WAIT_MS: u64 = 5_000;
 
 /// Bounded drain and hard-cancel timing for one shutdown or planned restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl DrainDeadline {
 /// Phase 1 closes the gate so new calls are rejected immediately with `Unavailable` while calls
 /// already admitted keep running until they finish or the drain deadline expires.
 #[derive(Clone, Default)]
-pub struct AdmissionGate {
+pub(crate) struct AdmissionGate {
     inner: Arc<AdmissionGateInner>,
 }
 
@@ -113,26 +113,26 @@ struct AdmissionGateInner {
 }
 
 impl AdmissionGate {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Closes admission. Idempotent.
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         if !self.inner.closed.swap(true, Ordering::AcqRel) {
             self.inner.idle.notify_waiters();
         }
     }
 
-    pub fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         self.inner.closed.load(Ordering::Acquire)
     }
 
-    pub fn active(&self) -> usize {
+    pub(crate) fn active(&self) -> usize {
         self.inner.active.load(Ordering::Acquire)
     }
 
-    pub fn active_non_restart(&self) -> usize {
+    pub(crate) fn active_non_restart(&self) -> usize {
         self.inner
             .active
             .load(Ordering::Acquire)
@@ -140,14 +140,14 @@ impl AdmissionGate {
     }
 
     /// Admits one ordinary call when the gate is open. Dropping the guard marks it complete.
-    pub fn try_admit(&self) -> Option<AdmissionGuard> {
+    pub(crate) fn try_admit(&self) -> Option<AdmissionGuard> {
         self.try_admit_inner(false)
     }
 
     /// Admits the planned-restart handoff call. It is counted as active (so its response trailer
     /// can be awaited before closing client sessions) but excluded from the pre-handoff drain of
     /// ordinary in-flight RPCs, because it only completes after the replacement is spawned.
-    pub fn try_admit_restart(&self) -> Option<AdmissionGuard> {
+    pub(crate) fn try_admit_restart(&self) -> Option<AdmissionGuard> {
         self.try_admit_inner(true)
     }
 
@@ -179,13 +179,13 @@ impl AdmissionGate {
     }
 
     /// Resolves once no admitted calls remain.
-    pub async fn wait_idle(&self) {
+    pub(crate) async fn wait_idle(&self) {
         self.wait_until(|gate| gate.active() == 0).await;
     }
 
     /// Resolves once no ordinary admitted calls remain (the planned-restart caller may still wait
     /// for its reply).
-    pub async fn wait_non_restart_idle(&self) {
+    pub(crate) async fn wait_non_restart_idle(&self) {
         self.wait_until(|gate| gate.active_non_restart() == 0).await;
     }
 
@@ -205,7 +205,7 @@ impl AdmissionGate {
     /// Waits for all admitted calls to complete until `deadline`.
     ///
     /// Returns `true` when the gate drained before the deadline, `false` on deadline expiry.
-    pub async fn drain_until(&self, deadline: Instant) -> bool {
+    pub(crate) async fn drain_until(&self, deadline: Instant) -> bool {
         if self.active() == 0 {
             return true;
         }
@@ -217,7 +217,7 @@ impl AdmissionGate {
     }
 
     /// Phase 2 drain of in-flight non-restart RPCs (pre-handoff).
-    pub async fn drain_non_restart_until(&self, deadline: Instant) -> bool {
+    pub(crate) async fn drain_non_restart_until(&self, deadline: Instant) -> bool {
         if self.active_non_restart() == 0 {
             return true;
         }
@@ -239,7 +239,7 @@ impl std::fmt::Debug for AdmissionGate {
 }
 
 /// RAII proof that one RPC call was admitted before Phase 1 closed the gate.
-pub struct AdmissionGuard {
+pub(crate) struct AdmissionGuard {
     gate: AdmissionGate,
     restart: bool,
 }
@@ -367,7 +367,7 @@ mod tests {
         drop(stream_guard);
         cancel.cancel();
         tracker.close();
-        let hard_deadline = tokio::time::Instant::now() + config.hard_cancel_timeout;
+        let hard_deadline = Instant::now() + config.hard_cancel_timeout;
         assert!(
             tokio::time::timeout_at(hard_deadline, tracker.wait())
                 .await

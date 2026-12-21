@@ -90,7 +90,7 @@ pub struct BotMigrationBundle {
 
 /// Builds a complete plaintext [`BotMigrationBundle`] for `bot_id` (used both by explicit
 /// `ExportMigration` RPC and by background `migration-snapshot` publishing).
-pub fn build_migration_bundle(
+pub(crate) fn build_migration_bundle(
     bots: &BotsServiceState,
     bot_id: &str,
     exported_at: i64,
@@ -163,9 +163,7 @@ pub fn build_migration_bundle(
         for rtn in routine_rows {
             let trigger_val = rtn
                 .trigger
-                .as_ref()
-                .map(routine_trigger_to_json)
-                .unwrap_or_else(|| json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }));
+                .as_ref().map_or_else(|| json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }), routine_trigger_to_json);
             let webhook_route = if matches!(
                 rtn.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
                 Some(TriggerOneof::Webhook(_))
@@ -248,7 +246,7 @@ pub fn build_migration_bundle(
 }
 
 /// Handles `BotSnapshotsService/ExportMigration`.
-pub async fn export_bot_migration(
+pub(crate) async fn export_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ExportMigrationRequest,
 ) -> Result<ExportMigrationResponse, Trailer> {
@@ -415,7 +413,7 @@ pub async fn export_bot_migration(
 }
 
 /// Handles `BotSnapshotsService/ImportMigration`.
-pub async fn import_bot_migration(
+pub(crate) async fn import_bot_migration(
     bots: &Arc<BotsServiceState>,
     req: ImportMigrationRequest,
 ) -> Result<ImportMigrationResponse, Trailer> {

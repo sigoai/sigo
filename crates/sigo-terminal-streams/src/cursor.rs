@@ -56,6 +56,5 @@ pub(crate) fn decode_cursor_id(id: &str) -> Option<DecodedCursor> {
 pub(crate) fn now_epoch_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64() * 1_000.0)
-        .unwrap_or(1.0)
+        .map_or(1.0, |d| d.as_secs_f64() * 1_000.0)
 }

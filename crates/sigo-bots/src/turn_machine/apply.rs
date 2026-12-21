@@ -22,7 +22,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
                 if *steered_tainted {
                     active.tainted = true;
                     if active.taint_source.is_none() {
-                        active.taint_source = steered_taint_source.clone();
+                        active.taint_source.clone_from(steered_taint_source);
                     }
                 }
                 active.updated_at = *steered_at;

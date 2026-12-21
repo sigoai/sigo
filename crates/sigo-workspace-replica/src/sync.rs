@@ -25,13 +25,13 @@ const INITIAL_RETRY_MS: u64 = 250;
 const MAX_RETRY_MS: u64 = 15_000;
 
 #[derive(Debug, Clone)]
-pub struct ReplicaCredential {
+pub(crate) struct ReplicaCredential {
     pub scope: WorkspaceReplicaScope,
     pub bearer: SecretString,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PullOutcome {
+pub(crate) enum PullOutcome {
     Synced { mode: &'static str, seq: i64 },
     Revoked,
     Unauthorized,
@@ -65,7 +65,7 @@ fn project_change(
 }
 
 /// Pulls delta or snapshot for one Workspace over HTTP oRPC (`POST /v1/workspaces/:id/sync/rpc/pull`).
-pub async fn pull_workspace_replica(
+pub(crate) async fn pull_workspace_replica(
     store: &WorkspaceReplicaStore,
     credential: &ReplicaCredential,
     workspace_id: &str,
@@ -244,9 +244,8 @@ pub async fn pull_workspace_replica(
                 let mut gap = false;
                 for change in changes {
                     let change_seq = change.seq;
-                    let projected = match project_change(change) {
-                        Ok(c) => c,
-                        Err(_) => return PullOutcome::Offline,
+                    let Ok(projected) = project_change(change) else {
+                        return PullOutcome::Offline;
                     };
                     match store.apply_delta(&credential.scope, workspace_id, change_seq, projected)
                     {
@@ -298,7 +297,7 @@ enum StreamOutcome {
 
 /// Runs a persistent live WebSocket sync loop (`sigo-workspace-sync.v1`) for one Workspace until
 /// cancelled or revoked, streaming snapshot chunks directly into SQLite staging.
-pub async fn sync_workspace_replica<F1, F2, F3>(
+pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     workspace_id: String,
@@ -364,7 +363,7 @@ pub async fn sync_workspace_replica<F1, F2, F3>(
         }
 
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
+            () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
             _ = cancel.wait_for(|&v| v) => return,
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
@@ -521,9 +520,8 @@ where
                     break StreamOutcome::Closed;
                 }
                 let change_seq = change.seq;
-                let projected = match project_change(change) {
-                    Ok(c) => c,
-                    Err(_) => break StreamOutcome::Closed,
+                let Ok(projected) = project_change(change) else {
+                    break StreamOutcome::Closed;
                 };
                 match store.apply_delta(&credential.scope, workspace_id, change_seq, projected) {
                     Ok(SyncResult::Ok) => {}

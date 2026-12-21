@@ -31,7 +31,7 @@ impl ActiveAccountLinkPort for EnvironmentAccountLinkPort {
 }
 
 /// Builds the workspace replica manager with its own owned `TaskTracker` and host Port adapters.
-pub fn new_workspace_replica_manager(
+pub(crate) fn new_workspace_replica_manager(
     state_dir: &Path,
     credential_port: Option<Arc<dyn ReplicaCredentialPort>>,
 ) -> WorkspaceReplicaManager {

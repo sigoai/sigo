@@ -9,13 +9,13 @@ use crate::schema::REPLICA_SCHEMA_PLAN;
 use crate::store::outbox;
 
 #[derive(Clone)]
-pub enum StoreBackend {
+pub(crate) enum StoreBackend {
     File(SqliteStore),
     Memory(Arc<Mutex<Option<Connection>>>),
 }
 
 impl StoreBackend {
-    pub fn open_in_memory(now_ms: i64) -> Result<Self, sigo_store::StoreError> {
+    pub(crate) fn open_in_memory(now_ms: i64) -> Result<Self, sigo_store::StoreError> {
         let mut conn = Connection::open_in_memory()?;
         conn.busy_timeout(Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -2048;")?;
@@ -29,7 +29,7 @@ impl StoreBackend {
         Ok(Self::Memory(Arc::new(Mutex::new(Some(conn)))))
     }
 
-    pub fn read<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    pub(crate) fn read<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
     where
         F: FnOnce(&Connection) -> Result<R, sigo_store::StoreError>,
     {
@@ -45,7 +45,7 @@ impl StoreBackend {
         }
     }
 
-    pub fn write<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    pub(crate) fn write<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
     where
         R: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<R, sigo_store::StoreError> + Send + 'static,
@@ -62,7 +62,7 @@ impl StoreBackend {
         }
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         match self {
             Self::File(store) => store.close(),
             Self::Memory(conn) => {

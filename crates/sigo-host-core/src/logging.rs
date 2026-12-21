@@ -74,13 +74,13 @@ impl LogRotationConfig {
         let max_file_bytes = std::env::var("SIGO_LOG_MAX_BYTES")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .map(|v| v.clamp(MIN_LOG_FILE_BYTES, MAX_ALLOWED_LOG_FILE_BYTES))
-            .unwrap_or(DEFAULT_MAX_LOG_FILE_BYTES);
+            .map_or(DEFAULT_MAX_LOG_FILE_BYTES, |v| {
+                v.clamp(MIN_LOG_FILE_BYTES, MAX_ALLOWED_LOG_FILE_BYTES)
+            });
         let max_files = std::env::var("SIGO_LOG_MAX_FILES")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
-            .map(|v| v.clamp(1, MAX_ALLOWED_LOG_FILES))
-            .unwrap_or(DEFAULT_MAX_LOG_FILES);
+            .map_or(DEFAULT_MAX_LOG_FILES, |v| v.clamp(1, MAX_ALLOWED_LOG_FILES));
         Self {
             log_path,
             max_file_bytes,

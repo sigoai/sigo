@@ -53,11 +53,10 @@ impl PeerEnvironmentRpc {
                 error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
-        let target_label = agent_req
-            .reference
-            .as_ref()
-            .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
-            .unwrap_or_else(|| target.environment_id.clone());
+        let target_label = agent_req.reference.as_ref().map_or_else(
+            || target.environment_id.clone(),
+            |r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id),
+        );
         let facts = ApprovalFacts {
             action: "Reply to agent".to_owned(),
             target: target_label,
@@ -116,7 +115,7 @@ impl PeerEnvironmentRpc {
                 }),
             )
             .await
-            .map_err(|err| err.into_trailer())?;
+            .map_err(super::ports::ApprovalAdmissionError::into_trailer)?;
         match result {
             ApprovalResponse::ReplyRemoteAgent(res) => Ok(*res),
             _ => Ok(ReplyRemoteAgentResponse {
@@ -219,7 +218,7 @@ impl PeerEnvironmentRpc {
                 }),
             )
             .await
-            .map_err(|err| err.into_trailer())?;
+            .map_err(super::ports::ApprovalAdmissionError::into_trailer)?;
         match result {
             ApprovalResponse::StopRemoteAgent(res) => Ok(*res),
             _ => Ok(StopRemoteAgentResponse {
@@ -335,7 +334,7 @@ impl PeerEnvironmentRpc {
                 }),
             )
             .await
-            .map_err(|err| err.into_trailer())?;
+            .map_err(super::ports::ApprovalAdmissionError::into_trailer)?;
         match result {
             ApprovalResponse::SendRemoteTerminalInput(res) => Ok(*res),
             _ => Ok(SendRemoteTerminalInputResponse {
@@ -464,7 +463,7 @@ impl PeerEnvironmentRpc {
                 }),
             )
             .await
-            .map_err(|err| err.into_trailer())?;
+            .map_err(super::ports::ApprovalAdmissionError::into_trailer)?;
         match result {
             ApprovalResponse::ExecRemoteTerminalProgram(res) => Ok(*res),
             _ => Ok(ExecRemoteTerminalProgramResponse {
@@ -547,7 +546,7 @@ impl PeerEnvironmentRpc {
                 }),
             )
             .await
-            .map_err(|err| err.into_trailer())?;
+            .map_err(super::ports::ApprovalAdmissionError::into_trailer)?;
         match result {
             ApprovalResponse::UpdatePeerEnvironment(res) => Ok(*res),
             _ => Ok(UpdatePeerEnvironmentResponse {

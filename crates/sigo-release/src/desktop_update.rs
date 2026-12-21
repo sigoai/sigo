@@ -400,8 +400,7 @@ fn validate_feed_url(raw: &str, allow_loopback_http: bool) -> Result<(), Release
         } else {
             authority
                 .split_once(':')
-                .map(|(h, _)| h.to_owned())
-                .unwrap_or_else(|| authority.to_owned())
+                .map_or_else(|| authority.to_owned(), |(h, _)| h.to_owned())
         };
         if matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
             return Ok(());

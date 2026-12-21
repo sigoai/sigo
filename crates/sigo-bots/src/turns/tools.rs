@@ -22,14 +22,14 @@ use crate::tasks::TaskOperationsPort;
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
 /// state-machine boundaries (`before_tool_exec`, `after_tool_exec_before_commit`,
 /// `during_compaction`). When unset (all production runs), `wait_at_barrier` is a zero-cost no-op.
-pub const ENV_TURN_BARRIER_DIR: &str = "SIGO_RUNTIME_BARRIER_DIR";
+pub(crate) const ENV_TURN_BARRIER_DIR: &str = "SIGO_RUNTIME_BARRIER_DIR";
 
 const MAX_TOOL_OUTPUT_BYTES: usize = 32_768;
 const MAX_TOOL_OUTPUT_LINES: usize = 500;
 
 /// Synchronizes with an external test harness when `SIGO_RUNTIME_BARRIER_DIR` is configured:
 /// creates `<dir>/<stage>.ready` and waits for `<dir>/<stage>.release` (or process `SIGKILL`).
-pub async fn wait_at_barrier(stage: &str) {
+pub(crate) async fn wait_at_barrier(stage: &str) {
     let Ok(dir) = std::env::var(ENV_TURN_BARRIER_DIR) else {
         return;
     };
@@ -46,7 +46,7 @@ pub async fn wait_at_barrier(stage: &str) {
 }
 
 /// Returns the tool schema list exposed to coding-plan CLIs and HTTP providers.
-pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
+pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
     vec![
         BrainToolSpec {
             name: "bot_update_memory".to_owned(),
@@ -202,7 +202,7 @@ pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 }
 
 /// Returns the side-effect class for a registered tool, or `None` if the tool is unknown.
-pub fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
+pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
         "bot_read_materials" | "read_skill" | "list_routines" | "connectors_open_settings_card" => {
             Some(ToolEffect::Read)
@@ -220,7 +220,7 @@ pub fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
 
 /// Optional side-effect metadata returned after a built-in tool executes.
 #[derive(Debug, Clone)]
-pub struct ExecutedToolOutcome {
+pub(crate) struct ExecutedToolOutcome {
     pub result: ToolExecutionResult,
     pub memory_receipt: Option<Value>,
     pub documents_updated: bool,
@@ -233,7 +233,7 @@ pub struct ExecutedToolOutcome {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub async fn execute_builtin_tool(
+pub(crate) async fn execute_builtin_tool(
     store: &BotStore,
     files: &BotFileStore,
     tasks: Option<&Arc<dyn TaskOperationsPort>>,
@@ -292,8 +292,7 @@ pub async fn execute_builtin_tool(
             let entry = args
                 .get("entry")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if entry.is_empty() || entry.chars().count() > 2000 {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {
@@ -330,8 +329,7 @@ pub async fn execute_builtin_tool(
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("Saved to MEMORY.md: {entry}"));
+                .map_or_else(|| format!("Saved to MEMORY.md: {entry}"), ToOwned::to_owned);
             let receipt_id = format!("mem_{}", &Uuid::new_v4().simple().to_string()[..12]);
             let receipt = serde_json::json!({
                 "kind": "memory_receipt",
@@ -359,8 +357,7 @@ pub async fn execute_builtin_tool(
             let url = args
                 .get("url")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {
@@ -469,8 +466,7 @@ pub async fn execute_builtin_tool(
             let title = args
                 .get("title")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if title.is_empty() || title.chars().count() > 200 {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {

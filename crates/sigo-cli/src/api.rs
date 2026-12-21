@@ -434,7 +434,7 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
                         UNARY_CALL_TIMEOUT,
                     )
                     .await
-                    .map_err(|err| err.into_cli_error())?,
+                    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?,
                 };
                 if !resp.accepted {
                     return Err(terminal_write_error(&resp.error_code));
@@ -471,7 +471,7 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
                         Duration::from_secs(30),
                     )
                     .await
-                    .map_err(|err| err.into_cli_error())?,
+                    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?,
                 };
                 if !resp.error_code.is_empty() {
                     return Err(terminal_write_error(&resp.error_code));
@@ -653,7 +653,7 @@ fn run_scoped_agent_command(
                         let id = entry.computer.id.clone();
                         let r = list_remote_agents(&state_dir, &acct, &entry, UNARY_CALL_TIMEOUT)
                             .await
-                            .map_err(|err| err.into_cli_error())?;
+                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
                         (Some(id), r)
                     }
                 };
@@ -750,7 +750,7 @@ fn run_scoped_agent_command(
                         let mut remote_wait =
                             open_remote_agent_wait(&state_dir, &acct, &entry, &req, call_timeout)
                                 .await
-                                .map_err(|err| err.into_cli_error())?;
+                                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
                         let mut finished = false;
                         while let Ok(Some(resp)) = remote_wait.stream.recv().await {
                             match PeerEnvironmentOutcome::try_from(resp.outcome) {
@@ -862,7 +862,7 @@ fn run_scoped_agent_command(
                     Some((acct, entry)) => {
                         reply_remote_agent(&state_dir, &acct, &entry, &req, UNARY_CALL_TIMEOUT)
                             .await
-                            .map_err(|err| err.into_cli_error())?
+                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
                     }
                 };
                 if !resp.error_code.is_empty() {
@@ -918,7 +918,7 @@ fn run_scoped_agent_command(
                     Some((acct, entry)) => {
                         stop_remote_agent(&state_dir, &acct, &entry, &req, UNARY_CALL_TIMEOUT)
                             .await
-                            .map_err(|err| err.into_cli_error())?
+                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
                     }
                 };
                 if !resp.error_code.is_empty() {
@@ -1251,15 +1251,12 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
     }
 
     // 3. Strictly encode JSON input against the method's request descriptor before connecting.
-    let req_bytes = match registry.encode_json_to_proto(&method.input_type, &input_json) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return output.failure(&CliError::new(
-                ErrorCode::Usage,
-                "JSON input does not match the procedure contract.",
-                API_HELP,
-            ));
-        }
+    let Ok(req_bytes) = registry.encode_json_to_proto(&method.input_type, &input_json) else {
+        return output.failure(&CliError::new(
+            ErrorCode::Usage,
+            "JSON input does not match the procedure contract.",
+            API_HELP,
+        ));
     };
 
     // 4. Enforce `--yes` (or interactive confirmation) for mutating procedures before connecting.
@@ -1304,18 +1301,15 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
                     return Err(map_api_rpc_error(err));
                 }
             } {
-                let decoded = match registry.decode_proto_to_json(&method.output_type, &frame_bytes)
-                {
-                    Ok(val) => val,
-                    Err(_) => {
-                        stream.cancel();
-                        client.close();
-                        return Err(CliError::new(
-                            ErrorCode::Failed,
-                            "Could not confirm a valid procedure reply.",
-                            "Check the Computer service with sigo status.",
-                        ));
-                    }
+                let Ok(decoded) = registry.decode_proto_to_json(&method.output_type, &frame_bytes)
+                else {
+                    stream.cancel();
+                    client.close();
+                    return Err(CliError::new(
+                        ErrorCode::Failed,
+                        "Could not confirm a valid procedure reply.",
+                        "Check the Computer service with sigo status.",
+                    ));
                 };
                 output.record(&ApiResultRecord {
                     record_type: "api_result",

@@ -9,9 +9,9 @@ use serde_json::Value;
 use super::{DISABLED_NATIVE_TOOLS, is_default_model_placeholder};
 use crate::turns::provider::ProviderStreamEvent;
 
-pub const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
-pub fn build_claude_args(
+pub(crate) fn build_claude_args(
     model_id: &str,
     effort: Option<&str>,
     mode_delta: bool,
@@ -52,7 +52,7 @@ pub fn build_claude_args(
 
 /// Stateful decoder for Claude Code `--output-format stream-json --include-partial-messages`.
 #[derive(Default)]
-pub struct ClaudeStreamDecoder {
+pub(crate) struct ClaudeStreamDecoder {
     active_message_id: Option<String>,
     streamed_text: HashMap<(String, usize), String>,
     complete_block_count: HashMap<String, usize>,
@@ -60,7 +60,7 @@ pub struct ClaudeStreamDecoder {
 }
 
 impl ClaudeStreamDecoder {
-    pub fn take_partial(&mut self, envelope: &Value) -> Option<ProviderStreamEvent> {
+    pub(crate) fn take_partial(&mut self, envelope: &Value) -> Option<ProviderStreamEvent> {
         let wire = envelope.get("event")?;
         let ev_type = wire.get("type").and_then(Value::as_str)?;
         if ev_type == "message_start" {
@@ -132,7 +132,7 @@ impl ClaudeStreamDecoder {
         Some(ProviderStreamEvent::TextDelta(delta.to_owned()))
     }
 
-    pub fn take_assistant(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
+    pub(crate) fn take_assistant(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
         let mut out = Vec::new();
         if let Some(text) = envelope.get("text").and_then(Value::as_str) {
             if !text.is_empty() {
@@ -181,7 +181,7 @@ impl ClaudeStreamDecoder {
         out
     }
 
-    pub fn take_user(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
+    pub(crate) fn take_user(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
         let mut out = Vec::new();
         let Some(content) = envelope
             .get("message")
@@ -204,7 +204,7 @@ impl ClaudeStreamDecoder {
         out
     }
 
-    pub fn finish_tools(&mut self) -> Vec<ProviderStreamEvent> {
+    pub(crate) fn finish_tools(&mut self) -> Vec<ProviderStreamEvent> {
         self.open_tools
             .drain()
             .map(|_| ProviderStreamEvent::ToolFinished)
@@ -212,7 +212,7 @@ impl ClaudeStreamDecoder {
     }
 }
 
-pub fn extract_claude_assistant_text(obj: &Value) -> Option<String> {
+pub(crate) fn extract_claude_assistant_text(obj: &Value) -> Option<String> {
     if let Some(t) = obj.get("text").and_then(Value::as_str) {
         return Some(t.to_owned());
     }

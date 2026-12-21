@@ -26,12 +26,12 @@ use sigo_inbox::{
 
 /// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on
 /// `DaemonRouter` (ADR-0081).
-pub struct NativeExplainer {
+pub(crate) struct NativeExplainer {
     state: Arc<ExplainerDeps>,
 }
 
 impl NativeExplainer {
-    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+    pub(crate) fn new(state: Arc<ExplainerDeps>) -> Self {
         Self { state }
     }
 }

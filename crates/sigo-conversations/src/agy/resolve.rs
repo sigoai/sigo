@@ -36,7 +36,7 @@ pub fn resolve_agy_home() -> PathBuf {
 }
 
 /// Returns true if `id` is a safe conversation identifier (prevents path traversal).
-pub fn is_valid_conversation_id(id: &str) -> bool {
+pub(crate) fn is_valid_conversation_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id
@@ -45,7 +45,7 @@ pub fn is_valid_conversation_id(id: &str) -> bool {
 }
 
 /// Returns `<agy_home>/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl`.
-pub fn agy_transcript_path(agy_home: &Path, conversation_id: &str) -> PathBuf {
+pub(crate) fn agy_transcript_path(agy_home: &Path, conversation_id: &str) -> PathBuf {
     agy_home
         .join("brain")
         .join(conversation_id)
@@ -69,7 +69,7 @@ fn canonical_presence_dir(agy_home: &Path) -> PathBuf {
 
 /// Inspects live open files of `pid` and returns the conversation ID of the held
 /// `<agy_home>/presence/<conversation_id>.lock` file, or `Ok(None)` before the first message.
-pub fn find_agy_lock_for_pid(pid: u32, agy_home: &Path) -> io::Result<Option<String>> {
+pub(crate) fn find_agy_lock_for_pid(pid: u32, agy_home: &Path) -> io::Result<Option<String>> {
     let open_files = open_files_for_pid(pid)?;
     let presence_dir = canonical_presence_dir(agy_home);
     Ok(extract_lock_conversation_id(&open_files, &presence_dir))
@@ -109,7 +109,7 @@ fn version_cache() -> &'static Mutex<HashMap<VersionCacheKey, Option<String>>> {
 }
 
 /// Extracts the first `major.minor.patch...` semver token from `agy --version` output.
-pub fn parse_agy_version_output(raw: &str) -> Option<String> {
+pub(crate) fn parse_agy_version_output(raw: &str) -> Option<String> {
     let first_line = raw.lines().next()?.trim();
     if first_line.is_empty() {
         return None;
@@ -134,7 +134,7 @@ pub fn parse_agy_version_output(raw: &str) -> Option<String> {
 }
 
 /// Locates the `agy` binary from `argv[0]`, `PATH`, or `$HOME/.local/bin/agy`.
-pub fn resolve_agy_binary(argv: &[String]) -> Option<PathBuf> {
+pub(crate) fn resolve_agy_binary(argv: &[String]) -> Option<PathBuf> {
     if let Some(first) = argv.first()
         && !first.is_empty()
     {
@@ -172,7 +172,7 @@ fn is_agy_binary_name(path: &Path) -> bool {
 
 /// Runs `<binary> --version` with `AGY_CLI_DISABLE_AUTO_UPDATE=true`, caching the parsed version
 /// per `(canonical_path, mtime, size)`.
-pub fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
+pub(crate) fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
     let canonical = fs::canonicalize(binary).unwrap_or_else(|_| binary.to_path_buf());
     let meta = fs::metadata(&canonical).ok()?;
     let key = VersionCacheKey {
@@ -195,7 +195,7 @@ pub fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
 }
 
 /// Resolves the installed `agy` version from `argv` / `PATH`, returning `None` if `agy` is absent.
-pub fn detect_agy_version(argv: &[String]) -> Option<String> {
+pub(crate) fn detect_agy_version(argv: &[String]) -> Option<String> {
     let binary = resolve_agy_binary(argv)?;
     detect_agy_version_from_binary(&binary)
 }

@@ -39,7 +39,7 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
         state_dir,
         &streams,
         &agents,
-        tokio_util::task::TaskTracker::new(),
+        TaskTracker::new(),
         false,
     );
     let (layout, terminal_directory, worktree) =

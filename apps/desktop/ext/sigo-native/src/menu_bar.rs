@@ -48,7 +48,7 @@ impl MenuBarController {
     pub fn set_default_quit_answer(&self, answer: Option<String>) {
         self.inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .default_quit_answer = answer;
     }
 
@@ -56,7 +56,7 @@ impl MenuBarController {
     pub fn set_local_only(&self, local_only: bool) {
         self.inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .local_only = local_only;
     }
 
@@ -70,7 +70,7 @@ impl MenuBarController {
         let local_only = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .local_only;
         let projection = project_tray_status(holder, phase, signed_in, local_only);
 
@@ -130,7 +130,7 @@ impl MenuBarController {
                 .filter(|item| item.enabled || item.id == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
-            hooks.tray.status = projection.status_line.to_owned();
+            projection.status_line.clone_into(&mut hooks.tray.status);
             hooks.tray.labels = labels;
             hooks.tray.items = items;
             hooks.tray.clone()
@@ -163,7 +163,7 @@ impl MenuBarController {
                 let configured = self
                     .inner
                     .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .default_quit_answer
                     .clone();
                 let dialog_id = self.shell_store.with_hooks_mut(|hooks| {
@@ -202,7 +202,7 @@ impl MenuBarController {
     pub fn has_default_quit_answer(&self) -> bool {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .default_quit_answer
             .is_some()
     }

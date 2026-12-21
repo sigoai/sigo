@@ -79,7 +79,7 @@ impl ConversationsPort {
             self.state_dir.join("codex-chat"),
             self.state_dir.join("chat-bridges"),
         );
-        config.state_dir = self.state_dir.clone();
+        config.state_dir.clone_from(&self.state_dir);
         config
     }
 
@@ -208,7 +208,7 @@ impl TerminalInputPort for ConversationsPort {
     fn live_core_session<'a>(
         &'a self,
         reference: &'a TerminalRef,
-    ) -> PortFuture<'a, Option<herdr_client::session::CoreSession>> {
+    ) -> PortFuture<'a, Option<CoreSession>> {
         Box::pin(async move { self.find_live_local_core_for_terminal(reference).await })
     }
 
@@ -673,7 +673,7 @@ async fn put_terminal_file(
         });
         let chunk_res: Result<PutChunkReply, _> = tokio::select! {
             biased;
-            _ = async { let _ = cancel_rx.wait_for(|&v| v).await; } => {
+            () = async { let _ = cancel_rx.wait_for(|&v| v).await; } => {
                 abort_core_transfer(session, &transfer).await;
                 return Err(ImageFailureReason::Failed);
             }

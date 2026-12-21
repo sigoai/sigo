@@ -356,7 +356,7 @@ fn build_responder_config(
     let rs_scalar = decode_32(&keys.responder_static.scalar);
     let rs_pub = decode_65(&keys.responder_static.point);
     let env_key = StaticEnvironmentKey {
-        environment_id: env_id_override.unwrap_or(&case.environment_id).to_string(),
+        environment_id: env_id_override.unwrap_or(&case.environment_id).to_owned(),
         public_key: rs_pub,
         private_scalar: rs_scalar.into(),
     };

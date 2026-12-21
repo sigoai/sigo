@@ -99,7 +99,7 @@ fn parse_lock_toml(input: &str) -> BTreeMap<String, String> {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].trim().to_string();
+            line[1..line.len() - 1].trim().clone_into(&mut section);
             continue;
         }
         if let Some((key, val)) = line.split_once('=') {
@@ -110,11 +110,11 @@ fn parse_lock_toml(input: &str) -> BTreeMap<String, String> {
                 .and_then(|s| s.strip_suffix('"'))
                 .unwrap_or(val);
             let full_key = if section.is_empty() {
-                key.to_string()
+                key.to_owned()
             } else {
                 format!("{section}.{key}")
             };
-            map.insert(full_key, parsed_val.to_string());
+            map.insert(full_key, parsed_val.to_owned());
         }
     }
     map
@@ -184,7 +184,7 @@ fn generate_openrpc_rs(
                     .and_then(|d| d.get("kind"))
                     .and_then(Value::as_str)
                 {
-                    error_kinds.insert(kind.to_string());
+                    error_kinds.insert(kind.to_owned());
                 }
             }
         }
@@ -387,7 +387,7 @@ fn emit_schema(out: &mut String, name: &str, schema: &Value) {
         let variants: Vec<(String, String)> = enum_vals
             .iter()
             .filter_map(Value::as_str)
-            .map(|s| (to_pascal_case(s), s.to_string()))
+            .map(|s| (to_pascal_case(s), s.to_owned()))
             .collect();
         let desc = schema
             .get("description")
@@ -578,7 +578,7 @@ fn schema_field_type(
         return if nullable || !is_required {
             (format!("Option<{enum_ty}>"), true)
         } else {
-            (enum_ty.to_string(), false)
+            (enum_ty.to_owned(), false)
         };
     }
 
@@ -615,7 +615,7 @@ fn param_field_type(schema: &Value, is_required: bool) -> String {
             base
         }
     } else if base == "serde_json::Value" {
-        "Option<serde_json::Value>".to_string()
+        "Option<serde_json::Value>".to_owned()
     } else {
         format!("Option<{base}>")
     }
@@ -623,16 +623,16 @@ fn param_field_type(schema: &Value, is_required: bool) -> String {
 
 fn json_schema_to_rust_type(schema: &Value) -> String {
     if schema == &Value::Bool(true) || schema.is_null() {
-        return "serde_json::Value".to_string();
+        return "serde_json::Value".to_owned();
     }
     let Some(obj) = schema.as_object() else {
-        return "serde_json::Value".to_string();
+        return "serde_json::Value".to_owned();
     };
     if let Some(r) = obj.get("$ref").and_then(Value::as_str) {
         return r
             .strip_prefix("#/components/schemas/")
             .unwrap_or("serde_json::Value")
-            .to_string();
+            .to_owned();
     }
     if let Some(any_of) = obj.get("anyOf").and_then(Value::as_array) {
         for branch in any_of {
@@ -648,23 +648,22 @@ fn json_schema_to_rust_type(schema: &Value) -> String {
         _ => None,
     };
     match primary_type {
-        Some("string") => "String".to_string(),
-        Some("boolean") => "bool".to_string(),
+        Some("string") => "String".to_owned(),
+        Some("boolean") => "bool".to_owned(),
         Some("integer") => match obj.get("format").and_then(Value::as_str) {
-            Some("uint8") => "u8".to_string(),
-            Some("uint16") => "u16".to_string(),
-            Some("uint32") => "u32".to_string(),
-            Some("uint64" | "uint") => "u64".to_string(),
-            Some("int32") => "i32".to_string(),
-            Some("int64" | "int") => "i64".to_string(),
-            _ => "i64".to_string(),
+            Some("uint8") => "u8".to_owned(),
+            Some("uint16") => "u16".to_owned(),
+            Some("uint32") => "u32".to_owned(),
+            Some("uint64" | "uint") => "u64".to_owned(),
+            Some("int32") => "i32".to_owned(),
+            Some("int64" | "int") => "i64".to_owned(),
+            _ => "i64".to_owned(),
         },
-        Some("number") => "f64".to_string(),
+        Some("number") => "f64".to_owned(),
         Some("array") => {
             let item_ty = obj
                 .get("items")
-                .map(json_schema_to_rust_type)
-                .unwrap_or_else(|| "serde_json::Value".to_string());
+                .map_or_else(|| "serde_json::Value".to_owned(), json_schema_to_rust_type);
             let min = obj.get("minItems").and_then(Value::as_u64);
             let max = obj.get("maxItems").and_then(Value::as_u64);
             if min == Some(2) && max == Some(2) {
@@ -680,9 +679,9 @@ fn json_schema_to_rust_type(schema: &Value) -> String {
                 let val_ty = json_schema_to_rust_type(add);
                 return format!("BTreeMap<String, {val_ty}>");
             }
-            "serde_json::Value".to_string()
+            "serde_json::Value".to_owned()
         }
-        _ => "serde_json::Value".to_string(),
+        _ => "serde_json::Value".to_owned(),
     }
 }
 
@@ -722,12 +721,12 @@ fn to_pascal_case(raw: &str) -> String {
 
 fn rust_field_name(name: &str) -> (String, Option<&str>) {
     match name {
-        "if" => ("condition".to_string(), Some("if")),
-        "type" => ("kind".to_string(), Some("type")),
-        "match" => ("matches".to_string(), Some("match")),
-        "in" => ("in_".to_string(), Some("in")),
-        "ref" => ("ref_".to_string(), Some("ref")),
-        other => (other.to_string(), None),
+        "if" => ("condition".to_owned(), Some("if")),
+        "type" => ("kind".to_owned(), Some("type")),
+        "match" => ("matches".to_owned(), Some("match")),
+        "in" => ("in_".to_owned(), Some("in")),
+        "ref" => ("ref_".to_owned(), Some("ref")),
+        other => (other.to_owned(), None),
     }
 }
 
@@ -792,7 +791,7 @@ fn generate_herdr_app_rs(
         let aliases = str_array(entry.get("match"));
         let name_lit = match name {
             Some(n) => format!("Some({n:?})"),
-            None => "None".to_string(),
+            None => "None".to_owned(),
         };
         let aliases_lit = aliases
             .iter()

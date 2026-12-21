@@ -460,7 +460,7 @@ impl EnvironmentStore {
         );
 
         let existing = read_top_two_channel_keys(&conn, pin, now)?;
-        let newest_not_after = existing.first().map(|row| row.0).unwrap_or(0);
+        let newest_not_after = existing.first().map_or(0, |row| row.0);
         let newest_valid = existing
             .first()
             .is_some_and(|row| serde_json::from_str::<ChannelKeyCertificate>(&row.2).is_ok());

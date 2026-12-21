@@ -35,9 +35,9 @@ pub const DEFAULT_HOT_WINDOW_SIZE: usize = 80;
 pub const DEFAULT_ARCHIVE_PAGE_SIZE: usize = 40;
 pub const DEFAULT_PUBLISH_DEBOUNCE_MS: u64 = 250;
 
-pub const ENV_SNAPSHOT_HOT_WINDOW: &str = "SIGO_BOT_SNAPSHOT_HOT_WINDOW";
-pub const ENV_SNAPSHOT_ARCHIVE_PAGE_SIZE: &str = "SIGO_BOT_SNAPSHOT_ARCHIVE_PAGE_SIZE";
-pub const ENV_SNAPSHOT_DEBOUNCE_MS: &str = "SIGO_BOT_SNAPSHOT_DEBOUNCE_MS";
+pub(crate) const ENV_SNAPSHOT_HOT_WINDOW: &str = "SIGO_BOT_SNAPSHOT_HOT_WINDOW";
+pub(crate) const ENV_SNAPSHOT_ARCHIVE_PAGE_SIZE: &str = "SIGO_BOT_SNAPSHOT_ARCHIVE_PAGE_SIZE";
+pub(crate) const ENV_SNAPSHOT_DEBOUNCE_MS: &str = "SIGO_BOT_SNAPSHOT_DEBOUNCE_MS";
 
 const SNAPSHOT_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -205,7 +205,7 @@ impl BotSnapshotPublisher {
             tokio::select! {
                 biased;
                 () = token.cancelled() => {}
-                _ = async { let _ = shutdown.wait_for(|&v| v).await; } => {
+                () = async { let _ = shutdown.wait_for(|&v| v).await; } => {
                     token.cancel();
                 }
             }
@@ -229,7 +229,7 @@ impl BotSnapshotPublisher {
                 let triggered = tokio::select! {
                     biased;
                     () = snapshot_publisher_token.cancelled() => false,
-                    _ = publisher.inner.schedule_notify.notified() => true,
+                    () = publisher.inner.schedule_notify.notified() => true,
                     evt = events_rx.recv() => match evt {
                         Ok(env) => matches!(
                             env.kind.as_str(),
@@ -255,7 +255,7 @@ impl BotSnapshotPublisher {
                 tokio::select! {
                     biased;
                     () = snapshot_publisher_token.cancelled() => break,
-                    _ = tokio::time::sleep(debounce) => {}
+                    () = tokio::time::sleep(debounce) => {}
                 }
                 tokio::select! {
                     biased;

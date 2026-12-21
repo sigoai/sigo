@@ -655,9 +655,9 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
     if filtered.is_empty() {
         filtered.push("overview".to_owned());
     } else if filtered[0] == "help" {
-        filtered[0] = "--help".to_owned();
+        "--help".clone_into(&mut filtered[0]);
     } else if filtered[0] == "device" || filtered[0] == "devices" {
-        filtered[0] = "device".to_owned();
+        "device".clone_into(&mut filtered[0]);
         if filtered.len() == 1 {
             filtered.push("list".to_owned());
         }
@@ -669,7 +669,7 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
             let next = filtered.get(idx + 1).map(String::as_str);
             if flag == "--token=" || (flag == "--token" && next.is_none_or(|n| n.starts_with('-')))
             {
-                filtered[idx] = "--token-stdin".to_owned();
+                "--token-stdin".clone_into(&mut filtered[idx]);
             }
         }
     }

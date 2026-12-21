@@ -10,12 +10,12 @@ use sigo_protocol::conversations::v1::ConversationCommand;
 use crate::claude::read_claude_session_file;
 
 /// Max commands offered in the `/` menu.
-pub const CONVERSATIONS_MAX_COMMANDS: usize = 400;
+pub(crate) const CONVERSATIONS_MAX_COMMANDS: usize = 400;
 /// Max characters for command description.
-pub const CONVERSATION_COMMAND_DESCRIPTION_CHARS: usize = 300;
+pub(crate) const CONVERSATION_COMMAND_DESCRIPTION_CHARS: usize = 300;
 
 /// Validated slash command name (`^\w[\w:.-]{0,127}$`).
-pub fn is_valid_command_name(name: &str) -> bool {
+pub(crate) fn is_valid_command_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes.len() > 128 {
         return false;
@@ -67,7 +67,10 @@ const CLAUDE_BUILT_IN_COMMANDS: &[(&str, &str, bool)] = &[
 ];
 
 /// Lists Claude Code's built-in commands followed by user commands/skills (project first, then `~/.claude`).
-pub fn list_claude_commands(claude_home: &Path, pid: Option<u32>) -> Vec<ConversationCommand> {
+pub(crate) fn list_claude_commands(
+    claude_home: &Path,
+    pid: Option<u32>,
+) -> Vec<ConversationCommand> {
     let mut result: Vec<ConversationCommand> = CLAUDE_BUILT_IN_COMMANDS
         .iter()
         .map(|&(name, desc, terminal)| ConversationCommand {
@@ -170,8 +173,7 @@ fn skill_files(folder: &Path) -> Vec<ConversationCommand> {
         let name = fields
             .get("name")
             .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .unwrap_or(&dir_name);
+            .map_or(dir_name.as_str(), String::as_str);
         if let Some(cmd) = to_command(name, &head) {
             out.push(cmd);
         }
@@ -192,8 +194,7 @@ fn to_command(name: &str, head: &str) -> Option<ConversationCommand> {
     let raw = fields
         .get("description")
         .filter(|s| !s.is_empty())
-        .map(String::as_str)
-        .unwrap_or(first_line);
+        .map_or(first_line, String::as_str);
     let collapsed = collapse_whitespace(raw);
     let description = if collapsed.chars().count() > CONVERSATION_COMMAND_DESCRIPTION_CHARS {
         let mut s: String = collapsed

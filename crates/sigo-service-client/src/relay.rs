@@ -221,9 +221,7 @@ impl RelayHostConnection {
                 Some(Ok(Message::Ping(payload))) => {
                     self.send_pong(payload.to_vec()).await?;
                 }
-                Some(Ok(Message::Pong(_)))
-                | Some(Ok(Message::Binary(_)))
-                | Some(Ok(Message::Frame(_))) => {}
+                Some(Ok(Message::Pong(_) | Message::Binary(_) | Message::Frame(_))) => {}
                 Some(Ok(Message::Close(_))) | None => return Ok(RelayControlEvent::Closed),
                 Some(Err(err)) => return Err(ServiceError::WebSocket(err.to_string())),
             }
@@ -432,7 +430,7 @@ impl RelayDataChannel {
         let fut = async {
             let val = self
                 .paired_rx
-                .wait_for(|v| v.is_some())
+                .wait_for(Option::is_some)
                 .await
                 .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?;
             match val.as_ref() {
@@ -551,11 +549,9 @@ async fn run_data_pump(
                             break err.to_string();
                         }
                     }
-                    Some(Ok(Message::Pong(_))) | Some(Ok(Message::Frame(_))) => {}
+                    Some(Ok(Message::Pong(_) | Message::Frame(_))) => {}
                     Some(Ok(Message::Close(frame))) => {
-                        let reason = frame
-                            .map(|f| format!("relay closed ({}): {}", f.code, f.reason))
-                            .unwrap_or_else(|| "relay closed data socket".to_owned());
+                        let reason = frame.map_or_else(|| "relay closed data socket".to_owned(), |f| format!("relay closed ({}): {}", f.code, f.reason));
                         break reason;
                     }
                     Some(Ok(Message::Text(text))) => {

@@ -66,7 +66,7 @@ pub(crate) fn decide_compaction_commit(
     all_candidates.extend(candidates.iter().cloned());
     let existing_constraints = prev_mirror
         .map(|mirror| mirror.constraints.as_slice())
-        .unwrap_or(&[]);
+        .unwrap_or_default();
     let verified =
         verify_constraint_candidates(&all_candidates, &transcript_text, now, existing_constraints);
     let summary = format_compaction_summary(

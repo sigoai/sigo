@@ -29,9 +29,12 @@ use sigo_inbox::InboxRequest;
 
 use records::TerminalTargetWrapper;
 pub use records::{
-    DeliveryRecord, DeliveryState, DueReceipt, GatewayCredentialInput, GatewayCredentialRow,
-    GatewaySyncRow, LiveActivityKeyInput, LiveActivityKeyRow, NotificationsStoreError, OpenTarget,
-    PushRegistrationInput, Recipient, WithdrawableBotDelivery, WithdrawableDelivery,
+    DeliveryRecord, DeliveryState, GatewayCredentialInput, LiveActivityKeyInput,
+    NotificationsStoreError, OpenTarget, PushRegistrationInput, Recipient,
+};
+pub(crate) use records::{
+    DueReceipt, GatewayCredentialRow, GatewaySyncRow, LiveActivityKeyRow, WithdrawableBotDelivery,
+    WithdrawableDelivery,
 };
 
 fn to_sql_u64(value: u64) -> i64 {
@@ -172,7 +175,7 @@ fn add_column_if_missing(
 }
 
 /// Lazy SQLite handle for `notifications.sqlite`.
-pub struct NotificationsStore {
+pub(crate) struct NotificationsStore {
     state_dir: PathBuf,
     db_path: PathBuf,
     clock: Arc<dyn Clock>,
@@ -180,7 +183,7 @@ pub struct NotificationsStore {
 }
 
 impl NotificationsStore {
-    pub fn new(state_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
+    pub(crate) fn new(state_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
         let db_path = state_dir.join(NOTIFICATIONS_DB_FILE);
         Self {
             state_dir,
@@ -195,7 +198,7 @@ impl NotificationsStore {
         u64::try_from(now.max(0)).unwrap_or(0)
     }
 
-    pub fn db_exists(&self) -> bool {
+    pub(crate) fn db_exists(&self) -> bool {
         self.db_path.exists()
     }
 
@@ -238,7 +241,7 @@ impl NotificationsStore {
     }
 
     /// Startup recovery: any `pending` delivery left by a crashed process becomes `unknown`.
-    pub fn reset_pending_to_unknown(&self) {
+    pub(crate) fn reset_pending_to_unknown(&self) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE deliveries SET state = 'unknown' WHERE state = 'pending'",
@@ -248,7 +251,7 @@ impl NotificationsStore {
     }
 
     /// Persists a device's push registration (creates `notifications.sqlite` lazily if absent).
-    pub fn register(
+    pub(crate) fn register(
         &self,
         device: &str,
         input: &PushRegistrationInput,
@@ -326,7 +329,7 @@ impl NotificationsStore {
     }
 
     /// Removes the push registration (and cascading deliveries) for `device`.
-    pub fn delete_registration(&self, device: &str) {
+    pub(crate) fn delete_registration(&self, device: &str) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "DELETE FROM registrations WHERE device = ?1",
@@ -336,7 +339,7 @@ impl NotificationsStore {
     }
 
     /// Removes registrations belonging to devices that are no longer trusted.
-    pub fn prune_untrusted(&self, trusted: &HashSet<String>) {
+    pub(crate) fn prune_untrusted(&self, trusted: &HashSet<String>) {
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare("SELECT device FROM registrations")?;
             let devices: Vec<String> = stmt
@@ -353,7 +356,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn has_trusted_recipient(&self, trusted: &HashSet<String>) -> bool {
+    pub(crate) fn has_trusted_recipient(&self, trusted: &HashSet<String>) -> bool {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare("SELECT device FROM registrations")?;
             let mut rows = stmt.query([])?;
@@ -368,7 +371,7 @@ impl NotificationsStore {
         .unwrap_or(false)
     }
 
-    pub fn list_recipients(&self, trusted: &HashSet<String>) -> Vec<Recipient> {
+    pub(crate) fn list_recipients(&self, trusted: &HashSet<String>) -> Vec<Recipient> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT device, registration, key, token, platform, registered_at, done_only_when_away
@@ -418,7 +421,7 @@ impl NotificationsStore {
     }
 
     /// Resolves a stored delivery ID to its target (`InboxRequest` or `TerminalReference`).
-    pub fn open(&self, device: &str, delivery_id: &str) -> Option<OpenTarget> {
+    pub(crate) fn open(&self, device: &str, delivery_id: &str) -> Option<OpenTarget> {
         let raw: String = self.with_existing(|conn| {
             conn.query_row(
                 "SELECT request FROM deliveries WHERE id = ?1 AND device = ?2",
@@ -438,7 +441,7 @@ impl NotificationsStore {
     }
 
     /// Records `read_at` (and `handled_at` for blocked requests that resolved as handled).
-    pub fn record_read(
+    pub(crate) fn record_read(
         &self,
         device: &str,
         delivery_id: &str,
@@ -474,7 +477,7 @@ impl NotificationsStore {
 
     /// Marks unread blocked deliveries on `device` for `request` as read so Quick reply does not
     /// trigger a "Handled elsewhere" replacement push on the replying device.
-    pub fn record_replied(&self, device: &str, request: &InboxRequest) {
+    pub(crate) fn record_replied(&self, device: &str, request: &InboxRequest) {
         let target_key = request_key(request);
         let now = to_sql_u64(self.now_ms());
         let _ = self.with_existing(|conn| {
@@ -500,7 +503,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn record_handled_blocked(
+    pub(crate) fn record_handled_blocked(
         &self,
         cutoff_ms: u64,
         is_handled: impl Fn(&InboxRequest) -> bool,
@@ -535,7 +538,7 @@ impl NotificationsStore {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub fn reserve_delivery(
+    pub(crate) fn reserve_delivery(
         &self,
         id: &str,
         device: &str,
@@ -569,7 +572,7 @@ impl NotificationsStore {
         .unwrap_or(false)
     }
 
-    pub fn update_delivery_sent(
+    pub(crate) fn update_delivery_sent(
         &self,
         id: &str,
         state: DeliveryState,
@@ -591,7 +594,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn update_delivery_state(&self, id: &str, state: DeliveryState) {
+    pub(crate) fn update_delivery_state(&self, id: &str, state: DeliveryState) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE deliveries SET state = ?1 WHERE id = ?2",
@@ -600,7 +603,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn remove_token(&self, device: &str, token: &str) {
+    pub(crate) fn remove_token(&self, device: &str, token: &str) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE registrations SET token = '' WHERE device = ?1 AND token = ?2",
@@ -609,7 +612,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn unread_blocked_keys(&self, device: &str, cutoff_ms: u64) -> HashSet<String> {
+    pub(crate) fn unread_blocked_keys(&self, device: &str, cutoff_ms: u64) -> HashSet<String> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT request_key FROM deliveries
@@ -627,7 +630,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn list_withdrawable_blocked(&self, cutoff_ms: u64) -> Vec<WithdrawableDelivery> {
+    pub(crate) fn list_withdrawable_blocked(&self, cutoff_ms: u64) -> Vec<WithdrawableDelivery> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT d.id, d.device, d.request, r.registration, r.key, r.token,
@@ -693,7 +696,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn mark_replaced(&self, id: &str, now_ms: u64) {
+    pub(crate) fn mark_replaced(&self, id: &str, now_ms: u64) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "UPDATE deliveries SET replaced_at = ?1 WHERE id = ?2",
@@ -702,7 +705,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn list_withdrawable_bots(&self, cutoff_ms: u64) -> Vec<WithdrawableBotDelivery> {
+    pub(crate) fn list_withdrawable_bots(&self, cutoff_ms: u64) -> Vec<WithdrawableBotDelivery> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT d.id, d.device, d.request_key, d.request, r.registration, r.key, r.token,
@@ -762,7 +765,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn mark_bot_replaced(&self, id: &str, now_ms: u64) {
+    pub(crate) fn mark_bot_replaced(&self, id: &str, now_ms: u64) {
         let ts = to_sql_u64(now_ms);
         let _ = self.with_existing(|conn| {
             conn.execute(
@@ -772,7 +775,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn list_due_receipts(&self, cutoff_ms: u64, now_ms: u64) -> Vec<DueReceipt> {
+    pub(crate) fn list_due_receipts(&self, cutoff_ms: u64, now_ms: u64) -> Vec<DueReceipt> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, device, ticket, sent_to, via
@@ -798,7 +801,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn postpone_receipts(&self, ids: &[String], next_due_ms: u64) {
+    pub(crate) fn postpone_receipts(&self, ids: &[String], next_due_ms: u64) {
         let next = to_sql_u64(next_due_ms);
         let _ = self.with_existing(|conn| {
             for id in ids {
@@ -811,7 +814,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn earliest_receipt_due(&self, cutoff_ms: u64) -> Option<u64> {
+    pub(crate) fn earliest_receipt_due(&self, cutoff_ms: u64) -> Option<u64> {
         let raw: Option<i64> = self.with_existing(|conn| {
             conn.query_row(
                 "SELECT MIN(receipt_due) FROM deliveries WHERE state = 'submitted' AND sent_at > ?1",
@@ -822,7 +825,7 @@ impl NotificationsStore {
         from_sql_opt_u64(raw)
     }
 
-    pub fn record_done_turns_and_count(&self, today: &str, turn_keys: &[String]) -> u32 {
+    pub(crate) fn record_done_turns_and_count(&self, today: &str, turn_keys: &[String]) -> u32 {
         self.with_existing(|conn| {
             conn.execute("DELETE FROM done_turns WHERE day <> ?1", params![today])?;
             for key in turn_keys {
@@ -841,7 +844,7 @@ impl NotificationsStore {
         .unwrap_or(0)
     }
 
-    pub fn list_live_activity_keys(
+    pub(crate) fn list_live_activity_keys(
         &self,
         trusted: &HashSet<String>,
         limit: usize,
@@ -877,7 +880,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         let mut guard = self.conn.lock_unpoisoned();
         *guard = None;
     }

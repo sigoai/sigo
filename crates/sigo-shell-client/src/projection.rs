@@ -651,7 +651,7 @@ impl WorkbenchProjection {
             .inner
             .pane_chromes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .entry(pane_id.to_owned())
             .or_insert_with(|| {
@@ -669,7 +669,7 @@ impl WorkbenchProjection {
             .inner
             .pane_chromes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .entry(pane_id.to_owned())
             .or_insert_with(|| {
@@ -687,7 +687,7 @@ impl WorkbenchProjection {
             .inner
             .pane_chromes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.get(pane_id).map_or(0, SliceSlot::notification_count)
     }
 
@@ -789,7 +789,7 @@ impl WorkbenchProjection {
             let mut state = self.lock_state();
             let env_id = meta.environment_id.clone();
             if state.active_environment_id.is_empty() && meta.is_self {
-                state.active_environment_id = env_id.clone();
+                state.active_environment_id.clone_from(&env_id);
             }
             if let Some(existing) = state.computers.get_mut(&env_id) {
                 existing.meta = meta;
@@ -858,15 +858,15 @@ impl WorkbenchProjection {
             let is_active = state.active_environment_id.is_empty()
                 || state.active_environment_id == environment_id;
             if is_active {
-                state.active_environment_id = environment_id.to_owned();
+                environment_id.clone_into(&mut state.active_environment_id);
                 if let Some(space_id) = &layout.active_space_id {
-                    state.active_space_id = space_id.clone();
+                    state.active_space_id.clone_from(space_id);
                 }
                 if let Some(tab_id) = &layout.active_tab_id {
-                    state.active_tab_id = tab_id.clone();
+                    state.active_tab_id.clone_from(tab_id);
                 }
                 if let Some(pane_id) = &layout.focused_pane_id {
-                    state.active_pane_id = pane_id.clone();
+                    state.active_pane_id.clone_from(pane_id);
                 }
             }
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
@@ -1016,7 +1016,7 @@ impl WorkbenchProjection {
         self.inner
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn recompute_all(&self) {
@@ -1205,9 +1205,8 @@ impl WorkbenchProjection {
         let active_computer_name = active_record
             .map(|r| r.meta.name.clone())
             .unwrap_or_default();
-        let active_freshness = active_record
-            .map(|r| r.freshness.label().to_owned())
-            .unwrap_or_else(|| String::from("fresh"));
+        let active_freshness =
+            active_record.map_or_else(|| String::from("fresh"), |r| r.freshness.label().to_owned());
         let active_space_name = space_names_by_env
             .get(&state.active_environment_id)
             .and_then(|m| m.get(&state.active_space_id))
@@ -1261,7 +1260,7 @@ impl WorkbenchProjection {
             .inner
             .pane_chromes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (pane_id, slice) in pane_slices {
             if let Some(slot) = pane_slots.get(&pane_id) {
                 slot.publish(slice);
@@ -1599,7 +1598,7 @@ fn project_active_tab_and_panes(
                 layout.zoomed_pane_id.as_deref() == Some(pane.id.as_str()),
             );
             if is_active_tab && viewer_presence.is_empty() && !slice.viewer_presence.is_empty() {
-                viewer_presence = slice.viewer_presence.clone();
+                viewer_presence.clone_from(&slice.viewer_presence);
             }
             pane_slices.insert(pane.id.clone(), slice);
         }
@@ -1775,9 +1774,8 @@ fn build_pane_chrome(
         },
         PaneContent::Terminal { terminal_id } => {
             let dir_entry = term_lookup.get(terminal_id).copied();
-            let core_id = dir_entry
-                .map(|(core, _)| core.core_id.clone())
-                .unwrap_or_else(|| layout.core_id.clone());
+            let core_id =
+                dir_entry.map_or_else(|| layout.core_id.clone(), |(core, _)| core.core_id.clone());
 
             let inbox_detail = record
                 .inbox_entries

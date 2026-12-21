@@ -121,13 +121,13 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
         let env = self.env.clone();
         Box::pin(async move {
             let stream = env.open_conversations_channel().await?;
-            Ok((
+            Ok::<crate::port::ConversationChannelPair, _>((
                 Box::new(ProtoChannelSender {
                     inner: stream.sender,
-                }) as Box<dyn ConversationChannelSender>,
+                }),
                 Box::new(ProtoChannelReceiver {
                     inner: stream.receiver,
-                }) as Box<dyn ConversationChannelReceiver>,
+                }),
             ))
         })
     }
@@ -143,11 +143,11 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
                 enable_resume: false,
             };
             let stream = env.open_inbox_stream(req.encode_to_vec()).await?;
-            Ok(Box::new(ProtoInboxStream {
+            Ok::<Box<dyn InboxStreamPort>, _>(Box::new(ProtoInboxStream {
                 stream,
                 target,
                 env,
-            }) as Box<dyn InboxStreamPort>)
+            }))
         })
     }
 

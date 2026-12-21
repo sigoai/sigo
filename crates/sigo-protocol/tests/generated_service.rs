@@ -13,8 +13,8 @@ use sigo_rpc::{
     RpcContext, RpcError, RpcRouter, StatusCode, Trailer,
 };
 
-#[expect(dead_code, reason = "Some methods are only called by their path.")]
-mod fixture {
+// Public so the generated items count as reachable for unreachable_pub and dead_code.
+pub mod fixture {
     include!(concat!(env!("OUT_DIR"), "/fixture/sigo.fixture.v1.rs"));
 }
 use fixture::{

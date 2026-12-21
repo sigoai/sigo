@@ -150,7 +150,7 @@ impl NotificationsManager {
     ) -> Self {
         let store = Arc::new(NotificationsStore::new(
             config.state_dir.clone(),
-            config.clock.clone(),
+            Arc::clone(&config.clock),
         ));
         let transport = Arc::new(PushTransport::new(
             config.transport.clone(),
@@ -162,9 +162,9 @@ impl NotificationsManager {
                 config,
                 store,
                 transport,
-                inbox: inbox.clone(),
+                inbox: Arc::clone(&inbox),
                 access,
-                terminals: terminals.clone(),
+                terminals: Arc::clone(&terminals),
                 baseline: Mutex::new(BaselineState::default()),
                 bot_source: Mutex::new(None),
                 wake: Notify::new(),

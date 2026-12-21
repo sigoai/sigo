@@ -6,10 +6,10 @@
 //! - [`screen`]: normal-input readiness check before sending (extended in SIGO-1035/1036/1037).
 //! - [`settings`]: Decision 0114 agent settings reader, live tracker, and command builder (SIGO-1038).
 
-pub mod resolve;
-pub mod screen;
-pub mod settings;
-pub mod transcript;
+pub(crate) mod resolve;
+pub(crate) mod screen;
+pub(crate) mod settings;
+pub(crate) mod transcript;
 
 use std::io;
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ use crate::raw_watch::{RawDirectoryWatcher, RawFsEvent};
 use crate::tail::TranscriptReader;
 
 /// Verified Antigravity CLI semver range `[1.5.32, 1.7.0)` (ADR-0086, SIGO-1033).
-pub const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 7, 0]);
+pub(crate) const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 7, 0]);
 
 /// Fallback interval for checking whether the process switched to a pre-existing `.lock` file
 /// (e.g. `/resume` on macOS where `open()`/`flock()` on an existing file does not fire FSEvents).
@@ -346,7 +346,7 @@ async fn run_agy_watcher(
         };
 
         let is_fs_event = tokio::select! {
-            _ = cancel.cancelled() => break,
+            () = cancel.cancelled() => break,
             ev = fs_event => {
                 if ev.is_none() {
                     // OS watcher channel closed unexpectedly; fall back cleanly.

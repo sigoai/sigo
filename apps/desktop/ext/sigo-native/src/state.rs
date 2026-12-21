@@ -164,8 +164,7 @@ impl Default for ShellSnapshot {
             counter: 0,
             revision: 0,
             reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
-                .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-                .unwrap_or(false),
+                .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
             open_at_login: false,
             last_deep_link: String::new(),
             last_external_url: String::new(),

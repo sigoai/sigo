@@ -650,10 +650,11 @@ impl AccessStore {
         }
         expires_at_ms
             .filter(|expires| *expires > self.now().0)
-            .map(|expires| ApprovalPollStatus::Pending {
-                expires_at: UnixMs(expires),
+            .map_or(ApprovalPollStatus::Expired, |expires| {
+                ApprovalPollStatus::Pending {
+                    expires_at: UnixMs(expires),
+                }
             })
-            .unwrap_or(ApprovalPollStatus::Expired)
     }
 
     pub(crate) fn clear_approval_receipt(&self, receipt: &str) -> Result<(), AccessError> {

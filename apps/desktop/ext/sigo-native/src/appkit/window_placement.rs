@@ -35,7 +35,7 @@ static WINDOW_CLOSED_BY_USER: AtomicBool = AtomicBool::new(false);
 /// Screen or window rectangle in macOS display points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScreenRect {
+pub(crate) struct ScreenRect {
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -81,7 +81,7 @@ pub struct SettingsWindowSnapshot {
 /// Computes centered window bounds (`min(1280, w) x min(900, h)`) inside `work_area` with
 /// left/right and top/bottom margin deltas `<= 1 px`.
 #[must_use]
-pub fn compute_centered_bounds(work_area: ScreenRect) -> ScreenRect {
+pub(crate) fn compute_centered_bounds(work_area: ScreenRect) -> ScreenRect {
     let width = DEFAULT_MAX_WIDTH.min(work_area.width).floor().max(1.0);
     let height = DEFAULT_MAX_HEIGHT.min(work_area.height).floor().max(1.0);
     let x = work_area.x + ((work_area.width - width) / 2.0).floor();

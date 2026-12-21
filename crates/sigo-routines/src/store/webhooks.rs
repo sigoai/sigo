@@ -1,7 +1,7 @@
 use super::*;
 
 impl RoutineStore {
-    pub fn get_condition_state(
+    pub(crate) fn get_condition_state(
         &self,
         routine_id: &str,
     ) -> Result<ConditionStateSnapshot, StoreError> {
@@ -12,7 +12,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn save_condition_state(
+    pub(crate) fn save_condition_state(
         &self,
         routine_id: &str,
         state: ConditionStateSnapshot,
@@ -55,7 +55,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn set_next_run_at(
+    pub(crate) fn set_next_run_at(
         &self,
         routine_id: &str,
         next_run_at: Option<i64>,
@@ -71,7 +71,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn get_webhook_endpoint_by_routine_id(
+    pub(crate) fn get_webhook_endpoint_by_routine_id(
         &self,
         routine_id: &str,
     ) -> Result<Option<WebhookEndpointRecord>, StoreError> {
@@ -90,7 +90,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn get_webhook_endpoint_by_route_id(
+    pub(crate) fn get_webhook_endpoint_by_route_id(
         &self,
         route_id: &str,
     ) -> Result<Option<WebhookEndpointRecord>, StoreError> {
@@ -109,7 +109,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn list_unregistered_webhook_endpoints(
+    pub(crate) fn list_unregistered_webhook_endpoints(
         &self,
     ) -> Result<Vec<WebhookEndpointRecord>, StoreError> {
         let vault = self.vault.clone();
@@ -130,7 +130,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn set_webhook_relay_registered(
+    pub(crate) fn set_webhook_relay_registered(
         &self,
         route_id: &str,
         registered: bool,
@@ -167,7 +167,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn find_delivery_by_dedup_key(
+    pub(crate) fn find_delivery_by_dedup_key(
         &self,
         routine_id: &str,
         dedup_key: &str,
@@ -193,7 +193,7 @@ impl RoutineStore {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub fn record_delivery(
+    pub(crate) fn record_delivery(
         &self,
         delivery_id: &str,
         routine_id: &str,
@@ -241,7 +241,7 @@ impl RoutineStore {
         clippy::too_many_arguments,
         reason = "parameter struct waits for a second use"
     )]
-    pub fn coalesce_queued_delivery(
+    pub(crate) fn coalesce_queued_delivery(
         &self,
         delivery_id: &str,
         routine_id: &str,
@@ -321,7 +321,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn list_queued_deliveries(
+    pub(crate) fn list_queued_deliveries(
         &self,
         routine_id: Option<&str>,
     ) -> Result<Vec<InboundDeliveryRecord>, StoreError> {
@@ -353,7 +353,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn mark_delivery_status(
+    pub(crate) fn mark_delivery_status(
         &self,
         delivery_id: &str,
         status: &str,
@@ -376,7 +376,7 @@ impl RoutineStore {
     ///
     /// Returns `Ok(true)` if newly committed, or `Ok(false)` if `operation_id` already ran
     /// (preventing cross-restart double-firing).
-    pub fn record_execution_atomic(
+    pub(crate) fn record_execution_atomic(
         &self,
         operation_id: &str,
         output: RoutineOutputRecord,
@@ -469,7 +469,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn list_recent_outputs(
+    pub(crate) fn list_recent_outputs(
         &self,
         routine_id: &str,
         limit: u32,
@@ -493,7 +493,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn is_bot_muted(&self, bot_id: &str) -> Result<bool, StoreError> {
+    pub(crate) fn is_bot_muted(&self, bot_id: &str) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite.read(|conn| {
             let muted: Option<i32> = conn
@@ -507,7 +507,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn set_bot_muted(
+    pub(crate) fn set_bot_muted(
         &self,
         bot_id: &str,
         muted: bool,
@@ -527,7 +527,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn list_muted_bot_ids(&self) -> Result<Vec<String>, StoreError> {
+    pub(crate) fn list_muted_bot_ids(&self) -> Result<Vec<String>, StoreError> {
         self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT bot_id FROM routine_bot_preferences
@@ -543,7 +543,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn has_webhook_endpoints(&self) -> Result<bool, StoreError> {
+    pub(crate) fn has_webhook_endpoints(&self) -> Result<bool, StoreError> {
         self.sqlite.read(|conn| {
             let exists: Option<i32> = conn
                 .query_row(
@@ -557,10 +557,10 @@ impl RoutineStore {
     }
 
     /// Non-suppressed Routine outputs retained for Bot push alerts (newest first).
-    pub fn list_pushable_outputs(
+    pub(crate) fn list_pushable_outputs(
         &self,
         limit: i64,
-    ) -> Result<Vec<crate::store::PushableRoutineOutput>, StoreError> {
+    ) -> Result<Vec<PushableRoutineOutput>, StoreError> {
         self.sqlite.read(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT o.id, o.routine_id, o.bot_id, o.turn_id, r.name,
@@ -572,7 +572,7 @@ impl RoutineStore {
                  LIMIT ?1",
             )?;
             let rows = stmt.query_map(params![limit], |row| {
-                Ok(crate::store::PushableRoutineOutput {
+                Ok(PushableRoutineOutput {
                     output_id: row.get(0)?,
                     routine_id: row.get(1)?,
                     bot_id: row.get(2)?,
@@ -592,7 +592,7 @@ impl RoutineStore {
     }
 
     /// Returns the distinct Bot ids with queued deliveries for enabled routines.
-    pub fn queued_delivery_bot_ids(&self) -> Result<Vec<String>, StoreError> {
+    pub(crate) fn queued_delivery_bot_ids(&self) -> Result<Vec<String>, StoreError> {
         self.sqlite.read(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT DISTINCT r.bot_id
@@ -610,7 +610,10 @@ impl RoutineStore {
         })
     }
 
-    pub fn insert_proposal(&self, proposal: InsertRoutineProposal) -> Result<(), StoreError> {
+    pub(crate) fn insert_proposal(
+        &self,
+        proposal: InsertRoutineProposal,
+    ) -> Result<(), StoreError> {
         self.sqlite.write(move |conn| {
             conn.execute(
                 "INSERT INTO routine_proposals (
@@ -632,7 +635,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn attach_proposal_card_id(
+    pub(crate) fn attach_proposal_card_id(
         &self,
         proposal_id: &str,
         card_id: &str,
@@ -648,7 +651,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn get_proposal_by_card_id(
+    pub(crate) fn get_proposal_by_card_id(
         &self,
         card_id: &str,
     ) -> Result<Option<RoutineProposalRecord>, StoreError> {
@@ -675,7 +678,7 @@ impl RoutineStore {
         })
     }
 
-    pub fn settle_proposal(
+    pub(crate) fn settle_proposal(
         &self,
         proposal_id: &str,
         status: &str,

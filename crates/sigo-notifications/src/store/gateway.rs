@@ -9,7 +9,7 @@ use sigo_types::secret::SecretString;
 use super::{GatewayCredentialRow, GatewaySyncRow, NotificationsStore, PushPlatform};
 
 impl NotificationsStore {
-    pub fn list_gateway_desired(
+    pub(crate) fn list_gateway_desired(
         &self,
         trusted: &HashSet<String>,
     ) -> Vec<(String, SecretString, PushPlatform)> {
@@ -40,7 +40,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn list_gateway_synced(&self) -> Vec<GatewaySyncRow> {
+    pub(crate) fn list_gateway_synced(&self) -> Vec<GatewaySyncRow> {
         self.with_existing(|conn| {
             let mut stmt =
                 conn.prepare("SELECT device, service, token, platform FROM gateway_registrations")?;
@@ -60,7 +60,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn upsert_gateway_synced(
+    pub(crate) fn upsert_gateway_synced(
         &self,
         device: &str,
         service: &str,
@@ -80,7 +80,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn delete_gateway_synced(&self, device: &str) {
+    pub(crate) fn delete_gateway_synced(&self, device: &str) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "DELETE FROM gateway_registrations WHERE device = ?1",
@@ -89,7 +89,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn is_gateway_synced(&self, device: &str, service: &str, token: &str) -> bool {
+    pub(crate) fn is_gateway_synced(&self, device: &str, service: &str, token: &str) -> bool {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT 1 FROM gateway_registrations WHERE device = ?1 AND service = ?2 AND token = ?3",
@@ -102,7 +102,7 @@ impl NotificationsStore {
         .unwrap_or(false)
     }
 
-    pub fn active_credential_route(
+    pub(crate) fn active_credential_route(
         &self,
         device: &str,
         registration: &str,
@@ -119,7 +119,7 @@ impl NotificationsStore {
         .flatten()
     }
 
-    pub fn list_gateway_credentials(&self) -> Vec<GatewayCredentialRow> {
+    pub(crate) fn list_gateway_credentials(&self) -> Vec<GatewayCredentialRow> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT credential, device, gateway, registration, current FROM gateway_credentials",
@@ -141,7 +141,7 @@ impl NotificationsStore {
         .unwrap_or_default()
     }
 
-    pub fn delete_gateway_credential(&self, credential: &str) {
+    pub(crate) fn delete_gateway_credential(&self, credential: &str) {
         let _ = self.with_existing(|conn| {
             conn.execute(
                 "DELETE FROM gateway_credentials WHERE credential = ?1",
@@ -150,7 +150,7 @@ impl NotificationsStore {
         });
     }
 
-    pub fn registration_with_token(&self, device: &str) -> Option<String> {
+    pub(crate) fn registration_with_token(&self, device: &str) -> Option<String> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT registration FROM registrations WHERE device = ?1 AND token <> ''",
@@ -162,7 +162,7 @@ impl NotificationsStore {
         .flatten()
     }
 
-    pub fn registration_any(&self, device: &str) -> Option<String> {
+    pub(crate) fn registration_any(&self, device: &str) -> Option<String> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT registration FROM registrations WHERE device = ?1",

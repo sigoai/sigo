@@ -8,13 +8,13 @@ const EXTRA_WORDS: usize = 256;
 const STYLE_GRAPHEME: u32 = 1 << 11;
 
 /// Default color.
-pub const DEFAULT: &[u8] = &[0];
+pub(crate) const DEFAULT: &[u8] = &[0];
 
 /// A run: style bits, foreground color, background color (`[0]` default, `[1, n]` palette, `[2, r, g, b]` truecolor), and cells (width 0 trailing /
 /// 1 narrow / 2 wide, text).
-pub type Run<'a> = (u8, &'a [u8], &'a [u8], &'a [(u8, &'a str)]);
+pub(crate) type Run<'a> = (u8, &'a [u8], &'a [u8], &'a [(u8, &'a str)]);
 
-pub struct Screen {
+pub(crate) struct Screen {
     header: Header,
     lines: Vec<(u16, Vec<u32>, Vec<u32>)>,
 }
@@ -29,7 +29,7 @@ fn color(bytes: &[u8]) -> u32 {
 
 impl Screen {
     /// A `cols x rows` screen snapshot; when dimensions match the grid, only the given rows are written (incremental).
-    pub fn new(cols: u16, rows: u16) -> Self {
+    pub(crate) fn new(cols: u16, rows: u16) -> Self {
         Self {
             header: Header {
                 cols,
@@ -45,7 +45,7 @@ impl Screen {
     }
 
     /// Cursor `(x, y, bits)`: bit 0 visible, bits 1-2 shape (0 bar, 1 solid block, 2 underline, 3 hollow block); mode bits.
-    pub fn cursor(mut self, cursor: (u16, u16, u8), modes: u32) -> Self {
+    pub(crate) fn cursor(mut self, cursor: (u16, u16, u8), modes: u32) -> Self {
         self.header.cursor_x = cursor.0;
         self.header.cursor_y = cursor.1;
         self.header.cursor_flags = if cursor.2 & 1 == 1 { 3 } else { 1 };
@@ -54,7 +54,7 @@ impl Screen {
         self
     }
 
-    pub fn line(mut self, y: u16, runs: &[Run<'_>]) -> Self {
+    pub(crate) fn line(mut self, y: u16, runs: &[Run<'_>]) -> Self {
         let mut cells = Vec::new();
         let mut extras = vec![0u32; EXTRA_WORDS];
         let mut used = 0usize;
@@ -87,7 +87,7 @@ impl Screen {
     }
 
     /// Write into the grid: header first (clears on resize), then row by row.
-    pub fn apply(&self, grid: &mut Grid) {
+    pub(crate) fn apply(&self, grid: &mut Grid) {
         set_screen(grid, &self.header);
         for (y, cells, extras) in &self.lines {
             apply_packed_row(grid, *y, cells, extras).expect("测试行合规");

@@ -1,7 +1,7 @@
 use super::*;
 
 impl SkillStore {
-    pub fn preview_cascade_revocation(
+    pub(crate) fn preview_cascade_revocation(
         &self,
         root_skill_id: &str,
         root_version_id: Option<&str>,
@@ -16,7 +16,7 @@ impl SkillStore {
         })
     }
 
-    pub fn execute_cascade_revocation(
+    pub(crate) fn execute_cascade_revocation(
         &self,
         root_skill_id: &str,
         root_version_id: Option<&str>,

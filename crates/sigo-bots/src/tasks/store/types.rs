@@ -95,7 +95,7 @@ pub struct BotDelegatedAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BotInboxAvatar {
+pub(crate) struct BotInboxAvatar {
     pub seed: u32,
     pub tone: u32,
 }
@@ -103,7 +103,7 @@ pub struct BotInboxAvatar {
 /// Single-row BotTask Inbox projection matching `@sigo/bots/contract` `BotTaskInboxEntry`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BotTaskInboxEntry {
+pub(crate) struct BotTaskInboxEntry {
     pub kind: String,
     pub environment_id: String,
     pub bot_id: String,

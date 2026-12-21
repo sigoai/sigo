@@ -65,14 +65,13 @@ pub fn run_internal_runtime(args: &[String]) -> i32 {
         // A Runtime that cannot write its log still serves Bots.
         let _ = sigo_host_core::init_runtime_logging(&state_dir);
 
-        let rt = match tokio::runtime::Builder::new_multi_thread()
+        let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .max_blocking_threads(2)
             .enable_all()
             .build()
-        {
-            Ok(rt) => rt,
-            Err(_) => return 1,
+        else {
+            return 1;
         };
 
         let config = RuntimeHostConfig {

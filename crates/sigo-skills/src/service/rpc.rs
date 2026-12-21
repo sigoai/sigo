@@ -21,7 +21,7 @@ impl SkillsRpc {
         tokio::task::spawn_blocking(move || f(&state, request))
             .await
             .map_err(internal_err)?
-            .map_err(|err| err.to_trailer())
+            .map_err(SkillError::to_trailer)
     }
 }
 
