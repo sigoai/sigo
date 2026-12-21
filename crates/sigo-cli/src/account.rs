@@ -155,7 +155,7 @@ pub(crate) fn read_token_input(
 fn read_first_line_stdin() -> SecretString {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        eprint!("Personal access token: ");
+        crate::output::prompt("Personal access token: ");
     }
     let mut line = Zeroizing::new(String::new());
     let _ = stdin.lock().read_line(&mut line);

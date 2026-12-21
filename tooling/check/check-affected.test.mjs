@@ -839,7 +839,7 @@ test("check:affected runs the Rust checks only for affected crates", () => {
   assert.deepEqual(leaf.commands, [
     "fmt -p sigo --check",
     "clippy --locked -p sigo --lib --bins -- -D warnings",
-    "clippy --locked -p sigo --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::disallowed_methods",
+    "clippy --locked -p sigo --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "nextest run --locked -p sigo --no-tests=pass",
     "test --doc --locked -p sigo",
   ]);

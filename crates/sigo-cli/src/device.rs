@@ -146,7 +146,7 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
             next,
         ));
     }
-    eprint!("{prompt} [y/N] ");
+    crate::output::prompt(format_args!("{prompt} [y/N] "));
     let mut line = String::new();
     let _ = std::io::stdin().read_line(&mut line);
     if matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {

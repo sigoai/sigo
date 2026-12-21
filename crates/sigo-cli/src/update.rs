@@ -948,13 +948,13 @@ pub fn maybe_register_remote_updater(
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.
 pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
     if args.is_empty() || args.len() > 2 {
-        eprintln!("Usage: --internal-runtime-cutover <version> [previousTarget]");
+        crate::output::error_line("Usage: --internal-runtime-cutover <version> [previousTarget]");
         return 1;
     }
     let version = &args[0];
     let previous = args.get(1).map(String::as_str);
     let Ok(home) = std::env::var("HOME").map(PathBuf::from) else {
-        eprintln!("HOME is not set.");
+        crate::output::error_line("HOME is not set.");
         return 1;
     };
     let state_dir = cli_state_dir();
@@ -962,7 +962,7 @@ pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
         .enable_all()
         .build()
     else {
-        eprintln!("Could not initialize async runtime for cutover.");
+        crate::output::error_line("Could not initialize async runtime for cutover.");
         return 1;
     };
 
@@ -975,7 +975,7 @@ pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
     )) {
         Ok(_) => 0,
         Err(err) => {
-            eprintln!("{err}");
+            crate::output::error_line(err);
             1
         }
     }
