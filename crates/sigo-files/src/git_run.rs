@@ -36,7 +36,10 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
         if out.len().saturating_add(n) > max_bytes {
             return Ok((out, true));
         }
-        out.extend_from_slice(&buf[..n]);
+        let chunk = buf
+            .get(..n)
+            .ok_or_else(|| io::Error::other("read reported more bytes than the buffer holds"))?;
+        out.extend_from_slice(chunk);
     }
 }
 

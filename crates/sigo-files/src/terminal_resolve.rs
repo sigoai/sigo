@@ -72,21 +72,21 @@ fn normalize_expected_host(raw: &str) -> String {
 }
 
 fn percent_decode_utf8(raw: &str) -> Option<String> {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
+    let mut rest = raw.as_bytes();
+    let mut out = Vec::with_capacity(rest.len());
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            // A truncated escape (`%` or `%4` at the end) is not a valid URI.
+            let [hi, lo, tail @ ..] = tail else {
                 return None;
-            }
-            let hi = (bytes[i + 1] as char).to_digit(16)?;
-            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            };
+            let hi = char::from(*hi).to_digit(16)?;
+            let lo = char::from(*lo).to_digit(16)?;
             out.push(((hi << 4) | lo) as u8);
-            i += 3;
+            rest = tail;
         } else {
-            out.push(bytes[i]);
-            i += 1;
+            out.push(byte);
+            rest = tail;
         }
     }
     String::from_utf8(out).ok()
@@ -383,6 +383,18 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    /// Truncated and malformed percent escapes are rejected instead of read past the end
+    /// (SIGO-1173).
+    #[test]
+    fn percent_decoding_rejects_truncated_escapes() {
+        assert_eq!(percent_decode_utf8(""), Some(String::new()));
+        assert_eq!(percent_decode_utf8("a%20b"), Some("a b".to_owned()));
+        assert_eq!(percent_decode_utf8("%41"), Some("A".to_owned()));
+        for raw in ["%", "a%", "%4", "a%4", "%zz", "%e4%b8"] {
+            assert_eq!(percent_decode_utf8(raw), None, "{raw}");
+        }
+    }
 
     #[tokio::test]
     async fn resolves_absolute_relative_file_uri_and_prefers_literal_raw_value() {

@@ -21,9 +21,11 @@ prost-types.workspace = true
 protox.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 prost-build.workspace = true
 protox.workspace = true
 sigo-channel.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
 
 [lints]

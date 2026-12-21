@@ -22,18 +22,34 @@ fn is_in_range(scalar: &[u8; 32]) -> bool {
 fn sub_from_order(s: &[u8; 32]) -> [u8; 32] {
     let mut out = [0u8; 32];
     let mut borrow: u16 = 0;
-    for index in (0..32).rev() {
-        let lhs = u16::from(P256_ORDER[index]);
-        let rhs = u16::from(s[index]) + borrow;
+    for ((dst, &lhs), &rhs) in out.iter_mut().zip(&P256_ORDER).zip(s).rev() {
+        let lhs = u16::from(lhs);
+        let rhs = u16::from(rhs) + borrow;
         if lhs >= rhs {
-            out[index] = (lhs - rhs) as u8;
+            *dst = (lhs - rhs) as u8;
             borrow = 0;
         } else {
-            out[index] = (lhs + 256 - rhs) as u8;
+            *dst = (lhs + 256 - rhs) as u8;
             borrow = 1;
         }
     }
     out
+}
+
+const _: () = assert!(DEVICE_SIGNATURE_SIZE == 64);
+
+/// Splits a 64-byte IEEE P1363 signature into its `r` and `s` scalars; `None` for any other length.
+fn split_scalars(signature: &[u8]) -> Option<([u8; 32], [u8; 32])> {
+    let (r, s) = signature.split_first_chunk::<32>()?;
+    Some((*r, <[u8; 32]>::try_from(s).ok()?))
+}
+
+fn join_scalars(r: &[u8; 32], s: &[u8; 32]) -> [u8; DEVICE_SIGNATURE_SIZE] {
+    let mut signature = [0u8; DEVICE_SIGNATURE_SIZE];
+    for (dst, src) in signature.iter_mut().zip(r.iter().chain(s)) {
+        *dst = *src;
+    }
+    signature
 }
 
 fn normalize_scalars(
@@ -48,63 +64,49 @@ fn normalize_scalars(
     } else {
         s
     };
-    let mut signature = [0u8; DEVICE_SIGNATURE_SIZE];
-    signature[..32].copy_from_slice(&r);
-    signature[32..].copy_from_slice(&low_s);
-    Ok(signature)
+    Ok(join_scalars(&r, &low_s))
 }
 
 /// Returns true iff `signature` is a 64-byte IEEE P1363 ECDSA P-256 signature with
 /// `1 <= r < n` and `1 <= s <= floor(n / 2)`.
 pub fn is_low_s_device_signature(signature: &[u8]) -> bool {
-    if signature.len() != DEVICE_SIGNATURE_SIZE {
-        return false;
-    }
-    let mut r = [0u8; 32];
-    let mut s = [0u8; 32];
-    r.copy_from_slice(&signature[..32]);
-    s.copy_from_slice(&signature[32..]);
-    is_in_range(&r) && s > ZERO_SCALAR && s <= P256_HALF_ORDER
+    split_scalars(signature)
+        .is_some_and(|(r, s)| is_in_range(&r) && s > ZERO_SCALAR && s <= P256_HALF_ORDER)
 }
 
 /// Normalizes a 64-byte IEEE P1363 ECDSA P-256 signature to its canonical low-S form.
 pub fn normalize_device_signature(
     signature: &[u8],
 ) -> Result<[u8; DEVICE_SIGNATURE_SIZE], DeviceSignatureError> {
-    if signature.len() != DEVICE_SIGNATURE_SIZE {
-        return Err(DeviceSignatureError::InvalidLength);
-    }
-    let mut r = [0u8; 32];
-    let mut s = [0u8; 32];
-    r.copy_from_slice(&signature[..32]);
-    s.copy_from_slice(&signature[32..]);
+    let (r, s) = split_scalars(signature).ok_or(DeviceSignatureError::InvalidLength)?;
     normalize_scalars(r, s)
 }
 
-/// Reads one minimally encoded, positive ASN.1 DER INTEGER of at most 33 bytes into a 32-byte BE scalar.
-fn read_der_integer(der: &[u8], offset: usize) -> Result<([u8; 32], usize), DeviceSignatureError> {
-    if offset + 2 > der.len() || der[offset] != 0x02 {
-        return Err(DeviceSignatureError::InvalidEncoding);
+/// Reads one minimally encoded, positive ASN.1 DER INTEGER of at most 33 bytes into a 32-byte BE
+/// scalar, returning the scalar and the bytes after it.
+fn read_der_integer(der: &[u8]) -> Result<([u8; 32], &[u8]), DeviceSignatureError> {
+    const INVALID: DeviceSignatureError = DeviceSignatureError::InvalidEncoding;
+    let [0x02, len, rest @ ..] = der else {
+        return Err(INVALID);
+    };
+    let len = usize::from(*len);
+    if !(1..=33).contains(&len) {
+        return Err(INVALID);
     }
-    let len = usize::from(der[offset + 1]);
-    if !(1..=33).contains(&len) || offset + 2 + len > der.len() {
-        return Err(DeviceSignatureError::InvalidEncoding);
-    }
-    let value = &der[offset + 2..offset + 2 + len];
-    let first = value[0];
-    if (first & 0x80) != 0 {
-        return Err(DeviceSignatureError::InvalidEncoding);
-    }
-    if first == 0 && len > 1 && (value[1] & 0x80) == 0 {
-        return Err(DeviceSignatureError::InvalidEncoding);
-    }
-    if len == 33 && first != 0 {
-        return Err(DeviceSignatureError::InvalidEncoding);
-    }
-    let trimmed = if len == 33 { &value[1..] } else { value };
+    let (value, rest) = rest.split_at_checked(len).ok_or(INVALID)?;
+    let trimmed = match value {
+        [first, ..] if (*first & 0x80) != 0 => return Err(INVALID),
+        [0, second, ..] if (*second & 0x80) == 0 => return Err(INVALID),
+        [0, tail @ ..] if tail.len() == 32 => tail,
+        _ if value.len() == 33 => return Err(INVALID),
+        _ => value,
+    };
+    let pad = 32_usize.checked_sub(trimmed.len()).ok_or(INVALID)?;
     let mut scalar = [0u8; 32];
-    scalar[32 - trimmed.len()..].copy_from_slice(trimmed);
-    Ok((scalar, offset + 2 + len))
+    for (dst, src) in scalar.iter_mut().skip(pad).zip(trimmed) {
+        *dst = *src;
+    }
+    Ok((scalar, rest))
 }
 
 /// Converts a minimal ASN.1 X9.62 DER ECDSA signature (`SEQUENCE { INTEGER r, INTEGER s }`)
@@ -112,21 +114,29 @@ fn read_der_integer(der: &[u8], offset: usize) -> Result<([u8; 32], usize), Devi
 pub fn der_to_device_signature(
     der: &[u8],
 ) -> Result<[u8; DEVICE_SIGNATURE_SIZE], DeviceSignatureError> {
-    if der.len() < 8 || der[0] != 0x30 || usize::from(der[1]) != der.len() - 2 {
-        return Err(DeviceSignatureError::InvalidEncoding);
+    const INVALID: DeviceSignatureError = DeviceSignatureError::InvalidEncoding;
+    let [0x30, body_len, body @ ..] = der else {
+        return Err(INVALID);
+    };
+    if der.len() < 8 || usize::from(*body_len) != body.len() {
+        return Err(INVALID);
     }
-    let (r, next) = read_der_integer(der, 2)?;
-    let (s, end) = read_der_integer(der, next)?;
-    if end != der.len() {
-        return Err(DeviceSignatureError::InvalidEncoding);
+    let (r, rest) = read_der_integer(body)?;
+    let (s, rest) = read_der_integer(rest)?;
+    if !rest.is_empty() {
+        return Err(INVALID);
     }
     normalize_scalars(r, s)
 }
 
 fn encode_der_integer(scalar: &[u8; 32], out: &mut Vec<u8>) {
-    let first_nonzero = scalar.iter().position(|&b| b != 0).unwrap_or(31);
-    let bytes = &scalar[first_nonzero..];
-    let needs_pad = (bytes[0] & 0x80) != 0;
+    let mut bytes = scalar.as_slice();
+    while let [0, rest @ ..] = bytes
+        && !rest.is_empty()
+    {
+        bytes = rest;
+    }
+    let needs_pad = bytes.first().is_some_and(|byte| (byte & 0x80) != 0);
     out.push(0x02);
     out.push((bytes.len() + usize::from(needs_pad)) as u8);
     if needs_pad {
@@ -137,13 +147,7 @@ fn encode_der_integer(scalar: &[u8; 32], out: &mut Vec<u8>) {
 
 /// Encodes a valid 64-byte IEEE P1363 signature into minimal ASN.1 X9.62 DER.
 pub fn device_signature_to_der(signature: &[u8]) -> Result<Vec<u8>, DeviceSignatureError> {
-    if signature.len() != DEVICE_SIGNATURE_SIZE {
-        return Err(DeviceSignatureError::InvalidLength);
-    }
-    let mut r = [0u8; 32];
-    let mut s = [0u8; 32];
-    r.copy_from_slice(&signature[..32]);
-    s.copy_from_slice(&signature[32..]);
+    let (r, s) = split_scalars(signature).ok_or(DeviceSignatureError::InvalidLength)?;
     if !is_in_range(&r) || !is_in_range(&s) {
         return Err(DeviceSignatureError::OutOfRange);
     }
