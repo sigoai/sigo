@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (unsafe quarantine mechanism, thread rule, machine crate constraints, and `sigo-native` declaration revised by ADR-0096)
 ---
 
 # Native Desktop Workbench on NSH with Web Surfaces
+
+> Revised by [ADR-0096](./0096-rust-harness-v2.md): the `unsafe` quarantine is enforced by `unsafe_code = "deny"` with allowlisted `expect(unsafe_code)` sites; the thread ban covers the whole workspace through clippy `disallowed-methods`, with each thread creation justified locally; machine crates are `#![no_std]` where possible, otherwise banned from clocks, threads, `std::fs`, and `std::net` by their own clippy configuration; and `sigo-native` is declared under `"rust"` in `nsh.json` once verified.
 
 Date: 2026-12-18 (accepted 2026-12-18 in `SIGO-1045`). Decided in `SIGO-1041` on delegation from the owner ("ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow Rust community and NSH best practices"). A three-round PoC (see "PoC results") passed every initial native gate; the owner chose on 2026-12-18 to keep this ADR `proposed` until all five acceptance preconditions passed. After `SIGO-1042`, `SIGO-1043`, `SIGO-1044`, `SIGO-1065`, and `SIGO-1066` all passed on 2026-12-18, this ADR moved to `accepted`.
 
