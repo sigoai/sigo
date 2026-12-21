@@ -1948,6 +1948,30 @@ impl WorkbenchManager {
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
 
+    /// Publishes stream-driven readiness changes even when the layout has not changed.
+    pub(crate) fn sync_visible_pane_input(&self, visible: &[String]) {
+        let snapshots = self.inner.store.subscribe_snapshots();
+        let changed = {
+            let shell = snapshots.borrow();
+            visible.iter().any(|id| {
+                self.terminal_pane(id).is_some_and(|pane| {
+                    let views = pane.subscribe_view_model();
+                    let live = views.borrow();
+                    !shell.panes.iter().any(|published| {
+                        &published.pane_id == id
+                            && published.terminal_id == live.terminal_id
+                            && published.control_state == live.control_state
+                            && published.keyboard_access == live.keyboard_access
+                            && published.input_gated == live.input_gated
+                    })
+                })
+            })
+        };
+        if changed {
+            let _ = self.sync_store_snapshot();
+        }
+    }
+
     /// Recomputes `ShellSnapshot.panes` and connection metadata from live Rust state.
     pub fn sync_store_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
         let env_snap = self
@@ -1984,6 +2008,7 @@ impl WorkbenchManager {
                         visible: vm.visible,
                         focused: vm.focused,
                         control_state: vm.control_state.to_owned(),
+                        input_gated: vm.input_gated,
                         other_holder: vm.other_holder.unwrap_or_default(),
                         viewers: vm
                             .viewers

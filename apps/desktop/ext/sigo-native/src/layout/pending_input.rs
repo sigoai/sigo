@@ -10,7 +10,7 @@ use sigo_terminal_client::{
 /// Cancelling a desktop dispatch also ends that dispatch's text admission.
 pub(super) struct SplitRegistration<'a> {
     input: &'a Mutex<PendingInput>,
-    pub(super) id: String,
+    id: String,
 }
 
 impl<'a> SplitRegistration<'a> {
@@ -19,6 +19,39 @@ impl<'a> SplitRegistration<'a> {
         Self {
             input,
             id: id.to_owned(),
+        }
+    }
+
+    pub(super) fn confirm(
+        &self,
+        outcome: &sigo_layout_client::LayoutEditResult,
+        core_id: &str,
+        environment_id: Option<String>,
+    ) {
+        if let sigo_layout_client::LayoutEditResult::Settled {
+            document,
+            created_pane_id: Some(created),
+            obsolete: false,
+            ..
+        } = outcome
+            && created == &self.id
+            && let Some(terminal_id) = document
+                .model
+                .locate_pane(created)
+                .and_then(|(_, _, pane)| pane.terminal_id())
+            && let Some(environment_id) = environment_id
+        {
+            self.input
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .confirm(
+                    &self.id,
+                    TerminalAddress {
+                        environment_id,
+                        core_id: core_id.to_owned(),
+                        terminal_id: terminal_id.to_owned(),
+                    },
+                );
         }
     }
 }
@@ -57,7 +90,7 @@ impl PendingInput {
         self.splits.insert(id.to_owned(), SplitInput::default());
     }
 
-    pub(super) fn confirm(&mut self, id: &str, address: TerminalAddress) {
+    fn confirm(&mut self, id: &str, address: TerminalAddress) {
         if let Some(split) = self.splits.get_mut(id) {
             split.destination = Destination::Terminal(address);
         }
@@ -162,10 +195,12 @@ impl PendingInput {
         self.recovered.keys().cloned().collect()
     }
 
-    pub(super) fn copy(&mut self, id: &str, write: impl FnOnce(&str) -> bool) {
-        if self.recovered.get(id).is_some_and(|text| write(text)) {
-            self.recovered.remove(id);
-        }
+    pub(super) fn recovery_text(&self, id: &str) -> Option<String> {
+        self.recovered.get(id).cloned()
+    }
+
+    pub(super) fn discard(&mut self, id: &str) {
+        self.recovered.remove(id);
     }
 
     fn recover(&mut self, text: String) {

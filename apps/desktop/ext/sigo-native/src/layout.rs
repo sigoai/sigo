@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
@@ -39,6 +41,7 @@ pub const PEEK_PANE_ID: &str = "__sigo_peek__";
 
 #[cfg(target_os = "macos")]
 mod pending_input;
+mod shell_completion;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
@@ -296,7 +299,8 @@ pub struct LayoutShellSnapshot {
     pub focused_pane_id: String,
     pub waiting_pane_ids: Vec<String>,
     pub pending_input_recovery_ids: Vec<String>,
-    pub closing_pane_id: String,
+    pub closing_pane_ids: Vec<String>,
+    pub pane_edit_frame: u64,
     pub pane_edit_notice: String,
     pub pane_edit_notice_id: u32,
     pub zoomed_pane_id: String,
@@ -342,7 +346,8 @@ impl Default for LayoutShellSnapshot {
             focused_pane_id: String::new(),
             waiting_pane_ids: Vec::new(),
             pending_input_recovery_ids: Vec::new(),
-            closing_pane_id: String::new(),
+            closing_pane_ids: Vec::new(),
+            pane_edit_frame: 0,
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
             zoomed_pane_id: String::new(),
@@ -370,6 +375,10 @@ impl Default for LayoutShellSnapshot {
 pub enum LayoutShellIntent {
     SyncLayout,
     CopyPendingInput {
+        #[serde(rename = "recoveryId")]
+        recovery_id: String,
+    },
+    DiscardPendingInput {
         #[serde(rename = "recoveryId")]
         recovery_id: String,
     },
@@ -690,6 +699,15 @@ impl NativeDividerDrag {
 struct ActiveLayout {
     handle: ConnectedCoreHandle,
     client: LayoutClient,
+    #[cfg(target_os = "macos")]
+    presenter_active: Arc<AtomicBool>,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ActiveLayout {
+    fn drop(&mut self) {
+        self.presenter_active.store(false, Ordering::Release);
+    }
 }
 
 impl ActiveLayout {
@@ -712,6 +730,7 @@ struct LayoutControllerInner {
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
     pane_edit_notice: Mutex<(u32, String)>,
+    shell_completions: Mutex<shell_completion::ShellCompletions>,
     #[cfg(target_os = "macos")]
     pending_input: Mutex<pending_input::PendingInput>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
@@ -819,6 +838,7 @@ impl LayoutController {
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
                 pane_edit_notice: Mutex::default(),
+                shell_completions: Mutex::default(),
                 #[cfg(target_os = "macos")]
                 pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
@@ -865,73 +885,56 @@ impl LayoutController {
         event: &sigo_environment_client::EnvironmentStreamEvent,
         spawner: &crate::runtime::RuntimeSpawner,
     ) {
-        if let sigo_environment_client::EnvironmentStreamEvent::Delta {
-            core_id,
-            upserts,
-            freshness: sigo_environment_client::DirectoryFreshnessKind::Fresh,
-            ..
-        } = event
-        {
-            for terminal in upserts {
-                if let Some(completion) = &terminal.shell_completion
-                    && let Some(finished_ms) = terminal
-                        .finished_at_ms
-                        .and_then(|ms| u64::try_from(ms).ok())
-                {
-                    self.handle_finished_shell(
-                        env,
-                        core_id,
-                        &terminal.terminal_id,
-                        completion,
-                        finished_ms,
-                        spawner,
-                    );
-                }
-            }
-        }
-    }
-
-    fn handle_finished_shell(
-        &self,
-        env: &sigo_environment_client::EnvironmentClient,
-        core_id: &str,
-        terminal: &str,
-        completion: &sigo_environment_client::ProjectedShellCompletionInfo,
-        finished_ms: u64,
-        spawner: &crate::runtime::RuntimeSpawner,
-    ) {
         if !self
             .inner
             .workbench
-            .connected_core()
-            .is_some_and(|connected| connected.core_id == core_id && connected.env.same_client(env))
+            .active_environment()
+            .is_some_and(|active| active.same_client(env))
         {
             return;
         }
-        let Some(client) = self.current_client() else {
+        self.inner
+            .shell_completions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .ingest(env, event);
+        if let Some(handle) = self.inner.workbench.connected_core()
+            && handle.env.same_client(env)
+        {
+            self.collapse_retained_shells(&handle, spawner);
+        }
+    }
+
+    fn collapse_retained_shells(&self, handle: &ConnectedCoreHandle, spawner: &RuntimeSpawner) {
+        let Some(client) = self.client_for_target(handle) else {
             return;
         };
-        let intent = client.with_current_view(|view| {
-            let (space, tab, pane) = view.model.locate_pane(&completion.pane_id)?;
-            (view.core_id == core_id && pane.terminal_id() == Some(terminal)).then(|| {
-                LayoutIntent::CollapseFinishedShell {
-                    space_id: space.id.clone(),
-                    tab_id: tab.id.clone(),
-                    pane_id: pane.id.clone(),
-                    terminal: terminal.to_owned(),
-                    created_ms: completion.created_ms,
-                    finished_ms,
-                }
-            })
+        let intents = client.with_current_view(|view| {
+            self.inner
+                .shell_completions
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take_matches(&handle.env, view)
         });
-        if let Some(intent) = intent {
+        for intent in intents {
             let controller = self.clone();
+            let client = client.clone();
+            let handle = handle.clone();
             spawner.spawn_tracked(async move {
-                let result = client.edit_cas(intent).await;
-                if matches!(
-                    result,
-                    Err(_) | Ok(sigo_layout_client::LayoutEditResult::Rejected { .. })
-                ) {
+                if !controller
+                    .inner
+                    .workbench
+                    .connected_core()
+                    .is_some_and(|connected| {
+                        connected.core_id == handle.core_id
+                            && connected.env.same_client(&handle.env)
+                    })
+                {
+                    return;
+                }
+                if client.edit_cas(intent).await.is_err()
+                    && controller.client_for_target(&handle).is_some()
+                {
                     controller.record_pane_edit_notice(
                         "Could not close the exited shell. Close the pane to dismiss it.",
                     );
@@ -939,6 +942,32 @@ impl LayoutController {
                 }
             });
         }
+    }
+
+    fn watch_retained_shells(
+        &self,
+        handle: ConnectedCoreHandle,
+        client: &LayoutClient,
+        spawner: &RuntimeSpawner,
+    ) {
+        let controller = self.clone();
+        let mut rx = client.subscribe();
+        let spawner_for_actions = spawner.clone();
+        let shutdown = spawner.shutdown_token();
+        spawner.spawn_tracked(async move {
+            loop {
+                let _ = rx.borrow_and_update();
+                controller.collapse_retained_shells(&handle, &spawner_for_actions);
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() || controller.client_for_target(&handle).is_none() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
     }
 
     /// Queries `WorktreeService/GetAgentAvailability` on the connected local core (`DP-063`, `SIGO-1107`).
@@ -1004,7 +1033,17 @@ impl LayoutController {
         };
         client.with_current_view(|view| {
             let input = self.pending_input();
-            view.closing_pane_id.as_deref() == Some(responder_pane_id)
+            view.closing_pane_ids
+                .iter()
+                .any(|id| id == responder_pane_id)
+                || view
+                    .waiting_pane_ids
+                    .iter()
+                    .any(|id| id == responder_pane_id)
+                || view
+                    .focused_pane_id
+                    .as_ref()
+                    .is_some_and(|id| view.waiting_pane_ids.contains(id))
                 || input.waits(responder_pane_id)
                 || view.focused_pane_id.as_deref().is_some_and(|focused| {
                     input.waits(focused)
@@ -1288,12 +1327,29 @@ impl LayoutController {
         }
         if let LayoutShellIntent::CopyPendingInput { recovery_id } = &intent {
             #[cfg(target_os = "macos")]
-            self.pending_input().copy(recovery_id, |text| {
-                self.inner
-                    .workbench
-                    .interactions()
-                    .write_clipboard_text(text)
-            });
+            {
+                let text = self.pending_input().recovery_text(recovery_id);
+                if let Some(text) = text {
+                    if !self
+                        .inner
+                        .workbench
+                        .interactions()
+                        .write_clipboard_text(&text)
+                    {
+                        return Err(ShellError::Workbench(String::from(
+                            "Could not copy the unsent text. Try Copy again.",
+                        )));
+                    }
+                    self.pending_input().discard(recovery_id);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = recovery_id;
+            return Ok(self.reconcile_and_publish().await);
+        }
+        if let LayoutShellIntent::DiscardPendingInput { recovery_id } = &intent {
+            #[cfg(target_os = "macos")]
+            self.pending_input().discard(recovery_id);
             #[cfg(not(target_os = "macos"))]
             let _ = recovery_id;
             return Ok(self.reconcile_and_publish().await);
@@ -1311,14 +1367,23 @@ impl LayoutController {
                 environment_id,
                 machine_id,
             } => {
-                self.select_layout_target(environment_id, Some(machine_id))
-                    .await?;
+                if let Err(error) = self
+                    .select_layout_target(environment_id, Some(machine_id))
+                    .await
+                {
+                    self.record_pane_edit_notice(
+                        "Could not open the remote machine. Check its connection and select it again.",
+                    );
+                    self.reconcile_and_publish().await;
+                    return Err(error);
+                }
                 return Ok(self.snapshot());
             }
             _ => self.ensure_client().await?,
         };
         match intent {
             LayoutShellIntent::CopyPendingInput { .. }
+            | LayoutShellIntent::DiscardPendingInput { .. }
             | LayoutShellIntent::SelectRemoteMachine { .. } => unreachable!(),
             LayoutShellIntent::SyncLayout => {
                 client
@@ -1396,43 +1461,12 @@ impl LayoutController {
                     .await;
                 #[cfg(target_os = "macos")]
                 if let Some(registration) = registration
-                    && let Ok(Some(sigo_layout_client::LayoutEditResult::Settled {
-                        document, ..
-                    })) = &result
-                    && let Some((_, _, pane)) = document.model.locate_pane(&registration.id)
-                    && let Some(terminal_id) = pane.terminal_id()
-                    && let Some(environment_id) = environment_id
+                    && let Ok(Some(outcome)) = &result
                 {
-                    self.pending_input().confirm(
-                        &registration.id,
-                        sigo_terminal_client::TerminalAddress {
-                            environment_id,
-                            core_id: client.core_id().to_owned(),
-                            terminal_id: terminal_id.to_owned(),
-                        },
-                    );
+                    registration.confirm(outcome, client.core_id(), environment_id);
                 }
                 if let Err(error) = result {
-                    use sigo_layout_client::LayoutClientError;
-                    let message = match &error {
-                        LayoutClientError::Domain { code, message }
-                            if code == "outcome_unknown" =>
-                        {
-                            message.clone()
-                        }
-                        LayoutClientError::Transport(_) | LayoutClientError::Domain { .. } => {
-                            String::from("Reconnect to the terminal, then try the split again.")
-                        }
-                        LayoutClientError::Rejected { code } if code == "split_target_changed" => {
-                            String::from(
-                                "The split target changed. Select an open pane and try again.",
-                            )
-                        }
-                        _ => String::from(
-                            "Could not split the pane. Select an open terminal and try again.",
-                        ),
-                    };
-                    return self.report_pane_edit_error(error, &message).await;
+                    return self.report_split_error(error).await;
                 }
                 Ok(self.reconcile_and_publish().await)
             }
@@ -1454,10 +1488,34 @@ impl LayoutController {
                 let pn = pane_id
                     .or(snap.focused_pane_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
-                let _ = client
-                    .split_existing_terminal(sp, tb, pn, terminal, direction, title)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                #[cfg(target_os = "macos")]
+                let mut registration = None;
+                #[cfg(target_os = "macos")]
+                let environment_id = self
+                    .inner
+                    .workbench
+                    .connected_core()
+                    .map(|core| core.env.snapshot().environment_id);
+                let result = client
+                    .split_existing_terminal((sp, tb, pn), terminal, direction, title, |_id| {
+                        #[cfg(target_os = "macos")]
+                        {
+                            registration = Some(pending_input::SplitRegistration::new(
+                                &self.inner.pending_input,
+                                _id,
+                            ));
+                        }
+                    })
+                    .await;
+                #[cfg(target_os = "macos")]
+                if let Some(registration) = registration
+                    && let Ok(outcome) = &result
+                {
+                    registration.confirm(outcome, client.core_id(), environment_id);
+                }
+                if let Err(error) = result {
+                    return self.report_split_error(error).await;
+                }
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::ClosePane {
@@ -2408,6 +2466,27 @@ impl LayoutController {
             .read()
             .unwrap_or_else(|p| p.into_inner());
         client.set_theme(preferred);
+        #[cfg(target_os = "macos")]
+        let presenter_active = Arc::new(AtomicBool::new(true));
+        #[cfg(target_os = "macos")]
+        {
+            let weak = Arc::downgrade(&self.inner);
+            let active = presenter_active.clone();
+            client.set_pane_edit_presenter(move |view| {
+                if active.load(Ordering::Acquire)
+                    && let Some(inner) = weak.upgrade()
+                {
+                    let controller = LayoutController { inner };
+                    crate::appkit::pane_edit::present(
+                        controller.solve_active_geometry(view),
+                        view.waiting_pane_ids.clone(),
+                        view.closing_pane_ids.clone(),
+                        view.pane_edit_frame,
+                        active.clone(),
+                    );
+                }
+            });
+        }
         let old = {
             let _reconcile = self.inner.reconcile_lock.lock().await;
             if let Some(catalog) = catalog {
@@ -2422,21 +2501,24 @@ impl LayoutController {
                 .replace(ActiveLayout {
                     handle: handle.clone(),
                     client: client.clone(),
+                    #[cfg(target_os = "macos")]
+                    presenter_active,
                 })
         };
         if let Some(old) = old {
+            #[cfg(target_os = "macos")]
+            old.presenter_active.store(false, Ordering::Release);
             old.client.shutdown().await;
             self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
         }
 
+        self.watch_retained_shells(handle.clone(), &client, &spawner);
         // Subscribe before reconciling so a concurrent focus change remains observable.
         let mut rx = client.subscribe();
         self.reconcile_and_publish().await;
         let controller = self.clone();
         let shutdown = spawner.shutdown_token();
         spawner.spawn_tracked(async move {
-            #[cfg(target_os = "macos")]
-            let mut had_native_preview = false;
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
@@ -2446,17 +2528,7 @@ impl LayoutController {
                         if changed.is_err() || controller.client_for_target(&handle).is_none() {
                             break;
                         }
-                        #[cfg(not(target_os = "macos"))]
                         let _ = rx.borrow_and_update();
-                        #[cfg(target_os = "macos")]
-                        {
-                            let next = rx.borrow_and_update().clone();
-                            let preview = !next.waiting_pane_ids.is_empty() || next.closing_pane_id.is_some();
-                            if preview || had_native_preview {
-                                controller.present_native_pane_edit(&next);
-                            }
-                            had_native_preview = preview;
-                        }
                         controller.reconcile_and_publish().await;
                     }
                     _ = coalesce_tick.tick() => {
@@ -2480,6 +2552,7 @@ impl LayoutController {
                         active_client.with_current_view(|view| {
                             let is_published = controller.inner.scene_tx.borrow().as_ref() == Some(view);
                             if is_published {
+                                controller.inner.workbench.sync_visible_pane_input(&view.visible_pane_ids);
                                 let _ = controller.publish_if_changed(view);
                             }
                         });
@@ -2490,15 +2563,6 @@ impl LayoutController {
         Ok(client)
     }
 
-    #[cfg(target_os = "macos")]
-    fn present_native_pane_edit(&self, view: &LayoutSceneView) {
-        crate::appkit::pane_edit::present(
-            self.solve_active_geometry(view),
-            view.waiting_pane_ids.clone(),
-            view.closing_pane_id.clone(),
-        );
-    }
-
     fn record_pane_edit_notice(&self, message: &str) {
         let mut notice = self
             .inner
@@ -2507,6 +2571,25 @@ impl LayoutController {
             .unwrap_or_else(|p| p.into_inner());
         notice.0 = notice.0.wrapping_add(1);
         notice.1 = message.to_owned();
+    }
+
+    async fn report_split_error(
+        &self,
+        error: sigo_layout_client::LayoutClientError,
+    ) -> Result<LayoutShellSnapshot, ShellError> {
+        use sigo_layout_client::LayoutClientError;
+        let message = match &error {
+            LayoutClientError::Domain { code, message } if code == "outcome_unknown" => message,
+            LayoutClientError::Transport(_) => {
+                "The split could not be confirmed. Reconnect and check the current layout."
+            }
+            LayoutClientError::Rejected { code } if code == "split_target_changed" => {
+                "The split target changed. Select an open pane and try again."
+            }
+            _ => "Could not split the pane. Select an open terminal and try again.",
+        }
+        .to_owned();
+        self.report_pane_edit_error(error, &message).await
     }
 
     async fn report_pane_edit_error(
@@ -2579,9 +2662,7 @@ impl LayoutController {
                 .unwrap_or_else(|p| p.into_inner());
             mounted
                 .keys()
-                .filter(|id| {
-                    !desired_ids.contains(*id) && view.closing_pane_id.as_ref() != Some(*id)
-                })
+                .filter(|id| !desired_ids.contains(*id) && !view.closing_pane_ids.contains(*id))
                 .cloned()
                 .collect()
         };
@@ -3008,7 +3089,8 @@ impl LayoutController {
             pending_input_recovery_ids: self.pending_input().recovery_ids(),
             #[cfg(not(target_os = "macos"))]
             pending_input_recovery_ids: Vec::new(),
-            closing_pane_id: view.closing_pane_id.clone().unwrap_or_default(),
+            closing_pane_ids: view.closing_pane_ids.clone(),
+            pane_edit_frame: view.pane_edit_frame,
             zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
             spaces,
             tabs,

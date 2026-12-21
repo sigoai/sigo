@@ -310,7 +310,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       try {
         closing = close();
         await expect
-          .poll(async () => (await client.layoutSnapshot()).closingPaneId)
+          .poll(async () => (await client.layoutSnapshot()).closingPaneIds?.[0])
           .toBe(secondPane.paneId);
         await heldClose.held;
         const pending = await client.layoutSnapshot();

@@ -72,6 +72,8 @@ pub struct PaneSummarySnapshot {
     pub focused: bool,
     /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
     pub control_state: String,
+    /// Whether this pane is suppressing input while the terminal reconnects.
+    pub input_gated: bool,
     /// Display name of the other holder when `Observing` (empty when none or controlled).
     pub other_holder: String,
     /// Display names of other viewers currently observing this terminal (`DP-075`).

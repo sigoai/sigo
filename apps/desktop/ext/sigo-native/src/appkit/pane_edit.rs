@@ -1,7 +1,9 @@
 //! Presents the first frame of a local pane edit without waiting for NSH or core.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
@@ -15,19 +17,29 @@ use sigo_layout_client::{SolvedLayoutGeometry, StageRect};
 use super::pane::resize_tx::{apply_solved_stage_geometry, pane_slot};
 
 thread_local! {
-    static MARKERS: RefCell<Vec<Retained<NSView>>> = const { RefCell::new(Vec::new()) };
+    static MARKERS: RefCell<Vec<Rc<StageMarker>>> = const { RefCell::new(Vec::new()) };
     static HANDOFF: RefCell<StageHandoff> = const { RefCell::new(StageHandoff {
+        frame: 0,
+        owner: None,
         overlays: Vec::new(),
-        hidden: None,
+        hidden: Vec::new(),
     }) };
 }
 
 struct StageHandoff {
+    frame: u64,
+    owner: Option<Rc<StageMarker>>,
     overlays: Vec<Retained<NSView>>,
-    hidden: Option<(String, Retained<NSView>)>,
+    hidden: Vec<(String, Retained<NSView>)>,
 }
 
 impl StageHandoff {
+    fn is_owned_by(&self, marker: &Rc<StageMarker>) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(|owner| Rc::ptr_eq(owner, marker))
+    }
+
     fn clear_overlays(&mut self) {
         for overlay in self.overlays.drain(..) {
             overlay.removeFromSuperview();
@@ -38,36 +50,50 @@ impl StageHandoff {
 pub(crate) fn present(
     geometry: SolvedLayoutGeometry,
     waiting_pane_ids: Vec<String>,
-    closing_pane_id: Option<String>,
+    closing_pane_ids: Vec<String>,
+    frame: u64,
+    active: Arc<AtomicBool>,
 ) {
     DispatchQueue::main().exec_async(move || {
+        if !active.load(Ordering::Acquire) {
+            return;
+        }
         let stage = MARKERS.with(|markers| {
             markers.borrow().iter().rev().find_map(|marker| {
                 // SAFETY: NSH embeds native views in a layout slot. The slot and its stage
                 // parent are accessed only on the AppKit main queue.
-                let stage = unsafe { marker.superview()?.superview() }?;
-                (stage.window().is_some() && !stage.isHiddenOrHasHiddenAncestor()).then_some(stage)
+                let stage = unsafe { marker.view.superview()?.superview() }?;
+                (stage.window().is_some() && !stage.isHiddenOrHasHiddenAncestor())
+                    .then(|| (stage, marker.clone()))
             })
         });
-        let Some(stage) = stage else { return };
+        let Some((stage, marker)) = stage else {
+            return;
+        };
+        if marker.frame.get() >= frame {
+            return;
+        }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         HANDOFF.with(|handoff| {
             let mut handoff = handoff.borrow_mut();
+            handoff.frame = frame;
+            handoff.owner = Some(marker);
             handoff.clear_overlays();
-            if let Some((id, hidden)) = handoff.hidden.take()
-                && geometry
+            for (id, hidden) in handoff.hidden.drain(..) {
+                if geometry
                     .panes
                     .iter()
                     .any(|pane| pane.pane_id == id && pane.visible)
-            {
-                hidden.setHidden(false);
+                {
+                    hidden.setHidden(false);
+                }
             }
-            if let Some(id) = closing_pane_id
-                && let Some(view) = pane_slot(&id, &stage)
-            {
-                view.setHidden(true);
-                handoff.hidden = Some((id, view));
+            for id in closing_pane_ids {
+                if let Some(view) = pane_slot(&id, &stage) {
+                    view.setHidden(true);
+                    handoff.hidden.push((id, view));
+                }
             }
             super::divider::update_projected_dividers(&stage, &geometry);
             apply_solved_stage_geometry(&geometry, &stage, false);
@@ -122,32 +148,48 @@ fn native_rect(rect: StageRect) -> NSRect {
     )
 }
 
-struct StageMarker(Retained<NSView>);
+struct StageMarker {
+    view: Retained<NSView>,
+    frame: Cell<u64>,
+}
 
-impl NativeComponent for StageMarker {
+struct MarkerComponent(Rc<StageMarker>);
+
+impl NativeComponent for MarkerComponent {
     fn view(&self) -> Retained<NSView> {
-        self.0.clone()
+        self.0.view.clone()
     }
 
-    fn set_prop(&mut self, name: &str, _value: Option<&JsonValue>) {
-        if name == "revision" {
-            HANDOFF.with(|handoff| handoff.borrow_mut().clear_overlays());
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        if name == "revision"
+            && let Some(frame) = value.and_then(JsonValue::as_u64)
+        {
+            self.0.frame.set(frame);
+            HANDOFF.with(|handoff| {
+                let mut handoff = handoff.borrow_mut();
+                if frame >= handoff.frame && handoff.is_owned_by(&self.0) {
+                    handoff.clear_overlays();
+                }
+            });
         }
     }
 }
 
-impl Drop for StageMarker {
+impl Drop for MarkerComponent {
     fn drop(&mut self) {
         MARKERS.with(|markers| {
             markers
                 .borrow_mut()
-                .retain(|view| !std::ptr::eq(&**view, &*self.0))
+                .retain(|marker| !Rc::ptr_eq(marker, &self.0))
         });
         HANDOFF.with(|handoff| {
             let mut handoff = handoff.borrow_mut();
-            handoff.clear_overlays();
-            if let Some((_, hidden)) = handoff.hidden.take() {
-                hidden.setHidden(false);
+            if handoff.is_owned_by(&self.0) {
+                handoff.owner = None;
+                handoff.clear_overlays();
+                for (_, hidden) in handoff.hidden.drain(..) {
+                    hidden.setHidden(false);
+                }
             }
         });
     }
@@ -158,9 +200,12 @@ pub(crate) fn register(components: &Components) {
         "sigo.stage-marker",
         Rc::new(|_context| {
             let mtm = super::require_main_thread();
-            let marker = NSView::initWithFrame(mtm.alloc(), NSRect::ZERO);
+            let marker = Rc::new(StageMarker {
+                view: NSView::initWithFrame(mtm.alloc(), NSRect::ZERO),
+                frame: Cell::new(0),
+            });
             MARKERS.with(|markers| markers.borrow_mut().push(marker.clone()));
-            Box::new(StageMarker(marker))
+            Box::new(MarkerComponent(marker))
         }),
     );
 }
