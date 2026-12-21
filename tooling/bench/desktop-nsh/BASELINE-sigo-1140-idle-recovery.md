@@ -83,3 +83,10 @@ developer's daily core/display state. The harness, schema, identity binding, met
 collection, evaluator and unit/Rust tests are complete and reproducible via the command above;
 run the command on the reference runner to record the numeric 0.1.27 baseline JSON/REPORT.md
 and signed-candidate release limits.
+
+SIGO-1144 wires this Gate 10 evidence into signed-candidate Desktop release publication,
+strict release-limit policy/signoff (`tooling/bench/desktop-nsh/release-limits.json`), and
+rejection checks. The committed policy remains `pending-reference-signoff` until repeated
+controlled reference runs on the fixed runner are recorded; see
+[NOTES-sigo-1144-release-gate.md](./NOTES-sigo-1144-release-gate.md) and
+[desktop-release-operations.md](../../../docs/agents/desktop-release-operations.md#signed-candidate-idlerecovery-gate-adr-0093).

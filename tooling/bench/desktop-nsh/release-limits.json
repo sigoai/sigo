@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "policyId": "adr-0093-desktop-idle-release-gate",
+  "engineeringTargets": {
+    "desktopCpuPercentMean": 1,
+    "hostDaemonCpuPercentMean": 1
+  },
+  "requiredReferenceRuns": 3,
+  "requiredSteadyDurationSec": 300,
+  "status": "pending-reference-signoff",
+  "releaseLimits": null,
+  "referenceRunner": null,
+  "signoff": {
+    "signedOffAt": null,
+    "referenceRuns": []
+  }
+}

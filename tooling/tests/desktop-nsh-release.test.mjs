@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,11 +20,23 @@ import {
   verifyMinimumVersionEnvelope,
   verifyNshManifestBytes,
 } from "../../apps/desktop/scripts/publish-nsh-update.ts";
+import { buildDesktopIdleReleaseEvidence } from "../../tooling/bench/desktop-nsh/lib/release-evidence.ts";
+import {
+  IDLE_RELEASE_TEST_COMMIT,
+  makeCandidateIdentity,
+  makeGate10Fixture,
+  makePendingIdleReleasePolicy,
+  makeSignedOffIdleReleasePolicy,
+} from "./desktop-idle-release-fixture.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package.yml");
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
+const PUBLISH_RELEASE_SCRIPT_PATH = join(
+  REPO_ROOT,
+  "apps/desktop/scripts/publish-desktop-release.sh",
+);
 const DESKTOP_E2E_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-e2e.yml");
 const SETUP_NSH_ACTION_PATH = join(REPO_ROOT, ".github/actions/setup-nsh/action.yml");
 
@@ -72,6 +84,39 @@ class MemoryR2Transport {
   }
 }
 
+function writeReleaseGateFixtures(
+  root,
+  {
+    version,
+    archivePath,
+    commit = IDLE_RELEASE_TEST_COMMIT,
+    policy = makeSignedOffIdleReleasePolicy(),
+    mutateEvidence,
+    name = version,
+  },
+) {
+  const archiveBytes = readFileSync(archivePath);
+  const archiveSha256 = createHash("sha256").update(archiveBytes).digest("hex");
+  const candidate = makeCandidateIdentity({
+    candidateCommit: commit,
+    repoHead: commit,
+    packageVersion: version,
+    packageArchivePath: archivePath,
+    packageArchiveBytes: archiveBytes.length,
+    packageDigestSha256: archiveSha256,
+  });
+  const evidence = buildDesktopIdleReleaseEvidence(
+    makeGate10Fixture({ candidate }),
+    "2026-12-21T00:00:00.000Z",
+  );
+  if (mutateEvidence) mutateEvidence(evidence);
+  const evidencePath = join(root, `evidence-${name}.json`);
+  writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);
+  const limitsPath = join(root, `release-limits-${name}.json`);
+  writeFileSync(limitsPath, `${JSON.stringify(policy, null, 2)}\n`);
+  return { evidencePath, limitsPath, evidence, candidate };
+}
+
 describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => {
   let root;
 
@@ -99,6 +144,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       notes: "Initial native release",
       baseUrl: "https://updates.sigo.sh",
     });
+    const gateV1 = writeReleaseGateFixtures(root, { version: "0.1.0", archivePath: archiveV1 });
 
     // Verified manifest contains only macos-aarch64 and zero `.nshpkg` OTA package field.
     const verifiedV1 = verifyNshManifestBytes(
@@ -126,6 +172,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       manifestPath: stageV1.manifestPath,
       signaturePath: stageV1.signaturePath,
       publicKeyPin: publicKeyBase64Url,
+      idleReleaseEvidencePath: gateV1.evidencePath,
+      idleReleaseLimitsPolicyPath: gateV1.limitsPath,
+      expectedCommit: IDLE_RELEASE_TEST_COMMIT,
     });
     assert.equal(pubV1.advancedFeed, true);
     assert.equal(pubV1.uploadedImmutableKeys.length, 3);
@@ -146,6 +195,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       signingKeyPkcs8Base64: pkcs8Base64,
       baseUrl: "https://updates.sigo.sh",
     });
+    const gateV2 = writeReleaseGateFixtures(root, { version: "0.2.0", archivePath: archiveV2 });
 
     const pausedPub = await publishNshRelease({
       transport,
@@ -155,6 +205,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       signaturePath: stageV2.signaturePath,
       publicKeyPin: publicKeyBase64Url,
       advanceFeed: false,
+      idleReleaseEvidencePath: gateV2.evidencePath,
+      idleReleaseLimitsPolicyPath: gateV2.limitsPath,
+      expectedCommit: IDLE_RELEASE_TEST_COMMIT,
     });
     assert.equal(pausedPub.advancedFeed, false);
     assert.equal(pausedPub.feedKeys.length, 0);
@@ -175,6 +228,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       signaturePath: stageV2.signaturePath,
       publicKeyPin: publicKeyBase64Url,
       requireCurrentOrNewer: true,
+      idleReleaseEvidencePath: gateV2.evidencePath,
+      idleReleaseLimitsPolicyPath: gateV2.limitsPath,
+      expectedCommit: IDLE_RELEASE_TEST_COMMIT,
     };
     transport.operations.length = 0;
     await publishNshRelease(retryOptions);
@@ -190,6 +246,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
         manifestPath: stageV1.manifestPath,
         signaturePath: stageV1.signaturePath,
         advanceFeed: false,
+        idleReleaseEvidencePath: gateV1.evidencePath,
+        idleReleaseLimitsPolicyPath: gateV1.limitsPath,
       }),
       /Stable NSH version 0.2.0 is newer/,
     );
@@ -220,6 +278,132 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.throws(() => verifyMinimumVersionEnvelope(storedMin, wrongPublicKey));
   });
 
+  test("rejects publication before touching R2 when signed-candidate idle/recovery evidence is missing, mismatched, incomplete, noisy, pending, or regressing", async () => {
+    const { pkcs8Base64, publicKeyBase64Url } = generatePkcs8Base64Keypair();
+    const transport = new MemoryR2Transport();
+    const archive = join(root, "Sigo-0.1.27-macos-aarch64.tar.gz");
+    writeFileSync(archive, Buffer.from("tar-gz-complete-app-v0.1.27", "utf8"));
+    const stage = stageNshUpdateArtifacts({
+      version: "0.1.27",
+      archivePath: archive,
+      outputDir: join(root, "stage-0.1.27"),
+      signingKeyPkcs8Base64: pkcs8Base64,
+      baseUrl: "https://updates.sigo.sh",
+    });
+    const base = {
+      transport,
+      version: "0.1.27",
+      archivePath: archive,
+      manifestPath: stage.manifestPath,
+      signaturePath: stage.signaturePath,
+      publicKeyPin: publicKeyBase64Url,
+    };
+    const { evidencePath, limitsPath, evidence } = writeReleaseGateFixtures(root, {
+      version: "0.1.27",
+      archivePath: archive,
+    });
+
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: join(root, "missing-evidence.json"),
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /missing-evidence[\s\S]*evidence is missing/,
+    );
+
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: evidencePath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: "b".repeat(40),
+      }),
+      /mismatched-candidate[\s\S]*Candidate commit mismatch/,
+    );
+
+    const badDigestPath = join(root, "bad-digest.json");
+    const badDigest = structuredClone(evidence);
+    badDigest.candidate.packageDigestSha256 = "f".repeat(64);
+    writeFileSync(badDigestPath, JSON.stringify(badDigest));
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: badDigestPath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /mismatched-candidate[\s\S]*Package digest mismatch/,
+    );
+
+    const pendingPolicyPath = join(root, "pending-limits.json");
+    writeFileSync(pendingPolicyPath, JSON.stringify(makePendingIdleReleasePolicy()));
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: evidencePath,
+        idleReleaseLimitsPolicyPath: pendingPolicyPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /limits-not-signed-off[\s\S]*not signed off/,
+    );
+
+    const incompletePath = join(root, "incomplete.json");
+    const incomplete = structuredClone(evidence);
+    incomplete.scenarios = incomplete.scenarios.filter(
+      (scenario) => scenario.scenario !== "cold-web-open",
+    );
+    writeFileSync(incompletePath, JSON.stringify(incomplete));
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: incompletePath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /incomplete-scenarios[\s\S]*cold-web-open/,
+    );
+
+    const noisyPath = join(root, "noisy.json");
+    const noisy = structuredClone(evidence);
+    noisy.quiet = {
+      ...noisy.quiet,
+      valid: false,
+      violations: ["load_before 5.40 exceeded threshold 4.00"],
+    };
+    writeFileSync(noisyPath, JSON.stringify(noisy));
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: noisyPath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /noisy-rerun-required[\s\S]*rerun/,
+    );
+
+    const regressionPath = join(root, "regression.json");
+    const regression = structuredClone(evidence);
+    const menuOnly = regression.scenarios.find(
+      (scenario) => scenario.scenario === "menu-only-desktop",
+    );
+    menuOnly.measurement.instrumentationDelta.trayEquivalentCommits = 1200;
+    writeFileSync(regressionPath, JSON.stringify(regression));
+    await assert.rejects(
+      publishNshRelease({
+        ...base,
+        idleReleaseEvidencePath: regressionPath,
+        idleReleaseLimitsPolicyPath: limitsPath,
+        expectedCommit: IDLE_RELEASE_TEST_COMMIT,
+      }),
+      /regression[\s\S]*Equal-state menu projections triggered 1200/,
+    );
+
+    assert.equal(transport.objects.size, 0);
+    assert.equal(transport.operations.length, 0);
+  });
+
   test("desktop-nsh-package.yml targets Apple Silicon macOS arm64 only, orders sign -> notarize -> staple -> archive, and replaces retired Electron workflow", () => {
     const workflow = readFileSync(NSH_WORKFLOW_PATH, "utf8");
     const packageScript = readFileSync(PACKAGE_SCRIPT_PATH, "utf8");
@@ -245,6 +429,37 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.match(
       workflow,
       /--pause --require-current-or-newer[\s\S]+publish-desktop-release\.sh[\s\S]+name: Advance NSH stable update feed[\s\S]+name: Record completed Desktop publication/,
+    );
+
+    // SIGO-1144: signed-candidate idle/recovery Gate 10 evidence gates publication.
+    assert.match(
+      workflow,
+      /idle-recovery-gate:[\s\S]*?needs: \[release-tag, package-macos-arm64\][\s\S]*?--gates gate10[\s\S]*?--steady-duration 300[\s\S]*?--candidate-commit[\s\S]*?--package-archive[\s\S]*?--package-version[\s\S]*?name: desktop-nsh-idle-recovery-evidence/,
+    );
+    const publishJob = workflow.slice(workflow.indexOf("  publish-nsh:"));
+    assert.match(publishJob, /needs: \[release-tag, package-macos-arm64, idle-recovery-gate\]/);
+    assert.match(publishJob, /name: desktop-nsh-idle-recovery-evidence/);
+    assert.match(
+      publishJob,
+      /node tooling\/bench\/desktop-nsh\/release-evidence\.mjs verify[\s\S]*?--evidence "idle-evidence\/release-evidence\.json"[\s\S]*?--policy "tooling\/bench\/desktop-nsh\/release-limits\.json"[\s\S]*?--commit[\s\S]*?--version[\s\S]*?--archive/,
+    );
+    const verifyIdx = publishJob.indexOf("release-evidence.mjs verify");
+    const stageIdx = publishJob.indexOf("publish-nsh-update.ts stage");
+    const publishIdx = publishJob.indexOf("publish-nsh-update.ts publish");
+    const githubReleaseIdx = publishJob.indexOf("publish-desktop-release.sh");
+    assert.ok(verifyIdx > -1);
+    assert.ok(verifyIdx < stageIdx);
+    assert.ok(stageIdx < publishIdx);
+    assert.ok(publishIdx < githubReleaseIdx);
+    assert.match(publishJob, /--evidence "?idle-evidence\/release-evidence\.json/);
+    assert.match(publishJob, /--limits "?tooling\/bench\/desktop-nsh\/release-limits\.json/);
+    assert.match(publishJob, /IDLE_EVIDENCE_PATH: idle-evidence\/release-evidence\.json/);
+    assert.match(publishJob, /IDLE_LIMITS_PATH: tooling\/bench\/desktop-nsh\/release-limits\.json/);
+
+    const publishReleaseScript = readFileSync(PUBLISH_RELEASE_SCRIPT_PATH, "utf8");
+    assert.match(
+      publishReleaseScript,
+      /release-evidence\.mjs" verify[\s\S]*--evidence "\$evidence"[\s\S]*--policy "\$limits"[\s\S]*--commit "\$commit"[\s\S]*--version "\$version"[\s\S]*--archive/,
     );
 
     assert.match(

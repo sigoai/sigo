@@ -31,19 +31,51 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
+### Signed-candidate idle/recovery gate (ADR-0093)
+
+Before any publication, the tagged workflow's `idle-recovery-gate` job measures the signed release candidate on the fixed quiet Apple Silicon reference runner (`vars.SIGO_DESKTOP_BENCH_RUNNER`, defaulting to a hosted `macos-15` runner only for development). It checks out the protected tag commit, downloads the verified signed archive, builds the automation-feature benchmark app from the same commit, and runs Gate 10 (`node tooling/bench/desktop-nsh/run.mjs --gates gate10 --steady-duration 300 ... --candidate-commit <commit> --package-archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --package-version <version>`). The release binary intentionally strips `sigo.automation.v1`, so the benchmark app exposes the measurement seam while the evidence binds the signed release archive SHA-256, full 40-character commit, version, runner machine/chip/OS/hc version, quiet conditions, and all ten required ADR-0093 scenarios in strict `schemaVersion: 1` `release-evidence.json` (`kind: sigo.desktop.idle-release-evidence`).
+
+The workflow uploads `desktop-nsh-idle-recovery-evidence` (`release-evidence.json`, `gate10.json`, `summary.json`, `REPORT.md`). `publish-nsh` downloads it, verifies it before stage/publish/feed advance, and the publisher plus `publish-desktop-release.sh` independently fail closed if verification does not pass. Verify locally with:
+
+```sh
+node tooling/bench/desktop-nsh/release-evidence.mjs verify \
+  --evidence idle-evidence/release-evidence.json \
+  --policy tooling/bench/desktop-nsh/release-limits.json \
+  --commit "$(git rev-parse HEAD)" \
+  --version <X.Y.Z> \
+  --archive nsh-artifacts/Sigo-<X.Y.Z>-macos-aarch64.tar.gz
+```
+
+Publication is rejected with explicit reasons when evidence is missing, evidence JSON is invalid, the candidate commit/version/package digest differs, the runner differs from the signed-off reference runner, required scenarios are missing/duplicated or shorter than 300 seconds, quiet validity fails, or any scenario regresses. Regression checks cover zero equal-state menu commits, zero periodic liveness probes on a healthy local connection (and zero extra tray commits in an unchanged window), zero hidden-pane render/frame submissions, disconnected idle Host daemon wakeups `<= 1/min`, ADR-0072 local/sleep recovery budgets, active multi-pane present p95 `<= 8.3 ms` (with existing Gate 1/2/5/7/8/9 key-to-pixel/frame/memory budgets preserved), and signed-off Desktop/Host daemon idle CPU limits. A noisy measurement (`quiet.valid=false`) is never accepted; rerun Gate 10 on the quiet reference runner and re-upload the evidence.
+
+Initial engineering targets are a mean of at most 1% of one core for Desktop and the idle Host daemon (`tooling/bench/desktop-nsh/release-limits.json`). The committed policy starts as `pending-reference-signoff` and blocks publication until a maintainer records repeated controlled reference measurements from the fixed runner. The signoff tool requires at least three passing, quiet, complete Gate 10 reference runs of the same candidate commit/version/package digest on the same fixed Apple Silicon runner, records each evidence SHA-256 and observed worst values, and writes the signed-off limits policy:
+
+```sh
+node tooling/bench/desktop-nsh/release-evidence.mjs signoff \
+  --policy tooling/bench/desktop-nsh/release-limits.json \
+  --out tooling/bench/desktop-nsh/release-limits.json \
+  --run <run1>/release-evidence.json \
+  --run <run2>/release-evidence.json \
+  --run <run3>/release-evidence.json
+```
+
+Commit the signed-off `release-limits.json` with the signoff evidence before the first ADR-0093 Desktop publication. Reuse the same verified signed archive file for the three reference runs so their candidate/package identity matches. Never edit signed-off limits by hand or lower them to accept a noisy or regressing candidate; rerun the gate or investigate the regression.
+
 ### Signed two-phase publication
 
-`apps/desktop/scripts/publish-nsh-update.ts` has three commands:
+`apps/desktop/scripts/publish-nsh-update.ts` has three commands (the CLI implementation is `publish-nsh-update-cli.ts`):
 
 - `stage` signs `latest.json` and writes `latest.json.sig` for a packaged archive (needs `SIGO_DESKTOP_UPDATE_SIGNING_KEY`).
-- `publish` verifies the signature, schema, archive SHA-256, and size before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing.
+- `publish` verifies the signature, schema, archive SHA-256, size, and signed-candidate Gate 10 evidence before any upload. Phase 1 uploads immutable `nsh/releases/v<version>/{Sigo-<version>-macos-aarch64.tar.gz,latest.json,latest.json.sig}` (`Cache-Control: public, max-age=31536000, immutable`). The publisher checks new objects with `HEAD` and compares existing content before reuse. Phase 2 then overwrites `nsh/stable/latest.json` and `.sig` (`public, max-age=60, must-revalidate`). `--pause` performs Phase 1 only, and `--dry-run` uploads nothing. `publish` requires `--evidence <release-evidence.json> --commit <40-char SHA>` (`--limits` defaults to `tooling/bench/desktop-nsh/release-limits.json`).
 - `set-minimum-version` signs and publishes `nsh/stable/minimum-version.json` (`--minimum-version`, `--download-url`, `--ttl-days`, default 90), which makes older clients require an update.
 
 ```sh
 SIGO_DESKTOP_UPDATE_SIGNING_KEY=... node apps/desktop/scripts/publish-nsh-update.ts stage \
   --version <X.Y.Z> --archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --out <stage-dir> --base-url https://updates.sigo.sh
 node apps/desktop/scripts/publish-nsh-update.ts publish --version <X.Y.Z> --archive <archive> \
-  --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> --dry-run
+  --manifest <stage-dir>/latest.json --signature <stage-dir>/latest.json.sig --public-key <pin> \
+  --evidence <release-evidence.json> --limits tooling/bench/desktop-nsh/release-limits.json \
+  --commit <40-char SHA> --dry-run
 curl -fsSi https://updates.sigo.sh/nsh/stable/latest.json
 ```
 
@@ -51,7 +83,7 @@ Confirm HTTP `200`, `cache-control: public, max-age=60, must-revalidate`, and th
 
 ### Holding or rolling back a release
 
-Never rewrite objects under `nsh/releases/v<version>/`; they are immutable. There is no dedicated pause or rollback command. To hold a release, publish it with `--pause` so the stable feed does not advance. To point the stable feed back at an earlier version, rerun `publish` with that version's archive, `latest.json`, and `latest.json.sig` (downloadable from `https://updates.sigo.sh/nsh/releases/v<version>/`). Run maintenance when the stable publication job is idle. Record which command ran and verify the live feed afterwards. Rolling the feed back stops offering the newer update and leaves already-upgraded installs at their current version.
+Never rewrite objects under `nsh/releases/v<version>/`; they are immutable. There is no dedicated pause or rollback command. To hold a release, publish it with `--pause` so the stable feed does not advance. To point the stable feed back at an earlier version, rerun `publish` with that version's archive, `latest.json`, `latest.json.sig`, and its bound `--evidence`, `--limits`, and `--commit` inputs (all downloadable or recorded from that release; keep its verification artifact). Run maintenance when the stable publication job is idle. Record which command ran and verify the live feed afterwards. Rolling the feed back stops offering the newer update and leaves already-upgraded installs at their current version.
 
 ### Post-release cross-version acceptance
 
