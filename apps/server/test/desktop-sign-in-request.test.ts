@@ -86,7 +86,8 @@ test("Desktop approval issues one inactive session and confirmation activates it
     const active = accountSessionSchema.parse(
       await (await service.fetch("/api/auth/get-session", { headers })).json(),
     );
-    expect(active?.session.token).not.toBe(web);
+    expect(active?.user.id).toBe(accountId);
+    expect(desktop).not.toBe(web);
     expect(
       (
         await service.fetch("/api/auth/get-session", {

@@ -104,11 +104,12 @@ export function SignInPage({
 
   // Security invariant (decision 0104): Desktop authorization is only minted in response to an explicit click on Continue as.
   const authorize = useMutation({
-    mutationFn: () => {
+    mutationFn: async (): Promise<string | undefined> => {
       if (!desktopSignIn) throw new Error("Missing desktop sign-in parameters.");
       if ("requestId" in desktopSignIn) {
         if (!signedInSession) throw new AccountSessionExpired("Account session required.");
-        return desktopSignIn.approve(signedInSession.user.id);
+        await desktopSignIn.approve(signedInSession.user.id);
+        return undefined;
       }
       return authorizeDesktop(service, desktopSignIn.state, desktopSignIn.codeChallenge);
     },
