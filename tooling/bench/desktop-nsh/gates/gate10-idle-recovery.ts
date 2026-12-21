@@ -29,6 +29,7 @@ import type {
   IdleScenarioResult,
 } from "../lib/idle-types.ts";
 import { mergeQuietMetadata } from "../lib/quiet-guard.ts";
+import { buildDesktopIdleReleaseEvidence } from "../lib/release-evidence.ts";
 
 export interface Gate10Options {
   readonly outDir: string;
@@ -106,5 +107,7 @@ export async function runGate10(options: Gate10Options): Promise<Gate10Result> {
     quiet,
   };
   writeFileSync(join(outDir, "gate10.json"), `${JSON.stringify(result, null, 2)}\n`);
+  const evidence = buildDesktopIdleReleaseEvidence(result);
+  writeFileSync(join(outDir, "release-evidence.json"), `${JSON.stringify(evidence, null, 2)}\n`);
   return result;
 }

@@ -308,4 +308,37 @@ describe("ADR-0093 idle/recovery gate evaluator", () => {
     active.activeMultipane = { ...active.activeMultipane!, presentP95Ms: 9.5 };
     expect(evaluateIdleScenario(active).reasons.join("\n")).toMatch(/present p95/);
   });
+
+  it("applies signed-off release limits and ADR-0072 recovery budgets per scenario", () => {
+    const cpu = scenario("foreground-idle-terminal");
+    cpu.measurement.roles.desktop.cpuPercentMean = 0.6;
+    cpu.measurement.roles.hostDaemon.cpuPercentMean = 0.7;
+    expect(evaluateIdleScenario(cpu, { desktopCpuPercentMean: 0.5 }).reasons.join("\n")).toMatch(
+      /Desktop mean CPU 0.60%/,
+    );
+    expect(
+      evaluateIdleScenario(cpu, {
+        desktopCpuPercentMean: 1,
+        hostDaemonCpuPercentMean: 0.65,
+      }).reasons.join("\n"),
+    ).toMatch(/Host daemon mean CPU 0.70%/);
+
+    const sleep = scenario("sleep-wake");
+    sleep.recovery = { ...sleep.recovery!, elapsedMs: 1_900 };
+    expect(
+      evaluateIdleScenario(sleep, { sleepWakeRecoveryWorstCaseMs: 1_500 }).reasons.join("\n"),
+    ).toMatch(/sleep-wake recovery 1900 ms exceeded ADR-0072 worst-case budget 1500 ms/);
+
+    const core = scenario("core-restart");
+    core.recovery = { ...core.recovery!, elapsedMs: 2_600 };
+    expect(
+      evaluateIdleScenario(core, { coreRestartWorstCaseMs: 2_000 }).reasons.join("\n"),
+    ).toMatch(/core-restart recovery 2600 ms exceeded ADR-0072 worst-case budget 2000 ms/);
+
+    const active = scenario("active-multipane");
+    active.activeMultipane = { ...active.activeMultipane!, presentP95Ms: 7.5 };
+    expect(
+      evaluateIdleScenario(active, { activeMultipanePresentP95Ms: 5 }).reasons.join("\n"),
+    ).toMatch(/present p95 7.50 ms exceeded 5 ms budget/);
+  });
 });

@@ -30,8 +30,37 @@ export const ADR0093_IDLE_THRESHOLDS = {
   hiddenFrameSubmissionBudget: 0,
   hiddenRenderCountBudget: 0,
   hostDaemonRestartWorstCaseMs: 2_000,
+  sleepWakeRecoveryWorstCaseMs: 1_500,
+  coreRestartWorstCaseMs: 2_000,
   activeMultipaneFrameP95Ms: 8.3,
 } as const;
+
+export interface IdleGateLimits {
+  readonly desktopCpuPercentMean: number;
+  readonly hostDaemonCpuPercentMean: number;
+  readonly disconnectedIdleDaemonWakeupsPerMinute: number;
+  readonly requiredSteadyDurationSec: number;
+  readonly hostDaemonRestartWorstCaseMs: number;
+  readonly sleepWakeRecoveryWorstCaseMs: number;
+  readonly coreRestartWorstCaseMs: number;
+  readonly activeMultipanePresentP95Ms: number;
+}
+
+export const DEFAULT_IDLE_GATE_LIMITS: IdleGateLimits = {
+  desktopCpuPercentMean: ADR0093_IDLE_THRESHOLDS.idleCpuPercentMeanTarget,
+  hostDaemonCpuPercentMean: ADR0093_IDLE_THRESHOLDS.idleCpuPercentMeanTarget,
+  disconnectedIdleDaemonWakeupsPerMinute:
+    ADR0093_IDLE_THRESHOLDS.disconnectedIdleDaemonWakeupsPerMinute,
+  requiredSteadyDurationSec: ADR0093_IDLE_THRESHOLDS.requiredSteadyDurationSec,
+  hostDaemonRestartWorstCaseMs: ADR0093_IDLE_THRESHOLDS.hostDaemonRestartWorstCaseMs,
+  sleepWakeRecoveryWorstCaseMs: ADR0093_IDLE_THRESHOLDS.sleepWakeRecoveryWorstCaseMs,
+  coreRestartWorstCaseMs: ADR0093_IDLE_THRESHOLDS.coreRestartWorstCaseMs,
+  activeMultipanePresentP95Ms: ADR0093_IDLE_THRESHOLDS.activeMultipaneFrameP95Ms,
+};
+
+export function resolveIdleGateLimits(overrides?: Partial<IdleGateLimits>): IdleGateLimits {
+  return { ...DEFAULT_IDLE_GATE_LIMITS, ...overrides };
+}
 
 export interface IdleGateEvaluation {
   readonly verdict: Verdict;
@@ -55,14 +84,17 @@ const DESKTOP_EXPECTED: ReadonlySet<IdleScenarioId> = new Set([
   "active-multipane",
 ]);
 
-function roleCpuReasons(scenario: IdleScenarioId, roles: IdleSteadyMeasurement["roles"]): string[] {
+function roleCpuReasons(
+  scenario: IdleScenarioId,
+  roles: IdleSteadyMeasurement["roles"],
+  limits: IdleGateLimits,
+): string[] {
   if (scenario === "active-multipane") return [];
   const reasons: string[] = [];
-  const target = ADR0093_IDLE_THRESHOLDS.idleCpuPercentMeanTarget;
-  for (const [label, role] of [
-    ["Desktop", roles.desktop],
-    ["Host daemon", roles.hostDaemon],
-  ] as const satisfies readonly (readonly [string, SteadyRoleMetrics])[]) {
+  for (const [label, role, target] of [
+    ["Desktop", roles.desktop, limits.desktopCpuPercentMean],
+    ["Host daemon", roles.hostDaemon, limits.hostDaemonCpuPercentMean],
+  ] as const satisfies readonly (readonly [string, SteadyRoleMetrics, number])[]) {
     if (role.processCount > 0 && role.cpuPercentMean > target) {
       reasons.push(
         `${label} mean CPU ${role.cpuPercentMean.toFixed(2)}% (${role.cpuTimeSec.toFixed(2)}s) exceeded ${target.toFixed(1)}% of one core engineering target.`,
@@ -101,7 +133,7 @@ function instrumentationReasons(measurement: IdleSteadyMeasurement): string[] {
   return reasons;
 }
 
-function scenarioSpecificReasons(scenario: IdleScenarioResult): string[] {
+function scenarioSpecificReasons(scenario: IdleScenarioResult, limits: IdleGateLimits): string[] {
   const reasons: string[] = [];
   const id = scenario.scenario;
   const { roles } = scenario.measurement;
@@ -117,7 +149,7 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult): string[] {
     );
   }
   if (id === "disconnected-idle-host-daemon") {
-    const budget = ADR0093_IDLE_THRESHOLDS.disconnectedIdleDaemonWakeupsPerMinute;
+    const budget = limits.disconnectedIdleDaemonWakeupsPerMinute;
     if (roles.hostDaemon.wakeupsPerMinute > budget) {
       reasons.push(
         `Disconnected idle Host daemon averaged ${roles.hostDaemon.wakeupsPerMinute.toFixed(2)} wakeups/min (${roles.hostDaemon.wakeups} total), budget ${budget}.`,
@@ -170,12 +202,15 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult): string[] {
       if (recovery.panesRestored === 0) {
         reasons.push(`${id} recovered with 0 panes restored.`);
       }
-      if (
-        id === "host-daemon-restart" &&
-        recovery.elapsedMs > ADR0093_IDLE_THRESHOLDS.hostDaemonRestartWorstCaseMs
-      ) {
+      const budgetMs =
+        id === "sleep-wake"
+          ? limits.sleepWakeRecoveryWorstCaseMs
+          : id === "core-restart"
+            ? limits.coreRestartWorstCaseMs
+            : limits.hostDaemonRestartWorstCaseMs;
+      if (recovery.elapsedMs > budgetMs) {
         reasons.push(
-          `Host daemon restart recovery ${recovery.elapsedMs.toFixed(0)} ms exceeded ADR-0072 worst-case budget ${ADR0093_IDLE_THRESHOLDS.hostDaemonRestartWorstCaseMs} ms.`,
+          `${id} recovery ${recovery.elapsedMs.toFixed(0)} ms exceeded ADR-0072 worst-case budget ${budgetMs} ms.`,
         );
       }
     }
@@ -190,9 +225,9 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult): string[] {
           "Active multi-pane scenario did not observe live multi-pane output and renders.",
         );
       }
-      if (active.presentP95Ms > ADR0093_IDLE_THRESHOLDS.activeMultipaneFrameP95Ms) {
+      if (active.presentP95Ms > limits.activeMultipanePresentP95Ms) {
         reasons.push(
-          `Active multi-pane present p95 ${active.presentP95Ms.toFixed(2)} ms exceeded ${ADR0093_IDLE_THRESHOLDS.activeMultipaneFrameP95Ms} ms budget.`,
+          `Active multi-pane present p95 ${active.presentP95Ms.toFixed(2)} ms exceeded ${limits.activeMultipanePresentP95Ms} ms budget.`,
         );
       }
     }
@@ -201,11 +236,15 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult): string[] {
 }
 
 /** Evaluates a single idle/recovery scenario result against ADR-0093 constraints. */
-export function evaluateIdleScenario(scenario: IdleScenarioResult): IdleScenarioEvaluation {
+export function evaluateIdleScenario(
+  scenario: IdleScenarioResult,
+  overrides?: Partial<IdleGateLimits>,
+): IdleScenarioEvaluation {
+  const limits = resolveIdleGateLimits(overrides);
   const reasons: string[] = [];
-  if (scenario.measurement.durationSec < ADR0093_IDLE_THRESHOLDS.requiredSteadyDurationSec) {
+  if (scenario.measurement.durationSec < limits.requiredSteadyDurationSec) {
     reasons.push(
-      `Steady window ${scenario.measurement.durationSec.toFixed(1)}s is shorter than required ${ADR0093_IDLE_THRESHOLDS.requiredSteadyDurationSec}s (five minutes after warm-up).`,
+      `Steady window ${scenario.measurement.durationSec.toFixed(1)}s is shorter than required ${limits.requiredSteadyDurationSec}s (five minutes after warm-up).`,
     );
   }
   if (!scenario.measurement.quiet.valid) {
@@ -215,9 +254,9 @@ export function evaluateIdleScenario(scenario: IdleScenarioResult): IdleScenario
         : "external load exceeded quiet-machine threshold";
     reasons.push(`Invalid noisy measurement; rerun on a quiet machine: ${detail}.`);
   }
-  reasons.push(...roleCpuReasons(scenario.scenario, scenario.measurement.roles));
+  reasons.push(...roleCpuReasons(scenario.scenario, scenario.measurement.roles, limits));
   reasons.push(...instrumentationReasons(scenario.measurement));
-  reasons.push(...scenarioSpecificReasons(scenario));
+  reasons.push(...scenarioSpecificReasons(scenario, limits));
   return { verdict: reasons.length === 0 ? "pass" : "fail", reasons };
 }
 
@@ -226,7 +265,9 @@ export function evaluateGate10(params: {
   readonly scenarios: readonly IdleScenarioResult[];
   readonly quiet: QuietMetadata;
   readonly requiredScenarios?: readonly IdleScenarioId[];
+  readonly limits?: Partial<IdleGateLimits>;
 }): IdleGateEvaluation {
+  const limits = resolveIdleGateLimits(params.limits);
   const reasons: string[] = [];
   const scenarioVerdicts: Partial<Record<IdleScenarioId, IdleScenarioEvaluation>> = {};
   const required = params.requiredScenarios ?? IDLE_SCENARIO_IDS;
@@ -248,7 +289,7 @@ export function evaluateGate10(params: {
     }
   }
   for (const [id, scenario] of byId) {
-    const evaluation = evaluateIdleScenario(scenario);
+    const evaluation = evaluateIdleScenario(scenario, limits);
     scenarioVerdicts[id] = evaluation;
     for (const reason of evaluation.reasons) {
       reasons.push(`${id}: ${reason}`);

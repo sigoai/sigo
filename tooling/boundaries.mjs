@@ -155,7 +155,11 @@ export function checkBoundary(root, file, specifier) {
     const relTarget = relative(root, target).split(sep).join("/");
     if (
       relative(source.path, target).startsWith("..") &&
-      !(localPath.startsWith("scripts/") && relTarget.startsWith("tooling/ghostty/"))
+      !(
+        localPath.startsWith("scripts/") &&
+        (relTarget.startsWith("tooling/ghostty/") ||
+          relTarget.startsWith("tooling/bench/desktop-nsh/"))
+      )
     ) {
       return "Use the destination package's declared export for cross-package imports.";
     }

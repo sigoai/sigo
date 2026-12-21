@@ -21,6 +21,15 @@ test("包边界拦截私有路径、反向依赖和领域层 React", () => {
   assert.equal(checkBoundary(root, web, "@sigo/access/contract"), null);
 });
 
+test("ADR-0093 release scripts may import the Desktop benchmark evidence contract", () => {
+  const script = resolve(root, "apps/desktop/scripts/publish-nsh-idle-gate.ts");
+  assert.equal(
+    checkBoundary(root, script, "../../../tooling/bench/desktop-nsh/lib/release-evidence.ts"),
+    null,
+  );
+  assert.ok(checkBoundary(root, script, "../../../tooling/check/check.mjs"));
+});
+
 test("Vite 资源后缀（?url）按去掉后缀的导出路径检查", () => {
   assert.equal(checkBoundary(root, web, "@sigo/design-tokens/theme.css?url"), null);
   assert.ok(checkBoundary(root, web, "@sigo/design-tokens/dist/theme.css?url"));

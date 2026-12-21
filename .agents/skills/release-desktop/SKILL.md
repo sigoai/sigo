@@ -22,9 +22,9 @@ Without a version, inspect the highest reserved tag first. Advance its patch aft
 - `waiting-for-preview`: wait for a running preview or dispatch `desktop-nsh-package.yml` on `main` with the selected version. Confirm the run SHA matches the candidate. Require a successful run with the verified preview artifact. Diagnose a failed preview before retrying.
 - `signing-blocked`: report missing configuration names or the pin mismatch. Use [Desktop release operations](../../../docs/agents/desktop-release-operations.md) for credential setup or recovery.
 - `ready`: proceed to the protected tag.
-- `waiting-for-release`: locate and monitor the exact tagged workflow.
-- `resume-publication`: inspect the failure and rerun the publication job after resolving it. Reuse the original verified artifact.
-- `release-failed`: inspect the failed job. Retry transient failures and partial publication on the same tag. Code fixes require a new verified commit and a new version. Get approval before changing the requested version.
+- `waiting-for-release`: locate and monitor the exact tagged workflow. The tagged run includes `idle-recovery-gate` before `publish-nsh`; do not report a release as complete until both pass. Before the first ADR-0093 release, confirm `tooling/bench/desktop-nsh/release-limits.json` is signed off from repeated controlled reference runs ([Desktop release operations](../../../docs/agents/desktop-release-operations.md#signed-candidate-idlerecovery-gate-adr-0093)).
+- `resume-publication`: inspect the failure and rerun the publication job after resolving it. Reuse the original verified artifact and its bound signed-candidate evidence; never rewrite evidence or limits to accept a noisy or regressing candidate. A noisy Gate 10 run must be rerun on the fixed quiet runner.
+- `release-failed`: inspect the failed job. A failed `idle-recovery-gate` means missing, mismatched-commit/version/package-digest, or incomplete evidence; noisy conditions that must be remeasured; or a candidate regression. Fix the regression in a new verified commit and version, or rerun a noisy/transient run. Code fixes require a new verified commit and a new version. Get approval before changing the requested version.
 - `missing-public-release`: inspect the verified original run and publication state. Restoring an installer from an existing workflow artifact requires approval if the workflow did not provide that public publication route.
 - `published`: verify the existing release and return its links. A historical release may be older than the stable feed.
 
@@ -58,6 +58,6 @@ Report stage changes. Use [package-desktop](../package-desktop/SKILL.md) for ins
 
 ## Verify completion
 
-Require a successful `publish-nsh` job, or its matching versioned publication receipt for a historical release. Confirm the GitHub Release contains the Apple Silicon DMG and checksums. For the new stable release, check the public Latest page, anonymous DMG download, and that the verified live feed advertises the selected version and archive. Return the public Release, DMG, update feed, workflow, and any unverified device acceptance.
+Require a successful `idle-recovery-gate` and `publish-nsh` job (or the matching versioned publication receipt for a historical release). Evidence must be a quiet, complete, candidate-bound Gate 10 run; noisy evidence requires a rerun on the fixed reference runner. Confirm the GitHub Release contains the Apple Silicon DMG and checksums. For the new stable release, check the public Latest page, anonymous DMG download, and that the verified live feed advertises the selected version and archive. Return the public Release, DMG, update feed, workflow, and any unverified device acceptance.
 
 Use [Desktop release operations](../../../docs/agents/desktop-release-operations.md) when provisioning or rotating credentials, holding or rolling back updates, or running cross-version device acceptance.
