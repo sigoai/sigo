@@ -137,6 +137,7 @@ Layer 4:
 - **Process model:** one long-lived web view per window hosts one SPA instance, created on first Web surface demand, including a restored Web surface. [ADR-0093](./0093-event-driven-desktop-and-idle-release-gate.md) supersedes hidden-at-launch prewarming and specifies cold-open measurement.
   - A surface opened before WebKit is ready shows its own skeleton.
   - It is hidden, not unmounted, while a workbench tab is active.
+  - Opening a Space from the sidebar or Command palette brings its workbench tab forward once the Space is selected. This also applies when that Space was already selected behind the Web surface.
   - The SPA keeps every open Web tab mounted, up to a bound, so switching between two Web tabs keeps scroll position, selection, and unsaved input, the same as switching to a workbench tab and back.
   - The page keeps its editor selection across re-focus, because WebKit resets a `contenteditable` caret when the view becomes first responder.
 - **Placement:** a Web surface fills a whole tab. Explainers also open as Peek over the pane grid. Web surfaces as panes inside the split tree are out of scope and not pre-modeled.

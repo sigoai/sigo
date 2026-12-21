@@ -614,7 +614,9 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(state))
         }
         "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
-        "layout.dispatchIntent" => handle_layout_dispatch_intent(id, params, layout).await,
+        "layout.dispatchIntent" => {
+            handle_layout_dispatch_intent(id, params, layout, web_surface).await
+        }
         "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
         "pane.gridText" => handle_pane_grid_text(id, params, workbench),
         "pane.metrics" => handle_pane_metrics(id, params, workbench),
@@ -1950,6 +1952,7 @@ async fn handle_layout_dispatch_intent(
     id: Value,
     params: Value,
     layout: &LayoutController,
+    web_surface: &WebSurfaceController,
 ) -> RpcResponse {
     let intent_value = params.get("intent").cloned().unwrap_or(params);
     let intent: LayoutShellIntent = match serde_json::from_value(intent_value) {
@@ -1958,7 +1961,7 @@ async fn handle_layout_dispatch_intent(
             return RpcResponse::err(id, -32602, format!("invalid layout intent: {err}"), None);
         }
     };
-    match layout.dispatch_intent_async(intent).await {
+    match crate::dispatch_desktop_layout_intent(layout, web_surface, intent).await {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, err),
     }
