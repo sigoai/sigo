@@ -54,12 +54,17 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
   const raw = JSON.stringify({
     status: "Online",
     items: [
-      { id: "status", label: "Online", enabled: false },
-      { id: "open-sigo", label: "Open Sigo", enabled: true },
-      { id: "desktop-update-action", label: "Download Update", enabled: true },
-      { id: "go-offline", label: "Go offline", enabled: true },
-      { id: "separator", label: "---", enabled: false },
-      { id: "quit-sigo", label: "Quit Sigo", enabled: true },
+      { id: "status", label: "Online", enabled: false, action: "none" },
+      { id: "open-sigo", label: "Open Sigo", enabled: true, action: "open-window" },
+      {
+        id: "desktop-update-action",
+        label: "Download Update",
+        enabled: true,
+        action: "update-download",
+      },
+      { id: "go-offline", label: "Go offline", enabled: true, action: "go-offline" },
+      { id: "separator", label: "---", enabled: false, action: "none" },
+      { id: "quit-sigo", label: "Quit Sigo", enabled: true, action: "quit" },
     ],
   });
   const parsed = parseTrayProjection(raw);
@@ -71,7 +76,7 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
     onOpenSettings: () => events.push("open-settings"),
     onOpenUpdates: () => events.push("open-updates"),
     onClickItem: (id) => events.push(`click:${id}`),
-    onUpdateAction: () => events.push("update"),
+    onUpdateAction: (action) => events.push(`update:${action}`),
     onQuit: () => events.push("quit"),
   });
 
@@ -91,7 +96,7 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
     "open-window",
     "open-settings",
     "open-updates",
-    "update",
+    "update:update-download",
   ]);
 
   // Equal-state menu projections keep an identical commit signature; real changes differ.

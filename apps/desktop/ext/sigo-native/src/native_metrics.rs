@@ -19,7 +19,7 @@ pub struct TrayMetricsSnapshot {
     /// Subset of commits whose displayed projection (status, items, menu, tooltip) matched the
     /// immediately preceding commit.
     pub equivalent_commits: u64,
-    /// `SigoComputer.traySnapshotJson` projection reads.
+    /// Legacy `traySnapshotJson` reads; zero after typed projection cutover.
     pub projection_fetches: u64,
 }
 

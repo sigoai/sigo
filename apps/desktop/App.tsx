@@ -33,6 +33,7 @@ const account = await SigoAccount.snapshot();
 const computers = await SigoComputers.snapshot();
 const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
+const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
@@ -44,14 +45,15 @@ const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" :
 const confirmationWindow = signal("main");
 
 Application.setQuitMode("platform");
-Application.on("reopen", () => {
+function openMainWindow() {
   const existing = Window.get("main");
   if (existing) {
     existing.focus();
   } else {
     mainWindowOpen.set(true);
   }
-});
+}
+Application.on("reopen", openMainWindow);
 
 mount(() => (
   <>
@@ -61,6 +63,11 @@ mount(() => (
       onTargetWindow={(id) => confirmationWindow.set(id)}
     />
     <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
+    <NativeTrayBridge
+      trayProjection={trayProjection}
+      onOpenWindow={openMainWindow}
+      onOpenSettings={() => openSettings()}
+    />
     <Window
       id="main"
       open={mainWindowOpen()}
@@ -87,13 +94,6 @@ mount(() => (
     >
       {() => (
         <>
-          <NativeTrayBridge
-            computerSnapshot={computerSnapshot}
-            updaterSnapshot={updaterSnapshot}
-            account={account}
-            onOpenWindow={() => mainWindowOpen.set(true)}
-            onOpenSettings={() => openSettings()}
-          />
           <DesktopShell
             snapshot={snapshot}
             windowChrome={windowChrome}

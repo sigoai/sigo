@@ -220,6 +220,7 @@ export const traySnapshotSchema = z.object({
       id: z.string(),
       label: z.string(),
       enabled: z.boolean(),
+      action: z.string(),
     }),
   ),
   clickedIds: z.array(z.string()),

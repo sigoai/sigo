@@ -93,6 +93,7 @@ The app exposes monotonic counters only (no optimization behavior), read through
 - `tooling/bench/desktop-nsh/lib/idle-metrics.ts` samples per-role process usage through the compiled `helpers/process-usage.c` (`proc_pid_rusage`) for CPU time, wakeups, and physical footprint, plus `ps`/`lsappinfo` role discovery. WindowServer CPU and external load remain separate.
 - Evidence is written to `gate10.json`; summary/REPORT.md include candidate identity and per-scenario quiet validity. A noisy run is invalid (`quiet.valid=false`) and fails with a rerun reason.
 - On 0.1.27-era behavior, the supervisor loops refresh/increment the tray snapshot every 250 ms and probe liveness on a 1 s cadence, so Gate 10 intentionally fails the zero-extra-commit and zero-liveness-probe assertions until downstream tickets drive those counters to zero.
+- SIGO-1143 replaces the broad-snapshot tray fetch with a typed latest-value projection and records NSH 0.10.1 equal-commit AppKit evidence in [NOTES-sigo-1143-tray-projection.md](./NOTES-sigo-1143-tray-projection.md).
 
 ## Unit Tests
 

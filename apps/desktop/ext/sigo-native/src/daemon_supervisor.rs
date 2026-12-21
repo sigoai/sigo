@@ -899,11 +899,6 @@ impl ComputerController {
         Ok(outcome)
     }
 
-    /// Returns the latest canonical `DeskComputerTray` projection (`DF-06`, SIGO-1119).
-    pub fn tray_snapshot(&self) -> Result<TraySnapshot, ShellError> {
-        self.shell_store.with_hooks(|h| h.tray.clone())
-    }
-
     /// Returns true when a `DF-05` test auto-answer is configured for quit confirmations.
     #[must_use]
     pub fn has_default_quit_answer(&self) -> bool {
