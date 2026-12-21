@@ -24,8 +24,9 @@ import {
   restoreRustBinary,
   saveRustBinary,
 } from "./rust-bin-cache.mjs";
+import { RUST_VERSION } from "./rust-toolchain.mjs";
 
-const RUSTC_VERSION = "rustc 1.99.1 (abc123456 2026-01-01)\nhost: x86_64-unknown-linux-gnu";
+const RUSTC_VERSION = `rustc ${RUST_VERSION} (abc123456 2026-01-01)\nhost: x86_64-unknown-linux-gnu`;
 const TARGET = "x86_64-unknown-linux-musl";
 const SCRIPT_PATH = fileURLToPath(new URL("./rust-bin-cache.mjs", import.meta.url));
 const execFileAsync = promisify(execFile);
@@ -36,7 +37,7 @@ function createWorkspaceFixture(extraFiles = {}) {
   const files = {
     "Cargo.toml": '[workspace]\nmembers = ["crates/sigo"]\n',
     "Cargo.lock": 'version = 4\n[[package]]\nname = "sigo"\n',
-    "rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\n',
+    "rust-toolchain.toml": `[toolchain]\nchannel = "${RUST_VERSION}"\n`,
     "herdr.lock.toml": 'version = "0.1.23"\n',
     "crates/sigo/src/main.rs": 'fn main() { println!("hello"); }\n',
     "proto/sigo/v1/daemon.proto": 'syntax = "proto3";\n',

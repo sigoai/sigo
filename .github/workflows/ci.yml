@@ -161,7 +161,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
       - id: rust-plan
@@ -434,7 +433,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: ./.github/actions/setup-rust
       - uses: ./.github/actions/prepare-e2e-binary
         with:
           cache-url: https://turbo-cache.sigo.sh

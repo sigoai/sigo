@@ -3,6 +3,7 @@ import process from "node:process";
 
 import { test } from "vitest";
 
+import { RUST_VERSION } from "../check/rust-toolchain.mjs";
 import { main } from "./cli.mjs";
 import { createBuiltInProbes } from "./probes.mjs";
 
@@ -45,7 +46,7 @@ function makeProbes(overrides = {}) {
     }),
     rust: () => ({
       available: true,
-      detail: "rustc 1.99.1",
+      detail: `rustc ${RUST_VERSION}`,
       remedy: null,
     }),
     remoteCache: () => ({
@@ -680,7 +681,7 @@ test("canvasSync and designRender share one design CLI call", async () => {
 });
 
 /** A complete Rust toolchain, minus the `cargo` subcommands in `missing`. */
-function rustSystem({ missing = [], rustc = "rustc 1.99.1 (abc 2026-11-01)" } = {}) {
+function rustSystem({ missing = [], rustc = `rustc ${RUST_VERSION} (abc 2026-11-01)` } = {}) {
   return makeSystem({
     run: async (command, args, options) => {
       if (command === "rustc") {
@@ -701,7 +702,7 @@ test("rust probe reports every tool when the toolchain is complete", async () =>
   assert.equal(rust.available, true, rust.detail);
   assert.equal(rust.remedy, null);
   for (const name of [
-    "rustc 1.99.1",
+    `rustc ${RUST_VERSION}`,
     "rustfmt",
     "clippy",
     "cargo-nextest",
@@ -724,8 +725,8 @@ test("rust probe names each missing tool with its own remedy", async () => {
   assert.equal(
     rust.remedy,
     [
-      "rustup component add rustfmt --toolchain 1.99.1",
-      "rustup component add clippy --toolchain 1.99.1",
+      `rustup component add rustfmt --toolchain ${RUST_VERSION}`,
+      `rustup component add clippy --toolchain ${RUST_VERSION}`,
       "cargo binstall cargo-nextest",
       "cargo binstall cargo-deny",
       "cargo binstall cargo-machete",
@@ -735,10 +736,16 @@ test("rust probe names each missing tool with its own remedy", async () => {
 });
 
 test("rust probe rejects a rustc that differs from rust-toolchain.toml", async () => {
-  const other = await runStatusJson({ system: rustSystem({ rustc: "rustc 1.99.10 (abc)" }) });
+  // A version that shares the pinned one as a prefix must still be rejected.
+  const near = `${RUST_VERSION}0`;
+  const other = await runStatusJson({ system: rustSystem({ rustc: `rustc ${near} (abc)` }) });
   assert.equal(other.rust.available, false);
-  assert.match(other.rust.detail, /rustc 1\.99\.10.*rust-toolchain\.toml requires 1\.99\.1/);
-  assert.equal(other.rust.remedy, "rustup toolchain install 1.99.1");
+  assert.ok(
+    other.rust.detail.includes(`rustc ${near}`) &&
+      other.rust.detail.endsWith(`rust-toolchain.toml requires ${RUST_VERSION}`),
+    other.rust.detail,
+  );
+  assert.equal(other.rust.remedy, `rustup toolchain install ${RUST_VERSION}`);
 
   const absent = await runStatusJson({
     system: rustSystem({ rustc: null, missing: ["--version"] }),
@@ -748,7 +755,7 @@ test("rust probe rejects a rustc that differs from rust-toolchain.toml", async (
   assert.equal(
     absent.rust.remedy
       .split(" && ")
-      .filter((remedy) => remedy === "rustup toolchain install 1.99.1").length,
+      .filter((remedy) => remedy === `rustup toolchain install ${RUST_VERSION}`).length,
     1,
   );
 });
