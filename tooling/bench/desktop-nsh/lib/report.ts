@@ -1,5 +1,6 @@
 // Structured Markdown report generator for the Sigo NSH Desktop performance gate suite (SIGO-1058).
 // Every reported table includes ADR-0087 quiet-machine load and external CPU metadata.
+import { renderGate10 } from "./idle-report.ts";
 import type {
   AnyGateResult,
   Gate1Result,
@@ -86,6 +87,9 @@ function gateSummaryLine(gate: AnyGateResult): string {
       }
       if (gate.shellStall) parts.push(`stalls=${gate.shellStall.stallsOverOneFrame}`);
       return parts.join("; ") || "No checks";
+    }
+    case "gate10-idle-recovery": {
+      return `${gate.scenarios.length}/${gate.requestedScenarios.length} scenarios, pkg ${gate.candidate.packageVersion} @ ${gate.candidate.candidateCommit.slice(0, 12)} (${gate.candidate.packageDigestSha256.slice(0, 12)})`;
     }
   }
 }
@@ -298,6 +302,9 @@ export function renderSuiteReportMarkdown(report: SuiteReport): string {
         break;
       case "gate9":
         lines.push(...renderGate9(gate));
+        break;
+      case "gate10-idle-recovery":
+        lines.push(...renderGate10(gate));
         break;
     }
   }

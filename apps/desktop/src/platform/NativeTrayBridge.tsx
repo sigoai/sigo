@@ -4,6 +4,7 @@ import {
   type AccountSnapshot,
   type ComputerSnapshot,
   SigoComputer,
+  SigoNativeMetrics,
   SigoUpdater,
   type UpdaterSnapshot,
 } from "sigo-native";
@@ -157,6 +158,23 @@ export function buildNativeTrayMenuItems(
 }
 
 /**
+ * Builds a stable signature for one native `Tray.set` projection so measurement hooks can tell
+ * equal-state repeat commits apart from real menu/status changes (SIGO-1140, ADR-0093).
+ */
+export function buildTrayCommitSignature(tooltip: string, menu: readonly MenuItem[]): string {
+  return JSON.stringify({
+    tooltip,
+    menu: menu.map((item) => {
+      if ("type" in item && item.type === "separator") return { type: "separator" };
+      return {
+        label: "label" in item ? item.label : "",
+        disabled: "disabled" in item && item.disabled,
+      };
+    }),
+  });
+}
+
+/**
  * Executes the managed Host daemon quit guard using native `AlertDialog.show` when confirmation
  * is required (`DF-05`, `DP-016`, `DP-017`, `SIGO-1119`).
  */
@@ -273,9 +291,15 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
           },
           onQuit: triggerQuit,
         });
+        const tooltip = `Sigo - ${tray.status}`;
+        try {
+          SigoNativeMetrics.recordTrayCommit(buildTrayCommitSignature(tooltip, menu));
+        } catch {
+          // Measurement hook is best-effort outside native runtime builds.
+        }
         Tray.set({
           icon: getBrandAsset("sigo"),
-          tooltip: `Sigo - ${tray.status}`,
+          tooltip,
           menu,
         });
       })

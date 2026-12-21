@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 import {
   buildNativeTrayMenuItems,
+  buildTrayCommitSignature,
   parseQuitEvaluation,
   parseTrayProjection,
   runNativeQuitFlow,
@@ -92,6 +93,23 @@ test("NativeTrayBridge maps tray projection items and runs native AlertDialog qu
     "open-updates",
     "update",
   ]);
+
+  // Equal-state menu projections keep an identical commit signature; real changes differ.
+  const baselineSignature = buildTrayCommitSignature("Sigo - Online", menu);
+  expect(
+    buildTrayCommitSignature(
+      "Sigo - Online",
+      buildNativeTrayMenuItems(parsed!, {
+        onOpenWindow: () => {},
+        onOpenSettings: () => {},
+        onOpenUpdates: () => {},
+        onClickItem: () => {},
+        onUpdateAction: () => {},
+        onQuit: () => {},
+      }),
+    ),
+  ).toBe(baselineSignature);
+  expect(buildTrayCommitSignature("Sigo - Offline", menu)).not.toBe(baselineSignature);
 
   // Managed daemon quit confirmation: cancel does not quit, confirm quits and resolves dialog.
   const quitEval = parseQuitEvaluation(

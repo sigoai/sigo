@@ -1,5 +1,6 @@
 export {
   buildNativeTrayMenuItems,
+  buildTrayCommitSignature,
   NativeTrayBridge,
   parseQuitEvaluation,
   parseTrayProjection,
