@@ -22,7 +22,7 @@ function resolveSigoBin(): string | undefined {
   }
 }
 
-test("native Desktop handles sigo://open, Space, and Terminal workbench deep links @desktop-native", async () => {
+test("native Desktop opens workbench deep links and brings selected Spaces forward @desktop-native", async () => {
   const sigoBin = resolveSigoBin();
   test.skip(process.platform !== "darwin", "Native NSH Desktop is macOS-only.");
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
@@ -135,6 +135,36 @@ test("native Desktop handles sigo://open, Space, and Terminal workbench deep lin
     await expect
       .poll(async () => (await session!.client.layoutSnapshot()).focusedPaneId)
       .toBe("p-alpha");
+
+    const workspaces = await session.client.webviewSelectTab(webBefore.activeTabId);
+    expect(workspaces.visible).toBe(true);
+
+    const missing = await session.client.layoutDispatchIntent({
+      type: "selectSpace",
+      spaceId: "missing-space",
+    });
+    expect(missing.activeSpaceId).toBe("sp-alpha");
+    expect((await session.client.webviewState()).visible).toBe(true);
+
+    for (const target of [
+      { spaceId: "sp-alpha", tabId: "tb-alpha", paneId: "p-alpha" },
+      { spaceId: "sp-beta", tabId: "tb-beta", paneId: "p-beta" },
+    ]) {
+      const selected = await session.client.layoutDispatchIntent({
+        type: "selectSpace",
+        spaceId: target.spaceId,
+      });
+      expect(selected).toMatchObject({
+        activeSpaceId: target.spaceId,
+        activeTabId: target.tabId,
+        focusedPaneId: target.paneId,
+      });
+      expect(await session.client.webviewState()).toMatchObject({
+        visible: false,
+        openTabs: workspaces.openTabs,
+      });
+      expect((await session.client.webviewSelectTab(webBefore.activeTabId)).visible).toBe(true);
+    }
   } finally {
     await session?.close();
     await core.stop();

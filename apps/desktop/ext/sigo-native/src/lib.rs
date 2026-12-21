@@ -601,6 +601,27 @@ impl SigoMenuProbe {
 #[module]
 pub struct SigoLayout;
 
+async fn dispatch_desktop_layout_intent(
+    layout: &LayoutController,
+    web_surface: &WebSurfaceController,
+    intent: LayoutShellIntent,
+) -> Result<LayoutShellSnapshot, ShellError> {
+    let opening_space = match &intent {
+        LayoutShellIntent::SelectSpace { space_id } => Some(space_id.clone()),
+        _ => None,
+    };
+    let updated = layout.dispatch_intent_async(intent).await?;
+    if opening_space.is_some_and(|space_id| {
+        !space_id.is_empty() && updated.connected && updated.active_space_id == space_id
+    }) {
+        let web = web_surface.snapshot();
+        if web.visible || web.peek_open {
+            web_surface.hide();
+        }
+    }
+    Ok(updated)
+}
+
 #[module]
 impl SigoLayout {
     /// Returns a read-only reactive signal of the desktop layout view-model snapshot.
@@ -620,9 +641,12 @@ impl SigoLayout {
         let intent: LayoutShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let layout = active.layout.clone();
+        let web_surface = active.web_surface.clone();
         let updated = active
             .runtime
-            .run_tracked(async move { layout.dispatch_intent_async(intent).await })
+            .run_tracked(async move {
+                dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
+            })
             .await??;
         Ok(updated)
     }
