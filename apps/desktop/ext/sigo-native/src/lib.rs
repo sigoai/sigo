@@ -774,14 +774,14 @@ impl SigoAccount {
         }
     }
 
-    /// Starts system-browser PKCE sign-in (empty string chooses provider on the browser login page).
+    /// Starts system-browser sign-in (empty string chooses provider on the browser login page).
     pub fn sign_in(provider: String, _cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();
         active.runtime.spawn_tracked(async move {
             let chosen = (!provider.trim().is_empty()).then_some(provider.as_str());
             if let Err(err) = account.begin_sign_in(chosen).await {
-                tracing::warn!(error = %err, "desktop PKCE sign-in initiation failed");
+                tracing::warn!(error = %err, "Desktop sign-in initiation failed");
             }
         });
         Ok(active.account.snapshot())

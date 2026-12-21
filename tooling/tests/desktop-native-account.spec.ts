@@ -18,7 +18,7 @@ import {
   decodeNativeToWebBase64,
   encodeWebToNativeBase64,
 } from "../../packages/desktop-bridge/src/index.ts";
-import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import {
   AutomationRpcError,
   launchNativeDesktop,
@@ -102,6 +102,38 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
       rmSync(root, { recursive: true, force: true });
       root = undefined;
     }
+  });
+
+  test("HTTPS handoff confirms a Desktop Account from browser approval", async ({ page }) => {
+    test.setTimeout(120_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-native-account-handoff-"));
+    const github = fakeGitHub();
+    site = await startAccountSite({ github });
+    session = await launchNativeDesktop(root, {
+      serviceOrigin: site.service.origin.origin,
+      env: { SIGO_COMPUTER_NAME: "Studio MacBook" },
+    });
+    await routeGitHub(page, github);
+    expect((await session.client.beginDesktopBrowserSignIn()).phase).toBe("signingIn");
+    const browserUrl = (await session.client.externalUrls()).at(-1);
+    if (!browserUrl) throw new Error("Desktop did not open the browser");
+    await page.goto(browserUrl);
+    await expect(
+      page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio MacBook" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
+    expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
+    await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+    await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+    await expect
+      .poll(() => session?.client.accountSnapshot())
+      .toMatchObject({
+        phase: "signedIn",
+        accountName: "Ada Lovelace",
+      });
+    expect(await session.client.keychainList()).toHaveLength(1);
+    expect(new URL(page.url()).hash).toBe("");
   });
 
   test("DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions", async () => {

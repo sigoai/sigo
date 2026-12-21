@@ -2020,7 +2020,12 @@ async fn handle_account_sign_in(
     account: &AccountController,
 ) -> RpcResponse {
     let provider = params.get("provider").and_then(Value::as_str);
-    match account.begin_sign_in(provider).await {
+    let result = if params.get("legacy").and_then(Value::as_bool) == Some(true) {
+        account.begin_legacy_sign_in(provider).await
+    } else {
+        account.begin_sign_in(provider).await
+    };
+    match result {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
         Err(err) => rpc_shell_error(id, err),
     }

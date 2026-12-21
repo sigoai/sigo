@@ -38,11 +38,10 @@ export const PROVIDERS = {
   { label: string; icon: ReactNode; variant: "accent" | "secondary" }
 >;
 
-interface DesktopSignInParams {
-  readonly state: string;
-  readonly codeChallenge: string;
-  readonly computer?: string | undefined;
-}
+type DesktopSignInParams = (
+  | { readonly state: string; readonly codeChallenge: string }
+  | { readonly requestId: string; readonly approve: (accountId: string) => Promise<void> }
+) & { readonly computer?: string | undefined };
 
 function signInCopy(
   desktopSignIn: DesktopSignInParams | undefined,
@@ -72,13 +71,15 @@ function signInCopy(
   return {
     heading,
     subtitle:
-      "Sign in once to connect this computer and keep your account signed in on this browser.",
+      "requestId" in desktopSignIn
+        ? "Choose an account to continue. You can confirm the sign-in after signing in here."
+        : "Sign in once to connect this computer and keep your account signed in on this browser.",
     secondNote:
       "Desktop and browser keep separate account sessions; signing out of one leaves the other signed in.",
   };
 }
 
-function SignInPage({
+export function SignInPage({
   service,
   notice,
   returnPath,
@@ -105,12 +106,17 @@ function SignInPage({
   const authorize = useMutation({
     mutationFn: () => {
       if (!desktopSignIn) throw new Error("Missing desktop sign-in parameters.");
+      if ("requestId" in desktopSignIn) {
+        if (!signedInSession) throw new AccountSessionExpired("Account session required.");
+        return desktopSignIn.approve(signedInSession.user.id);
+      }
       return authorizeDesktop(service, desktopSignIn.state, desktopSignIn.codeChallenge);
     },
     onMutate: () => {
       setContinueError(undefined);
     },
     onSuccess: async (token) => {
+      if (!token) return;
       await navigate({
         to: "/desktop/connected",
         state: { desktopConnected: { token } },
@@ -137,7 +143,7 @@ function SignInPage({
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
   const lastUsedProvider = useLastUsedProvider(service);
   const availableProviders = probe?.ok
-    ? desktopSignIn
+    ? desktopSignIn && "state" in desktopSignIn
       ? (() => {
           const desktopOnly = probe.metadata.providers.filter((provider) => provider !== "apple");
           return desktopOnly.length > 0 ? desktopOnly : probe.metadata.providers;
@@ -264,7 +270,7 @@ function SignInPage({
                       }
                       onClick={() => {
                         saveLastUsedProvider(service, provider);
-                        if (desktopSignIn) {
+                        if (desktopSignIn && "state" in desktopSignIn) {
                           leaveApp(
                             desktopSignInHref(
                               service,

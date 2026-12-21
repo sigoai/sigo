@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 use crate::keychain::DesktopKeychain;
-use crate::runtime::ShellRuntime;
+use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::self_host::{
     clear_service_override, probe_self_hosted_service, read_service_override,
     resolve_service_origin_file, write_service_override,
@@ -182,16 +182,15 @@ struct ShellExternalBrowser {
 impl ExternalBrowserPort for ShellExternalBrowser {
     fn open_external(&self, url: &str) -> Result<(), AccountError> {
         validate_external_url(url).map_err(|err| AccountError::ExternalBrowser(err.to_string()))?;
+        if self.launch_system_browser {
+            return open_in_os_browser(url);
+        }
         self.store
             .dispatch(ShellIntent::OpenExternal {
                 url: url.to_owned(),
             })
-            .map_err(|err| AccountError::ExternalBrowser(err.to_string()))?;
-
-        if self.launch_system_browser {
-            open_in_os_browser(url)?;
-        }
-        Ok(())
+            .map_err(|err| AccountError::ExternalBrowser(err.to_string()))
+            .map(|_| ())
     }
 }
 
@@ -227,6 +226,7 @@ pub(crate) fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
 #[derive(Clone)]
 pub struct AccountController {
     client: Arc<AccountClient>,
+    runtime: RuntimeSpawner,
     official_origin: ServiceOrigin,
     service_origin_file: PathBuf,
     extra_state: Arc<Mutex<AccountExtraState>>,
@@ -460,8 +460,9 @@ impl AccountController {
             }
         });
 
-        Self {
+        let controller = Self {
             client,
+            runtime: runtime.spawner(),
             official_origin,
             service_origin_file,
             extra_state,
@@ -471,7 +472,14 @@ impl AccountController {
             state_dir,
             snapshot_tx,
             revision,
-        }
+        };
+        let resumed = controller.clone();
+        runtime.spawn_tracked(async move {
+            if let Some(request_id) = resumed.client.pending_desktop_sign_in().await {
+                resumed.poll_sign_in_request(request_id);
+            }
+        });
+        controller
     }
 
     /// Returns the latest acyclic, secret-free account snapshot.
@@ -682,8 +690,27 @@ impl AccountController {
         self.publish_now(&view)
     }
 
-    /// Begins system-browser PKCE sign-in.
+    /// Begins system-browser Account sign-in.
     pub async fn begin_sign_in(
+        &self,
+        provider: Option<&str>,
+    ) -> Result<AccountSnapshot, ShellError> {
+        if self.client.service_origin() == self.official_origin && provider.is_none() {
+            let request = self
+                .client
+                .begin_desktop_sign_in_request()
+                .await
+                .map_err(map_account_error)?;
+            if let Some(request_id) = request {
+                self.poll_sign_in_request(request_id);
+            }
+            return Ok(self.publish_now(&self.client.view_model()));
+        }
+
+        self.begin_legacy_sign_in(provider).await
+    }
+
+    pub(crate) async fn begin_legacy_sign_in(
         &self,
         provider: Option<&str>,
     ) -> Result<AccountSnapshot, ShellError> {
@@ -704,6 +731,17 @@ impl AccountController {
             .await
             .map_err(map_account_error)?;
         Ok(self.publish_now(&view))
+    }
+
+    fn poll_sign_in_request(&self, request_id: String) {
+        let client = self.client.clone();
+        let shutdown = self.runtime.shutdown_token();
+        self.runtime.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = client.complete_desktop_sign_in_request(&request_id) => {}
+            }
+        });
     }
 
     /// Reopens the exact pending browser sign-in URL (`DP-048`).
@@ -973,6 +1011,9 @@ fn build_snapshot(
         Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
         Some(SignInFailure::StateMismatch) => "state_mismatch",
         Some(SignInFailure::KeychainDenied) => "keychain_denied",
+        Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
+        Some(SignInFailure::RequestExpired) => "request_expired",
+        Some(SignInFailure::ServiceUpdateRequired) => "service_update_required",
         None => "",
     };
     let credential_source = match view.credential_source {

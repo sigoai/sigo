@@ -4,6 +4,7 @@ import { z } from "zod";
 export const ACCOUNT_AUTH_PATH = "/api/auth";
 
 export * from "./contract/desktop-sign-in.ts";
+export * from "./contract/desktop-sign-in-request.ts";
 export * from "./contract/personal-access-token-api.ts";
 export * from "./contract/service-metadata.ts";
 export * from "./contract/sign-in.ts";

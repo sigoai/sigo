@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   ACCOUNT_AUTH_PATH,
   accountProviderSchema,
@@ -6,6 +8,7 @@ import {
   CLI_SIGN_IN_PATH,
   DESKTOP_HANDOFF_PATH,
   DESKTOP_SIGN_IN_PATH,
+  DESKTOP_SIGN_IN_REQUESTS_PATH,
   SERVICE_METADATA_PATH,
   SERVICE_METADATA_VERSION,
   WEB_HANDOFF_PATH,
@@ -24,6 +27,7 @@ import {
   type TypedTokenInput,
 } from "./auth.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
+import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
 import {
@@ -81,7 +85,13 @@ interface Route {
   handle(context: RouteContext): Promise<Response> | Response;
 }
 
+function desktopSignInRequest({ db, config, auth, request, rest }: RouteContext) {
+  return handleDesktopSignInRequest(db, config, auth, request, rest);
+}
+
 const routes: readonly Route[] = [
+  { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
+  { path: DESKTOP_SIGN_IN_REQUESTS_PATH, prefix: true, handle: desktopSignInRequest },
   { path: SERVICE_METADATA_PATH, handle: ({ request, config }) => metadata(request, config) },
   {
     path: WEB_SIGN_IN_PATH,
@@ -199,6 +209,21 @@ function metadata(request: Request, config: AccountServiceConfig) {
 }
 
 const CALLBACK_PATH = ACCOUNT_AUTH_PATH + "/callback/";
+const SESSION_LIST_PATH = ACCOUNT_AUTH_PATH + "/list-sessions";
+const sessionListSchema = z.array(z.looseObject({ token: z.string() }));
+
+async function redactSessionList(response: Response): Promise<Response> {
+  const sessions = sessionListSchema.safeParse(await response.json());
+  if (!sessions.success) return Response.json({ code: "invalid_session_list" }, { status: 502 });
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  headers.set("Cache-Control", "no-store");
+  // Session metadata can cross the browser boundary. Each client holds only its own bearer.
+  return Response.json(
+    sessions.data.map(({ token: _token, ...session }) => session),
+    { headers },
+  );
+}
 
 /** better-auth endpoints; enables CORS only for the configured Web origin; clients always use Bearer tokens without cookies. */
 async function handleAuth(
@@ -220,5 +245,9 @@ async function handleAuth(
       status: 302,
       headers: { Location: WEB_HANDOFF_PATH + "?error=server_error", "Cache-Control": "no-store" },
     });
-  return cors.apply(request, response, "set-auth-token, set-auth-jwt");
+  const body =
+    response.ok && new URL(request.url).pathname === SESSION_LIST_PATH
+      ? await redactSessionList(response)
+      : response;
+  return cors.apply(request, body, "set-auth-token, set-auth-jwt");
 }

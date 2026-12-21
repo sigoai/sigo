@@ -15,6 +15,7 @@ use url::{Url, form_urlencoded};
 use zeroize::Zeroizing;
 
 use crate::error::AccountError;
+use crate::ports::{PendingDesktopConfirmation, StoredDesktopSession};
 
 /// Maximum display computer name length matching `DESKTOP_COMPUTER_NAME_MAX_LENGTH`.
 pub const DESKTOP_COMPUTER_NAME_MAX_LENGTH: usize = 64;
@@ -69,6 +70,9 @@ pub enum SignInFailure {
     ServiceUnreachable,
     StateMismatch,
     KeychainDenied,
+    BrowserUnavailable,
+    RequestExpired,
+    ServiceUpdateRequired,
 }
 
 /// Coarse lifecycle phase projected to UI view models.
@@ -99,6 +103,14 @@ pub enum AccountLifecycle {
         provider: Option<AccountProvider>,
         linked_notice: Option<LinkedAccountNotice>,
     },
+    /// HTTP handoff, before the Service has confirmed the credential is active.
+    BrowserRequest {
+        pending: PendingDesktopConfirmation,
+        browser_url: Option<String>,
+        staged: Option<Box<StoredDesktopSession>>,
+        failure: Option<SignInFailure>,
+        linked_notice: Option<LinkedAccountNotice>,
+    },
     /// Signed in with a Keychain-backed interactive session (the bearer secret itself is stored
     /// outside the view model and never exposed to TSX or Web surfaces).
     SignedIn {
@@ -118,7 +130,7 @@ impl AccountLifecycle {
     pub const fn phase(&self) -> AccountPhase {
         match self {
             Self::SignedOut { .. } => AccountPhase::SignedOut,
-            Self::SigningIn { .. } => AccountPhase::SigningIn,
+            Self::SigningIn { .. } | Self::BrowserRequest { .. } => AccountPhase::SigningIn,
             Self::SignedIn { .. } => AccountPhase::SignedIn,
             Self::Failed { .. } => AccountPhase::Failed,
         }
@@ -128,7 +140,10 @@ impl AccountLifecycle {
     pub fn account(&self) -> Option<&AccountProfile> {
         match self {
             Self::SignedIn { account, .. } => Some(account),
-            Self::SignedOut { .. } | Self::SigningIn { .. } | Self::Failed { .. } => None,
+            Self::SignedOut { .. }
+            | Self::SigningIn { .. }
+            | Self::BrowserRequest { .. }
+            | Self::Failed { .. } => None,
         }
     }
 }

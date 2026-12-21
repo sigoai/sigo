@@ -38,10 +38,29 @@ pub struct StoredDesktopSession {
     pub account: AccountProfile,
     #[serde(default = "default_credential_source")]
     pub credential_source: CredentialSource,
+    #[serde(default)]
+    pub pending_confirmation: Option<PendingDesktopConfirmation>,
 }
 
 fn default_credential_source() -> CredentialSource {
     CredentialSource::InteractiveSession
+}
+
+/// Proof associated with a Keychain session that has not yet been confirmed.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingDesktopConfirmation {
+    pub request_id: String,
+    pub verifier: SecretString,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingDesktopConfirmationWire<'a> {
+    request_id: &'a str,
+    verifier: &'a str,
+    expires_at: i64,
 }
 
 #[derive(Serialize)]
@@ -51,6 +70,8 @@ struct StoredDesktopSessionWire<'a> {
     bearer: &'a str,
     account: &'a AccountProfile,
     credential_source: CredentialSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_confirmation: Option<PendingDesktopConfirmationWire<'a>>,
 }
 
 /// Computes the deterministic Keychain item name for a Service origin.
@@ -135,6 +156,13 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             bearer: session.bearer.expose_secret(),
             account: &session.account,
             credential_source: session.credential_source,
+            pending_confirmation: session.pending_confirmation.as_ref().map(|pending| {
+                PendingDesktopConfirmationWire {
+                    request_id: &pending.request_id,
+                    verifier: pending.verifier.expose_secret(),
+                    expires_at: pending.expires_at,
+                }
+            }),
         };
         let encoded = serde_json::to_string(&wire)
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;

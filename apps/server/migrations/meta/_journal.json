@@ -204,6 +204,13 @@
       "when": 1797416360168,
       "tag": "0028_explainer_app_session_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797842846733,
+      "tag": "0029_desktop_sign_in_requests",
+      "breakpoints": true
     }
   ]
 }

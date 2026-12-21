@@ -63,12 +63,17 @@ export const API_ROUTE_POLICIES = {
     policy: SESSION_OR_PAT,
   },
   account_service: {
-    pattern: "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /api/auth/*",
+    pattern:
+      "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /v1/desktop/sign-in-requests*, /api/auth/*",
     policy: {
       kind: "sub_router",
       routes: {
         "GET /.well-known/sigo": PUBLIC,
         "GET /v1/{web,cli,desktop}/{sign-in,handoff}": PUBLIC,
+        "POST /v1/desktop/sign-in-requests": PUBLIC,
+        "GET /v1/desktop/sign-in-requests/:id{,/browser}": PUBLIC,
+        "POST /v1/desktop/sign-in-requests/:id/{claim,confirm,cancel}": PUBLIC,
+        "POST /v1/desktop/sign-in-requests/:id/approve": SESSION_ONLY,
         "POST /api/auth/apple/native-sign-in": PUBLIC,
         "GET /api/auth/jwks": PUBLIC,
         "GET|POST /api/auth/{callback/*,sign-in/social,error,ok}": PUBLIC,

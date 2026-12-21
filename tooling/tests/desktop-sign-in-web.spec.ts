@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   ACCOUNT_AUTH_PATH,
@@ -8,6 +9,7 @@ import {
   DESKTOP_RETRY_URL,
   DESKTOP_SIGN_IN_COMPUTER_PARAM,
   DESKTOP_SIGN_IN_PATH,
+  DESKTOP_SIGN_IN_REQUESTS_PATH,
   readDesktopHandoff,
 } from "#test-fixtures/accounts-contract";
 
@@ -472,4 +474,49 @@ test("Use another account preserves Computer name and Last used, replaces Web se
     })
   ).json()) as { user: { name: string; email: string } };
   expect(webSession.user.name).toBe("Ada Lovelace");
+});
+
+test("HTTPS Desktop handoff preserves account choice and waits for confirmed persistence", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  site = await startAccountSite({ github });
+  const { service } = site;
+  const login = createDesktopPkce();
+  const post = (suffix: string, body: object) =>
+    service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH + suffix, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const created = await post("", { version: 1, challenge: login.challenge, computer: "Studio" });
+  expect(created.status).toBe(201);
+  const { requestId, browserUrl } = z
+    .object({ requestId: z.string(), browserUrl: z.url() })
+    .parse(await created.json());
+  const proof = { verifier: login.verifier };
+
+  await captureDesktopDeepLinks(page);
+  await routeGitHub(page, github);
+  await signInAs(page, service, await signInOnWeb(service, github));
+  await page.goto(browserUrl);
+  await expect(
+    page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
+  expect(await (await post(`/${requestId}/claim`, proof)).json()).toEqual({ state: "waiting" });
+
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+  await expect(page.getByRole("heading", { name: "Finishing Desktop sign-in" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Finishing Desktop sign-in" })).toBeVisible();
+
+  expect((await post(`/${requestId}/claim`, proof)).status).toBe(200);
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toHaveCount(0);
+  expect((await post(`/${requestId}/confirm`, proof)).status).toBe(200);
+  await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+  expect(await readCapturedDesktopDeepLinks(page)).toEqual([]);
+  expect(new URL(page.url()).hash).toBe("");
 });

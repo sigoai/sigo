@@ -14,6 +14,8 @@ use sigo_types::secret::SecretString;
 use sigo_types::time::Clock;
 use tokio::sync::{Mutex, watch};
 
+mod desktop_sign_in;
+
 use crate::bridge;
 use crate::error::{AccountError, BridgeDecodeError};
 use crate::jwt::{AccountJwt, parse_and_validate_account_jwt};
@@ -65,6 +67,46 @@ struct AccountState {
 }
 
 impl AccountState {
+    fn restored(
+        session: Option<StoredDesktopSession>,
+        linked_notice: Option<LinkedAccountNotice>,
+    ) -> Self {
+        let (lifecycle, bearer) = match session {
+            Some(stored) => match stored.pending_confirmation.clone() {
+                Some(pending) => (
+                    AccountLifecycle::BrowserRequest {
+                        pending,
+                        browser_url: None,
+                        staged: Some(Box::new(stored)),
+                        failure: None,
+                        linked_notice: linked_notice.clone(),
+                    },
+                    None,
+                ),
+                None => (
+                    AccountLifecycle::SignedIn {
+                        account: stored.account,
+                        service_origin: stored.service_origin,
+                        credential_source: stored.credential_source,
+                    },
+                    Some(stored.bearer),
+                ),
+            },
+            None => (
+                AccountLifecycle::SignedOut {
+                    linked_notice: linked_notice.clone(),
+                },
+                None,
+            ),
+        };
+        Self {
+            lifecycle,
+            bearer,
+            cached_jwt: None,
+            linked_notice,
+        }
+    }
+
     fn view_model(&self, service_origin: &ServiceOrigin, official: bool) -> AccountViewModel {
         let server_host = server_host_from_origin(service_origin);
         let (account, provider, failure, linked_notice, credential_source) = match &self.lifecycle {
@@ -76,6 +118,11 @@ impl AccountState {
                 linked_notice,
                 ..
             } => (None, provider.clone(), None, linked_notice.clone(), None),
+            AccountLifecycle::BrowserRequest {
+                failure,
+                linked_notice,
+                ..
+            } => (None, None, failure.clone(), linked_notice.clone(), None),
             AccountLifecycle::SignedIn {
                 account,
                 credential_source,
@@ -153,29 +200,7 @@ impl AccountClient {
             }
         };
 
-        let (lifecycle, bearer) = match restored {
-            Some(stored) => (
-                AccountLifecycle::SignedIn {
-                    account: stored.account,
-                    service_origin: stored.service_origin,
-                    credential_source: stored.credential_source,
-                },
-                Some(stored.bearer),
-            ),
-            None => (
-                AccountLifecycle::SignedOut {
-                    linked_notice: None,
-                },
-                None,
-            ),
-        };
-
-        let initial_state = AccountState {
-            lifecycle,
-            bearer,
-            cached_jwt: None,
-            linked_notice: None,
-        };
+        let initial_state = AccountState::restored(restored, None);
         let initial_view = initial_state.view_model(&ports.service_origin, ports.official);
         let (view_tx, _) = watch::channel(initial_view);
 
@@ -251,6 +276,7 @@ impl AccountClient {
                 "Sign out before switching the server address.".into(),
             ));
         }
+        self.cancel_browser_request(&mut guard).await?;
         {
             let mut target = self
                 .target
@@ -260,27 +286,12 @@ impl AccountClient {
             target.official = official;
             target.port = new_service;
         }
-        guard.cached_jwt = None;
         let restored = self
             .keychain
             .load_session(new_origin.as_str())
             .ok()
             .flatten();
-        match restored {
-            Some(stored) => {
-                guard.bearer = Some(stored.bearer);
-                guard.lifecycle = AccountLifecycle::SignedIn {
-                    account: stored.account,
-                    service_origin: stored.service_origin,
-                    credential_source: stored.credential_source,
-                };
-            }
-            None => {
-                guard.bearer = None;
-                let linked_notice = guard.linked_notice.clone();
-                guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
-            }
-        }
+        *guard = AccountState::restored(restored, guard.linked_notice.clone());
         Ok(self.publish(&guard))
     }
 
@@ -310,6 +321,7 @@ impl AccountClient {
         match &mut guard.lifecycle {
             AccountLifecycle::SignedOut { linked_notice }
             | AccountLifecycle::SigningIn { linked_notice, .. }
+            | AccountLifecycle::BrowserRequest { linked_notice, .. }
             | AccountLifecycle::Failed { linked_notice, .. } => {
                 *linked_notice = notice;
             }
@@ -323,22 +335,8 @@ impl AccountClient {
         let origin = self.service_origin();
         let loaded = self.keychain.load_session(origin.as_str())?;
         let mut guard = self.state.lock().await;
-        match loaded {
-            Some(stored) => {
-                guard.bearer = Some(stored.bearer);
-                guard.cached_jwt = None;
-                guard.lifecycle = AccountLifecycle::SignedIn {
-                    account: stored.account,
-                    service_origin: stored.service_origin,
-                    credential_source: stored.credential_source,
-                };
-            }
-            None => {
-                guard.bearer = None;
-                guard.cached_jwt = None;
-                let linked_notice = guard.linked_notice.clone();
-                guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
-            }
+        if !matches!(&guard.lifecycle, AccountLifecycle::BrowserRequest { .. }) {
+            *guard = AccountState::restored(loaded, guard.linked_notice.clone());
         }
         Ok(self.publish(&guard))
     }
@@ -375,6 +373,7 @@ impl AccountClient {
             let guard = self.state.lock().await;
             match &guard.lifecycle {
                 AccountLifecycle::SigningIn { browser_url, .. } => Some(browser_url.clone()),
+                AccountLifecycle::BrowserRequest { browser_url, .. } => browser_url.clone(),
                 AccountLifecycle::SignedOut { .. }
                 | AccountLifecycle::SignedIn { .. }
                 | AccountLifecycle::Failed { .. } => None,
@@ -382,6 +381,13 @@ impl AccountClient {
         };
         if let Some(url) = browser_url {
             self.browser.open_external(&url)?;
+            let mut guard = self.state.lock().await;
+            if let AccountLifecycle::BrowserRequest { failure, .. } = &mut guard.lifecycle
+                && *failure == Some(SignInFailure::BrowserUnavailable)
+            {
+                *failure = None;
+                self.publish(&guard);
+            }
         }
         Ok(self.view_model())
     }
@@ -389,6 +395,12 @@ impl AccountClient {
     /// Cancels an in-flight browser sign-in and returns cleanly to `SignedOut` (`DP-048`).
     pub async fn cancel_sign_in(&self) -> AccountViewModel {
         let mut guard = self.state.lock().await;
+        if self.cancel_browser_request(&mut guard).await.is_err() {
+            if let AccountLifecycle::BrowserRequest { failure, .. } = &mut guard.lifecycle {
+                *failure = Some(SignInFailure::KeychainDenied);
+            }
+            return self.publish(&guard);
+        }
         if matches!(guard.lifecycle, AccountLifecycle::SigningIn { .. }) {
             let linked_notice = guard.linked_notice.clone();
             guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
@@ -443,6 +455,7 @@ impl AccountClient {
                     let matches_state = match &guard.lifecycle {
                         AccountLifecycle::SigningIn { state, .. } => state == &callback_state,
                         AccountLifecycle::SignedOut { .. }
+                        | AccountLifecycle::BrowserRequest { .. }
                         | AccountLifecycle::SignedIn { .. }
                         | AccountLifecycle::Failed { .. } => return Ok(true),
                     };
@@ -508,6 +521,7 @@ impl AccountClient {
                     bearer: exchanged.token.clone(),
                     account: profile.clone(),
                     credential_source: CredentialSource::InteractiveSession,
+                    pending_confirmation: None,
                 };
                 if let Err(err) = self.keychain.save_session(&stored) {
                     let mut guard = self.state.lock().await;

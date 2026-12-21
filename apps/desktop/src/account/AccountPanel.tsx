@@ -83,6 +83,9 @@ export function AccountPanel(props: AccountPanelProps) {
               <Text testID="desktop-account-signing-in-title" class="text-fg">
                 Finish signing in in your browser
               </Text>
+              {snap.failureCode ? (
+                <Text class="text-fg-muted">{formatFailureDescription(snap.failureCode)}</Text>
+              ) : null}
               <View class="flex flex-row gap-2">
                 <View
                   testID="desktop-account-cancel-sign-in"

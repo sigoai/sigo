@@ -352,8 +352,12 @@ export class NativeDesktopClient {
 
   async accountSignIn(provider?: string): Promise<AccountSnapshot> {
     return accountSnapshotSchema.parse(
-      await this.call("account.signIn", provider ? { provider } : {}),
+      await this.call("account.signIn", { legacy: true, ...(provider && { provider }) }),
     );
+  }
+
+  async beginDesktopBrowserSignIn(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.signIn"));
   }
 
   async accountOpenBrowserAgain(): Promise<AccountSnapshot> {

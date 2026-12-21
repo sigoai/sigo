@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod cloud;
+pub mod desktop_sign_in;
 pub mod documents;
 pub mod environments;
 pub mod error;
