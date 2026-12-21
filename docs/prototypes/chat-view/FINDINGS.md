@@ -88,21 +88,7 @@ Measured on a throwaway core (random `HC_SESSION`, temporary `HOME`), launched l
 
 ## Replaying
 
-Run from the repository root. The probes use the signed-in CLIs and spend a few short prompts.
-
-```sh
-# agy: steps all | new | restore <id> | resume <id> | concurrent <id> | tui <id> | tuiprompt [id] | caps | chunks | tools | cancel
-AGY_BIN=agy PROBE_CWD="$(mktemp -d)" node docs/prototypes/chat-view/agy-acp-probe.mjs all
-
-# Codex: check the hash, launch with the hook in an empty folder, send one message, exit, read the report
-PROBE="$PWD/docs/prototypes/chat-view/codex-hook-trust.mjs"; OUT="$(mktemp)"
-node "$PROBE" selftest
-ARGS="$(node "$PROBE" args "node $PROBE report $OUT")"
-(cd "$(mktemp -d)" && node -e 'require("node:child_process").spawnSync("codex", JSON.parse(process.argv[1]), { stdio: "inherit" })' "$ARGS")
-cat "$OUT"
-```
-
-`pty-drive.py <dir> -- <command>` runs a TUI under a PTY and types each line written to `<dir>/in`, for scripted runs of `codex` or `claude`. The core checks reuse the throwaway-core setup of [dual-viewer/replay.py](../dual-viewer/replay.py).
+[The archived prototype revision](https://github.com/sigoai/sigo/blob/e56e71193636b0cd0e04308cbed7d81e45e20c53/docs/prototypes/chat-view/FINDINGS.md#replaying) contains the probe scripts and replay instructions.
 
 ## Scope of evidence
 
