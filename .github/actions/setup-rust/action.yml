@@ -1,0 +1,36 @@
+name: Set up Rust toolchain
+description: >-
+  Install the toolchain, profile, and components pinned in rust-toolchain.toml, the only place that
+  names them. Jobs that need another target run `rustup target add` afterwards.
+inputs:
+  checkout:
+    description: Repository checkout whose rust-toolchain.toml selects the toolchain.
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Install rustup when the image lacks it
+      shell: bash
+      run: |
+        set -euo pipefail
+        if command -v rustup >/dev/null; then exit 0; fi
+        curl --proto '=https' --tlsv1.2 --retry 5 -sSf https://sh.rustup.rs \
+          | sh -s -- -y --default-toolchain none --profile minimal --no-modify-path
+        printf '%s\n' "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
+    - name: Install the pinned toolchain
+      shell: bash
+      working-directory: ${{ inputs.checkout }}
+      run: |
+        set -euo pipefail
+        export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+        # Without arguments rustup reads channel, profile, and components from rust-toolchain.toml.
+        rustup toolchain install
+        # Make it the default too, so cargo run outside the checkout uses the same toolchain.
+        toolchain=$(rustup show active-toolchain)
+        rustup default "${toolchain%% *}"
+        rustc --version
+        {
+          printf 'CARGO_INCREMENTAL=%s\n' "${CARGO_INCREMENTAL:-0}"
+          printf 'CARGO_TERM_COLOR=%s\n' "${CARGO_TERM_COLOR:-always}"
+          printf 'RUST_BACKTRACE=%s\n' "${RUST_BACKTRACE:-short}"
+        } >> "$GITHUB_ENV"
