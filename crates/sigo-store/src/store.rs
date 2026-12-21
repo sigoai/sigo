@@ -249,6 +249,10 @@ impl SqliteStore {
             .map(|s| format!("sigo-sql-{s}"))
             .unwrap_or_else(|| "sigo-sql-writer".to_owned());
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "dedicated SQLite writer thread; the store joins it on drop"
+        )]
         let handle = thread::Builder::new()
             .name(thread_name)
             .stack_size(config.writer_stack_size)

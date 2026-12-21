@@ -185,6 +185,10 @@ impl AsyncGlyphCache {
         for index in 0..count {
             let worker_inner = Arc::clone(&inner);
             let prime_fonts = index == 0;
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "ADR-0087 section 3: sigo-native owns the glyph workers; GlyphCache joins them on drop"
+            )]
             match std::thread::Builder::new()
                 .name(format!("sigo-glyph-{index}"))
                 .spawn(move || urgent_worker_loop(&worker_inner, prime_fonts))
@@ -240,6 +244,10 @@ impl AsyncGlyphCache {
             done.push(key);
         }
         let inner = Arc::clone(&self.inner);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ADR-0087 section 3: sigo-native owns the prewarm thread; GlyphCache joins it on drop"
+        )]
         match std::thread::Builder::new()
             .name(String::from("sigo-glyph-prewarm"))
             .spawn(move || prewarm_loop(&inner, charset, key.0, key.1, cell_w_px, row_h_px))

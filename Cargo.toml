@@ -118,6 +118,12 @@ ignored = [
   "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
 ]
 
+# `unsafe` is denied everywhere, including tests, examples, and build scripts. The quarantine
+# (ADR-0079, ADR-0087) opts in with a reasoned `expect(unsafe_code)` on its crate root or module.
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
 # clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests.
 [workspace.lints.clippy]

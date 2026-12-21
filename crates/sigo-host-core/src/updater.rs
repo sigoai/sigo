@@ -633,6 +633,10 @@ fn run_candidate_rehearsal_subprocess(
 
     let reader_progress = Arc::clone(&progress_lines);
     let reader_errors = Arc::clone(&error_lines);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "blocking stderr drain of the rehearsal child; joined on every exit path below"
+    )]
     let reader_handle = stderr.map(|pipe| {
         thread::spawn(move || {
             let mut reader = BufReader::new(pipe);

@@ -278,6 +278,7 @@ function buildChecks({ scoped, scope, packages, ci }) {
       args: ["clippy", "--locked", ...scope, "--lib", "--bins", "--", "-D", "warnings"],
     },
     // clippy.toml does not cover helpers outside `#[test]` functions (rust-lang/rust-clippy#13981).
+    // Tests may also spawn detached tasks and threads (clippy.toml disallowed-methods).
     {
       tool: "clippy",
       args: [
@@ -289,7 +290,10 @@ function buildChecks({ scoped, scope, packages, ci }) {
         "--",
         "-D",
         "warnings",
-        ...["unwrap_used", "expect_used", "panic"].flatMap((lint) => ["-A", `clippy::${lint}`]),
+        ...["unwrap_used", "expect_used", "panic", "disallowed_methods"].flatMap((lint) => [
+          "-A",
+          `clippy::${lint}`,
+        ]),
       ],
     },
     {

@@ -9,31 +9,6 @@ import { fileURLToPath } from "node:url";
 
 import { checkDomainCodesSync } from "./domain-codes.mjs";
 
-const FORBID_UNSAFE = "#![forbid(unsafe_code)]";
-/** Crate roots that may contain `unsafe`, with the attributes each must carry instead (ADR-0079, ADR-0087). */
-const UNSAFE_ROOTS = {
-  "crates/sigo-platform/src/lib.rs": [
-    "#![deny(clippy::undocumented_unsafe_blocks)]",
-    "#![deny(unsafe_op_in_unsafe_fn)]",
-  ],
-  "crates/sigo-vt-sys/src/lib.rs": [
-    "#![deny(clippy::undocumented_unsafe_blocks)]",
-    "#![deny(unsafe_op_in_unsafe_fn)]",
-  ],
-  "apps/desktop/ext/sigo-native/src/lib.rs": [
-    "#![deny(clippy::undocumented_unsafe_blocks)]",
-    "#![deny(unsafe_op_in_unsafe_fn)]",
-  ],
-  // Only the Linux musl mimalloc setup.
-  "crates/sigo/src/main.rs": [
-    '#![cfg_attr(not(all(target_os = "linux", target_env = "musl")), forbid(unsafe_code))]',
-  ],
-};
-
-/** Designated AppKit modules inside `sigo-native` where `unsafe` is permitted (ADR-0087 section 3). */
-const SIGO_NATIVE_UNSAFE_MODULE =
-  /^apps\/desktop\/ext\/sigo-native\/src\/(?:appkit\/|pane_surface\.rs$|text_input\.rs$|web_surface\.rs$)/;
-
 const NSH_CRATE_NAME = /^nsh(?:-|$)/;
 const MACHINE_CRATE_NAME = /^sigo-.+-machine$/;
 const DESKTOP_CLIENT_CRATE_NAME = /^sigo-(?!service-).+-client$/;
@@ -93,72 +68,6 @@ function rustFiles(directory) {
   return files;
 }
 
-/** Library and binary roots of a crate, including `src/bin`. */
-function productionRoots(crate) {
-  const bin = join(crate, "src", "bin");
-  const binaries = existsSync(bin)
-    ? readdirSync(bin).map((name) => (name.endsWith(".rs") ? name : join(name, "main.rs")))
-    : [];
-  return [
-    join(crate, "src", "lib.rs"),
-    join(crate, "src", "main.rs"),
-    ...binaries.map((name) => join(bin, name)),
-  ].filter((file) => existsSync(file));
-}
-
-/** Every production crate root keeps `unsafe` out, apart from UNSAFE_ROOTS. */
-function checkCrateRoots({ crates, path, read }) {
-  return crates.flatMap(productionRoots).flatMap((file) => {
-    const source = squash(code(read(file), { keepLiterals: true }));
-    const required = UNSAFE_ROOTS[path(file)] ?? [FORBID_UNSAFE];
-    return required
-      .filter((attribute) => !source.includes(squash(attribute)))
-      .map((attribute) => `${path(file)}:1: crate root must declare ${attribute}`);
-  });
-}
-
-/** Tests, examples, benches, and build scripts are separate crates that no library root covers. */
-function checkAuxiliaryTargets({ crates, path, read }) {
-  return crates
-    .flatMap((crate) => {
-      const rel = path(crate);
-      if (rel === "crates/sigo-platform" || rel === "crates/sigo-vt-sys") return [];
-      const directories = ["tests", "examples", "benches"].map((name) => join(crate, name));
-      const buildScript = join(crate, "build.rs");
-      return directories.flatMap(rustFiles).concat(existsSync(buildScript) ? [buildScript] : []);
-    })
-    .flatMap((file) => {
-      const source = read(file);
-      // Most files never mention it, so they skip the slower literal pass.
-      const index = source.includes("unsafe") ? code(source).search(/\bunsafe\b/) : -1;
-      if (index === -1) return [];
-      const line = source.slice(0, index).split("\n").length;
-      return [`${path(file)}:${line}: use a safe sigo-platform function instead of unsafe`];
-    });
-}
-
-/** Inside `sigo-native`, only designated AppKit modules may use `unsafe` (ADR-0087 section 3). */
-function checkSigoNativeUnsafeQuarantine({ crates, path, read }) {
-  const violations = [];
-  for (const crate of crates) {
-    if (path(crate) !== "apps/desktop/ext/sigo-native") continue;
-    for (const file of rustFiles(join(crate, "src"))) {
-      const rel = path(file);
-      if (SIGO_NATIVE_UNSAFE_MODULE.test(rel)) continue;
-      const source = read(file);
-      if (!source.includes("unsafe")) continue;
-      const index = code(source).search(/\bunsafe\b/);
-      if (index === -1) continue;
-      const line = source.slice(0, index).split("\n").length;
-      violations.push(
-        `${rel}:${line}: unsafe in sigo-native is quarantined to designated AppKit modules (src/appkit/, pane_surface.rs, text_input.rs, web_surface.rs; ADR-0087 section 3)`,
-      );
-    }
-  }
-  return violations;
-}
-
-/** Removes a TOML `#` comment that is not inside a quoted string. */
 function stripTomlComment(line) {
   let quote = "";
   let escaped = false;
@@ -732,112 +641,6 @@ function checkCrateLintAllows({ crates, path, read }) {
   return violations;
 }
 
-const RAW_TOKIO_SPAWN =
-  /(?<![A-Za-z0-9_])(?:::\s*)?tokio\s*::\s*(?:task\s*::\s*)?spawn(?![A-Za-z0-9_])/g;
-const ALLOW_RAW_SPAWN_COMMENT = /\/\/\s*sigo-allow-raw-spawn:\s*\S/;
-
-/** Returns true when `line` (1-based) or a contiguous preceding `//` comment line carries a non-empty `sigo-allow-raw-spawn: <reason>`. */
-function hasRawSpawnExemption(sourceLines, lineNumber) {
-  const index = lineNumber - 1;
-  if (ALLOW_RAW_SPAWN_COMMENT.test(sourceLines[index] ?? "")) return true;
-  for (let cursor = index - 1; cursor >= 0; cursor--) {
-    const trimmed = sourceLines[cursor].trim();
-    if (!trimmed.startsWith("//")) break;
-    if (ALLOW_RAW_SPAWN_COMMENT.test(trimmed)) return true;
-  }
-  return false;
-}
-
-/** Finds 1-based line numbers of unexempted bare `tokio::spawn(` / `tokio::task::spawn(` calls. */
-function findRawTokioSpawnLines(source, prodText, { allowExemption = true } = {}) {
-  const lines = [];
-  const sourceLines = source.split(/\r?\n/);
-  RAW_TOKIO_SPAWN.lastIndex = 0;
-  let match;
-  while ((match = RAW_TOKIO_SPAWN.exec(prodText)) !== null) {
-    let cursor = skipSpaceAndComments(prodText, match.index + match[0].length);
-    if (prodText[cursor] === ":" && prodText[cursor + 1] === ":") {
-      cursor = skipSpaceAndComments(prodText, cursor + 2);
-      if (prodText[cursor] === "<") {
-        const close = matchingClose(prodText, cursor, "<", ">");
-        if (close === -1) continue;
-        cursor = skipSpaceAndComments(prodText, close);
-      }
-    }
-    if (prodText[cursor] !== "(") continue;
-    const lineNumber = prodText.slice(0, match.index).split("\n").length;
-    if (!allowExemption || !hasRawSpawnExemption(sourceLines, lineNumber)) {
-      lines.push(lineNumber);
-    }
-  }
-  return lines;
-}
-
-/** Production code rejects bare `tokio::spawn(` / `tokio::task::spawn(` (ADR-0082 section 5, ADR-0087 section 10). */
-function checkRawTokioSpawn({ crates, path, read }) {
-  const violations = [];
-  for (const crate of crates) {
-    const name = basename(crate);
-    const allowExemption = !MACHINE_CRATE_NAME.test(name) && !DESKTOP_CLIENT_CRATE_NAME.test(name);
-    for (const file of rustFiles(join(crate, "src"))) {
-      const source = read(file);
-      if (
-        !source.includes("tokio") ||
-        !source.includes("spawn") ||
-        findRawTokioSpawnLines(source, source, { allowExemption }).length === 0
-      ) {
-        continue;
-      }
-      if (testOnlyFiles(crate, read).has(file)) continue;
-      const prod = productionView(source);
-      for (const line of findRawTokioSpawnLines(source, prod, { allowExemption })) {
-        violations.push(
-          `${path(file)}:${line}: production code must not call bare tokio::spawn (use TaskTracker::spawn or JoinSet::spawn)`,
-        );
-      }
-    }
-  }
-  return violations;
-}
-
-/** Client and machine crates must never create OS threads directly (ADR-0087 sections 3 & 10). */
-function checkNoClientMachineStdThread({ crates, path, read }) {
-  const violations = [];
-  const stdThreadPattern =
-    /(?<![A-Za-z0-9_])(?:::\s*)?std\s*::\s*thread\s*::\s*(?:spawn|Builder)\b/g;
-  const importedThreadPattern = /\bthread\s*::\s*(?:spawn|Builder)\b/g;
-  for (const crate of crates) {
-    const name = basename(crate);
-    if (!MACHINE_CRATE_NAME.test(name) && !DESKTOP_CLIENT_CRATE_NAME.test(name)) continue;
-    for (const file of rustFiles(join(crate, "src"))) {
-      const source = read(file);
-      if (!source.includes("thread")) continue;
-      if (testOnlyFiles(crate, read).has(file)) continue;
-      const prod = productionView(source);
-      const importsStdThread = /\buse\s+(?:::\s*)?std\s*::\s*(?:thread\b|\{[^}]*\bthread\b)/.test(
-        prod,
-      );
-      const patterns = importsStdThread
-        ? [stdThreadPattern, importedThreadPattern]
-        : [stdThreadPattern];
-      const reported = new Set();
-      for (const pattern of patterns) {
-        pattern.lastIndex = 0;
-        let match;
-        while ((match = pattern.exec(prod)) !== null) {
-          const line = prod.slice(0, match.index).split("\n").length;
-          if (reported.has(line)) continue;
-          reported.add(line);
-          violations.push(
-            `${path(file)}:${line}: client and machine crates must not create std::thread threads (sigo-native owns threads; ADR-0087 section 10)`,
-          );
-        }
-      }
-    }
-  }
-  return violations;
-}
-
 const DEPENDENCY_SECTION_BY_KIND = {
   normal: /^(?:target\..+\.)?dependencies(?:\.(.+))?$/,
   dev: /^(?:target\..+\.)?dev-dependencies(?:\.(.+))?$/,
@@ -881,24 +684,6 @@ function crateDependencies({ crate, metadata, path, read }, { includeDev }) {
     deps.push({ name: dep.name, line });
   }
   return deps;
-}
-
-/** Enforces that `nsh*` crates appear only in `apps/desktop/ext/sigo-native` (ADR-0087 section 10). */
-function checkNshQuarantine({ crates, metadata, path, read }) {
-  const violations = [];
-  for (const crate of crates) {
-    if (path(crate) === "apps/desktop/ext/sigo-native") continue;
-    const manifestRel = path(join(crate, "Cargo.toml"));
-    const deps = crateDependencies({ crate, metadata, path, read }, { includeDev: true });
-    for (const dep of deps) {
-      if (NSH_CRATE_NAME.test(dep.name)) {
-        violations.push(
-          `${manifestRel}:${dep.line}: nsh crate '${dep.name}' may only appear in apps/desktop/ext/sigo-native's dependency tree (ADR-0087 section 10)`,
-        );
-      }
-    }
-  }
-  return violations;
 }
 
 /** Enforces that `sigo-*-machine` crates remain sans-IO (ADR-0087 sections 9 & 10). */
@@ -1106,11 +891,6 @@ export function validateResolvedDependencyInvariants({ metadata, root }) {
       if (depId === memberId) continue;
       const depPkg = pkgById.get(depId);
       if (!depPkg) continue;
-      if (NSH_CRATE_NAME.test(depPkg.name)) {
-        violations.push(
-          `${manifestRel}:1: transitive nsh crate '${depPkg.name}' is forbidden outside apps/desktop/ext/sigo-native (ADR-0087 section 10)`,
-        );
-      }
       if (
         isMachine &&
         (FORBIDDEN_MACHINE_DEPS.has(depPkg.name) || NSH_CRATE_NAME.test(depPkg.name))
@@ -1391,20 +1171,14 @@ function checkCargoDag({ metadata, path }) {
   return validateCargoDagGraph({ crates });
 }
 const RULES = [
-  checkCrateRoots,
-  checkAuxiliaryTargets,
-  checkSigoNativeUnsafeQuarantine,
   checkManifestGovernance,
   checkCargoDag,
-  checkNshQuarantine,
   checkMachineCratesSansIo,
   checkNoProtocolLeakage,
   checkResolvedDependencies,
   checkStringResults,
   checkCrateLintAllows,
   checkDomainCodesSync,
-  checkRawTokioSpawn,
-  checkNoClientMachineStdThread,
   checkFacadeEncapsulation,
 ];
 

@@ -5,8 +5,6 @@
 //! `ConnectorsService` implementation receives narrow ports at construction and the Runtime
 //! process shell keeps only wiring adapters.
 
-#![forbid(unsafe_code)]
-
 mod catalog;
 mod config;
 mod error;

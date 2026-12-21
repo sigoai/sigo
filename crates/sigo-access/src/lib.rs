@@ -5,8 +5,6 @@
 //! public DTOs and errors, [`schema_plan()`], the offline CLI facade, and generated service trait
 //! implementations plus Host daemon's [`DaemonAuthorizer`].
 
-#![forbid(unsafe_code)]
-
 mod auth;
 mod caller;
 mod config;

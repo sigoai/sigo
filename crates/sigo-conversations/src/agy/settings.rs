@@ -475,6 +475,10 @@ pub fn resolve_agy_model_catalog(argv: &[String], allow_live_probe: bool) -> Vec
 
     if should_spawn {
         let bin = canonical;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "one blocking model probe per binary, deduplicated by the in_flight cache entry; it only writes the cache and exits"
+        )]
         std::thread::spawn(move || {
             let fetched = probe_agy_models(&bin);
             if let Ok(mut guard) = models_cache().lock()

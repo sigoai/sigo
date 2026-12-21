@@ -5,8 +5,6 @@
 //! `sigo-environment-client` (native Desktop cross-Computer access) so the repository maintains a
 //! single Relay v2 + Noise NK initiator implementation.
 
-#![forbid(unsafe_code)]
-
 mod carrier;
 mod error;
 mod noise;

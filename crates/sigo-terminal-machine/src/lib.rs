@@ -8,8 +8,6 @@
 //! - On control loss or stream reset, ambiguous/unconfirmed state is cleared rather than silently
 //!   replayed (ADR-0016).
 
-#![forbid(unsafe_code)]
-
 pub mod handoff;
 pub mod presence;
 

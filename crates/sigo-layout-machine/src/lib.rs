@@ -1,9 +1,7 @@
 //! Layer 2 pure sans-IO layout scene model, CAS edit engine, focus/zoom/Peek/undo-close
 //! state machine, and concurrent convergence property tests (ADR-0087, SIGO-1053).
 //!
-//! Zero async runtime, zero I/O crates, zero `herdr-client`, and `#![forbid(unsafe_code)]`.
-
-#![forbid(unsafe_code)]
+//! Zero async runtime, zero I/O crates, zero `herdr-client`, and no `unsafe`.
 
 pub mod drag;
 pub mod edit;

@@ -6,8 +6,6 @@
 //! Generated `sigo-protocol` types are translated strictly inside a private edge module and never
 //! appear in the public API.
 
-#![forbid(unsafe_code)]
-
 pub mod bots;
 pub mod carrier;
 mod client;

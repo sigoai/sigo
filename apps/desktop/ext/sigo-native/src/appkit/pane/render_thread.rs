@@ -322,6 +322,10 @@ impl PaneRenderHandle {
         let thread_name = format!("sigo-render-{}", pane.pane_id());
         let thread_pane = Arc::clone(&pane);
         let thread_shared = Arc::clone(&shared);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ADR-0087 section 4: each visible pane owns one render thread; PaneRenderHandle joins it on drop"
+        )]
         let handle = std::thread::Builder::new()
             .name(thread_name)
             .spawn(move || render_loop(thread_pane, thread_shared, metrics, layer, rt_handle))
