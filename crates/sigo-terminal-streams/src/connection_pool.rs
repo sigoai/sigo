@@ -292,7 +292,7 @@ impl CorePoolActor {
                     ev = hb_rx.recv() => {
                         match ev {
                             Ok(hb) => {
-                                let elapsed = hb.duration.as_millis().min(u128::from(u32::MAX)) as u32;
+                                let elapsed = u32::try_from(hb.duration.as_millis()).unwrap_or(u32::MAX);
                                 match hb.outcome {
                                     HeartbeatOutcome::Ok => {}
                                     HeartbeatOutcome::IdentityChanged => {
@@ -424,7 +424,7 @@ impl CorePoolActor {
             let live_sockets: Vec<PathBuf> = live.iter().map(|(_, p, _)| p.clone()).collect();
             self.port.log_connected(&live_sockets);
         } else if (any_failed || sockets.is_empty()) && !self.port.is_suspended() {
-            let elapsed = started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+            let elapsed = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
             self.port.log_unreachable(
                 &sockets,
                 "connect",

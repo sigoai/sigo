@@ -37,7 +37,7 @@ impl LatencyTracer {
         if self.enabled.load(Ordering::Acquire) {
             self.input_hops_ns
                 .lock_unpoisoned()
-                .push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
+                .push(u64::try_from(dur.as_nanos()).unwrap_or(u64::MAX));
         }
     }
 
@@ -46,7 +46,7 @@ impl LatencyTracer {
         if self.enabled.load(Ordering::Acquire) {
             self.output_hops_ns
                 .lock_unpoisoned()
-                .push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
+                .push(u64::try_from(dur.as_nanos()).unwrap_or(u64::MAX));
         }
     }
 

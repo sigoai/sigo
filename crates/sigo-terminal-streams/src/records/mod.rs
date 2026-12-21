@@ -32,6 +32,15 @@ const HIDDEN_SETTLE_MS: u64 = 1000;
 const MAX_MOUNTS_PER_CHANNEL: usize = 512;
 pub(crate) const INTERACTIVE_YIELD_MS: u64 = 16;
 
+/// `value` as `f64` for the output token bucket.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "budgets and frame sizes stay far below 2^53 bytes; rounding above that only nudges the bucket"
+)]
+fn approx_f64(value: u64) -> f64 {
+    value as f64
+}
+
 pub(crate) struct OutboundFrame {
     pub bytes: Vec<u8>,
     pub is_output: bool,
@@ -184,12 +193,7 @@ impl TerminalStreams {
             format!("session:{channel_session_id}")
         };
         let channel_epoch = Instant::now();
-        let now_ms = move || {
-            channel_epoch
-                .elapsed()
-                .as_millis()
-                .min(u128::from(u64::MAX)) as u64
-        };
+        let now_ms = move || u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let (raw_out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
         let backlog = Arc::new(ChannelBacklog::new());
@@ -209,7 +213,7 @@ impl TerminalStreams {
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
-                max_record_bytes: MAX_TERMINAL_RECORD_BYTES as u32,
+                max_record_bytes: u32::try_from(MAX_TERMINAL_RECORD_BYTES).unwrap_or(u32::MAX),
             },
             &mut state.encode_scratch,
             &out_tx,
@@ -235,16 +239,16 @@ impl TerminalStreams {
                         let now = Instant::now();
                         if bps != last_bps {
                             last_bps = bps;
-                            tokens = bps as f64;
+                            tokens = approx_f64(bps);
                             last_refill = now;
                         } else {
                             let elapsed = now.saturating_duration_since(last_refill).as_secs_f64();
-                            tokens = (tokens + elapsed * bps as f64).min(bps as f64);
+                            tokens = (tokens + elapsed * approx_f64(bps)).min(approx_f64(bps));
                             last_refill = now;
                         }
-                        tokens -= frame_len as f64;
+                        tokens -= approx_f64(u64::try_from(frame_len).unwrap_or(u64::MAX));
                         if tokens < 0.0 {
-                            let wait_secs = (-tokens) / (bps as f64);
+                            let wait_secs = (-tokens) / approx_f64(bps);
                             tokio::time::sleep(Duration::from_secs_f64(wait_secs.min(10.0))).await;
                         }
                     } else {

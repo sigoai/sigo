@@ -501,12 +501,22 @@ enum EditState {
 }
 
 fn json_number(val: f64) -> Value {
-    if val.is_finite() && val.fract() == 0.0 && val >= (i64::MIN as f64) && val <= (i64::MAX as f64)
-    {
-        Value::Number(Number::from(val as i64))
-    } else {
-        Value::Number(Number::from_f64(val).unwrap_or_else(|| Number::from(1)))
+    match whole_i64(val) {
+        Some(int) => Value::Number(Number::from(int)),
+        None => Value::Number(Number::from_f64(val).unwrap_or_else(|| Number::from(1))),
     }
+}
+
+/// `val` as `i64` when it is a whole number inside the `i64` range.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "val is whole and inside [-2^63, 2^63), so it converts to i64 exactly"
+)]
+fn whole_i64(val: f64) -> Option<i64> {
+    // 2^63 is exact in f64; `i64::MAX as f64` would round up to it and admit an out-of-range value.
+    const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
+    (val.is_finite() && val.fract() == 0.0 && (-TWO_POW_63..TWO_POW_63).contains(&val))
+        .then_some(val as i64)
 }
 
 fn node_id(node: &Value) -> Option<&str> {
@@ -1733,7 +1743,10 @@ fn apply_outer_move(
         && !children.is_empty()
     {
         let total: f64 = children.iter().map(positive_weight).sum();
-        let inserted = with_weight(source_block.clone(), total / (children.len() as f64));
+        let inserted = with_weight(
+            source_block.clone(),
+            total / u32::try_from(children.len()).map_or(f64::from(u32::MAX), f64::from),
+        );
         let mut next_children = children.clone();
         if insert_before {
             next_children.insert(0, inserted);
@@ -2349,5 +2362,25 @@ mod rename_pane_tests {
         );
         assert_eq!(res.outcome, LayoutEditOutcome::Conflict);
         assert_eq!(res.after, None);
+    }
+}
+
+#[cfg(test)]
+mod whole_i64_tests {
+    use super::whole_i64;
+
+    #[test]
+    fn whole_numbers_inside_the_i64_range_convert_exactly() {
+        assert_eq!(whole_i64(3.0), Some(3));
+        assert_eq!(whole_i64(-9_223_372_036_854_775_808.0), Some(i64::MIN));
+    }
+
+    #[test]
+    fn fractions_non_finite_and_out_of_range_values_are_rejected() {
+        assert_eq!(whole_i64(1.5), None);
+        assert_eq!(whole_i64(f64::NAN), None);
+        assert_eq!(whole_i64(f64::INFINITY), None);
+        assert_eq!(whole_i64(9_223_372_036_854_775_808.0), None);
+        assert_eq!(whole_i64(-1.0e19), None);
     }
 }

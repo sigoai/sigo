@@ -820,23 +820,28 @@ fn generate_herdr_app_rs(
     let braille_start = spinner
         .get("braille_start")
         .and_then(Value::as_u64)
-        .ok_or("missing braille_start")? as u32;
+        .ok_or("missing braille_start")
+        .and_then(|value| u32::try_from(value).map_err(|_| "braille_start out of range"))?;
     let braille_end = spinner
         .get("braille_end")
         .and_then(Value::as_u64)
-        .ok_or("missing braille_end")? as u32;
+        .ok_or("missing braille_end")
+        .and_then(|value| u32::try_from(value).map_err(|_| "braille_end out of range"))?;
     let half_start = spinner
         .get("half_circle_start")
         .and_then(Value::as_u64)
-        .ok_or("missing half_circle_start")? as u32;
+        .ok_or("missing half_circle_start")
+        .and_then(|value| u32::try_from(value).map_err(|_| "half_circle_start out of range"))?;
     let half_end = spinner
         .get("half_circle_end")
         .and_then(Value::as_u64)
-        .ok_or("missing half_circle_end")? as u32;
+        .ok_or("missing half_circle_end")
+        .and_then(|value| u32::try_from(value).map_err(|_| "half_circle_end out of range"))?;
     let max_prefix = spinner
         .get("max_prefix_chars")
         .and_then(Value::as_u64)
-        .ok_or("missing max_prefix_chars")? as usize;
+        .ok_or("missing max_prefix_chars")
+        .and_then(|value| usize::try_from(value).map_err(|_| "max_prefix_chars out of range"))?;
     let extra_chars: Vec<char> = str_array(spinner.get("extra_chars"))
         .iter()
         .filter_map(|s| s.chars().next())
