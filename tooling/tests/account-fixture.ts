@@ -35,6 +35,16 @@ export async function routeGitHub(
     callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
     if (approve) callback.searchParams.set("code", github.authorize());
     else callback.searchParams.set("error", "access_denied");
+    if (page.context().browser()?.browserType().name() === "webkit") {
+      // WebKit rejects synthesized HTTP redirects. Preserve the Service cookies while navigating from its origin.
+      await route.fulfill({
+        response,
+        status: 200,
+        contentType: "text/html",
+        body: `<script>location.replace(${JSON.stringify(callback.href).replaceAll("<", "\\u003c")})</script>`,
+      });
+      return;
+    }
     await route.fulfill({ response, headers: { ...response.headers(), location: callback.href } });
   });
   // Fallback: treat any real request to GitHub as a test bug.
