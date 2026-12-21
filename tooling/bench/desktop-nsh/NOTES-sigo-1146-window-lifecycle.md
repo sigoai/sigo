@@ -6,12 +6,14 @@ Ticket: SIGO-1146 (parent SIGO-1138; ADR-0093 demand and process lifetime)
 ## Repo-side change
 
 - Added `WindowDemand` (`apps/desktop/ext/sigo-native/src/window.rs`), the single owner of
-  workbench window demand shared by native controllers. `SigoWindow.open()` exposes it as an
-  equality-checked NSH signal; `SigoWindow.setOpen()` updates it from `<Window onOpenChange>`,
-  tray reopen, Dock `reopen`, and automation. `SigoWindow.lifecycle()` (and automation
-  `window.lifecycle`) reports `open`, release/reopen counts, and active window-only work leases.
-- `App.tsx` now drives `<Window open>` from both the app root signal and `SigoWindow.open()`,
-  and registers `SigoWindow.setOpen()` on close/reopen. The app root, shortcuts bootstrap, and
+  workbench window demand shared by native controllers. `ComputerSnapshot.windowOpen` mirrors
+  it into the already-subscribed Computer projection so TSX startup does not add a blocking
+  native roundtrip; `SigoWindow.setOpen()` updates it from `<Window onOpenChange>`, tray reopen,
+  Dock `reopen`, and automation. `SigoWindow.open()` still exposes the latest-value demand
+  signal, and `SigoWindow.lifecycle()` (automation `window.lifecycle`) reports `open`,
+  release/reopen counts, and active window-only work leases.
+- `App.tsx` now drives `<Window open>` from both the app root signal and the mirrored
+  `computerSnapshot().windowOpen`, and registers `SigoWindow.setOpen()` on close/reopen. The app root, shortcuts bootstrap, and
   app-owned NSH status item stay mounted while the workbench window is closed. `--hidden` /
   `SIGO_DESKTOP_START_HIDDEN` starts with window demand closed and opens on activation.
 - Closing the last window releases window-only work:
