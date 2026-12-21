@@ -6,8 +6,6 @@
 //! device-owned shared pipelines ([`gpu::GpuShared`]) and metrics-keyed shared glyph atlas pages
 //! ([`shared_atlas::DeviceGlyphPool`]).
 
-#![forbid(unsafe_code)]
-
 pub mod atlas;
 pub mod chrome;
 pub mod chrome_text;

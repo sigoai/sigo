@@ -1,7 +1,5 @@
 //! Resource capture runs only for an explicit publication. It parses static markup and never runs it.
 
-#![forbid(unsafe_code)]
-
 mod css;
 mod dom;
 mod http;

@@ -6,3 +6,12 @@ allow-panic-in-tests = true
 allow-dbg-in-tests = true
 # Keeps async state machines small for the resident Host daemon memory budget.
 future-size-threshold = 8192
+# Typed paths, so aliased imports (`use tokio::spawn as go;`) are caught too. Production exceptions
+# use a local `#[expect(clippy::disallowed_methods, reason = "...")]`; the test pass in
+# tooling/check/rust-check.mjs allows this lint.
+disallowed-methods = [
+  { path = "tokio::spawn", reason = "detached task: spawn on the owner's TaskTracker or JoinSet (ADR-0082 section 4)" },
+  { path = "tokio::task::spawn", reason = "detached task: spawn on the owner's TaskTracker or JoinSet (ADR-0082 section 4)" },
+  { path = "std::thread::spawn", reason = "threads have owners: create one only in an owning module and join it on drop (ADR-0087 section 10)" },
+  { path = "std::thread::Builder::spawn", reason = "threads have owners: create one only in an owning module and join it on drop (ADR-0087 section 10)" },
+]

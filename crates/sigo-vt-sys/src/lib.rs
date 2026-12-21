@@ -1,10 +1,12 @@
 //! Raw FFI and minimal safe handle quarantine for native `libghostty-vt` (ADR-0079, ADR-0087).
 //!
 //! All `unsafe` interaction with `libghostty-vt` is quarantined inside this crate so `sigo-vt`
-//! and all higher-layer crates remain `#![forbid(unsafe_code)]`.
+//! and all higher-layer crates stay under the workspace `unsafe_code = "deny"` lint.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-#![deny(unsafe_op_in_unsafe_fn)]
+#![expect(
+    unsafe_code,
+    reason = "unsafe quarantine for raw libghostty-vt FFI (ADR-0079, ADR-0087 section 3)"
+)]
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{self, NonNull};

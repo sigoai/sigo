@@ -4,8 +4,10 @@
 //! Public APIs never expose `RawFd` or `libc` types, and no module may statically link an Apple
 //! framework. This crate may depend only on `sigo-types` and platform libraries.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-#![deny(unsafe_op_in_unsafe_fn)]
+#![expect(
+    unsafe_code,
+    reason = "unsafe quarantine for production OS/FFI calls (ADR-0079 sections 1 and 2)"
+)]
 
 #[cfg(all(target_os = "macos", any(feature = "fs-watch", feature = "keychain")))]
 mod apple;

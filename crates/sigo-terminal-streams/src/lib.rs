@@ -4,8 +4,6 @@
 //! The crate exports only the minimal service facade: handles, `Config`, narrow Port traits, public
 //! DTOs and errors, `schema_plan()`, and the generated `TerminalService` implementation.
 
-#![forbid(unsafe_code)]
-
 mod commands;
 mod config;
 mod connection_pool;

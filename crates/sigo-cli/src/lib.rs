@@ -4,8 +4,6 @@
 //! public facades of the Layer 2/3 crates. Process personalities that need the Host daemon or
 //! Runtime crates live in the multi-personality `sigo` binary (ADR-0082).
 
-#![forbid(unsafe_code)]
-
 pub mod account;
 pub mod agent;
 pub mod api;

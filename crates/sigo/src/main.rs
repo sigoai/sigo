@@ -1,7 +1,9 @@
-// Configuring mimalloc on Linux musl is the only production `unsafe` outside `sigo-platform`.
 #![cfg_attr(
-    not(all(target_os = "linux", target_env = "musl")),
-    forbid(unsafe_code)
+    all(target_os = "linux", target_env = "musl"),
+    expect(
+        unsafe_code,
+        reason = "Linux musl mimalloc global allocator and mi_option_set (ADR-0079 section 2)"
+    )
 )]
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]

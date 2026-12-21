@@ -5,8 +5,6 @@
 //! viewport navigation, search, Kitty graphics, output working-directory tracking, and canonical
 //! native key/mouse input encoding.
 
-#![forbid(unsafe_code)]
-
 pub mod input;
 pub mod keys;
 pub mod terminal;

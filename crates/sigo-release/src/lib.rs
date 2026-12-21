@@ -1,8 +1,6 @@
 //! Signed release archive format, Ed25519 manifest signing/verification, and hardened extraction
 //! for Sigo Rust releases (ADR-0062, ADR-0068, ADR-0072).
 
-#![forbid(unsafe_code)]
-
 pub mod archive;
 pub mod desktop_update;
 pub mod manifest;

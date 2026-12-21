@@ -5,8 +5,6 @@
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
-#![forbid(unsafe_code)]
-
 mod bots_rpc;
 mod bots_service;
 mod config;

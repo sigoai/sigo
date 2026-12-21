@@ -3,8 +3,6 @@
 //! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
 //! over a private inherited Unix socketpair.
 
-#![forbid(unsafe_code)]
-
 mod domain_ports;
 mod internal_runtime;
 mod rpc_auth;

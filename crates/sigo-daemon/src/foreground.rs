@@ -324,7 +324,10 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
 }
 
 fn spawn_signal_watcher(stop_tx: watch::Sender<bool>) {
-    // sigo-allow-raw-spawn: top-level OS signal adapter (SIGTERM/SIGINT)
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "top-level OS signal adapter (SIGTERM/SIGINT) that lives for the whole process"
+    )]
     tokio::spawn(async move {
         #[cfg(unix)]
         {

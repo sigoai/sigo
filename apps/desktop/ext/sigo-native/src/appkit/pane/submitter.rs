@@ -170,6 +170,10 @@ impl GpuContext {
         let submission = Arc::new(Mutex::new(()));
         let queue_submission = Arc::clone(&submission);
         let (submit_tx, submit_rx) = mpsc::channel::<SubmitterMessage>();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ADR-0087 section 4: the single wgpu queue submitter thread; its owner joins it on drop"
+        )]
         let handle = std::thread::Builder::new()
             .name(String::from("sigo-gpu-submitter"))
             .spawn(move || submit_loop(submit_queue, submit_rx, &queue_submission))

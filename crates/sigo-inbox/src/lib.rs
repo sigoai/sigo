@@ -5,8 +5,6 @@
 //! constructors and handles, [`Config`], narrow port traits, public DTOs and errors,
 //! [`schema_plan()`], and generated service trait implementations.
 
-#![forbid(unsafe_code)]
-
 mod agent_context;
 mod approvals;
 mod cache;

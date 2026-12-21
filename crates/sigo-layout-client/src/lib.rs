@@ -5,8 +5,6 @@
 //! sans-IO `sigo-layout-machine`. Generated `sigo-protocol` types stay strictly inside the
 //! private `proto_edge` module and never appear in the public API.
 
-#![forbid(unsafe_code)]
-
 mod client;
 mod naming;
 mod port;

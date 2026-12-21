@@ -1,7 +1,5 @@
 //! Reusable SQLite WAL store foundation and single-instance lock for Sigo (ADR-0068, ADR-0072).
 
-#![forbid(unsafe_code)]
-
 pub mod error;
 pub mod instance_lock;
 pub mod migrations;

@@ -1,7 +1,5 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
-#![forbid(unsafe_code)]
-
 mod access_ports;
 mod account_link;
 mod clock;

@@ -4,8 +4,6 @@
 //! Exports only the minimal service facade: handles, `Config`, narrow Port traits, public DTOs,
 //! `schema_plan()`, and generated service implementations.
 
-#![forbid(unsafe_code)]
-
 mod config;
 mod environment_projection;
 mod layout;

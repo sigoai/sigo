@@ -46,6 +46,10 @@ pub(super) fn watch(scope: &WatchScope, sink: FsEventSink) -> io::Result<Subscri
     // `std::io::pipe` uses `pipe2` with close-on-exec.
     let (stopped, wake) = io::pipe()?;
     tree.add_recursively(&scope.root);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "blocking inotify reader; Subscription wakes and joins it on drop"
+    )]
     let thread = thread::Builder::new()
         .name("sigo-files-inotify".to_owned())
         .spawn(move || tree.run(&stopped))?;

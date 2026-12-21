@@ -1,7 +1,7 @@
 //! Pure sans-IO pane drag-and-drop hit-testing, 8px hysteresis, and drop-highlight rectangle
 //! calculation (Decision 0082, SIGO-1110).
 //!
-//! Zero async runtime, zero I/O, and `#![forbid(unsafe_code)]`.
+//! Zero async runtime, zero I/O, and no `unsafe`.
 
 use serde::{Deserialize, Serialize};
 

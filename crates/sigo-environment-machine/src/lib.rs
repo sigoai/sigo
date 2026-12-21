@@ -4,8 +4,6 @@
 //! reconnect schedules, silent daemon restart recovery, and disconnect lifecycles are fully
 //! deterministic and property-testable without I/O or an async runtime.
 
-#![forbid(unsafe_code)]
-
 pub mod core_health;
 pub mod daemon;
 pub mod login_item;
