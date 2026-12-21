@@ -176,7 +176,7 @@ chmod 0755 "$DAEMON_DEST"
 # 3b. Build apps/web (unless --web-dist was explicitly provided) and bundle into
 #     Contents/Resources/web-dist/ for offline sigo-app://web/ WKURLSchemeHandler serving (SIGO-1061).
 if [[ -z "$WEB_DIST_DIR" ]]; then
-  (cd "$REPO_ROOT" && pnpm --filter @sigo/web build)
+  (cd "$REPO_ROOT" && pnpm exec turbo run build --filter=@sigo/web...)
   WEB_DIST_DIR="$REPO_ROOT/apps/web/dist"
 fi
 if [[ ! -s "$WEB_DIST_DIR/index.html" ]]; then
