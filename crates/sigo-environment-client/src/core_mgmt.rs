@@ -234,6 +234,7 @@ pub struct ProjectedTerminalInfo {
     pub program: Option<ProjectedTerminalProgramInfo>,
     pub chat_hook: bool,
     pub scratch: Option<ProjectedTerminalScratchInfo>,
+    pub successful_shell_exit_created_ms: Option<u64>,
 }
 
 /// Projected local or remote core directory.

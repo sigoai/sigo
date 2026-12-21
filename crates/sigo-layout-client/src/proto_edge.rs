@@ -11,16 +11,17 @@ use sigo_layout_machine::{
 };
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, AgentPresetLaunch, CloseDisposition as ProtoCloseDisposition,
-    ClosePaneIntent, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
-    EditLayoutResponse, LayoutTopicCursor as ProtoCursor, MovePaneIntent, MovePaneTarget,
-    MovePaneZone as ProtoMovePaneZone, MoveTabIntent, NewWorktree as ProtoNewWorktree,
-    OpenFilePaneIntent, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, RenamePaneIntent,
-    ReorderSpacesIntent, ResizeSplitIntent, RestoreClosedIntent, ShellLaunch, SpacePlacement,
-    SplitChildSize as ProtoSplitChildSize, SplitCurrentDirectoryPlacement,
-    SplitDirection as ProtoSplitDirection, SplitPaneIntent, SplitPlacement,
-    TabCurrentDirectoryPlacement, TabPlacement, TerminalLaunch as ProtoLaunch, TerminalPlacement,
-    VersionedLayoutDocument as ProtoVersionedDoc, WatchLayoutRequest, WatchLayoutResponse,
-    edit_layout_request, edit_layout_response, layout_service, terminal_launch, terminal_placement,
+    ClosePaneIntent, CloseTabIntent, CollapseFinishedShellIntent, CommandLaunch,
+    CreateTerminalIntent, EditLayoutRequest, EditLayoutResponse, LayoutTopicCursor as ProtoCursor,
+    MovePaneIntent, MovePaneTarget, MovePaneZone as ProtoMovePaneZone, MoveTabIntent,
+    NewWorktree as ProtoNewWorktree, OpenFilePaneIntent, ReadLayoutRequest, ReadLayoutResponse,
+    RenameIntent, RenamePaneIntent, ReorderSpacesIntent, ResizeSplitIntent, RestoreClosedIntent,
+    ShellLaunch, SpacePlacement, SplitChildSize as ProtoSplitChildSize,
+    SplitCurrentDirectoryPlacement, SplitDirection as ProtoSplitDirection, SplitPaneIntent,
+    SplitPlacement, TabCurrentDirectoryPlacement, TabPlacement, TerminalLaunch as ProtoLaunch,
+    TerminalPlacement, VersionedLayoutDocument as ProtoVersionedDoc, WatchLayoutRequest,
+    WatchLayoutResponse, edit_layout_request, edit_layout_response, layout_service,
+    terminal_launch, terminal_placement,
 };
 
 use crate::port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
@@ -398,6 +399,21 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
             tab_id,
             pane_id,
             disposition: to_proto_disposition(disposition),
+        }),
+        LayoutIntent::CollapseFinishedShell {
+            space_id,
+            tab_id,
+            pane_id,
+            terminal,
+            created_ms,
+            finished_ms,
+        } => edit_layout_request::Intent::CollapseFinishedShell(CollapseFinishedShellIntent {
+            space_id,
+            tab_id,
+            pane_id,
+            terminal,
+            created_ms,
+            finished_ms,
         }),
         LayoutIntent::CloseTab {
             space_id,

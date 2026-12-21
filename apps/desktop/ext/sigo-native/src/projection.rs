@@ -887,17 +887,50 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
 
 // ---- Stream port adapters from `sigo-environment-client` to `sigo-shell-client` ----
 
-struct EnvStreamAdapter(Box<dyn EnvironmentStreamPort>);
+struct EnvStreamAdapter {
+    port: Box<dyn EnvironmentStreamPort>,
+    env: sigo_environment_client::EnvironmentClient,
+    layout: LayoutController,
+    spawner: crate::runtime::RuntimeSpawner,
+}
 
 impl ShellEnvironmentStreamPort for EnvStreamAdapter {
     fn next_event(
         &mut self,
     ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
-        self.0.next_event()
+        Box::pin(async move {
+            let event = self.port.next_event().await?;
+            if let Some(EnvironmentStreamEvent::Delta {
+                core_id,
+                upserts,
+                freshness,
+                ..
+            }) = &event
+                && *freshness == sigo_environment_client::DirectoryFreshnessKind::Fresh
+            {
+                for terminal in upserts {
+                    if let Some(created_ms) = terminal.successful_shell_exit_created_ms
+                        && let Some(finished_ms) = terminal
+                            .finished_at_ms
+                            .and_then(|ms| u64::try_from(ms).ok())
+                    {
+                        self.layout.handle_finished_shell(
+                            &self.env,
+                            core_id,
+                            &terminal.terminal_id,
+                            created_ms,
+                            finished_ms,
+                            &self.spawner,
+                        );
+                    }
+                }
+            }
+            Ok(event)
+        })
     }
 
     fn close(&mut self) {
-        self.0.close();
+        self.port.close();
     }
 }
 
@@ -1222,6 +1255,8 @@ impl ShellProjectionController {
         let workbench = self.workbench.clone();
         let mut connected_rx = workbench.subscribe_connected_core();
         let shutdown = runtime.shutdown_token();
+        let layout = self.layout.clone();
+        let spawner = runtime.spawner();
 
         runtime.spawn_tracked(async move {
             loop {
@@ -1246,9 +1281,16 @@ impl ShellProjectionController {
                     let stream_cancel = shutdown.child_token();
 
                     let dir_cancel = stream_cancel.clone();
+                    let dir_layout = layout.clone();
+                    let dir_spawner = spawner.clone();
                     let dir_fut = async move {
                         if let Ok(port) = dir_env.stream_environment(None).await {
-                            let mut adapter = EnvStreamAdapter(port);
+                            let mut adapter = EnvStreamAdapter {
+                                port,
+                                env: dir_env,
+                                layout: dir_layout,
+                                spawner: dir_spawner,
+                            };
                             let _ = dir_proj
                                 .ingest_directory_stream(&dir_env_id, &mut adapter, dir_cancel)
                                 .await;

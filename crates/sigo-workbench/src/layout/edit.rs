@@ -268,6 +268,45 @@ impl LayoutManager {
                 self.handle_end_if_idle(&req.core_id, &session, on.as_deref(), req.version, intent)
                     .await
             }
+            ParsedIntent::CollapseFinishedShell {
+                intent,
+                terminal,
+                created_ms,
+                finished_ms,
+            } => {
+                let on = on.as_deref();
+                let before = read_layout_doc(&session, on)
+                    .await
+                    .map_err(map_layout_core_error)?;
+                if before.version != req.version {
+                    return conflict_response(&before);
+                }
+                if !before
+                    .value
+                    .as_ref()
+                    .is_some_and(|doc| closing_terminals(doc, &intent) == [terminal.as_str()])
+                {
+                    return settled_response(&before, true, None, None, None);
+                }
+                match session
+                    .terminal_get(route_terminal_address(on, &terminal))
+                    .await
+                {
+                    Ok(record)
+                        if record.created_ms == created_ms
+                            && record.finished_ms == Some(finished_ms)
+                            && crate::shell_completion::successful_interactive_shell_exit(
+                                &record,
+                            ) => {}
+                    Ok(_) => return settled_response(&before, true, None, None, None),
+                    Err(CoreError::Rpc(err)) if err.is_not_found() => {
+                        return settled_response(&before, true, None, None, None);
+                    }
+                    Err(err) => return Err(map_layout_core_error(err)),
+                }
+                self.apply_standard_edit(&req.core_id, &session, on, before, intent, None)
+                    .await
+            }
             ParsedIntent::Standard { intent, closing } => {
                 if closing == Some(CloseMode::End) && !may_control {
                     return Err(Trailer::error(
@@ -478,6 +517,20 @@ impl LayoutManager {
             return conflict_response(&before);
         }
 
+        self.apply_standard_edit(core_id, session, on, before, intent, closing)
+            .await
+    }
+
+    async fn apply_standard_edit(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        on: Option<&str>,
+        before: VersionedSnapshot,
+        intent: LayoutIntent,
+        closing: Option<CloseMode>,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let expected_version = before.version;
         let closed_terminals = if closing.is_some() {
             before
                 .value
@@ -738,6 +791,12 @@ impl LayoutManager {
         labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id);
         labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id);
         labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
+        if matches!(req.run, ParsedTerminalLaunch::Shell) {
+            labels.insert(
+                crate::shell_completion::LAUNCH_KIND_LABEL.to_owned(),
+                crate::shell_completion::INTERACTIVE_SHELL.to_owned(),
+            );
+        }
         if let Some(ref name) = req.name
             && !name.is_empty()
         {

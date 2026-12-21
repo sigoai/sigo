@@ -809,6 +809,54 @@ impl LayoutController {
         });
     }
 
+    pub(crate) fn handle_finished_shell(
+        &self,
+        env: &sigo_environment_client::EnvironmentClient,
+        core_id: &str,
+        terminal: &str,
+        created_ms: u64,
+        finished_ms: u64,
+        spawner: &crate::runtime::RuntimeSpawner,
+    ) {
+        if !self
+            .inner
+            .workbench
+            .connected_core()
+            .is_some_and(|connected| connected.core_id == core_id && connected.env.same_client(env))
+        {
+            return;
+        }
+        let Some(client) = self.current_client() else {
+            return;
+        };
+        let intent = client.with_current_view(|view| {
+            let (space, tab, pane) = view.model.locate_terminal(terminal)?;
+            (view.core_id == core_id).then(|| LayoutIntent::CollapseFinishedShell {
+                space_id: space.id.clone(),
+                tab_id: tab.id.clone(),
+                pane_id: pane.id.clone(),
+                terminal: terminal.to_owned(),
+                created_ms,
+                finished_ms,
+            })
+        });
+        if let Some(intent) = intent {
+            let controller = self.clone();
+            spawner.spawn_tracked(async move {
+                let result = client.edit_cas(intent).await;
+                if matches!(
+                    result,
+                    Err(_) | Ok(sigo_layout_client::LayoutEditResult::Rejected { .. })
+                ) {
+                    controller.record_pane_edit_notice(
+                        "Could not close the exited shell. Close the pane to dismiss it.",
+                    );
+                    controller.reconcile_and_publish().await;
+                }
+            });
+        }
+    }
+
     /// Queries `WorktreeService/GetAgentAvailability` on the connected local core (`DP-063`, `SIGO-1107`).
     /// Returns all `"unspecified"` when no core is connected so the Create menu stays usable offline.
     pub async fn agent_availability(&self) -> Result<AgentAvailabilityVm, ShellError> {

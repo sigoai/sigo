@@ -271,6 +271,8 @@ impl LayoutClient {
         version: Option<u64>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         let _serial = self.inner.edit_lock.lock().await;
+        let _preview = matches!(intent, LayoutIntent::CollapseFinishedShell { .. })
+            .then(|| self.preview_pane_edit(intent.clone(), 0));
         self.edit_locked(intent, version, None).await
     }
 
@@ -325,7 +327,9 @@ impl LayoutClient {
                     if document.version >= guard.machine.document().version {
                         guard.machine.apply_document(document.clone());
                     }
-                    if split_focus_revision.is_some_and(|revision| revision != guard.focus_revision)
+                    if matches!(intent, LayoutIntent::CollapseFinishedShell { .. })
+                        || split_focus_revision
+                            .is_some_and(|revision| revision != guard.focus_revision)
                     {
                         let _ = self.publish_locked(&guard);
                         return Ok(outcome);
@@ -1521,13 +1525,29 @@ fn project_pending_pane_edit(
             return (Some(projected), Some(pane_id), None);
         }
     }
-    if let LayoutIntent::ClosePane {
-        space_id,
-        tab_id,
-        pane_id,
-        ..
-    } = &pending.intent
-    {
+    let close_target = match &pending.intent {
+        LayoutIntent::ClosePane {
+            space_id,
+            tab_id,
+            pane_id,
+            ..
+        } => Some((space_id, tab_id, pane_id)),
+        LayoutIntent::CollapseFinishedShell {
+            space_id,
+            tab_id,
+            pane_id,
+            terminal,
+            ..
+        } => document
+            .model
+            .locate_pane(pane_id)
+            .filter(|(space, tab, pane)| {
+                space.id == *space_id && tab.id == *tab_id && pane.terminal_id() == Some(terminal)
+            })
+            .map(|_| (space_id, tab_id, pane_id)),
+        _ => None,
+    };
+    if let Some((space_id, tab_id, pane_id)) = close_target {
         let result = core_layout::edit_layout_document(
             document.version,
             Some(raw),
@@ -1811,6 +1831,59 @@ mod tests {
                 }]
             }]
         })
+    }
+
+    #[tokio::test]
+    async fn finished_shell_preview_withdraws_when_cas_rebinds_its_pane() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+
+        let (entered, resume) = server.pause_next_edit();
+        let closing_client = client.clone();
+        let closing = tokio::spawn(async move {
+            closing_client
+                .edit_cas(LayoutIntent::CollapseFinishedShell {
+                    space_id: String::from("sp-1"),
+                    tab_id: String::from("tb-1"),
+                    pane_id: String::from("p-left"),
+                    terminal: String::from("t1"),
+                    created_ms: 123,
+                    finished_ms: 456,
+                })
+                .await
+        });
+        entered.await.unwrap();
+        let preview = client.snapshot();
+        assert_eq!(preview.closing_pane_id.as_deref(), Some("p-left"));
+        assert_eq!(preview.visible_pane_ids, ["p-right"]);
+        assert_eq!(preview.closed_history_len, 0);
+        assert!(preview.undo_toast.is_none());
+
+        {
+            let mut document = server.doc.lock().unwrap();
+            *document
+                .as_mut()
+                .unwrap()
+                .pointer_mut("/spaces/0/tabs/0/root/children/0/content/terminal")
+                .unwrap() = json!("t3");
+        }
+        *server.version.lock().unwrap() += 1;
+        resume.send(()).unwrap();
+        closing.await.unwrap().unwrap();
+        let confirmed = client.snapshot();
+        assert_eq!(confirmed.version, 2);
+        assert_eq!(confirmed.visible_pane_ids, ["p-left", "p-right"]);
+        assert_eq!(confirmed.closed_history_len, 0);
+        assert!(confirmed.undo_toast.is_none());
+        assert!(confirmed.closing_pane_id.is_none());
+        assert_eq!(confirmed.edit_write_count, 0);
+        client.shutdown().await;
     }
 
     #[tokio::test]

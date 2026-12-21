@@ -169,6 +169,15 @@ pub enum LayoutIntent {
         disposition: CloseDisposition,
     },
     #[serde(rename_all = "camelCase")]
+    CollapseFinishedShell {
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        terminal: String,
+        created_ms: u64,
+        finished_ms: u64,
+    },
+    #[serde(rename_all = "camelCase")]
     CloseTab {
         space_id: String,
         tab_id: String,
@@ -354,7 +363,22 @@ pub fn apply_layout_intent(
             tab_id,
             pane_id,
             ..
+        }
+        | LayoutIntent::CollapseFinishedShell {
+            space_id,
+            tab_id,
+            pane_id,
+            ..
         } => {
+            if let LayoutIntent::CollapseFinishedShell { terminal, .. } = intent {
+                let bound = find_tab_root(&doc, space_id, tab_id)
+                    .and_then(|root| find_node_by_id(root, pane_id))
+                    .and_then(|pane| pane.pointer("/content/terminal"))
+                    .and_then(Value::as_str);
+                if bound != Some(terminal.as_str()) {
+                    return settled_noop(true);
+                }
+            }
             let (changed, next_focus) = close_pane_in_doc(&mut doc, space_id, tab_id, pane_id);
             if !changed {
                 return settled_noop(true);

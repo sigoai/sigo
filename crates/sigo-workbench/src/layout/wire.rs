@@ -417,6 +417,12 @@ pub(super) enum ParsedIntent {
     RestoreClosed(ParsedRestoreClosed),
     /// `close-pane` that ends the terminal only when nothing would be lost.
     EndIfIdle(LayoutIntent),
+    CollapseFinishedShell {
+        intent: LayoutIntent,
+        terminal: String,
+        created_ms: u64,
+        finished_ms: u64,
+    },
     Standard {
         intent: LayoutIntent,
         closing: Option<CloseMode>,
@@ -800,6 +806,26 @@ pub(super) fn parse_proto_intent(
                     }),
                 },
                 closing: Some(mode),
+            })
+        }
+        edit_layout_request::Intent::CollapseFinishedShell(collapse) => {
+            validate_id(&collapse.space_id, "space_id")?;
+            validate_id(&collapse.tab_id, "tab_id")?;
+            validate_id(&collapse.pane_id, "pane_id")?;
+            validate_id(&collapse.terminal, "terminal")?;
+            if collapse.created_ms == 0 || collapse.finished_ms == 0 {
+                return Err(invalid_req("Invalid shell completion timestamps."));
+            }
+            Ok(ParsedIntent::CollapseFinishedShell {
+                intent: LayoutIntent::ClosePane {
+                    space_id: collapse.space_id,
+                    tab_id: collapse.tab_id,
+                    pane_id: collapse.pane_id,
+                    disposition: None,
+                },
+                terminal: collapse.terminal,
+                created_ms: collapse.created_ms,
+                finished_ms: collapse.finished_ms,
             })
         }
         edit_layout_request::Intent::CloseTab(ct) => {

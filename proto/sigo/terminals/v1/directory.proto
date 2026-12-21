@@ -63,6 +63,9 @@ message ProjectedTerminal {
   optional ProjectedTerminalProgram program = 8;
   bool chat_hook = 9;
   optional ProjectedTerminalScratch scratch = 10;
+  // Creation identity for a confirmed successful interactive shell completion.
+  // Desktop acts only on fresh completion deltas.
+  optional uint64 successful_shell_exit_created_ms = 11 [jstype = JS_NUMBER];
 }
 
 message ProjectedMachineTarget {

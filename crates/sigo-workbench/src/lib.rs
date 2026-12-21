@@ -9,6 +9,7 @@
 mod config;
 mod environment_projection;
 mod layout;
+mod shell_completion;
 mod terminal_directory;
 mod worktree;
 

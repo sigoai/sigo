@@ -730,6 +730,7 @@ fn map_machine_target_status(status: MachineTargetStatus) -> ProjectedMachineTar
 
 fn map_projected_terminal(term: ProjectedTerminal) -> ProjectedTerminalInfo {
     ProjectedTerminalInfo {
+        successful_shell_exit_created_ms: term.successful_shell_exit_created_ms,
         terminal_id: term.terminal_id,
         name: term.name,
         title: term.title,
@@ -871,6 +872,7 @@ mod tests {
                             }),
                             freshness: DirectoryFreshness::Stale as i32,
                             terminals: vec![ProjectedTerminal {
+                                successful_shell_exit_created_ms: None,
                                 terminal_id: String::from("t1"),
                                 name: Some(String::from("claude")),
                                 title: String::from("Implementing feature"),

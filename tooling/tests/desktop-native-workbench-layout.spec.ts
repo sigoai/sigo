@@ -3,7 +3,9 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { layoutRpc, startCore } from "./core-fixture.ts";
+import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
+import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { computerClient } from "./desktop-native-computer-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
@@ -41,11 +43,16 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
   let root: string | undefined;
   let session: NativeDesktopSession | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let proxy: CoreFaultProxy | undefined;
 
   test.afterEach(async () => {
     if (session) {
       await session.close();
       session = undefined;
+    }
+    if (proxy) {
+      await proxy.stop();
+      proxy = undefined;
     }
     if (core) {
       await core.stop();
@@ -341,6 +348,225 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
     const reopened = await session.client.layoutDispatchIntent({ type: "reopenClosed" });
     expect(reopened.tabs.some((t) => t.id === "tb-split")).toBe(true);
     expect((await core.probe()).pid).toBe(initialProbePid);
+  });
+
+  test("SIGO-1135: only a confirmed successful interactive shell exit collapses its pane", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc || !sigoBin, "Requires real isolated herdr-core and a compiled Host daemon.");
+    test.setTimeout(90_000);
+
+    const testRoot = mkdtempSync("/tmp/sigo-shell-exit-");
+    root = testRoot;
+    chmodSync(testRoot, 0o700);
+    const shimBin = join(testRoot, "bin");
+    mkdirSync(shimBin, { mode: 0o700 });
+    writeFileSync(
+      join(shimBin, "claude"),
+      "#!/bin/sh\nprintf 'AGENT_LAST_OUTPUT\\n'\nread -r reply\n",
+      { mode: 0o700 },
+    );
+    const coreHome = join(testRoot, "core");
+    const coreSocket = join(testRoot, "herdr-core", "default.sock");
+    mkdirSync(join(testRoot, "herdr-core"), { mode: 0o700 });
+    core = await startCore(coreHome, "shell-exit-anchor", coreSocket);
+    for (const home of [testRoot, coreHome]) {
+      for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
+        writeFileSync(
+          join(home, profile),
+          `export PATH="${shimBin}:$PATH"\nexport PS1="SIGO_SHELL_READY> "\n`,
+        );
+      }
+    }
+    const anchor = await core.probe();
+    const seed = await layoutRpc(coreSocket, "doc.set", {
+      version: 0,
+      value: {
+        spaces: [
+          {
+            id: "exit-space",
+            name: "Exit behavior",
+            folder: testRoot,
+            tabs: [{ id: "exit-tab", name: "Anchor", root: leaf("exit-anchor", "t7") }],
+          },
+        ],
+      },
+    });
+    expect(seed.result).toEqual({ version: 1 });
+
+    proxy = await startCoreFaultProxy(coreSocket, join(testRoot, "proxied.sock"));
+    const fault = proxy;
+    session = await launchNativeDesktop(testRoot, {
+      coreSocket: fault.socketPath,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = session;
+    const computer = computerClient(client);
+    await expect.poll(async () => (await client.layoutSnapshot()).activeTabId).toBe("exit-tab");
+
+    const split = async (command?: string) => {
+      const layout = await client.layoutDispatchIntent({
+        type: "createSplit",
+        paneId: "exit-anchor",
+        direction: "right",
+        ...(command ? { command } : {}),
+      });
+      const pane = layout.panes.find((item) => item.paneId === layout.focusedPaneId);
+      if (!pane || pane.paneId === "exit-anchor" || !pane.terminalId) {
+        throw new Error("The split did not create a terminal pane.");
+      }
+      return pane;
+    };
+    const sendKeys = async (terminal: string, keys: string[]) => {
+      expect(
+        (await coreRpc(coreSocket, "terminal.keys", { terminal, keys })).error,
+      ).toBeUndefined();
+    };
+    const coreTerminal = async (terminal: string) =>
+      (await coreRpc(coreSocket, "terminal.get", { terminal })).result;
+    const expectRetainedExit = async (
+      pane: { paneId: string; terminalId: string },
+      exitCode: number,
+      output: string,
+    ) => {
+      await expect
+        .poll(() => coreTerminal(pane.terminalId))
+        .toMatchObject({
+          state: "finished",
+          reason: "exited",
+          exit_code: exitCode,
+          signal: null,
+        });
+      await expect
+        .poll(async () =>
+          (await client.layoutSnapshot()).panes.find((item) => item.paneId === pane.paneId),
+        )
+        .toMatchObject({ terminalId: pane.terminalId, exited: true });
+      expect((await client.paneGridText(pane.paneId)).text).toContain(output);
+    };
+
+    const success = await split();
+    await expect
+      .poll(async () => (await client.paneGridText(success.paneId)).text)
+      .toContain("SIGO_SHELL_READY>");
+    expect(await coreTerminal(success.terminalId)).toMatchObject({
+      state: "live",
+      labels: { "sigo.launch-kind": "interactive-shell" },
+    });
+    fault.setFreezeControl(true);
+    fault.closeAllConnections();
+    try {
+      await expect
+        .poll(async () => (await computer.computerSnapshot()).corePhase)
+        .not.toBe("connected");
+      expect((await client.layoutSnapshot()).panes).toContainEqual(
+        expect.objectContaining({
+          paneId: success.paneId,
+          terminalId: success.terminalId,
+        }),
+      );
+      expect(await coreTerminal(success.terminalId)).toMatchObject({ state: "live" });
+      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 2 });
+    } finally {
+      fault.setFreezeControl(false);
+    }
+    await computer.computerRetry();
+    await expect.poll(async () => (await computer.computerSnapshot()).corePhase).toBe("connected");
+    await expect
+      .poll(async () => (await computer.computerSnapshot()).directoryFreshness)
+      .toBe("fresh");
+
+    const confirmation = fault.holdNextReply("doc.get");
+    try {
+      await sendKeys(success.terminalId, ["e", "x", "i", "t", "space", "0", "enter"]);
+      await expect
+        .poll(() => coreTerminal(success.terminalId))
+        .toMatchObject({
+          state: "finished",
+          reason: "exited",
+          exit_code: 0,
+          signal: null,
+        });
+      await expect
+        .poll(async () => (await client.layoutSnapshot()).panes.map((item) => item.paneId))
+        .toEqual(["exit-anchor"]);
+      await confirmation.held;
+      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 2 });
+    } finally {
+      confirmation.release();
+    }
+    await expect
+      .poll(async () => (await layoutRpc(coreSocket, "doc.get")).result)
+      .toMatchObject({
+        version: 3,
+        value: { spaces: [{ tabs: [{ root: { id: "exit-anchor" } }] }] },
+      });
+    expect((await client.layoutSnapshot()).closedHistoryLen).toBe(0);
+
+    const failure = await split();
+    await expect
+      .poll(async () => (await client.paneGridText(failure.paneId)).text)
+      .toContain("SIGO_SHELL_READY>");
+    await sendKeys(failure.terminalId, ["e", "x", "i", "t", "space", "7", "enter"]);
+    await expectRetainedExit(failure, 7, "exit 7");
+
+    const signaled = await split();
+    await expect
+      .poll(async () => (await client.paneGridText(signaled.paneId)).text)
+      .toContain("SIGO_SHELL_READY>");
+    const killed = await coreRpc(coreSocket, "terminal.send", {
+      terminal: signaled.terminalId,
+      text: "kill -9 $$",
+      force: true,
+      wait: false,
+    });
+    expect(killed.error).toBeUndefined();
+    await expect
+      .poll(() => coreTerminal(signaled.terminalId))
+      .toMatchObject({
+        state: "finished",
+        exit_code: null,
+        signal: 9,
+      });
+    await expect
+      .poll(async () =>
+        (await client.layoutSnapshot()).panes.find((item) => item.paneId === signaled.paneId),
+      )
+      .toMatchObject({ terminalId: signaled.terminalId, exited: true });
+
+    const command = await split("printf 'COMMAND_LAST_OUTPUT\\n'; read -r reply");
+    await expect
+      .poll(async () => (await client.paneGridText(command.paneId)).text)
+      .toContain("COMMAND_LAST_OUTPUT");
+    await sendKeys(command.terminalId, ["enter"]);
+    await expectRetainedExit(command, 0, "COMMAND_LAST_OUTPUT");
+
+    const withAgent = await client.layoutDispatchIntent({
+      type: "createAgentTab",
+      preset: "claude",
+    });
+    const agent = withAgent.panes.find((item) => item.paneId === withAgent.focusedPaneId);
+    if (!agent || !agent.terminalId) throw new Error("The agent tab has no terminal.");
+    await expect
+      .poll(async () => (await client.paneGridText(agent.paneId)).text)
+      .toContain("AGENT_LAST_OUTPUT");
+    await sendKeys(agent.terminalId, ["enter"]);
+    await expectRetainedExit(agent, 0, "AGENT_LAST_OUTPUT");
+
+    await client.layoutDispatchIntent({ type: "selectTab", tabId: "exit-tab" });
+    await client.layoutDispatchIntent({
+      type: "closePane",
+      paneId: "exit-anchor",
+      disposition: "keep",
+    });
+    expect(await coreTerminal("t7")).toMatchObject({ state: "live", pid: anchor.pid });
+    expect((await client.layoutSnapshot()).closedHistoryLen).toBe(1);
+    await client.layoutDispatchIntent({ type: "reopenClosed" });
+    await expect
+      .poll(async () =>
+        (await client.layoutSnapshot()).panes.some((item) => item.paneId === "exit-anchor"),
+      )
+      .toBe(true);
+    expect(await coreTerminal("t7")).toMatchObject({ state: "live", pid: anchor.pid });
   });
 
   test("DP-052, DP-073, DP-074: live split divider drag (CATransaction), Observing viewer preserves PTY size, writer resizes smoothly and persists once on release", async () => {
