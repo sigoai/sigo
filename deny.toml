@@ -33,7 +33,33 @@ confidence-threshold = 0.8
 multiple-versions = "deny"
 wildcards = "deny"
 highlight = "all"
-deny = []
+# nsh crates stay inside sigo-native (ADR-0087 section 10). `wrappers` lists the only crates allowed
+# to depend on each one directly: sigo-native plus the nsh crates that pull it in.
+deny = [
+  { crate = "nsh-core", wrappers = [
+    "sigo-native",
+    "nsh-base",
+    "nsh-engine",
+    "nsh-platform-apple",
+    "nsh-platform-macos",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+  { crate = "nsh-platform-macos", wrappers = [
+    "sigo-native",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+  { crate = "nsh-base", wrappers = [
+    "nsh-platform-macos",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+  { crate = "nsh-engine", wrappers = [
+    "nsh-platform-apple",
+    "nsh-platform-macos",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+  { crate = "nsh-platform-apple", wrappers = [
+    "nsh-platform-macos",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+  { crate = "nsh-macros", wrappers = [
+    "nsh-core",
+  ], reason = "nsh is quarantined to sigo-native (ADR-0087 section 10)" },
+]
 # Upstream version splits that no manifest change here can remove. Each entry names the older or
 # outlying version and its blocker; delete the entry once the blocker moves (ADR-0080).
 skip = [

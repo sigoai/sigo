@@ -1,8 +1,6 @@
 //! Layer 3 Conversations domain: Claude/Codex/Antigravity transcript tailing, unified Chat
 //! adapters, and Chat view RPC (ADR-0086, ADR-0082 sections 1 and 3).
 
-#![forbid(unsafe_code)]
-
 mod adapter;
 mod agy;
 mod budget;

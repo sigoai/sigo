@@ -5,8 +5,6 @@
 //! native-confirmed sensitive account operations, and private `sigo.desktop_bridge.v1` frame
 //! translation.
 
-#![forbid(unsafe_code)]
-
 mod bridge;
 mod bridge_types;
 mod client;

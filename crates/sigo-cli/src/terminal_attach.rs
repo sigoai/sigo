@@ -681,6 +681,10 @@ impl StdinReaderHandle {
         let (tx, rx) = mpsc::unbounded_channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stop);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "blocking stdin reads need an OS thread; StdinReaderHandle stops and joins it on drop"
+        )]
         let thread = std::thread::Builder::new()
             .name("sigo-attach-stdin".to_owned())
             .stack_size(128 * 1024)

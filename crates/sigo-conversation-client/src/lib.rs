@@ -5,8 +5,6 @@
 //! plain acyclic view-model snapshots for `sigo-native` and TSX. Generated `sigo-protocol` types
 //! stay strictly inside the private `proto_edge` module and never appear in the public API.
 
-#![forbid(unsafe_code)]
-
 mod port;
 mod projection;
 mod proto_edge;

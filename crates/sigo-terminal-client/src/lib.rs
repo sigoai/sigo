@@ -2,8 +2,6 @@
 //! scrollback, selection, search, hyperlinks, mouse reporting, Kitty graphics, and file upload
 //! (ADR-0087, SIGO-1049, SIGO-1068).
 
-#![forbid(unsafe_code)]
-
 pub mod control;
 pub mod file_drop;
 pub mod links;

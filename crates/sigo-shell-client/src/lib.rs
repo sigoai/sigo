@@ -1,11 +1,9 @@
 //! Layer 3 unified multi-Computer workbench projection crate for Sigo Desktop (ADR-0087, SIGO-1116).
 //!
-//! Pure Rust with zero `nsh` dependencies and `#![forbid(unsafe_code)]`. Consumes directory,
+//! Pure Rust with zero `nsh` dependencies and no `unsafe`. Consumes directory,
 //! layout, Inbox, and account/service metadata across local and remote Computers, and emits
 //! fine-grained `PartialEq` view-model slices without monotonic `revision` counters or
 //! unconditionally changing timestamps.
-
-#![forbid(unsafe_code)]
 
 mod coalesce;
 mod error;

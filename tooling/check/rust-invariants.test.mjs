@@ -12,9 +12,8 @@ import { afterEach, test, vi } from "vitest";
 vi.setConfig({ testTimeout: 60_000 });
 
 const GUARD = fileURLToPath(new URL("rust-invariants.mjs", import.meta.url));
-const FORBID = "#![forbid(unsafe_code)]\n";
-const PLATFORM_DENIES =
-  "#![deny(clippy::undocumented_unsafe_blocks)]\n#![deny(unsafe_op_in_unsafe_fn)]\n";
+/** A one-line crate doc header; fixtures keep it so asserted line numbers start at 2. */
+const CRATE_DOC = "//! Fixture crate.\n";
 const WORKSPACE_MANIFEST = `[workspace]
 resolver = "3"
 members = ["crates/*"]
@@ -51,18 +50,12 @@ function check(files = {}) {
   const sources = {
     "Cargo.toml": WORKSPACE_MANIFEST,
     "crates/sigo-platform/Cargo.toml": crateManifest("sigo-platform"),
-    "crates/sigo-platform/src/lib.rs": `//! Quarantine.\n\n${PLATFORM_DENIES}\npub mod fd;\n`,
-    "crates/sigo-platform/tests/fd.rs": "fn raw() { unsafe { close(3) } }\n",
+    "crates/sigo-platform/src/lib.rs": "//! Quarantine.\n\npub mod fd;\n",
     "crates/sigo/Cargo.toml": crateManifest("sigo"),
-    "crates/sigo/src/lib.rs": FORBID,
-    "crates/sigo/src/main.rs": `#![cfg_attr(
-    not(all(target_os = "linux", target_env = "musl")),
-    forbid(unsafe_code)
-)]
-fn main() { unsafe { configure() } }
-`,
+    "crates/sigo/src/lib.rs": CRATE_DOC,
+    "crates/sigo/src/main.rs": "fn main() {}\n",
     "crates/sigo-store/Cargo.toml": crateManifest("sigo-store"),
-    "crates/sigo-store/src/lib.rs": `//! Storage.\n\n${FORBID}\npub mod db;\n`,
+    "crates/sigo-store/src/lib.rs": "//! Storage.\n\npub mod db;\n",
     "crates/sigo-store/tests/db.rs": "#[test]\nfn opens() {}\n",
     ...files,
   };
@@ -81,69 +74,6 @@ test("a workspace that follows every rule passes silently", () => {
 test("the repository follows every rule", () => {
   const { status, stderr } = spawnSync(process.execPath, [GUARD], { encoding: "utf8" });
   assert.deepEqual({ status, stderr }, { status: 0, stderr: "" });
-});
-
-test.each([
-  ["a library", "crates/sigo-store/src/lib.rs", "pub mod db;\n"],
-  ["a binary", "crates/sigo-store/src/main.rs", "fn main() {}\n"],
-  ["a secondary binary", "crates/sigo-store/src/bin/tool.rs", "fn main() {}\n"],
-  ["a secondary binary directory", "crates/sigo-store/src/bin/tool/main.rs", "fn main() {}\n"],
-  ["the sigo library", "crates/sigo/src/lib.rs", "pub fn run() {}\n"],
-])("%s without forbid(unsafe_code) fails", (_name, path, source) => {
-  const { status, stderr } = check({ [path]: source });
-  assert.equal(status, 1);
-  assert.ok(stderr.includes(`${path}:1: crate root must declare #![forbid(unsafe_code)]`), stderr);
-});
-
-test.each([
-  ["a comment", "// #![forbid(unsafe_code)]\n"],
-  ["a doc comment", "//! `#![forbid(unsafe_code)]`\n"],
-  ["a block comment", "/*\n#![forbid(unsafe_code)]\n*/\n"],
-  ["the weaker deny", "#![deny(unsafe_code)]\n"],
-])("%s does not count as the attribute", (_name, source) => {
-  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
-  assert.equal(status, 1);
-  assert.match(stderr, /crates\/sigo-store\/src\/lib\.rs:1: /);
-});
-
-test("sigo-platform must carry both unsafe hygiene denies", () => {
-  for (const attribute of PLATFORM_DENIES.trim().split("\n")) {
-    const source = PLATFORM_DENIES.replace(`${attribute}\n`, "");
-    const { status, stderr } = check({ "crates/sigo-platform/src/lib.rs": source });
-    assert.equal(status, 1);
-    assert.ok(stderr.includes(`must declare ${attribute}`), stderr);
-  }
-});
-
-test("the sigo binary may use unsafe only on Linux musl", () => {
-  const { status, stderr } = check({ "crates/sigo/src/main.rs": "fn main() {}\n" });
-  assert.equal(status, 1);
-  assert.match(stderr, /crates\/sigo\/src\/main\.rs:1: crate root must declare #!\[cfg_attr/);
-});
-
-test.each(["tests/db.rs", "tests/support/mod.rs", "examples/demo.rs", "benches/db.rs", "build.rs"])(
-  "unsafe code in %s fails with its line",
-  (target) => {
-    const path = `crates/sigo-store/${target}`;
-    const { status, stderr } = check({ [path]: "fn stop() {\n    unsafe { kill(1, 9) };\n}\n" });
-    assert.equal(status, 1);
-    assert.ok(stderr.includes(`${path}:2: use a safe sigo-platform function`), stderr);
-  },
-);
-
-test("the word unsafe in comments and literals is not unsafe code", () => {
-  const source = `// unsafe { }
-/* unsafe { } */
-const QUOTE: char = '"';
-const TEXT: &str = "unsafe { \\" }";
-const RAW: &str = r#"unsafe " { }"#;
-`;
-  assert.equal(check({ "crates/sigo-store/tests/db.rs": source }).status, 0);
-});
-
-test("a URL literal does not hide unsafe code after it", () => {
-  const source = `const URL: &str = "https://sigo.test"; fn raw() { unsafe { f() } }\n`;
-  assert.equal(check({ "crates/sigo-store/tests/db.rs": source }).status, 1);
 });
 
 test.each([
@@ -261,7 +191,7 @@ path = "src/bin/store_tool.rs"
   const { status, stderr } = check({
     "Cargo.toml": workspace,
     "crates/sigo-store/Cargo.toml": manifest,
-    "crates/sigo-store/src/bin/store_tool.rs": `${FORBID}fn main() {}\n`,
+    "crates/sigo-store/src/bin/store_tool.rs": `${CRATE_DOC}fn main() {}\n`,
   });
   assert.equal(status, 0, stderr);
 });
@@ -279,7 +209,7 @@ test("every native crate manifest is checked", () => {
 
 test("Result<..., String> in production code fails", () => {
   const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> Result<(), String> { Ok(()) }\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub fn load() -> Result<(), String> { Ok(()) }\n`,
   });
   assert.equal(status, 1);
   assert.ok(
@@ -292,7 +222,7 @@ test("Result<..., String> in production code fails", () => {
 
 test("qualified and multiline Result<..., String> signatures in modules fail", () => {
   const lib = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> std::result::Result<(), String> { Ok(()) }\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub fn load() -> std::result::Result<(), String> { Ok(()) }\n`,
   });
   assert.equal(lib.status, 1);
   assert.ok(lib.stderr.includes("crates/sigo-store/src/lib.rs:2:"), lib.stderr);
@@ -310,20 +240,20 @@ test("qualified and multiline Result<..., String> signatures in modules fail", (
   assert.ok(module.stderr.includes("crates/sigo-store/src/db.rs:1:"), module.stderr);
 
   const commented = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> Result<(), /* failure */ String> { Ok(()) }\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub fn load() -> Result<(), /* failure */ String> { Ok(()) }\n`,
   });
   assert.equal(commented.status, 1);
   assert.ok(commented.stderr.includes("crates/sigo-store/src/lib.rs:2:"), commented.stderr);
 
   const turbofish = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() { let _ = Result::<(), std::string::\nString>::Ok(()); }\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub fn load() { let _ = Result::<(), std::string::\nString>::Ok(()); }\n`,
   });
   assert.equal(turbofish.status, 1);
   assert.ok(turbofish.stderr.includes("crates/sigo-store/src/lib.rs:2:"), turbofish.stderr);
 });
 
 test("Result<..., String> inside cfg(test) items passes", () => {
-  const source = `${FORBID}#[cfg(test)]
+  const source = `${CRATE_DOC}#[cfg(test)]
 mod tests {
     fn helper() -> Result<(), String> {
         Ok(())
@@ -357,7 +287,7 @@ test.each([
   ["any(test, unix)", "#[cfg(any(test, unix))]\npub fn load() -> Result<(), String> { Ok(()) }\n"],
 ])("Result<..., String> under production cfg %s fails", (_name, snippet) => {
   const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}${snippet}`,
   });
   assert.equal(status, 1);
   assert.ok(stderr.includes("crates/sigo-store/src/lib.rs:3:"), stderr);
@@ -365,7 +295,7 @@ test.each([
 
 test("external cfg(test) module files are treated as test code", () => {
   const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub mod db;\n#[cfg(test)]\nmod lib_tests;\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub mod db;\n#[cfg(test)]\nmod lib_tests;\n`,
     "crates/sigo-store/src/db.rs": "pub fn open() {}\n#[cfg(test)]\nmod prop_tests;\n",
     "crates/sigo-store/src/lib_tests.rs":
       "#![allow(clippy::unwrap_used)]\nfn helper() -> Result<(), String> { Ok(()) }\n",
@@ -376,7 +306,7 @@ test("external cfg(test) module files are treated as test code", () => {
 });
 
 test("a String in the Ok type and non-String errors pass", () => {
-  const source = `${FORBID}pub fn load() -> Result<Option<String>, &'static str> { Ok(None) }
+  const source = `${CRATE_DOC}pub fn load() -> Result<Option<String>, &'static str> { Ok(None) }
 pub fn other() -> Option<Result<String, ()>> { Some(Ok(String::new())) }
 `;
   const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
@@ -384,7 +314,7 @@ pub fn other() -> Option<Result<String, ()>> { Some(Ok(String::new())) }
 });
 
 test("Result<..., String> in comments and literals does not count", () => {
-  const source = `${FORBID}// pub fn old() -> Result<(), String> { Ok(()) }
+  const source = `${CRATE_DOC}// pub fn old() -> Result<(), String> { Ok(()) }
 /* pub fn old() -> Result<(), String> { Ok(()) } */
 const TEXT: &str = "Result<(), String>";
 const RAW: &str = r#"Result<Option<String>, String>"#;
@@ -401,7 +331,7 @@ test.each([
   ["a cfg_attr allow", "#![cfg_attr(not(test), allow(clippy::unwrap_used))]\n"],
 ])("a crate-level allow for %s fails", (_name, attribute) => {
   const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}${attribute}pub mod db;\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}${attribute}pub mod db;\n`,
   });
   assert.equal(status, 1);
   assert.ok(
@@ -438,7 +368,7 @@ test("a module-level inner allow or expect fails", () => {
 });
 
 test("local expect reasons and test-only allows pass", () => {
-  const source = `${FORBID}#[expect(clippy::expect_used, reason = "static invariant")]
+  const source = `${CRATE_DOC}#[expect(clippy::expect_used, reason = "static invariant")]
 pub fn load() -> &'static str { "ok" }
 
 #[cfg(test)]
@@ -454,7 +384,7 @@ const TEXT: &str = "#![allow(clippy::unwrap_used)]";
 });
 
 test("allowing or denying other lints passes", () => {
-  const source = `${FORBID}#![allow(dead_code)]
+  const source = `${CRATE_DOC}#![allow(dead_code)]
 #![deny(clippy::unwrap_used)]
 pub mod db;
 `;
@@ -522,109 +452,6 @@ test("domain_codes.json and generated sigo-types codes.rs must stay in sync", ()
   );
 });
 
-test.each([
-  ["tokio::spawn(", "pub fn run() { tokio::spawn(async {}); }\n"],
-  ["tokio::task::spawn(", "pub fn run() { tokio::task::spawn(async {}); }\n"],
-  ["::tokio::spawn(", "pub fn run() { ::tokio::spawn(async {}); }\n"],
-  ["turbofish tokio::spawn::<()>(", "pub fn run() { tokio::spawn::<()>(async {}); }\n"],
-  ["spaced tokio :: task :: spawn (", "pub fn run() { tokio :: task :: spawn (async {}); }\n"],
-])("bare %s in production code fails", (_name, snippet) => {
-  const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
-  });
-  assert.equal(status, 1);
-  assert.ok(
-    stderr.includes(
-      "crates/sigo-store/src/lib.rs:2: production code must not call bare tokio::spawn",
-    ),
-    stderr,
-  );
-});
-
-test("TaskTracker, JoinSet, spawn_blocking, comments, literals, and cfg(test) spawns pass", () => {
-  const source = `${FORBID}// tokio::spawn(async {});
-/* tokio::task::spawn(async {}); */
-const TEXT: &str = "tokio::spawn(async {})";
-const RAW: &str = r#"tokio::task::spawn(async {})"#;
-
-pub fn tracked(tracker: &TaskTracker, set: &mut JoinSet<()>) {
-    tracker.spawn(async {});
-    TaskTracker::spawn(tracker, async {});
-    set.spawn(async {});
-    JoinSet::spawn(set, async {});
-    let _ = tokio::task::spawn_blocking(|| {});
-    let _ = tokio::spawn_blocking(|| {});
-}
-
-#[cfg(test)]
-mod tests {
-    fn helper() {
-        let _ = tokio::spawn(async {});
-        let _ = tokio::task::spawn(async {});
-    }
-}
-
-#[cfg(all(test, unix))]
-mod unix_tests {
-    fn helper() {
-        let _ = tokio::spawn(async {});
-    }
-}
-`;
-  const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${source}\n#[cfg(test)]\nmod external_tests;\n`,
-    "crates/sigo-store/src/external_tests.rs": "fn helper() { let _ = tokio::spawn(async {}); }\n",
-  });
-  assert.equal(status, 0, stderr);
-});
-
-test.each([
-  ["not(test)", "#[cfg(not(test))]\npub fn run() { tokio::spawn(async {}); }\n"],
-  ["any(test, unix)", "#[cfg(any(test, unix))]\npub fn run() { tokio::task::spawn(async {}); }\n"],
-])("bare tokio::spawn under production cfg %s fails", (_name, snippet) => {
-  const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
-  });
-  assert.equal(status, 1);
-  assert.ok(stderr.includes("crates/sigo-store/src/lib.rs:3:"), stderr);
-});
-
-test("localized sigo-allow-raw-spawn requires a non-empty reason", () => {
-  const above = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    // sigo-allow-raw-spawn: top-level OS signal adapter\n    tokio::spawn(async {});\n}\n`,
-  });
-  assert.equal(above.status, 0, above.stderr);
-
-  const inline = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    tokio::spawn(async {}); // sigo-allow-raw-spawn: top-level signal adapter\n}\n`,
-  });
-  assert.equal(inline.status, 0, inline.stderr);
-
-  const emptyReason = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    // sigo-allow-raw-spawn:\n    tokio::spawn(async {});\n}\n`,
-  });
-  assert.equal(emptyReason.status, 1);
-  assert.ok(emptyReason.stderr.includes("crates/sigo-store/src/lib.rs:4:"), emptyReason.stderr);
-});
-
-test("raw spawn is rejected strictly once the ratchet is removed", () => {
-  const twoSpawns = `${FORBID}pub fn run() {\n    tokio::spawn(async {});\n    tokio::task::spawn(async {});\n}\n`;
-  const rejected = check({ "crates/sigo-store/src/lib.rs": twoSpawns });
-  assert.equal(rejected.status, 1);
-  assert.ok(
-    rejected.stderr.includes(
-      "crates/sigo-store/src/lib.rs:3: production code must not call bare tokio::spawn",
-    ),
-    rejected.stderr,
-  );
-  assert.ok(
-    rejected.stderr.includes(
-      "crates/sigo-store/src/lib.rs:4: production code must not call bare tokio::spawn",
-    ),
-    rejected.stderr,
-  );
-});
-
 /** Builds a synthetic multi-crate workspace with workspace path dependencies for Cargo DAG tests. */
 function checkDag(crateDefs) {
   const workspaceDeps = Object.keys(crateDefs)
@@ -657,11 +484,7 @@ function checkDag(crateDefs) {
         ? `[dependencies]\n${deps.map((d) => `${d}.workspace = true`).join("\n")}\n`
         : "";
     files[`crates/${name}/Cargo.toml`] = crateManifest(name, depLines);
-    if (name === "sigo-platform") {
-      files[`crates/${name}/src/lib.rs`] = `${PLATFORM_DENIES}\n`;
-    } else if (name !== "sigo") {
-      files[`crates/${name}/src/lib.rs`] = FORBID;
-    }
+    if (name !== "sigo") files[`crates/${name}/src/lib.rs`] = CRATE_DOC;
   }
   return check(files);
 }
@@ -814,7 +637,7 @@ test.each([
 ])("Layer 3 crate lib.rs exporting %s fails the facade guard", (_name, snippet, expected) => {
   const { status, stderr } = check({
     "crates/sigo-inbox/Cargo.toml": crateManifest("sigo-inbox"),
-    "crates/sigo-inbox/src/lib.rs": `${FORBID}${snippet}`,
+    "crates/sigo-inbox/src/lib.rs": `${CRATE_DOC}${snippet}`,
   });
   assert.equal(status, 1);
   assert.ok(stderr.includes(`Layer 3 crate lib.rs must not export '${expected}'`), stderr);
@@ -823,16 +646,16 @@ test.each([
 test("Layer 3 facade guard allows private modules and public domain facades", () => {
   const { status, stderr } = check({
     "crates/sigo-inbox/Cargo.toml": crateManifest("sigo-inbox"),
-    "crates/sigo-inbox/src/lib.rs": `${FORBID}mod store;\npub mod settings;\npub fn schema_plan() {}\n`,
+    "crates/sigo-inbox/src/lib.rs": `${CRATE_DOC}mod store;\npub mod settings;\npub fn schema_plan() {}\n`,
   });
   assert.equal(status, 0, stderr);
 });
 
 test("facade guard does not restrict Layer 1 or Layer 4 crate roots", () => {
   const { status, stderr } = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub mod store;\n`,
+    "crates/sigo-store/src/lib.rs": `${CRATE_DOC}pub mod store;\n`,
     "crates/sigo-daemon/Cargo.toml": crateManifest("sigo-daemon"),
-    "crates/sigo-daemon/src/lib.rs": `${FORBID}pub mod rpc;\n`,
+    "crates/sigo-daemon/src/lib.rs": `${CRATE_DOC}pub mod rpc;\n`,
   });
   assert.equal(status, 0, stderr);
 });
@@ -846,167 +669,6 @@ const WORKSPACE_WITH_NATIVE = WORKSPACE_WITH_REGISTRY_DEPS.replace(
   'members = ["crates/*"]',
   'members = ["crates/*", "apps/desktop/ext/*"]',
 );
-
-test("sigo-native in apps/desktop/ext is scanned for root denies, unsafe quarantine, and manifest governance", () => {
-  // Missing unsafe hygiene denies on sigo-native root fails.
-  const missingDenies = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
-    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
-      "sigo-native",
-      "[dependencies]\nnsh-core = { workspace = true }\n",
-    ),
-    "apps/desktop/ext/sigo-native/src/lib.rs": "pub fn init() {}\n",
-  });
-  assert.equal(missingDenies.status, 1);
-  assert.ok(
-    missingDenies.stderr.includes(
-      "apps/desktop/ext/sigo-native/src/lib.rs:1: crate root must declare",
-    ),
-    missingDenies.stderr,
-  );
-
-  // `unsafe` inside non-AppKit sigo-native module fails.
-  const leakedUnsafe = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
-    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
-      "sigo-native",
-      "[dependencies]\nnsh-core = { workspace = true }\n",
-    ),
-    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}mod state;\n`,
-    "apps/desktop/ext/sigo-native/src/state.rs": "pub fn bad() { unsafe {} }\n",
-  });
-  assert.equal(leakedUnsafe.status, 1);
-  assert.ok(
-    leakedUnsafe.stderr.includes(
-      "apps/desktop/ext/sigo-native/src/state.rs:1: unsafe in sigo-native is quarantined",
-    ),
-    leakedUnsafe.stderr,
-  );
-
-  // `unsafe` inside designated AppKit module passes.
-  const quarantinedUnsafe = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
-    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
-      "sigo-native",
-      "[dependencies]\nnsh-core = { workspace = true }\n",
-    ),
-    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}mod appkit;\n`,
-    "apps/desktop/ext/sigo-native/src/appkit/pane_surface.rs":
-      "// SAFETY: AppKit view pointer.\npub fn mount() { unsafe {} }\n",
-  });
-  assert.equal(quarantinedUnsafe.status, 0, quarantinedUnsafe.stderr);
-});
-
-test("sigo-vt-sys requires unsafe hygiene denies while sigo-terminal-client forbids unsafe", () => {
-  const missingVtDenies = check({
-    "crates/sigo-vt-sys/Cargo.toml": crateManifest("sigo-vt-sys"),
-    "crates/sigo-vt-sys/src/lib.rs": "pub fn ffi() {}\n",
-  });
-  assert.equal(missingVtDenies.status, 1);
-  assert.ok(
-    missingVtDenies.stderr.includes("crates/sigo-vt-sys/src/lib.rs:1: crate root must declare"),
-    missingVtDenies.stderr,
-  );
-
-  const clientUnsafe = check({
-    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": "pub fn open() {}\n",
-  });
-  assert.equal(clientUnsafe.status, 1);
-  assert.ok(
-    clientUnsafe.stderr.includes(
-      "crates/sigo-terminal-client/src/lib.rs:1: crate root must declare #![forbid(unsafe_code)]",
-    ),
-    clientUnsafe.stderr,
-  );
-});
-
-test("nsh* crates are rejected outside apps/desktop/ext/sigo-native (direct and transitive)", async () => {
-  const direct = check({
-    "Cargo.toml": WORKSPACE_WITH_REGISTRY_DEPS,
-    "crates/sigo-terminal-client/Cargo.toml": crateManifest(
-      "sigo-terminal-client",
-      "[dependencies]\nnsh-core = { workspace = true }\n",
-    ),
-    "crates/sigo-terminal-client/src/lib.rs": FORBID,
-  });
-  assert.equal(direct.status, 1);
-  assert.ok(
-    direct.stderr.includes(
-      "crates/sigo-terminal-client/Cargo.toml:6: nsh crate 'nsh-core' may only appear in apps/desktop/ext/sigo-native",
-    ),
-    direct.stderr,
-  );
-  assert.doesNotMatch(direct.stderr, /cargo metadata/);
-
-  // A renamed dev-dependency still resolves to the nsh package through cargo metadata
-  // (Cargo rejects `package` with `workspace = true`, so this one also fails manifest governance).
-  const renamedDev = check({
-    "Cargo.toml": WORKSPACE_WITH_REGISTRY_DEPS,
-    "crates/sigo-terminal-client/Cargo.toml": crateManifest(
-      "sigo-terminal-client",
-      '[dev-dependencies]\nshell = { package = "nsh-core", version = "0.10.1" }\n',
-    ),
-    "crates/sigo-terminal-client/src/lib.rs": FORBID,
-  });
-  assert.ok(
-    renamedDev.stderr.includes(
-      "crates/sigo-terminal-client/Cargo.toml:6: nsh crate 'nsh-core' may only appear",
-    ),
-    renamedDev.stderr,
-  );
-
-  const { validateResolvedDependencyInvariants } = await import("./rust-invariants.mjs");
-  const transitiveViolations = validateResolvedDependencyInvariants({
-    root: "/repo",
-    metadata: {
-      workspace_root: "/repo",
-      workspace_members: ["id-client", "id-native"],
-      packages: [
-        {
-          id: "id-client",
-          name: "sigo-terminal-client",
-          manifest_path: "/repo/crates/sigo-terminal-client/Cargo.toml",
-        },
-        {
-          id: "id-native",
-          name: "sigo-native",
-          manifest_path: "/repo/apps/desktop/ext/sigo-native/Cargo.toml",
-        },
-        {
-          id: "id-helper",
-          name: "third-party-helper",
-          manifest_path: "/registry/helper/Cargo.toml",
-        },
-        { id: "id-nsh", name: "nsh-core", manifest_path: "/registry/nsh-core/Cargo.toml" },
-      ],
-      resolve: {
-        nodes: [
-          {
-            id: "id-client",
-            deps: [{ pkg: "id-helper", dep_kinds: [{ kind: null }] }],
-          },
-          {
-            id: "id-helper",
-            deps: [{ pkg: "id-nsh", dep_kinds: [{ kind: null }] }],
-          },
-          {
-            id: "id-native",
-            deps: [{ pkg: "id-nsh", dep_kinds: [{ kind: null }] }],
-          },
-          { id: "id-nsh", deps: [] },
-        ],
-      },
-    },
-  });
-  assert.equal(transitiveViolations.length, 1);
-  assert.ok(
-    transitiveViolations[0].includes(
-      "transitive nsh crate 'nsh-core' is forbidden outside apps/desktop/ext/sigo-native",
-    ),
-    transitiveViolations[0],
-  );
-});
 
 test("ADR-0087 client and machine crates respect layer allowlists and daemon isolation", async () => {
   const { validateCargoDagGraph } = await import("./rust-invariants.mjs");
@@ -1078,7 +740,7 @@ test("machine crates reject async/IO dependencies and std I/O or wall-clock call
       "sigo-terminal-machine",
       "[dependencies]\ntokio = { workspace = true }\n",
     ),
-    "crates/sigo-terminal-machine/src/lib.rs": FORBID,
+    "crates/sigo-terminal-machine/src/lib.rs": CRATE_DOC,
   });
   assert.equal(asyncDep.status, 1);
   assert.ok(
@@ -1098,7 +760,7 @@ test("machine crates reject async/IO dependencies and std I/O or wall-clock call
   ]) {
     const res = check({
       "crates/sigo-layout-machine/Cargo.toml": crateManifest("sigo-layout-machine"),
-      "crates/sigo-layout-machine/src/lib.rs": `${FORBID}${snippet}`,
+      "crates/sigo-layout-machine/src/lib.rs": `${CRATE_DOC}${snippet}`,
     });
     assert.equal(res.status, 1, `expected ${label} to fail in machine crate`);
     assert.ok(
@@ -1145,7 +807,7 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
   // Re-exporting sigo_protocol fails.
   const reexport = check({
     "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub use sigo_protocol::TerminalEvent;\n`,
+    "crates/sigo-terminal-client/src/lib.rs": `${CRATE_DOC}pub use sigo_protocol::TerminalEvent;\n`,
   });
   assert.equal(reexport.status, 1);
   assert.ok(
@@ -1156,7 +818,7 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
   // Public function taking sigo_protocol type fails.
   const pubFn = check({
     "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub fn handle(_ev: sigo_protocol::TerminalEvent) {}\n`,
+    "crates/sigo-terminal-client/src/lib.rs": `${CRATE_DOC}pub fn handle(_ev: sigo_protocol::TerminalEvent) {}\n`,
   });
   assert.equal(pubFn.status, 1);
   assert.ok(
@@ -1167,7 +829,7 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
   // Public struct wrapping imported sigo_protocol type fails.
   const pubStruct = check({
     "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use sigo_protocol::TerminalEvent;\npub struct Wrapper(pub TerminalEvent);\n`,
+    "crates/sigo-terminal-client/src/lib.rs": `${CRATE_DOC}use sigo_protocol::TerminalEvent;\npub struct Wrapper(pub TerminalEvent);\n`,
   });
   assert.equal(pubStruct.status, 1);
   assert.ok(
@@ -1178,7 +840,7 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
   // Private translation boundary inside a client crate is allowed.
   const privateBoundary = check({
     "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use sigo_protocol::TerminalEvent;\npub struct DomainEvent;\npub(crate) fn translate(_raw: TerminalEvent) -> DomainEvent { DomainEvent }\npub fn handle() -> DomainEvent { let _ = sigo_protocol::VERSION; DomainEvent }\n`,
+    "crates/sigo-terminal-client/src/lib.rs": `${CRATE_DOC}use sigo_protocol::TerminalEvent;\npub struct DomainEvent;\npub(crate) fn translate(_raw: TerminalEvent) -> DomainEvent { DomainEvent }\npub fn handle() -> DomainEvent { let _ = sigo_protocol::VERSION; DomainEvent }\n`,
   });
   assert.equal(privateBoundary.status, 0, privateBoundary.stderr);
 
@@ -1189,7 +851,7 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
       "sigo-native",
       "[dependencies]\nnsh-core = { workspace = true }\n",
     ),
-    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}pub fn bad() { let _ = sigo_protocol::VERSION; }\n`,
+    "apps/desktop/ext/sigo-native/src/lib.rs": `${CRATE_DOC}pub fn bad() { let _ = sigo_protocol::VERSION; }\n`,
   });
   assert.equal(nativeProto.status, 1);
   assert.ok(
@@ -1198,37 +860,4 @@ test("generated sigo_protocol types cannot leak into client public APIs or sigo-
     ),
     nativeProto.stderr,
   );
-});
-
-test("client and machine crates forbid detached tokio::spawn (even with exemption) and std::thread creation", () => {
-  const clientRawSpawn = check({
-    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}pub fn start() {\n  // sigo-allow-raw-spawn: attempted bypass\n  tokio::spawn(async {});\n}\n`,
-  });
-  assert.equal(clientRawSpawn.status, 1);
-  assert.ok(
-    clientRawSpawn.stderr.includes("must not call bare tokio::spawn"),
-    clientRawSpawn.stderr,
-  );
-
-  const clientThread = check({
-    "crates/sigo-terminal-client/Cargo.toml": crateManifest("sigo-terminal-client"),
-    "crates/sigo-terminal-client/src/lib.rs": `${FORBID}use std::thread;\npub fn start() { let _ = thread::Builder::new().spawn(|| {}); }\n`,
-  });
-  assert.equal(clientThread.status, 1);
-  assert.ok(
-    clientThread.stderr.includes("client and machine crates must not create std::thread threads"),
-    clientThread.stderr,
-  );
-
-  // sigo-native IS permitted to create owned render threads.
-  const nativeThread = check({
-    "Cargo.toml": WORKSPACE_WITH_NATIVE,
-    "apps/desktop/ext/sigo-native/Cargo.toml": crateManifest(
-      "sigo-native",
-      "[dependencies]\nnsh-core = { workspace = true }\n",
-    ),
-    "apps/desktop/ext/sigo-native/src/lib.rs": `${PLATFORM_DENIES}pub fn start() { let _ = std::thread::Builder::new().spawn(|| {}); }\n`,
-  });
-  assert.equal(nativeThread.status, 0, nativeThread.stderr);
 });

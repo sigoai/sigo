@@ -4,13 +4,14 @@
 //! process-wide Tokio runtime and exposes read-only view-model signals plus typed intent dispatch
 //! to the NSH TSX shell.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-#![deny(unsafe_op_in_unsafe_fn)]
-
 pub mod account;
 mod add_phone;
 pub mod agent_mode;
 #[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "AppKit bridging is the sigo-native unsafe quarantine (ADR-0087 section 3)"
+)]
 mod appkit;
 #[cfg(feature = "automation")]
 pub mod automation;

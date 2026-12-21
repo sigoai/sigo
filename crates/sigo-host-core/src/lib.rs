@@ -5,8 +5,6 @@
 //! initialization, Unix-socket `LocalDaemonClient`, OS service management facade, and signed
 //! release updater primitives.
 
-#![forbid(unsafe_code)]
-
 /// Four zero bytes prefixing JSON control notices on the `AttachTerminal` record stream.
 pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
 

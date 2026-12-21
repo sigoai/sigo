@@ -5,8 +5,6 @@
 //! facade exposes only service handles/constructors, [`Config`], narrow Port traits, public DTOs and
 //! errors, [`schema_plan()`], and the generated service trait implementations.
 
-#![forbid(unsafe_code)]
-
 mod actor;
 mod attach;
 mod config;

@@ -6,8 +6,6 @@
 //! public DTOs and errors, `schema_plan()`, and the generated `WorkspaceReplicaService`
 //! implementation.
 
-#![forbid(unsafe_code)]
-
 mod completion;
 mod config;
 mod documents;

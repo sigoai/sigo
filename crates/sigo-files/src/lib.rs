@@ -3,8 +3,6 @@
 //! Owns Files root handles and security boundaries, local and remote-machine readers, Git diff and
 //! status, path search, file watching, and server-side agent-write attribution.
 
-#![forbid(unsafe_code)]
-
 mod agent_write;
 mod classification;
 mod config;

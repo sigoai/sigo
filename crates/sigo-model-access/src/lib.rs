@@ -4,8 +4,6 @@
 //! sign-in, and quota/readiness state. The generated `ModelAccessService` implementation receives
 //! narrow ports at construction and the Runtime process shell keeps only wiring adapters.
 
-#![forbid(unsafe_code)]
-
 mod catalog;
 mod choices;
 mod config;
