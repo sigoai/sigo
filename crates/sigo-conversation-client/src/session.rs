@@ -1140,9 +1140,9 @@ mod tests {
                     .unwrap()
                     .take()
                     .ok_or_else(|| ConversationClientError::Transport(String::from("taken")))?;
-                Ok((
-                    Box::new(FakeSender { sent }) as Box<dyn ConversationChannelSender>,
-                    Box::new(FakeReceiver { rx }) as Box<dyn ConversationChannelReceiver>,
+                Ok::<crate::port::ConversationChannelPair, _>((
+                    Box::new(FakeSender { sent }),
+                    Box::new(FakeReceiver { rx }),
                 ))
             })
         }
@@ -1154,7 +1154,7 @@ mod tests {
             let (tx, rx) = mpsc::unbounded_channel();
             self.inbox_txs.lock().unwrap().push(tx);
             Box::pin(
-                async move { Ok(Box::new(FakeInboxStream { rx }) as Box<dyn InboxStreamPort>) },
+                async move { Ok::<Box<dyn InboxStreamPort>, _>(Box::new(FakeInboxStream { rx })) },
             )
         }
 
@@ -1212,7 +1212,7 @@ mod tests {
         let ch = transport.enqueue_channel();
         let session = ConversationSession::open(
             target(),
-            Arc::clone(&transport) as Arc<dyn ConversationTransportPort>,
+            Arc::<FakeTransport>::clone(&transport),
             ConversationSessionOptions {
                 coalesce_interval: Duration::from_millis(10),
                 reopen_delay: Duration::from_millis(20),
@@ -1373,7 +1373,7 @@ mod tests {
         let ch = transport.enqueue_channel();
         let session = ConversationSession::open(
             target(),
-            Arc::clone(&transport) as Arc<dyn ConversationTransportPort>,
+            Arc::<FakeTransport>::clone(&transport),
             ConversationSessionOptions {
                 coalesce_interval: Duration::from_millis(10),
                 reopen_delay: Duration::from_millis(20),
@@ -1554,7 +1554,7 @@ mod tests {
         let ch = transport.enqueue_channel();
         let session = ConversationSession::open(
             target(),
-            Arc::clone(&transport) as Arc<dyn ConversationTransportPort>,
+            Arc::<FakeTransport>::clone(&transport),
             ConversationSessionOptions {
                 coalesce_interval: Duration::from_millis(10),
                 reopen_delay: Duration::from_millis(20),
@@ -1738,7 +1738,7 @@ mod tests {
         let ch2 = transport.enqueue_channel();
         let session = ConversationSession::open(
             target(),
-            Arc::clone(&transport) as Arc<dyn ConversationTransportPort>,
+            Arc::<FakeTransport>::clone(&transport),
             ConversationSessionOptions {
                 coalesce_interval: Duration::from_millis(10),
                 reopen_delay: Duration::from_millis(25),

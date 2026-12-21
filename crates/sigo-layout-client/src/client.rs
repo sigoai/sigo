@@ -2230,7 +2230,7 @@ mod tests {
         ) -> BoxFuture<'a, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
             let rx = self.watch_tx.subscribe();
             Box::pin(async move {
-                Ok(Box::new(FakeWatchStream { rx }) as Box<dyn LayoutWatchStreamPort>)
+                Ok::<Box<dyn LayoutWatchStreamPort>, _>(Box::new(FakeWatchStream { rx }))
             })
         }
     }
@@ -2847,7 +2847,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_ports(
             String::from("core-1"),
-            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
+            Arc::<FakeLayoutServer>::clone(&server),
             Arc::new(MemoryClosedHistoryStore::default()),
             LayoutClientConfig::default(),
         )
@@ -2895,8 +2895,8 @@ mod tests {
         let history = Arc::new(MemoryClosedHistoryStore::default());
         let client = LayoutClient::connect_with_ports(
             String::from("core-1"),
-            Arc::clone(&server) as Arc<dyn LayoutTransportPort>,
-            Arc::clone(&history) as Arc<dyn ClosedHistoryStore>,
+            Arc::<FakeLayoutServer>::clone(&server),
+            Arc::<MemoryClosedHistoryStore>::clone(&history),
             LayoutClientConfig::default(),
         )
         .await

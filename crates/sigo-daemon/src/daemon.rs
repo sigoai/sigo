@@ -545,7 +545,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         options
             .replica_credential_reader
             .clone()
-            .map(|provider| Arc::new(provider) as Arc<dyn ReplicaCredentialPort>),
+            .map(|provider| -> Arc<dyn ReplicaCredentialPort> { Arc::new(provider) }),
     );
     let tracker = TaskTracker::new();
     let explainer_outbox = Arc::new(OnceLock::new());

@@ -405,7 +405,7 @@ impl AccountController {
             service,
             browser,
             confirmation: Arc::new(confirmation.clone()),
-            sign_out_listener: Arc::clone(&sign_out_listener) as Arc<dyn SignOutListenerPort>,
+            sign_out_listener: Arc::<RecordingSignOutListener>::clone(&sign_out_listener),
             clock: Arc::new(SystemClock),
             computer_name,
         }));

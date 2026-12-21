@@ -385,7 +385,7 @@ impl ComputerController {
             state_dir,
             can_manage,
             restart_backoff,
-            Arc::clone(&host_port) as Arc<dyn DaemonHostPort>,
+            Arc::<LocalDaemonHostPort>::clone(&host_port),
             Arc::new(SystemClock),
         ));
 

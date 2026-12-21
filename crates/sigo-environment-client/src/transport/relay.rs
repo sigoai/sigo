@@ -214,8 +214,9 @@ impl EnvironmentConnector for RelayConnector {
             if let Some(pending) = existing_pending {
                 match poll_approval_status(&pending.rpc, timeout).await {
                     Ok(ApprovalPollOutcome::Approved) => {
-                        return Ok(Box::new(RelayMuxConnection::new(pending.session))
-                            as Box<dyn EnvironmentConnectionPort>);
+                        return Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(
+                            RelayMuxConnection::new(pending.session),
+                        ));
                     }
                     Ok(ApprovalPollOutcome::Pending { expires_at_ms }) => {
                         let code = pending.verification_code.clone();
@@ -266,8 +267,7 @@ impl EnvironmentConnector for RelayConnector {
             .await
             {
                 Ok(InitiatorOutcome::Trusted { session, .. }) => {
-                    Ok(Box::new(RelayMuxConnection::new(session))
-                        as Box<dyn EnvironmentConnectionPort>)
+                    Ok(Box::new(RelayMuxConnection::new(session)))
                 }
                 Ok(InitiatorOutcome::PendingApproval {
                     session,
@@ -587,9 +587,9 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                 .stream_inbox_display(&req, rpc_options(timeout))
                 .await
                 .map_err(map_rpc_error)?;
-            Ok(Box::new(RelayInboxDisplayStream {
+            Ok::<Box<dyn InboxDisplayStreamPort>, _>(Box::new(RelayInboxDisplayStream {
                 stream: Some(stream),
-            }) as Box<dyn InboxDisplayStreamPort>)
+            }))
         })
     }
 
@@ -687,7 +687,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                 .await
                 .map_err(map_rpc_error)?;
             call.close_requests();
-            Ok(Box::new(RelayRpcResponseStream { call }) as Box<dyn RpcResponseStreamPort>)
+            Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(RelayRpcResponseStream { call }))
         })
     }
 
@@ -1411,7 +1411,7 @@ mod tests {
         let connector = Arc::new(RelayConnector::with_ports(
             creds,
             opener,
-            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::<FakeClock>::clone(&clock),
         ));
 
         let target = TransportTarget::Relay(Box::new(RelayTarget {
@@ -1435,7 +1435,7 @@ mod tests {
         let client = EnvironmentClient::start_with_ports(
             target,
             connector,
-            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::<FakeClock>::clone(&clock),
             options.clone(),
         );
 
@@ -1507,7 +1507,7 @@ mod tests {
         let connector2 = Arc::new(RelayConnector::with_ports(
             creds2,
             opener2,
-            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::<FakeClock>::clone(&clock),
         ));
         let client2 = EnvironmentClient::start_with_ports(
             TransportTarget::Relay(Box::new(RelayTarget {

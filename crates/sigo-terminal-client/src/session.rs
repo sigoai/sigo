@@ -793,7 +793,7 @@ mod tests {
             .mount_pane(config, TerminalStreamPriority::Interactive)
             .unwrap();
         let wake = Arc::new(CountingWake(AtomicUsize::new(0)));
-        pane.set_wake_sink(Some(Arc::clone(&wake) as Arc<dyn WakeSink>));
+        pane.set_wake_sink(Some(Arc::<CountingWake>::clone(&wake)));
         let wakes_after_attach = wake.0.load(Ordering::SeqCst);
 
         let mut up_dec = RecordDecoder::<UpstreamRecord>::upstream();

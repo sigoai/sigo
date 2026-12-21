@@ -434,8 +434,8 @@ mod tests {
                 max_ms: 1_000,
                 max_jitter_percent: 0,
             },
-            Arc::clone(&port) as Arc<dyn DaemonHostPort>,
-            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::<FakeHostPort>::clone(&port),
+            Arc::<FakeClock>::clone(&clock),
         );
 
         // 1. CLI running first -> Desktop connects without spawning.

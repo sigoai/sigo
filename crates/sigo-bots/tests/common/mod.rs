@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sigo_bots::{ActivityLease, ActivityPort, BotsServiceState, BotsStore, Config};
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::time::{Clock, FakeClock, SystemClock, UnixMs};
+use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -69,9 +69,9 @@ pub fn open_state(
         TaskTracker::new(),
     );
     if let Some(clock) = clock {
-        config = config.with_clock(clock as Arc<dyn Clock>);
+        config = config.with_clock(clock);
     } else {
-        config = config.with_clock(Arc::new(SystemClock) as Arc<dyn Clock>);
+        config = config.with_clock(Arc::new(SystemClock));
     }
     Arc::new(BotsServiceState::open(config).unwrap())
 }

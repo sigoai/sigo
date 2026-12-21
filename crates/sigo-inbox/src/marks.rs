@@ -687,7 +687,7 @@ mod tests {
     use std::sync::Arc;
 
     use herdr_client::types::Terminal as CoreTerminal;
-    use sigo_types::time::{Clock, FakeClock, UnixMs};
+    use sigo_types::time::{FakeClock, UnixMs};
     use tokio_util::task::TaskTracker;
     use uuid::Uuid;
 
@@ -759,7 +759,7 @@ mod tests {
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
             Config::new("env-1", &dir, TaskTracker::new())
-                .with_clock(Arc::clone(&clock) as Arc<dyn Clock>),
+                .with_clock(Arc::<FakeClock>::clone(&clock)),
             SupervisionRegistry::new(),
             60_000,
         );
@@ -797,7 +797,7 @@ mod tests {
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_snooze_ms(
             Config::new("env-1", &dir, TaskTracker::new())
-                .with_clock(Arc::clone(&clock) as Arc<dyn Clock>),
+                .with_clock(Arc::<FakeClock>::clone(&clock)),
             SupervisionRegistry::new(),
             60_000,
         );

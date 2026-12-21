@@ -1596,7 +1596,7 @@ async fn answer_open_question(
     let check_ref = reference.clone();
     let check_asked = Arc::clone(asked_by_sub);
     let check_entry = entry.to_owned();
-    let still_open = Box::new(move || {
+    let still_open = Box::new(move || -> crate::adapter::BoxFuture<'static, bool> {
         let service = check_service.clone();
         let reference = check_ref.clone();
         let asked_map = Arc::clone(&check_asked);
@@ -1612,7 +1612,7 @@ async fn answer_open_question(
                     .resolve_terminal_facts(&reference)
                     .await
                     .is_some_and(|f| f.working())
-        }) as crate::adapter::BoxFuture<'static, bool>
+        })
     });
     let outcome = adapter
         .answer(AnswerContext {
@@ -1737,7 +1737,7 @@ async fn answer_screen_permission(
         });
     let check_perms = Arc::clone(screen_permissions);
     let check_entry = perm.entry_id.clone();
-    let still_open = Box::new(move || {
+    let still_open = Box::new(move || -> crate::adapter::BoxFuture<'static, bool> {
         let perms = Arc::clone(&check_perms);
         let entry_id = check_entry.clone();
         Box::pin(async move {
@@ -1745,7 +1745,7 @@ async fn answer_screen_permission(
                 .lock_unpoisoned()
                 .get(&sub_id)
                 .is_some_and(|cur| cur.entry_id == entry_id)
-        }) as crate::adapter::BoxFuture<'static, bool>
+        })
     });
     let outcome = adapter
         .answer(AnswerContext {

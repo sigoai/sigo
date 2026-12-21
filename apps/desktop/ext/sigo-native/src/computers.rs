@@ -1036,7 +1036,7 @@ impl ComputersManager {
         };
         EnvironmentClient::start_relay(
             target,
-            Arc::clone(&self.inner.credentials) as Arc<dyn RelayCredentialPort>,
+            Arc::<AccountRelayCredentials>::clone(&self.inner.credentials),
             options,
         )
     }

@@ -10,6 +10,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
+use std::ptr;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -98,7 +99,7 @@ pub(crate) fn apply_solved_stage_geometry(
     synchronize: bool,
 ) {
     let deadline = Instant::now() + LIVE_RESIZE_WAIT_BUDGET;
-    let stage_ptr = stage_view as *const NSView as usize;
+    let stage_ptr = ptr::from_ref(stage_view).addr();
 
     CATransaction::begin();
     CATransaction::setDisableActions(true);
@@ -187,7 +188,7 @@ pub(crate) fn apply_solved_stage_geometry(
 
 /// Wakes the renderers once at release so they can resize their PTYs from actual viewport dimensions.
 pub(crate) fn resume_grid_sync(solved: &SolvedLayoutGeometry, stage_view: &NSView) {
-    let stage_ptr = stage_view as *const NSView as usize;
+    let stage_ptr = ptr::from_ref(stage_view).addr();
     LIVE_SURFACES.with(|cell| {
         let surfaces = cell.borrow();
         for pane in solved.panes.iter().filter(|pane| pane.visible) {
@@ -208,7 +209,7 @@ struct PendingPresent {
 
 /// Collects the native view and its wrappers up to the flat pane slot.
 pub(crate) fn pane_slot(pane_id: &str, stage_view: &NSView) -> Option<Retained<NSView>> {
-    let stage_ptr = stage_view as *const NSView as usize;
+    let stage_ptr = ptr::from_ref(stage_view).addr();
     let surface = LIVE_SURFACES.with(|cell| cell.borrow().get(pane_id).cloned())?;
     pane_slot_chain(&surface, stage_ptr)?.pop()
 }

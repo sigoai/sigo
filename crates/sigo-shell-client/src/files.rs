@@ -1854,10 +1854,10 @@ mod tests {
             Box::pin(async move {
                 let (tx, rx) = mpsc::unbounded_channel();
                 *self.watch_tx.lock().unwrap() = Some(tx);
-                Ok(Box::new(FakeWatchStream::new(
+                Ok::<Box<dyn FilesWatchStreamPort>, _>(Box::new(FakeWatchStream::new(
                     rx,
                     Arc::clone(&self.active_watch_streams),
-                )) as Box<dyn FilesWatchStreamPort>)
+                )))
             })
         }
 
@@ -1871,10 +1871,9 @@ mod tests {
             Box::pin(async move {
                 let (tx, rx) = mpsc::unbounded_channel();
                 *self.changes_tx.lock().unwrap() = Some(tx);
-                Ok(Box::new(FakeWatchChangesStream::new(
-                    rx,
-                    Arc::clone(&self.active_changes_streams),
-                )) as Box<dyn FilesWatchChangesStreamPort>)
+                Ok::<Box<dyn FilesWatchChangesStreamPort>, _>(Box::new(
+                    FakeWatchChangesStream::new(rx, Arc::clone(&self.active_changes_streams)),
+                ))
             })
         }
 
@@ -1886,7 +1885,7 @@ mod tests {
             _operation_id: &'a str,
         ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
             Box::pin(async move {
-                Ok(Box::new(FakeSearchStream {
+                Ok::<Box<dyn FilesSearchStreamPort>, _>(Box::new(FakeSearchStream {
                     batches: vec![FilesSearchBatchInfo {
                         root: root.to_owned(),
                         seq: 1,
@@ -1901,7 +1900,7 @@ mod tests {
                         truncated: false,
                         index_truncated: false,
                     }],
-                }) as Box<dyn FilesSearchStreamPort>)
+                }))
             })
         }
 

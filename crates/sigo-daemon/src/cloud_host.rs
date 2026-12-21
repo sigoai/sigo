@@ -766,7 +766,7 @@ mod tests {
                 idle_hibernate_after: Some(Duration::from_secs(30)),
                 service_origin_override: None,
                 on_quota_exhausted: None,
-                clock: Arc::clone(&clock) as Arc<dyn Clock>,
+                clock: Arc::<FakeClock>::clone(&clock),
             },
         );
 

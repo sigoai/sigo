@@ -806,8 +806,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
 
 fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     let clock = Arc::new(FakeClock::new(UnixMs(FIXED_NOW)));
-    let store =
-        WorkspaceReplicaStore::open_in_memory(Arc::clone(&clock) as Arc<dyn Clock>).unwrap();
+    let store = WorkspaceReplicaStore::open_in_memory(Arc::<FakeClock>::clone(&clock)).unwrap();
     let owner = owner_scope();
     let revoked = revoked_scope();
     let workspace = |id: &str, key: &str, name: &str, role: WorkspaceRole| Workspace {

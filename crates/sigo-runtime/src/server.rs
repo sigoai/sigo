@@ -322,12 +322,12 @@ impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorize
     ) -> Result<Option<RpcHandlerFuture>, Trailer> {
         let publisher = self.publisher.clone();
         let inner = self.inner.dispatch(method, authorizer, caller, call)?;
-        Ok(inner.map(|future| {
+        Ok(inner.map(|future| -> RpcHandlerFuture {
             Box::pin(async move {
                 let outcome = future.await;
                 publisher.notify();
                 outcome
-            }) as RpcHandlerFuture
+            })
         }))
     }
 }

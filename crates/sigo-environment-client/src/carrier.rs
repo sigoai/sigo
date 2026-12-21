@@ -985,7 +985,7 @@ mod tests {
                 response_plan: Mutex::new(planned),
                 keep_open: self.keep_open,
             };
-            Box::pin(async move { Ok(Box::new(conn) as Box<dyn EnvironmentConnectionPort>) })
+            Box::pin(async move { Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(conn)) })
         }
     }
 
@@ -1038,7 +1038,7 @@ mod tests {
     async fn denied_and_native_confirm_services_send_zero_bytes_to_daemon() {
         let (client, open_calls, bytes_sent, _, _, _) = build_fake_client(Vec::new(), false).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let rejected_methods = [
             "/sigo.terminals.v1.TerminalService/Records",
@@ -1096,7 +1096,7 @@ mod tests {
         let (client, open_calls, bytes_sent, sent_frames, closed_count, _) =
             build_fake_client(responses, false).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let header = encode_open_header(&OpenHeader {
             method: "/sigo.bots.v1.BotsService/ListBots".into(),
@@ -1149,7 +1149,7 @@ mod tests {
     async fn reset_stream_cancels_active_mux_stream_and_cleans_up() {
         let (client, open_calls, _, _, _, reset_count) = build_fake_client(Vec::new(), true).await;
         let sink = Arc::new(RecordingSink::new());
-        let proxy = CarrierProxy::new(Arc::clone(&sink) as Arc<dyn CarrierEventSink>);
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
 
         let header = encode_open_header(&OpenHeader {
             method: "/sigo.routines.v1.RoutinesService/ListRoutines".into(),

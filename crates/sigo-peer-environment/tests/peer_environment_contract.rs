@@ -1004,7 +1004,7 @@ async fn approval_gate_receives_injected_peer_identity_and_facts() {
         config,
         pool.clone(),
         identity,
-        Arc::clone(&approval) as Arc<dyn ApprovalGatePort>,
+        Arc::<RecordingApprovalGate>::clone(&approval),
     );
     let fake_peer =
         sigo_platform::peer_auth::FakePeerAuth(sigo_platform::process::ProcessIdentity {

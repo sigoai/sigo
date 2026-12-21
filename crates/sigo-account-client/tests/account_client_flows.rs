@@ -458,12 +458,12 @@ impl TestHarness {
         let client = AccountClient::new(AccountClientPorts {
             service_origin: ServiceOrigin::parse(TEST_ORIGIN).unwrap(),
             official: false,
-            keychain: Arc::clone(&keychain) as Arc<dyn KeychainPort>,
-            service: Arc::clone(&service) as Arc<dyn ServiceAccountPort>,
-            browser: Arc::clone(&browser) as Arc<dyn ExternalBrowserPort>,
-            confirmation: Arc::clone(&confirmation) as Arc<dyn ConfirmationPort>,
-            sign_out_listener: Arc::clone(&sign_out_listener) as Arc<dyn SignOutListenerPort>,
-            clock: Arc::clone(&clock) as Arc<dyn Clock>,
+            keychain: Arc::<PlatformKeychainPort<FakeKeychain>>::clone(&keychain),
+            service: Arc::<FakeService>::clone(&service),
+            browser: Arc::<FakeBrowser>::clone(&browser),
+            confirmation: Arc::<FakeConfirmation>::clone(&confirmation),
+            sign_out_listener: Arc::<FakeSignOutListener>::clone(&sign_out_listener),
+            clock: Arc::<FakeClock>::clone(&clock),
             computer_name: Some("Studio MacBook".into()),
         });
 
@@ -612,12 +612,12 @@ async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persist
     let restarted = AccountClient::new(AccountClientPorts {
         service_origin: ServiceOrigin::parse(TEST_ORIGIN).unwrap(),
         official: false,
-        keychain: Arc::clone(&h.keychain) as Arc<dyn KeychainPort>,
-        service: Arc::clone(&h.service) as Arc<dyn ServiceAccountPort>,
-        browser: Arc::clone(&h.browser) as Arc<dyn ExternalBrowserPort>,
-        confirmation: Arc::clone(&h.confirmation) as Arc<dyn ConfirmationPort>,
-        sign_out_listener: Arc::clone(&h.sign_out_listener) as Arc<dyn SignOutListenerPort>,
-        clock: Arc::clone(&h.clock) as Arc<dyn Clock>,
+        keychain: Arc::<PlatformKeychainPort<FakeKeychain>>::clone(&h.keychain),
+        service: Arc::<FakeService>::clone(&h.service),
+        browser: Arc::<FakeBrowser>::clone(&h.browser),
+        confirmation: Arc::<FakeConfirmation>::clone(&h.confirmation),
+        sign_out_listener: Arc::<FakeSignOutListener>::clone(&h.sign_out_listener),
+        clock: Arc::<FakeClock>::clone(&h.clock),
         computer_name: None,
     });
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
