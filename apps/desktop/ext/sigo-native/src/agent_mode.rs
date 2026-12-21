@@ -9,7 +9,6 @@
 //! Production release builds (without `--features automation` and without `debug_assertions`)
 //! ignore both `--agent` and `SIGO_TOKEN`.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,6 +19,7 @@ use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceClient, ServiceError, S
 use sigo_types::secret::SecretString;
 
 use crate::account::AccountController;
+use crate::agent_output;
 use crate::runtime::ShellRuntime;
 use crate::workbench::WorkbenchManager;
 
@@ -252,9 +252,9 @@ pub fn spawn_agent_link_and_announce(
         };
 
         let Some(env) = env_client else {
-            eprintln!("ERROR Could not connect to local Host daemon to link this computer.");
-            let _ = std::io::stderr().flush();
-            std::process::exit(1);
+            agent_output::fail(
+                "ERROR Could not connect to local Host daemon to link this computer.",
+            );
         };
 
         let bearer = match account.session_bearer().await {
@@ -276,8 +276,7 @@ pub fn spawn_agent_link_and_announce(
                         &verified.account.id,
                         &automation_socket,
                     );
-                    println!("{line}");
-                    let _ = std::io::stdout().flush();
+                    agent_output::ready(line);
                 }
             }
             Ok(outcome) => {
@@ -285,14 +284,14 @@ pub fn spawn_agent_link_and_announce(
                     .login_reason
                     .or(outcome.login_state)
                     .unwrap_or_else(|| String::from("link_failed"));
-                eprintln!("ERROR Could not link this computer to the Account ({detail}).");
-                let _ = std::io::stderr().flush();
-                std::process::exit(1);
+                agent_output::fail(format_args!(
+                    "ERROR Could not link this computer to the Account ({detail})."
+                ));
             }
             Err(err) => {
-                eprintln!("ERROR Could not link this computer to the Account ({err}).");
-                let _ = std::io::stderr().flush();
-                std::process::exit(1);
+                agent_output::fail(format_args!(
+                    "ERROR Could not link this computer to the Account ({err})."
+                ));
             }
         }
     });
