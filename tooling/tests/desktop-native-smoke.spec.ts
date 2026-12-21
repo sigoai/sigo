@@ -46,6 +46,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     try {
       session = await launchNativeDesktop(root, {
         ...(core && { coreSocket: core.socketPath }),
+        serviceOrigin: "http://127.0.0.1:1",
       });
 
       const health = await session.client.health();
@@ -120,11 +121,12 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       await session.client.answerQuitDialog("cancel");
       expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
-      // Pane grid returns a structured error for an unmounted pane, while the pre-warmed Web
-      // surface evaluates JS cleanly via the automation seam.
+      // Pane grid returns a structured error for an unmounted pane.
       await expect(session.client.paneGridText("pane-1")).rejects.toMatchObject({
         data: { code: "pane_not_found" },
       });
+      await session.client.webviewOpenTab({ route: "/" });
+      await expect.poll(async () => (await session!.client.webviewState()).mounted).toBe(true);
       const webEval = await session.client.evalWebSurface("typeof document.title");
       expect(webEval.value).toBe("string");
 
