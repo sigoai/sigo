@@ -13,6 +13,7 @@ test("flat SplitTree preserves pane instances across split, zoom, unzoom, web-ta
   expect(app.shows("id:pane-stage-slot-p1")).toBe(true);
   expect(app.shows("id:pane-stage-slot-p2")).toBe(true);
   expect(app.shows("id:split-divider-row-1-0")).toBe(true);
+  expect(app.viewStyle("id:split-divider-row-1-0")?.backgroundColor ?? null).toBe(null);
 
   // 2. Native divider drag runs off QuickJS: zero JS commits while no layout signal is emitted.
   const beforeDrag = app.workCounts();

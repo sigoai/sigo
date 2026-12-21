@@ -119,7 +119,6 @@ function DividerStageSlot(props: {
       splitId={splitId()}
       axis={axis()}
       dividerIndex={dividerIndex()}
-      class="bg-line-hair"
       style={{
         position: "absolute",
         left: divider()?.x ?? 0,
