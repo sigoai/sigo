@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,9 +12,11 @@ import {
   dailyCoreSocket,
   DEV_CORE_SESSION,
   devHome,
+  readIsolatedCoreStatus,
   readServerStatus,
   scrubCoreEnvironment,
   sharedCoreEnvironment,
+  startIsolatedCore,
 } from "./dev-core.ts";
 
 // Dev entrypoints connect to the daily core by default to inspect real data; `--dev-core` connects to the shared dev core (SIGO-161).
@@ -141,4 +144,88 @@ test("readServerStatus validates hc server status --json output and rejects inva
   });
   for (const stdout of ['{"pid":"4242","version":"0.9.1"}', '{"pid":4242}', "null", "not json"])
     expect(readServerStatus(stdout)).toBeUndefined();
+});
+
+test("readIsolatedCoreStatus parses the recorded core status and ignores missing or invalid files", () => {
+  expect(readIsolatedCoreStatus(root)).toBeUndefined();
+  writeFileSync(join(root, "core-status.json"), '{"pid":4242,"version":"0.1.23"}');
+  expect(readIsolatedCoreStatus(root)).toEqual({ pid: 4242, version: "0.1.23" });
+  writeFileSync(join(root, "core-status.json"), "broken");
+  expect(readIsolatedCoreStatus(root)).toBeUndefined();
+});
+
+function fakeIsolatedCoreScript(logPath: string): string {
+  const script = join(root, "fake-isolated-core.sh");
+  writeFileSync(
+    script,
+    `#!/usr/bin/env bash
+set -euo pipefail
+case "\${1:-}" in
+  up)
+    instance=$(mktemp -d /tmp/sigo-accept.XXXXXX)
+    mkdir -p "$instance/herdr-core"
+    cat > "$instance/env.sh" <<EOF
+export HOME="$instance"
+export HC_SESSION="fake-session"
+export HC_SOCKET="$instance/herdr-core/fake-session.sock"
+export SIGO_STATE_DIR="$instance/sigo-state"
+EOF
+    printf '{"pid":4242,"version":"0.1.23"}\\n' > "$instance/core-status.json"
+    printf '%s\\n' "$instance"
+    ;;
+  down)
+    printf 'down %s\\n' "\${2:-}" >> "${logPath}"
+    if [ -n "\${2:-}" ] && [ -d "\${2}" ]; then rm -rf "\${2}"; fi
+    ;;
+  *)
+    exit 2
+    ;;
+esac
+`,
+  );
+  chmodSync(script, 0o700);
+  return script;
+}
+
+test("startIsolatedCore records status and stop runs down once for its own root", async () => {
+  const logPath = join(root, "down.log");
+  const script = fakeIsolatedCoreScript(logPath);
+  const isolated = await startIsolatedCore(process.pid, script);
+  try {
+    expect(isolated.root).toMatch(/^\/tmp\/sigo-accept\./);
+    expect(isolated.socket).toBe(join(isolated.root, "herdr-core", "fake-session.sock"));
+    expect(isolated.status).toEqual({ pid: 4242, version: "0.1.23" });
+    expect(existsSync(isolated.root)).toBe(true);
+
+    await isolated.stop();
+    expect(existsSync(isolated.root)).toBe(false);
+    expect(readFileSync(logPath, "utf8")).toBe(`down ${isolated.root}\n`);
+
+    await isolated.stop();
+    expect(readFileSync(logPath, "utf8")).toBe(`down ${isolated.root}\n`);
+  } finally {
+    await isolated.stop();
+  }
+});
+
+test("isolated core watchdog reclaims a root after its owner exits", async () => {
+  const logPath = join(root, "watchdog-down.log");
+  const script = fakeIsolatedCoreScript(logPath);
+  const owner = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(0), 600)"], {
+    stdio: "ignore",
+  });
+  const isolated = await startIsolatedCore(owner.pid ?? 0, script);
+  try {
+    expect(existsSync(isolated.root)).toBe(true);
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (!existsSync(isolated.root) && existsSync(logPath)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(existsSync(isolated.root)).toBe(false);
+    expect(readFileSync(logPath, "utf8")).toBe(`down ${isolated.root}\n`);
+  } finally {
+    owner.kill("SIGKILL");
+    await isolated.stop();
+  }
 });

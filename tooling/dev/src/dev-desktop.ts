@@ -89,12 +89,31 @@ export function devDesktopEnvironment(
   };
 }
 
+/** Signal the child's own process group (created by `detached`), falling back to the direct PID. */
+function signalDesktop(pid: number, signal: NodeJS.Signals): void {
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch (error: unknown) {
+      // ESRCH: the group already exited; fall through to the direct PID in case the child was not its leader.
+      if (error instanceof Error && "code" in error && error.code !== "ESRCH") return;
+    }
+  }
+  try {
+    process.kill(pid, signal);
+  } catch {
+    // Already exited.
+  }
+}
+
 /** Start this instance's NSH Desktop app with a detached watchdog that terminates it when owner exits. */
 export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
   mkdirSync(options.userData, { recursive: true, mode: 0o700 });
   const child: ChildProcess = spawn(process.execPath, devDesktopArguments(NSH_CLI, options.agent), {
     cwd: DESKTOP,
     env: devDesktopEnvironment(options, options.env ?? process.env),
+    detached: process.platform !== "win32",
     stdio: "inherit",
   });
   const pid = child.pid;
@@ -113,7 +132,7 @@ export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
       "-c",
       // If Desktop exits first, the watchdog exits too instead of lingering on an old pid.
       // Send SIGTERM first for graceful exit, then force kill after 3 seconds if still alive.
-      'while kill -0 "$1" 2>/dev/null && kill -0 "$2" 2>/dev/null; do sleep 0.5; done; kill "$2" 2>/dev/null || exit 0; sleep 3; kill -9 "$2" 2>/dev/null',
+      'while kill -0 "$1" 2>/dev/null && kill -0 "$2" 2>/dev/null; do sleep 0.5; done; kill -TERM -- -"$2" 2>/dev/null || kill -TERM "$2" 2>/dev/null || exit 0; sleep 3; kill -KILL -- -"$2" 2>/dev/null || kill -KILL "$2" 2>/dev/null',
       "sigo-dev-desktop",
       String(options.owner ?? process.pid),
       String(pid),
@@ -125,8 +144,8 @@ export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
     pid,
     async stop() {
       if (exited) return;
-      child.kill("SIGTERM");
-      const force = setTimeout(() => child.kill("SIGKILL"), STOP_TIMEOUT_MS);
+      signalDesktop(pid, "SIGTERM");
+      const force = setTimeout(() => signalDesktop(pid, "SIGKILL"), STOP_TIMEOUT_MS);
       await exit;
       clearTimeout(force);
     },

@@ -19,6 +19,8 @@ ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"
 
 `up` creates temporary `HOME`, XDG directories, and `SIGO_STATE_DIR`, writes all exports to `$ROOT/env.sh`, clears inherited `HC_TERMINAL_*` variables, asserts that `HC_SOCKET` lives under `$ROOT/herdr-core/`, and starts both the isolated core and the `acceptance-probe` terminal. The probe's `hc run` JSON is saved at `$ROOT/probe-run.json`; read `address` from it (do not hardcode a terminal address such as `t7`).
 
+Each `up` gets its own random `ROOT`, unique `HC_SESSION`, state directory, and socket, so concurrent isolated instances coexist without sharing Host daemon or core state. `up` records instance ownership in `$ROOT/instance.json` (mode `0600`): instance ID, owner PID, `HOME`, `SIGO_STATE_DIR`, and the core socket, PID, and version. `bash tooling/accept/isolated-core.sh status "$ROOT"` reports those fields plus the Desktop PID and any root-scoped Host daemon holder; it never starts a core. If `up` fails partway, it stops only the core it started and removes only its own `ROOT`; it leaves the daily core, shared dev core, and formal Host daemon service untouched.
+
 In any additional shell, point `ROOT` to the same directory and source `env.sh`:
 
 ```sh
@@ -40,7 +42,7 @@ hc run --bg --no-parent --no-notify --name shell /bin/sh
 
 Append platform-specific setup only after this shared block:
 
-- **Desktop**: `bash tooling/accept/isolated-core.sh desktop "$ROOT"` unsets `HC_SOCKET` and starts the desktop app to verify local core discovery.
+- **Desktop**: `bash tooling/accept/isolated-core.sh desktop "$ROOT"` unsets `HC_SOCKET` and starts the desktop app to verify local core discovery. It launches Desktop in its own session/process group under the root's `HOME` and records the child PID, start time, and log in `$ROOT/instance.json` for ownership-checked cleanup.
 - **Mobile**: configure `adb reverse` and simulator/emulator settings per the `verify-mobile` skill, holding the target's per-device lock from Code & Device Ownership.
 
 ## Starting Account Service, Web, and Host daemon
@@ -195,10 +197,12 @@ A passing run leaves the working tree unchanged. A failing property writes its m
 kill "$SITE_PID" 2>/dev/null || true       # ask the site script to stop child processes
 wait "$SITE_PID" 2>/dev/null || true       # wait in the same shell (or check exact PID elsewhere)
 # Confirm the READY service, Web, and Host daemon listeners have stopped before bringing down core
-bash tooling/accept/isolated-core.sh down "$ROOT"   # stops only this ROOT's desktop & core and removes ROOT
+bash tooling/accept/isolated-core.sh down "$ROOT"   # stops only this ROOT's desktop, daemon, core, and removes ROOT
 unset HOME HC_SESSION HC_SOCKET XDG_RUNTIME_DIR XDG_CONFIG_HOME \
   XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME SIGO_STATE_DIR
 ```
+
+`down` validates that the socket and state directory are under `$ROOT`, verifies recorded Desktop and core ownership (PID plus start time) before signaling, stops only this ROOT's process group, root-scoped Host daemon, and core, and removes only `$ROOT`. Other isolated instances, the daily core, the shared dev core, and the formal service keep running. If the site was never started, inspect `bash tooling/accept/isolated-core.sh status "$ROOT"` to attribute running processes, PIDs, versions, and ownership before cleanup.
 
 Record `SITE_PID`, the `READY` URLs, and temporary state paths before starting. Host daemon is managed by the site script and does not need a separate PID. Wait up to 30 seconds after signaling; if any child process lingers, verify ownership by parent PID, `cwd`, and open temp state files before terminating only that process. Confirm all three listeners no longer respond before deleting `$ROOT`. Clean up on startup failure as well.
 

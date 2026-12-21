@@ -1,3 +1,5 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "vitest";
@@ -6,6 +8,8 @@ import {
   ensureProtoGenerated,
   isHostDaemonSource,
   isProtoDefinitionSource,
+  parseBinaryVersion,
+  readBinaryVersion,
   resolveRustBinary,
 } from "./host-daemon-supervisor.ts";
 
@@ -99,4 +103,28 @@ test("ensureProtoGenerated runs the turbo proto generation task", () => {
       cwd: "/repo",
     },
   ]);
+});
+
+test("parseBinaryVersion accepts a single trimmed version line", () => {
+  expect(parseBinaryVersion("0.1.25\n")).toBe("0.1.25");
+  expect(parseBinaryVersion('{"type":"version","version":"0.1.26"}\n')).toBe("0.1.26");
+  expect(parseBinaryVersion("")).toBeUndefined();
+  expect(parseBinaryVersion("\n\n")).toBeUndefined();
+});
+
+test("readBinaryVersion runs the daemon binary version command and falls back to unknown", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sigo-dev-version-"));
+  try {
+    const binary = join(root, "fake-sigo");
+    writeFileSync(
+      binary,
+      '#!/bin/sh\nif [ "$1" = "version" ]; then echo "0.1.77"; exit 0; fi\nexit 2\n',
+    );
+    chmodSync(binary, 0o755);
+    expect(await readBinaryVersion(binary, {})).toBe("0.1.77");
+    const failing = join(root, "missing-sigo");
+    expect(await readBinaryVersion(failing, {})).toBe("unknown");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

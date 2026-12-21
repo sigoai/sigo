@@ -1,11 +1,22 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 
 // Desktop PAT sign-in reads the worktree's gitignored .env.local without adding its values to process.env.
 
+/** Persistent per-worktree state directory for the default and Desktop PAT login profiles. */
 export function devStateDirectory(root: string, profile: "default" | "login"): string {
   return join(root, ".scratch/dev", profile === "login" ? "login" : "state");
+}
+
+/** Owner-only disposable state directory for an isolated dev instance; never shared with another launcher. */
+export function createDevInstanceStateDirectory(root: string, label: string): string {
+  const parent = join(root, ".scratch/dev/instances");
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const safeLabel = label.replaceAll(/[^A-Za-z0-9_-]/g, "-").slice(0, 32) || "instance";
+  const directory = mkdtempSync(join(parent, `${safeLabel}-`));
+  chmodSync(directory, 0o700);
+  return directory;
 }
 
 /** Environment for agent mode: `<root>/.env.local` values overlaid by `env` (the shell wins); a missing file loads nothing. */
