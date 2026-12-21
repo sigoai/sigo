@@ -1,5 +1,6 @@
 //! Versioned HTTPS handoff for interactive Desktop Account sessions.
 
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use sigo_types::secret::SecretString;
 
@@ -15,6 +16,41 @@ struct Start<'a> {
     challenge: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     computer: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct UnsupportedVersion {
+    code: String,
+    version: u64,
+}
+
+async fn start_response(response: reqwest::Response) -> ServiceResult<reqwest::Response> {
+    let status = response.status();
+    let code = match status {
+        StatusCode::NOT_FOUND | StatusCode::NOT_IMPLEMENTED => "service_update_required",
+        StatusCode::UPGRADE_REQUIRED => {
+            let version: UnsupportedVersion = response
+                .json()
+                .await
+                .map_err(|_| ServiceError::InvalidResponse("invalid sign-in version".into()))?;
+            if version.code != "unsupported_version" || version.version == u64::from(VERSION) {
+                return Err(ServiceError::InvalidResponse(
+                    "invalid sign-in version".into(),
+                ));
+            }
+            if version.version > u64::from(VERSION) {
+                "desktop_update_required"
+            } else {
+                "service_update_required"
+            }
+        }
+        _ => return Ok(response.error_for_status()?),
+    };
+    Err(ServiceError::Status {
+        status: status.as_u16(),
+        code: Some(code.into()),
+        message: None,
+    })
 }
 
 #[derive(Deserialize)]
@@ -69,9 +105,8 @@ impl ServiceClient {
                 computer,
             })
             .send()
-            .await?
-            .error_for_status()?;
-        let request: DesktopSignInRequest = response.json().await?;
+            .await?;
+        let request: DesktopSignInRequest = start_response(response).await?.json().await?;
         if request.version != VERSION
             || !valid_reference(&request.request_id)
             || request.browser_url
@@ -129,5 +164,76 @@ impl ServiceClient {
             ));
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ServiceOrigin;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn desktop_sign_in_reports_which_side_requires_an_update() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let reference = "a".repeat(43);
+        let browser_url = format!("http://{address}{PATH}/{reference}/browser");
+        let updated = serde_json::json!({
+            "version": 1,
+            "requestId": reference,
+            "browserUrl": browser_url,
+            "expiresAt": i64::MAX
+        })
+        .to_string();
+        let server = tokio::spawn(async move {
+            for (status, body) in [
+                ("404 Not Found", ""),
+                ("501 Not Implemented", ""),
+                (
+                    "426 Upgrade Required",
+                    r#"{"code":"unsupported_version","version":2}"#,
+                ),
+                ("201 Created", updated.as_str()),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 2048];
+                let read = socket.read(&mut request).await.unwrap();
+                assert!(request[..read].starts_with(b"POST /v1/desktop/sign-in-requests "));
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let origin = ServiceOrigin::parse(&format!("http://{address}")).unwrap();
+        let client = ServiceClient::new(origin).unwrap();
+
+        for expected in [
+            "service_update_required",
+            "service_update_required",
+            "desktop_update_required",
+        ] {
+            match client.start_desktop_sign_in(&"a".repeat(43), None).await {
+                Err(ServiceError::Status { code, .. }) => {
+                    assert_eq!(code.as_deref(), Some(expected))
+                }
+                _ => panic!("Expected a version mismatch during Desktop sign-in"),
+            }
+        }
+        let request = client
+            .start_desktop_sign_in(&"a".repeat(43), None)
+            .await
+            .unwrap();
+        assert_eq!(request.browser_url, browser_url);
+        server.await.unwrap();
     }
 }

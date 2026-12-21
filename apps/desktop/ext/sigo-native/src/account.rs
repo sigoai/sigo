@@ -1014,6 +1014,7 @@ fn build_snapshot(
         Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
         Some(SignInFailure::RequestExpired) => "request_expired",
         Some(SignInFailure::ServiceUpdateRequired) => "service_update_required",
+        Some(SignInFailure::DesktopUpdateRequired) => "desktop_update_required",
         None => "",
     };
     let credential_source = match view.credential_source {

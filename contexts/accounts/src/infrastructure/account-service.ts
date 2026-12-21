@@ -27,6 +27,7 @@ import {
   type TypedTokenInput,
 } from "./auth.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
+import { desktopUpdateRequired } from "./desktop-sign-in-browser.ts";
 import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
@@ -89,6 +90,11 @@ function desktopSignInRequest({ db, config, auth, request, rest }: RouteContext)
   return handleDesktopSignInRequest(db, config, auth, request, rest);
 }
 
+// Until SIGO-1152 coordinates rollout, scope legacy browser guidance to combined self-hosted Services.
+function requiresDesktopUpdate({ config, request }: RouteContext) {
+  return request.method === "GET" && config.serviceOrigin === config.relayOrigin;
+}
+
 const routes: readonly Route[] = [
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, prefix: true, handle: desktopSignInRequest },
@@ -118,12 +124,18 @@ const routes: readonly Route[] = [
   },
   {
     path: DESKTOP_SIGN_IN_PATH,
-    handle: ({ request, config }) => redirectDesktopSignIn(request, config),
+    handle: (context) =>
+      requiresDesktopUpdate(context)
+        ? desktopUpdateRequired()
+        : redirectDesktopSignIn(context.request, context.config),
   },
   {
     path: DESKTOP_SIGN_IN_PATH,
     prefix: true,
-    handle: async ({ auth, request, rest }) => startDesktopSignIn(await auth(), request, rest),
+    handle: async (context) =>
+      requiresDesktopUpdate(context)
+        ? desktopUpdateRequired()
+        : startDesktopSignIn(await context.auth(), context.request, context.rest),
   },
   {
     path: DESKTOP_HANDOFF_PATH,

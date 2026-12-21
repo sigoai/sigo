@@ -27,7 +27,9 @@ export function formatFailureDescription(failureCode: string): string {
     case "request_expired":
       return "This request expired. Start a new sign-in.";
     case "service_update_required":
-      return "This Service does not support this version of Desktop sign-in.";
+      return "Ask your Service administrator to update the server, then try again.";
+    case "desktop_update_required":
+      return "Update Sigo Desktop in Settings, then try signing in again.";
     case "service_unreachable":
       return "Could not reach the Account service. Check your connection, then try again.";
     default:
