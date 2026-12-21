@@ -32,7 +32,7 @@ export interface AccountSnapshot {
 
 export interface SigoAccountModule {
   snapshot(): Promise<Accessor<AccountSnapshot>>;
-  signIn(provider: string): Promise<AccountSnapshot>;
+  signIn(): Promise<AccountSnapshot>;
   openBrowserAgain(): Promise<AccountSnapshot>;
   cancelSignIn(): Promise<AccountSnapshot>;
   signOut(): Promise<AccountSnapshot>;
