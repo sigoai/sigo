@@ -8,7 +8,7 @@ use super::{KeychainError, SecretString};
 
 fn run_async<F, T>(fut: F) -> Result<T, KeychainError>
 where
-    F: std::future::Future<Output = Result<T, KeychainError>> + Send,
+    F: Future<Output = Result<T, KeychainError>> + Send,
     T: Send,
 {
     // Callers may already be inside a current-thread Tokio runtime (CLI account and workspace commands),
