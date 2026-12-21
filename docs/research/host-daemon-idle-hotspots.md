@@ -62,30 +62,30 @@ SIGO-1140 gate):
       "window_sec": 30,
       "warmup_sec": 3.0,
       "daemon": {
-        "cpu_ms_per_min": 0.98,
+        "cpu_ms_per_min": 0.87,
         "wakeups_per_min": 130.0,
         "wakeups_total": 65,
-        "physical_footprint_mib": 6.14
+        "physical_footprint_mib": 6.13
       },
       "core": {
-        "cpu_ms_per_min": 0.16,
-        "wakeups_per_min": 346.0
+        "cpu_ms_per_min": 0.17,
+        "wakeups_per_min": 352.0
       }
     },
     {
       "label": "after",
-      "binary_sha256": "2d77934e353ffed20380bffd2b6d53aa4215dad628d69aa6db9c55b396c013d7",
+      "binary_sha256": "a1c42a3418f2568d62e237263528e69f567f1ad2413ad826d972fa04cc372cfd",
       "window_sec": 30,
       "warmup_sec": 3.0,
       "daemon": {
         "cpu_ms_per_min": 0.0,
         "wakeups_per_min": 0.0,
         "wakeups_total": 0,
-        "physical_footprint_mib": 5.83
+        "physical_footprint_mib": 5.94
       },
       "core": {
         "cpu_ms_per_min": 0.13,
-        "wakeups_per_min": 338.0
+        "wakeups_per_min": 328.0
       }
     }
   ]
