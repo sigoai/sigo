@@ -351,12 +351,16 @@ impl EnvironmentClient {
     /// Executes `CoreManagementService/GetCoreState` and updates the client's `CoreHealthMachine`.
     pub async fn get_core_state(&self) -> Result<CoreStateSnapshot, EnvironmentClientError> {
         crate::metrics::record_core_state_call();
+        let generation = self.snapshot().generation;
         let snapshot = self
             .call_idempotent_rpc(|conn, options| {
                 Box::pin(async move { conn.get_core_state(options.rpc_timeout).await })
             })
             .await?;
-        self.ingest_core_state(&snapshot).await;
+        let current = self.snapshot();
+        if current.connected && current.generation == generation {
+            self.ingest_core_state(&snapshot).await;
+        }
         Ok(snapshot)
     }
 
@@ -414,7 +418,15 @@ impl EnvironmentClient {
         resume_cursor: Option<EnvironmentStreamCursor>,
     ) -> Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError> {
         let conn = self.ensure_connected_port().await?;
-        conn.stream_environment(resume_cursor, self.rpc_timeout())
+        match conn
+            .stream_environment(resume_cursor, self.rpc_timeout())
             .await
+        {
+            Ok(stream) => Ok(stream),
+            Err(err) => {
+                self.record_error_on_connection(&err, &conn).await;
+                Err(err)
+            }
+        }
     }
 }

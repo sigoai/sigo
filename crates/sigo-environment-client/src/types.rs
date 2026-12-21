@@ -181,6 +181,15 @@ pub enum TransportTarget {
     Relay(Box<RelayTarget>),
 }
 
+/// Local Hello version negotiation result carried on [`EnvironmentConnectionSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProtocolMismatchInfo {
+    /// `true` when Desktop must be updated; `false` when the Host daemon/Computer must be updated.
+    pub update_desktop: bool,
+    /// Daemon version reported by the handshake, when available.
+    pub daemon_version: Option<String>,
+}
+
 /// Observable connection snapshot published by [`crate::EnvironmentClient`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentConnectionSnapshot {
@@ -190,6 +199,10 @@ pub struct EnvironmentConnectionSnapshot {
     pub connected: bool,
     /// Monotonic handshake generation incremented on every successful reconnect.
     pub generation: u64,
+    /// Last connection loss or failure reason, if disconnected/reconnecting/failed.
+    pub failure_reason: Option<DisconnectReason>,
+    /// Local protocol mismatch details when negotiation requires an explicit update action.
+    pub local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
     /// Active Host daemon PID (`0` when disconnected).
     pub daemon_pid: u64,
     /// Environment identifier reported by the Host daemon.
@@ -220,6 +233,8 @@ impl Default for EnvironmentConnectionSnapshot {
             state_label: "disconnected",
             connected: false,
             generation: 0,
+            failure_reason: None,
+            local_protocol_mismatch: None,
             daemon_pid: 0,
             environment_id: String::new(),
             protocol_version: 0,

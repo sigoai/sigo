@@ -273,6 +273,28 @@ impl EnvironmentMachine {
         self.planned_restart || self.power_suspended
     }
 
+    /// Applies [`ConnectionEvent::TransportLost`] only when the active connected generation
+    /// still matches `generation`, ignoring results reported by a retired connection generation.
+    pub fn transport_lost_for_generation(
+        &mut self,
+        generation: u64,
+        reason: DisconnectReason,
+        now: UnixMs,
+        jitter_seed: u32,
+    ) -> Vec<ConnectionAction> {
+        if matches!(
+            self.state,
+            ConnectionState::Connected {
+                generation: active,
+                ..
+            } if active == generation
+        ) {
+            self.transition(ConnectionEvent::TransportLost { reason }, now, jitter_seed)
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Applies `event` at logical wall time `now` with caller-supplied `jitter_seed` and returns
     /// the ordered list of driver actions to execute.
     pub fn transition(
@@ -284,6 +306,8 @@ impl EnvironmentMachine {
         let mut actions = Vec::new();
         match event {
             ConnectionEvent::ConnectRequested => match &self.state {
+                // Suspended systems do not open transports; `SystemResumed` drives recovery.
+                _ if self.power_suspended => {}
                 ConnectionState::Disconnected | ConnectionState::Failed { .. } => {
                     self.state = ConnectionState::Connecting { attempt: 1 };
                     actions.push(ConnectionAction::OpenTransport { attempt: 1 });
@@ -402,8 +426,24 @@ impl EnvironmentMachine {
             ConnectionEvent::SystemSuspended => {
                 if !self.power_suspended {
                     self.power_suspended = true;
-                    if matches!(self.state, ConnectionState::Reconnecting { .. }) {
-                        actions.push(ConnectionAction::CancelRetry);
+                    match &self.state {
+                        ConnectionState::Connecting { attempt }
+                        | ConnectionState::Handshaking { attempt } => {
+                            let attempt = (*attempt).max(1);
+                            actions.push(ConnectionAction::CloseTransport);
+                            self.state = ConnectionState::Reconnecting {
+                                attempt,
+                                next_retry_at: now,
+                                reason: DisconnectReason::TransportClosed,
+                                was_connected: self.ever_connected,
+                            };
+                        }
+                        ConnectionState::Reconnecting { .. } => {
+                            actions.push(ConnectionAction::CancelRetry);
+                        }
+                        ConnectionState::Disconnected
+                        | ConnectionState::Connected { .. }
+                        | ConnectionState::Failed { .. } => {}
                     }
                     actions.push(ConnectionAction::ReportPower { suspended: true });
                 }
@@ -661,6 +701,119 @@ mod tests {
             ]
         );
         assert_eq!(machine.state(), &ConnectionState::Disconnected);
+    }
+
+    #[test]
+    fn retired_generation_transport_loss_cannot_mutate_newer_generation() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig {
+            initial_ms: 100,
+            max_ms: 1_000,
+            max_jitter_percent: 0,
+        });
+        let t0 = UnixMs(1_000);
+        let _ = machine.transition(ConnectionEvent::ConnectRequested, t0, 0);
+        let _ = machine.transition(ConnectionEvent::TransportOpened, t0, 0);
+        let _ = machine.transition(
+            ConnectionEvent::HelloAccepted {
+                daemon_pid: 101,
+                environment_id: String::from("env-local"),
+                protocol_version: 1,
+            },
+            t0,
+            0,
+        );
+        let _ = machine.transport_lost_for_generation(
+            1,
+            DisconnectReason::TransportClosed,
+            UnixMs(1_100),
+            0,
+        );
+        let _ = machine.transition(ConnectionEvent::RetryTimerElapsed, UnixMs(1_200), 0);
+        let _ = machine.transition(ConnectionEvent::TransportOpened, UnixMs(1_210), 0);
+        let _ = machine.transition(
+            ConnectionEvent::HelloAccepted {
+                daemon_pid: 202,
+                environment_id: String::from("env-local"),
+                protocol_version: 1,
+            },
+            UnixMs(1_220),
+            0,
+        );
+        assert_eq!(machine.generation(), 2);
+        assert!(machine.state().is_connected());
+
+        // A late close/error from generation 1 is ignored; generation 2 still fails cleanly.
+        let stale = machine.transport_lost_for_generation(
+            1,
+            DisconnectReason::TransportClosed,
+            UnixMs(1_300),
+            0,
+        );
+        assert!(stale.is_empty());
+        assert_eq!(
+            machine.state(),
+            &ConnectionState::Connected {
+                generation: 2,
+                daemon_pid: 202,
+                environment_id: String::from("env-local"),
+                protocol_version: 1,
+            }
+        );
+
+        let current = machine.transport_lost_for_generation(
+            2,
+            DisconnectReason::TransportClosed,
+            UnixMs(1_400),
+            0,
+        );
+        assert!(current.contains(&ConnectionAction::CloseTransport));
+        assert!(matches!(
+            machine.state(),
+            ConnectionState::Reconnecting { attempt: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn suspend_during_handshake_cancels_attempt_and_wake_reopens_transport() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig {
+            initial_ms: 100,
+            max_ms: 1_000,
+            max_jitter_percent: 0,
+        });
+        let t0 = UnixMs(2_000);
+        let _ = machine.transition(ConnectionEvent::ConnectRequested, t0, 0);
+        let _ = machine.transition(ConnectionEvent::TransportOpened, t0, 0);
+        assert!(matches!(
+            machine.state(),
+            ConnectionState::Handshaking { .. }
+        ));
+
+        let sleep_actions = machine.transition(ConnectionEvent::SystemSuspended, UnixMs(2_100), 0);
+        assert!(sleep_actions.contains(&ConnectionAction::CloseTransport));
+        assert!(sleep_actions.contains(&ConnectionAction::ReportPower { suspended: true }));
+        assert!(
+            !sleep_actions
+                .iter()
+                .any(|action| matches!(action, ConnectionAction::ScheduleRetry { .. }))
+        );
+        assert!(matches!(
+            machine.state(),
+            ConnectionState::Reconnecting { .. }
+        ));
+
+        let ignored_connect =
+            machine.transition(ConnectionEvent::ConnectRequested, UnixMs(2_200), 0);
+        assert!(ignored_connect.is_empty());
+        let ignored_retry =
+            machine.transition(ConnectionEvent::RetryTimerElapsed, UnixMs(2_300), 0);
+        assert!(ignored_retry.is_empty());
+
+        let wake_actions = machine.transition(ConnectionEvent::SystemResumed, UnixMs(3_000), 0);
+        assert!(wake_actions.contains(&ConnectionAction::OpenTransport { attempt: 1 }));
+        assert!(matches!(
+            machine.state(),
+            ConnectionState::Connecting { attempt: 1 }
+        ));
     }
 
     fn arb_reason() -> impl Strategy<Value = DisconnectReason> {

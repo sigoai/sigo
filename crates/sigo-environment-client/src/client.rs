@@ -2,8 +2,8 @@
 //! (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`, ADR-0082 & ADR-0087).
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use sigo_environment_machine::{
@@ -80,7 +80,8 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, RelayTarget, TerminalStreamPriority, TransportTarget,
+    LinkAccountResult, LocalProtocolMismatchInfo, RelayTarget, TerminalStreamPriority,
+    TransportTarget,
 };
 
 #[derive(Debug, Default, Clone)]
@@ -89,6 +90,22 @@ struct RelayStateDetail {
     approval_expires_at_ms: i64,
     revoked: bool,
     offline: bool,
+    local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
+}
+
+#[derive(Debug)]
+struct AttemptState {
+    epoch: u64,
+    cancel: CancellationToken,
+}
+
+impl Default for AttemptState {
+    fn default() -> Self {
+        Self {
+            epoch: 0,
+            cancel: CancellationToken::new(),
+        }
+    }
 }
 
 struct ClientInner {
@@ -98,8 +115,11 @@ struct ClientInner {
     clock: Arc<dyn Clock>,
     machine: Mutex<EnvironmentMachine>,
     reconnect: Mutex<ReconnectTracker>,
-    relay_detail: std::sync::Mutex<RelayStateDetail>,
+    relay_detail: StdMutex<RelayStateDetail>,
     connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
+    connect_gate: Mutex<()>,
+    attempt: StdMutex<AttemptState>,
+    force_reconnect: AtomicBool,
     snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
     wakeup: Notify,
     jitter_counter: AtomicU32,
@@ -186,8 +206,11 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
-            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
+            relay_detail: StdMutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
+            connect_gate: Mutex::new(()),
+            attempt: StdMutex::new(AttemptState::default()),
+            force_reconnect: AtomicBool::new(false),
             snapshot_tx,
             wakeup: Notify::new(),
             jitter_counter: AtomicU32::new(1),
@@ -225,8 +248,11 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
-            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
+            relay_detail: StdMutex::new(RelayStateDetail::default()),
             connection: Mutex::new(None),
+            connect_gate: Mutex::new(()),
+            attempt: StdMutex::new(AttemptState::default()),
+            force_reconnect: AtomicBool::new(false),
             snapshot_tx,
             wakeup: Notify::new(),
             jitter_counter: AtomicU32::new(1),
@@ -237,6 +263,64 @@ impl EnvironmentClient {
         client.spawn_reconnect_supervisor();
         client.inner.wakeup.notify_one();
         client
+    }
+
+    /// Starts a background-managed local Environment client without blocking on the first attempt.
+    #[must_use]
+    pub fn start_local(state_dir: PathBuf, options: EnvironmentClientOptions) -> Self {
+        Self::start_with_ports(
+            TransportTarget::Local { state_dir },
+            Arc::new(LocalUnixConnector),
+            Arc::new(SystemClock),
+            options,
+        )
+    }
+
+    /// Waits for the current connection attempt to reach `Connected` within `timeout`.
+    pub async fn wait_connected(
+        &self,
+        timeout: Duration,
+    ) -> Result<EnvironmentConnectionSnapshot, EnvironmentClientError> {
+        self.wait_connected_with_cancel(timeout, CancellationToken::new())
+            .await
+    }
+
+    /// Waits for `Connected` within `timeout` while honoring `cancel` and client shutdown.
+    pub async fn wait_connected_with_cancel(
+        &self,
+        timeout: Duration,
+        cancel: CancellationToken,
+    ) -> Result<EnvironmentConnectionSnapshot, EnvironmentClientError> {
+        let mut rx = self.subscribe();
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if self.inner.shutdown.is_cancelled() {
+                return Err(EnvironmentClientError::Closed);
+            }
+            let snap = rx.borrow_and_update().clone();
+            if snap.connected {
+                return Ok(snap);
+            }
+            if let Some(err) = snapshot_terminal_error(&snap) {
+                return Err(err);
+            }
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(EnvironmentClientError::Closed),
+                () = self.inner.shutdown.cancelled() => return Err(EnvironmentClientError::Closed),
+                changed = rx.changed() => {
+                    if changed.is_err() {
+                        return Err(EnvironmentClientError::Closed);
+                    }
+                }
+                () = tokio::time::sleep_until(deadline) => {
+                    return Err(EnvironmentClientError::Transport(format!(
+                        "timed out waiting for environment connection ({})",
+                        snap.state_label
+                    )));
+                }
+            }
+        }
     }
 
     /// Returns the latest connection view-model snapshot.
@@ -321,7 +405,8 @@ impl EnvironmentClient {
             Ok(stream) => Ok(stream),
             Err(err) => {
                 if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost(reason).await;
+                    self.record_transport_lost_for_connection(&conn, reason)
+                        .await;
                     if self.attempt_connect_once().await.is_ok()
                         && let Some(fresh) = self.current_connection().await
                     {
@@ -357,7 +442,7 @@ impl EnvironmentClient {
             .decide_operation_approval(request_id, decision, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -376,7 +461,8 @@ impl EnvironmentClient {
             Ok(stream) => Ok(stream),
             Err(err) => {
                 if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost(reason).await;
+                    self.record_transport_lost_for_connection(&conn, reason)
+                        .await;
                     if self.attempt_connect_once().await.is_ok()
                         && let Some(fresh) = self.current_connection().await
                     {
@@ -445,7 +531,7 @@ impl EnvironmentClient {
             .create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -469,7 +555,7 @@ impl EnvironmentClient {
             )
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -486,7 +572,7 @@ impl EnvironmentClient {
             .link_account(service_origin, bearer, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -516,7 +602,7 @@ impl EnvironmentClient {
             )
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -528,7 +614,7 @@ impl EnvironmentClient {
             .deny_device(device_id, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -543,7 +629,7 @@ impl EnvironmentClient {
             .confirm_owner_device(device_id, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -558,7 +644,7 @@ impl EnvironmentClient {
             .revoke_owner_device(device_id, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -573,7 +659,7 @@ impl EnvironmentClient {
             .restore_owner_device(device_id, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -585,7 +671,7 @@ impl EnvironmentClient {
             .set_owner_policy(policy, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -600,7 +686,7 @@ impl EnvironmentClient {
         let conn = self.ensure_connected_handle().await?;
         let res = conn.open_raw_mux_stream(priority, compressible, open_header);
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -615,7 +701,8 @@ impl EnvironmentClient {
             Ok(stream) => Ok(stream),
             Err(err) => {
                 if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost(reason).await;
+                    self.record_transport_lost_for_connection(&conn, reason)
+                        .await;
                     if self.attempt_connect_once().await.is_ok()
                         && let Some(fresh) = self.current_connection().await
                     {
@@ -652,10 +739,8 @@ impl EnvironmentClient {
         let res = conn
             .unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
             .await;
-        if let Err(ref err) = res
-            && let Some(reason) = err.as_disconnect_reason()
-        {
-            self.record_transport_lost(reason).await;
+        if let Err(ref err) = res {
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -671,7 +756,8 @@ impl EnvironmentClient {
             Ok(stream) => Ok(stream),
             Err(err) => {
                 if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost(reason).await;
+                    self.record_transport_lost_for_connection(&conn, reason)
+                        .await;
                     if self.attempt_connect_once().await.is_ok()
                         && let Some(fresh) = self.current_connection().await
                     {
@@ -686,6 +772,8 @@ impl EnvironmentClient {
     /// Requests an immediate reconnect attempt when disconnected or backing off.
     pub fn request_reconnect(&self) {
         crate::metrics::record_reconnect_request();
+        self.inner.force_reconnect.store(true, Ordering::Release);
+        self.cancel_active_attempt();
         self.inner.wakeup.notify_one();
     }
 
@@ -1076,7 +1164,7 @@ impl EnvironmentClient {
             )
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -1122,7 +1210,7 @@ impl EnvironmentClient {
             .summon_scratch(target, self.inner.options.rpc_timeout)
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -1144,7 +1232,7 @@ impl EnvironmentClient {
             )
             .await;
         if let Err(ref err) = res {
-            self.record_error_if_disconnect(err).await;
+            self.record_error_on_connection(err, &conn).await;
         }
         res
     }
@@ -1173,6 +1261,25 @@ impl EnvironmentClient {
             .lock()
             .await
             .ingest_stream_event(event, now, generation);
+    }
+
+    /// Feeds a stream event only if `generation` is still the active connected generation.
+    ///
+    /// Returns `false` when the stream belongs to a retired connection generation, ensuring
+    /// stale stream results cannot mutate current core-health state.
+    pub async fn ingest_stream_event_for_generation(
+        &self,
+        event: &EnvironmentStreamEvent,
+        generation: u64,
+    ) -> bool {
+        let now = self.inner.clock.now();
+        let mut reconnect = self.inner.reconnect.lock().await;
+        let snap = self.snapshot();
+        if !snap.connected || snap.generation != generation {
+            return false;
+        }
+        reconnect.ingest_stream_event(event, now, generation);
+        true
     }
 
     /// Applies an explicit [`CoreHealthEvent`] (for example `RetryRequested` or `Tick`).
@@ -1228,11 +1335,11 @@ impl EnvironmentClient {
             CorePowerEvent::Suspend => ConnectionEvent::SystemSuspended,
             CorePowerEvent::Resume => ConnectionEvent::SystemResumed,
         };
-        let generation = {
+        let (generation, actions) = {
             let mut machine = self.inner.machine.lock().await;
-            let _ = machine.transition(conn_event, now, seed);
+            let actions = machine.transition(conn_event, now, seed);
             self.publish_snapshot(&machine);
-            machine.generation()
+            (machine.generation(), actions)
         };
         let _ = self
             .inner
@@ -1240,8 +1347,31 @@ impl EnvironmentClient {
             .lock()
             .await
             .ingest_power_event(event, now, generation);
-        if event == CorePowerEvent::Resume {
-            self.inner.wakeup.notify_one();
+        match event {
+            CorePowerEvent::Suspend => {
+                self.cancel_active_attempt();
+                self.inner.wakeup.notify_one();
+            }
+            CorePowerEvent::Resume => {
+                self.inner.force_reconnect.store(true, Ordering::Release);
+                self.inner.wakeup.notify_one();
+                if actions
+                    .iter()
+                    .any(|action| matches!(action, ConnectionAction::ProbeHealth))
+                {
+                    self.probe_after_wake().await;
+                }
+            }
+        }
+    }
+
+    async fn probe_after_wake(&self) {
+        let Some(conn) = self.current_connection().await else {
+            return;
+        };
+        crate::metrics::record_ping_call();
+        if let Err(err) = conn.ping(self.inner.options.rpc_timeout).await {
+            self.record_error_on_connection(&err, &conn).await;
         }
     }
 
@@ -1268,13 +1398,12 @@ impl EnvironmentClient {
     pub(crate) async fn reconnect_after_disconnect(
         &self,
         err: &EnvironmentClientError,
+        conn: &Arc<dyn EnvironmentConnectionPort>,
     ) -> Option<Arc<dyn EnvironmentConnectionPort>> {
-        let reason = err.as_disconnect_reason()?;
-        self.record_transport_lost(reason).await;
-        if self.attempt_connect_once().await.is_ok() {
-            return self.current_connection().await;
-        }
-        None
+        err.as_disconnect_reason()?;
+        self.record_error_on_connection(err, conn).await;
+        self.attempt_connect_once().await.ok()?;
+        self.current_connection().await
     }
 
     pub(crate) async fn call_idempotent_rpc<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
@@ -1290,6 +1419,7 @@ impl EnvironmentClient {
     /// Explicitly retries connecting even from a non-retryable terminal state such as
     /// `DeviceRevoked` (`DP-032` Retry button after device access is restored).
     pub async fn retry_connect(&self) -> Result<(), EnvironmentClientError> {
+        self.cancel_active_attempt();
         self.close_active_connection().await;
         {
             let mut detail = self
@@ -1299,7 +1429,22 @@ impl EnvironmentClient {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             detail.revoked = false;
             detail.offline = false;
+            detail.local_protocol_mismatch = None;
         }
+        let now = self.inner.clock.now();
+        {
+            let mut machine = self.inner.machine.lock().await;
+            if !matches!(
+                machine.state(),
+                ConnectionState::Disconnected
+                    | ConnectionState::Reconnecting { .. }
+                    | ConnectionState::Failed { .. }
+            ) {
+                let _ = machine.transition(ConnectionEvent::DisconnectRequested, now, 0);
+                self.publish_snapshot(&machine);
+            }
+        }
+        self.inner.force_reconnect.store(true, Ordering::Release);
         let res = self.attempt_connect_once().await;
         self.inner.wakeup.notify_one();
         res
@@ -1308,6 +1453,7 @@ impl EnvironmentClient {
     /// Gracefully shuts down the background reconnect task and closes the active transport.
     pub async fn shutdown(&self) {
         self.inner.shutdown.cancel();
+        self.cancel_active_attempt();
         self.inner.wakeup.notify_waiters();
         let now = self.inner.clock.now();
         let actions = {
@@ -1337,13 +1483,13 @@ impl EnvironmentClient {
             return Err(EnvironmentClientError::Closed);
         }
         let conn = self.ensure_connected_handle().await?;
-        match op(conn, self.inner.options.clone()).await {
+        match op(Arc::clone(&conn), self.inner.options.clone()).await {
             Ok(value) => Ok(value),
             Err(err) => {
                 let Some(reason) = err.as_disconnect_reason() else {
                     return Err(err);
                 };
-                self.record_error_if_disconnect(&err).await;
+                self.record_error_on_connection(&err, &conn).await;
                 if !reason.is_retryable() {
                     return Err(err);
                 }
@@ -1385,12 +1531,49 @@ impl EnvironmentClient {
         }
     }
 
-    async fn record_error_if_disconnect(&self, err: &EnvironmentClientError) {
+    async fn is_current_connection(&self, expected: &Arc<dyn EnvironmentConnectionPort>) -> bool {
+        self.current_connection()
+            .await
+            .is_some_and(|current| Arc::ptr_eq(&current, expected))
+    }
+
+    async fn close_connection_if_current(
+        &self,
+        expected: &Arc<dyn EnvironmentConnectionPort>,
+    ) -> bool {
+        let taken = {
+            let mut slot = self.inner.connection.lock().await;
+            if slot
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, expected))
+            {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        if let Some(conn) = taken {
+            conn.close();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) async fn record_error_on_connection(
+        &self,
+        err: &EnvironmentClientError,
+        expected: &Arc<dyn EnvironmentConnectionPort>,
+    ) {
         let Some(reason) = err.as_disconnect_reason() else {
             return;
         };
+        if !self.is_current_connection(expected).await {
+            return;
+        }
         self.update_relay_detail_for_error(err);
-        self.record_transport_lost(reason).await;
+        self.record_transport_lost_for_connection(expected, reason)
+            .await;
     }
 
     fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
@@ -1399,6 +1582,7 @@ impl EnvironmentClient {
             .relay_detail
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        detail.local_protocol_mismatch = None;
         match err {
             EnvironmentClientError::ApprovalPending {
                 verification_code,
@@ -1414,6 +1598,15 @@ impl EnvironmentClient {
                 detail.approval_expires_at_ms = 0;
                 detail.revoked = true;
                 detail.offline = false;
+            }
+            EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop,
+                daemon_version,
+            } => {
+                detail.local_protocol_mismatch = Some(LocalProtocolMismatchInfo {
+                    update_desktop: *update_desktop,
+                    daemon_version: daemon_version.clone(),
+                });
             }
             EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
                 detail.approval_pending_code = None;
@@ -1436,44 +1629,141 @@ impl EnvironmentClient {
         *detail = RelayStateDetail::default();
     }
 
-    async fn record_transport_lost(&self, reason: DisconnectReason) {
-        self.close_active_connection().await;
+    fn cancel_active_attempt(&self) {
+        let mut attempt = self
+            .inner
+            .attempt
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        attempt.epoch = attempt.epoch.wrapping_add(1);
+        attempt.cancel.cancel();
+        attempt.cancel = CancellationToken::new();
+    }
+
+    fn begin_attempt(&self) -> (u64, CancellationToken) {
+        let mut attempt = self
+            .inner
+            .attempt
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        attempt.epoch = attempt.epoch.wrapping_add(1);
+        attempt.cancel.cancel();
+        attempt.cancel = CancellationToken::new();
+        (attempt.epoch, attempt.cancel.clone())
+    }
+
+    fn attempt_is_current(&self, epoch: u64, cancel: &CancellationToken) -> bool {
+        if cancel.is_cancelled() || self.inner.shutdown.is_cancelled() {
+            return false;
+        }
+        let attempt = self
+            .inner
+            .attempt
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        attempt.epoch == epoch && !attempt.cancel.is_cancelled()
+    }
+
+    fn stale_attempt_error(&self) -> EnvironmentClientError {
+        if self.inner.shutdown.is_cancelled() {
+            EnvironmentClientError::Closed
+        } else {
+            EnvironmentClientError::Transport(String::from("connection attempt superseded"))
+        }
+    }
+
+    async fn record_transport_lost_for_connection(
+        &self,
+        expected: &Arc<dyn EnvironmentConnectionPort>,
+        reason: DisconnectReason,
+    ) {
+        if !self.close_connection_if_current(expected).await {
+            // Retired generation result: current connection and machine state stay untouched.
+            return;
+        }
         let now = self.inner.clock.now();
         let seed = self.next_jitter_seed();
-        {
+        let changed = {
             let mut machine = self.inner.machine.lock().await;
-            let _ = machine.transition(ConnectionEvent::TransportLost { reason }, now, seed);
+            let generation = machine.generation();
+            let actions = machine.transport_lost_for_generation(generation, reason, now, seed);
+            let changed = !actions.is_empty();
             self.publish_snapshot(&machine);
+            changed
+        };
+        if changed {
+            self.inner.wakeup.notify_one();
         }
-        self.inner.wakeup.notify_one();
     }
 
     async fn attempt_connect_once(&self) -> Result<(), EnvironmentClientError> {
         if self.inner.shutdown.is_cancelled() {
             return Err(EnvironmentClientError::Closed);
         }
-        crate::metrics::record_connect_attempt();
-        let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
-        let should_open = {
-            let mut machine = self.inner.machine.lock().await;
-            let actions = machine.transition(ConnectionEvent::ConnectRequested, now, seed);
-            self.publish_snapshot(&machine);
-            actions
-                .iter()
-                .any(|action| matches!(action, ConnectionAction::OpenTransport { .. }))
-        };
-        if !should_open && self.current_connection().await.is_some() {
+        let _attempt_gate = self.inner.connect_gate.lock().await;
+        if self.inner.shutdown.is_cancelled() {
+            return Err(EnvironmentClientError::Closed);
+        }
+        self.inner.force_reconnect.store(false, Ordering::Release);
+        if self.current_connection().await.is_some()
+            && self.inner.machine.lock().await.state().is_connected()
+        {
             return Ok(());
         }
 
-        let conn_box = match self
-            .inner
-            .connector
-            .connect(&self.inner.target, self.inner.options.rpc_timeout)
-            .await
-        {
-            Ok(conn) => conn,
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        let generation_before = {
+            let mut machine = self.inner.machine.lock().await;
+            let generation = machine.generation();
+            let state_before = machine.state().clone();
+            let actions = match state_before {
+                ConnectionState::Connected { .. } => Vec::new(),
+                _ => machine.transition(ConnectionEvent::ConnectRequested, now, seed),
+            };
+            let should_open = actions
+                .iter()
+                .any(|action| matches!(action, ConnectionAction::OpenTransport { .. }))
+                || matches!(
+                    machine.state(),
+                    ConnectionState::Connecting { .. } | ConnectionState::Handshaking { .. }
+                );
+            if !should_open {
+                return if self.current_connection().await.is_some() {
+                    Ok(())
+                } else {
+                    Err(EnvironmentClientError::NotConnected)
+                };
+            }
+            self.publish_snapshot(&machine);
+            generation
+        };
+
+        let (epoch, cancel) = self.begin_attempt();
+        crate::metrics::record_connect_attempt();
+        let connect_result = tokio::select! {
+            biased;
+            () = self.inner.shutdown.cancelled() => return Err(EnvironmentClientError::Closed),
+            () = cancel.cancelled() => return Err(self.stale_attempt_error()),
+            () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
+                Err(EnvironmentClientError::Transport(String::from(
+                    "timed out connecting to environment",
+                )))
+            }
+            result = self
+                .inner
+                .connector
+                .connect(&self.inner.target, self.inner.options.rpc_timeout) => result,
+        };
+        if !self.attempt_is_current(epoch, &cancel) {
+            if let Ok(conn) = connect_result {
+                conn.close();
+            }
+            return Err(self.stale_attempt_error());
+        }
+
+        let conn: Arc<dyn EnvironmentConnectionPort> = match connect_result {
+            Ok(conn) => Arc::from(conn),
             Err(err) => {
                 self.update_relay_detail_for_error(&err);
                 let reason = err
@@ -1482,29 +1772,61 @@ impl EnvironmentClient {
                 let now = self.inner.clock.now();
                 let seed = self.next_jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
-                let _ = machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
-                self.publish_snapshot(&machine);
+                if self.attempt_is_current(epoch, &cancel)
+                    && machine.generation() == generation_before
+                {
+                    let _ =
+                        machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
+                    self.publish_snapshot(&machine);
+                }
                 return Err(err);
             }
         };
 
-        let conn: Arc<dyn EnvironmentConnectionPort> = Arc::from(conn_box);
         {
             let now = self.inner.clock.now();
             let mut machine = self.inner.machine.lock().await;
+            if !self.attempt_is_current(epoch, &cancel) || machine.generation() != generation_before
+            {
+                drop(machine);
+                conn.close();
+                return Err(self.stale_attempt_error());
+            }
             let _ = machine.transition(ConnectionEvent::TransportOpened, now, 0);
+            if !matches!(machine.state(), ConnectionState::Handshaking { .. }) {
+                self.publish_snapshot(&machine);
+                drop(machine);
+                conn.close();
+                return Err(self.stale_attempt_error());
+            }
             self.publish_snapshot(&machine);
         }
 
         crate::metrics::record_hello_call();
-        match conn
-            .hello(
+        let hello_result = tokio::select! {
+            biased;
+            () = self.inner.shutdown.cancelled() => Err(EnvironmentClientError::Closed),
+            () = cancel.cancelled() => Err(self.stale_attempt_error()),
+            () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
+                Err(EnvironmentClientError::Transport(String::from(
+                    "timed out during environment handshake",
+                )))
+            }
+            result = conn.hello(
                 &self.inner.options.app_version,
                 &self.inner.options.features,
                 self.inner.options.rpc_timeout,
-            )
-            .await
-        {
+            ) => result,
+        };
+        if !self.attempt_is_current(epoch, &cancel) {
+            conn.close();
+            return match hello_result {
+                Ok(_) => Err(self.stale_attempt_error()),
+                Err(err) => Err(err),
+            };
+        }
+
+        match hello_result {
             Ok(hello) => {
                 let daemon_pid = hello.daemon.as_ref().map_or(0, |d| d.pid);
                 let environment_id = hello
@@ -1512,10 +1834,21 @@ impl EnvironmentClient {
                     .as_ref()
                     .map(|d| d.environment_id.clone())
                     .unwrap_or_default();
-                *self.inner.connection.lock().await = Some(Arc::clone(&conn));
-                self.clear_relay_detail();
                 let now = self.inner.clock.now();
+                let mut conn_slot = self.inner.connection.lock().await;
                 let mut machine = self.inner.machine.lock().await;
+                if !self.attempt_is_current(epoch, &cancel)
+                    || machine.generation() != generation_before
+                    || !matches!(machine.state(), ConnectionState::Handshaking { .. })
+                    || conn_slot.is_some()
+                {
+                    drop(machine);
+                    drop(conn_slot);
+                    conn.close();
+                    return Err(self.stale_attempt_error());
+                }
+                *conn_slot = Some(Arc::clone(&conn));
+                self.clear_relay_detail();
                 let _ = machine.transition(
                     ConnectionEvent::HelloAccepted {
                         daemon_pid,
@@ -1527,6 +1860,7 @@ impl EnvironmentClient {
                 );
                 self.publish_snapshot(&machine);
                 drop(machine);
+                drop(conn_slot);
                 self.spawn_connection_close_watcher(conn);
                 Ok(())
             }
@@ -1539,8 +1873,13 @@ impl EnvironmentClient {
                 let now = self.inner.clock.now();
                 let seed = self.next_jitter_seed();
                 let mut machine = self.inner.machine.lock().await;
-                let _ = machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
-                self.publish_snapshot(&machine);
+                if self.attempt_is_current(epoch, &cancel)
+                    && machine.generation() == generation_before
+                {
+                    let _ =
+                        machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
+                    self.publish_snapshot(&machine);
+                }
                 Err(err)
             }
         }
@@ -1557,11 +1896,7 @@ impl EnvironmentClient {
             let Some(reason_text) = reason else {
                 return;
             };
-            let still_current = client
-                .current_connection()
-                .await
-                .is_some_and(|current| Arc::ptr_eq(&current, &conn));
-            if !still_current {
+            if !client.is_current_connection(&conn).await {
                 return;
             }
             let lower = reason_text.to_lowercase();
@@ -1572,7 +1907,7 @@ impl EnvironmentClient {
             } else {
                 EnvironmentClientError::Transport(reason_text)
             };
-            client.record_error_if_disconnect(&err).await;
+            client.record_error_on_connection(&err, &conn).await;
         }));
     }
 
@@ -1581,47 +1916,69 @@ impl EnvironmentClient {
         let shutdown = self.inner.shutdown.clone();
         drop(self.inner.tracker.spawn(async move {
             loop {
-                let next_sleep = {
-                    let machine = client.inner.machine.lock().await;
-                    match machine.state() {
-                        ConnectionState::Reconnecting { next_retry_at, .. } => {
-                            let now = client.inner.clock.now();
-                            Some(duration_until(*next_retry_at, now))
-                        }
-                        ConnectionState::Disconnected => Some(Duration::from_millis(
-                            client.inner.options.backoff.initial_ms,
-                        )),
-                        ConnectionState::Connected { .. }
-                        | ConnectionState::Connecting { .. }
-                        | ConnectionState::Handshaking { .. }
-                        | ConnectionState::Failed { .. } => None,
-                    }
-                };
-
-                match next_sleep {
-                    Some(delay) => {
-                        tokio::select! {
-                            () = shutdown.cancelled() => break,
-                            () = client.inner.wakeup.notified() => {}
-                            () = tokio::time::sleep(delay) => {}
-                        }
-                    }
-                    None => {
-                        tokio::select! {
-                            () = shutdown.cancelled() => break,
-                            () = client.inner.wakeup.notified() => {}
-                        }
-                    }
-                }
                 if shutdown.is_cancelled() {
                     break;
                 }
+                let (state, suspended, now) = {
+                    let machine = client.inner.machine.lock().await;
+                    (
+                        machine.state().clone(),
+                        machine.is_power_suspended(),
+                        client.inner.clock.now(),
+                    )
+                };
+                if suspended {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break,
+                        () = client.inner.wakeup.notified() => {}
+                    }
+                    continue;
+                }
+                let try_now = match state {
+                    ConnectionState::Reconnecting { next_retry_at, .. } => {
+                        if client.inner.force_reconnect.swap(false, Ordering::AcqRel) {
+                            true
+                        } else {
+                            let delay = duration_until(next_retry_at, now);
+                            tokio::select! {
+                                () = shutdown.cancelled() => break,
+                                () = client.inner.wakeup.notified() => continue,
+                                () = tokio::time::sleep(delay) => true,
+                            }
+                        }
+                    }
+                    ConnectionState::Disconnected
+                    | ConnectionState::Connecting { .. }
+                    | ConnectionState::Handshaking { .. } => {
+                        if client.inner.force_reconnect.swap(false, Ordering::AcqRel) {
+                            true
+                        } else {
+                            tokio::select! {
+                                () = shutdown.cancelled() => break,
+                                () = client.inner.wakeup.notified() => true,
+                            }
+                        }
+                    }
+                    ConnectionState::Connected { .. } | ConnectionState::Failed { .. } => {
+                        let _ = client.inner.force_reconnect.swap(false, Ordering::AcqRel);
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            () = client.inner.wakeup.notified() => {}
+                        }
+                        continue;
+                    }
+                };
+                if !try_now || shutdown.is_cancelled() {
+                    continue;
+                }
+                client.inner.force_reconnect.store(false, Ordering::Release);
                 let should_try = {
                     let machine = client.inner.machine.lock().await;
-                    matches!(
-                        machine.state(),
-                        ConnectionState::Disconnected | ConnectionState::Reconnecting { .. }
-                    )
+                    !machine.is_power_suspended()
+                        && !matches!(
+                            machine.state(),
+                            ConnectionState::Connected { .. } | ConnectionState::Failed { .. }
+                        )
                 };
                 if should_try && let Err(err) = client.attempt_connect_once().await {
                     tracing::debug!(error = %err, "environment reconnect attempt deferred");
@@ -1655,6 +2012,8 @@ impl EnvironmentClient {
                 state_label: machine.state().label(),
                 connected: true,
                 generation: *generation,
+                failure_reason: None,
+                local_protocol_mismatch: None,
                 daemon_pid: *daemon_pid,
                 environment_id: environment_id.clone(),
                 protocol_version: *protocol_version,
@@ -1667,27 +2026,65 @@ impl EnvironmentClient {
                 revoked: false,
                 offline: false,
             },
-            other => EnvironmentConnectionSnapshot {
-                state_label: other.label(),
-                connected: false,
-                generation: machine.generation(),
-                daemon_pid: 0,
-                environment_id: match &self.inner.target {
-                    TransportTarget::Relay(r) => r.environment_id.clone(),
-                    TransportTarget::Local { .. } => String::new(),
-                },
-                protocol_version: 0,
-                planned_restart,
-                power_suspended,
-                suppress_interruption_notice,
-                consecutive_failures,
-                approval_pending_code: detail.approval_pending_code,
-                approval_expires_at_ms: detail.approval_expires_at_ms,
-                revoked: detail.revoked,
-                offline: detail.offline,
-            },
+            other => {
+                let failure_reason = match other {
+                    ConnectionState::Reconnecting { reason, .. }
+                    | ConnectionState::Failed { reason } => Some(*reason),
+                    _ => None,
+                };
+                let local_protocol_mismatch = match other {
+                    ConnectionState::Failed {
+                        reason: DisconnectReason::ProtocolMismatch,
+                    } => detail.local_protocol_mismatch.clone(),
+                    _ => None,
+                };
+                EnvironmentConnectionSnapshot {
+                    state_label: other.label(),
+                    connected: false,
+                    generation: machine.generation(),
+                    failure_reason,
+                    local_protocol_mismatch,
+                    daemon_pid: 0,
+                    environment_id: match &self.inner.target {
+                        TransportTarget::Relay(r) => r.environment_id.clone(),
+                        TransportTarget::Local { .. } => String::new(),
+                    },
+                    protocol_version: 0,
+                    planned_restart,
+                    power_suspended,
+                    suppress_interruption_notice,
+                    consecutive_failures,
+                    approval_pending_code: detail.approval_pending_code,
+                    approval_expires_at_ms: detail.approval_expires_at_ms,
+                    revoked: detail.revoked,
+                    offline: detail.offline,
+                }
+            }
         };
-        let _ = self.inner.snapshot_tx.send_replace(snapshot);
+        let unchanged = { *self.inner.snapshot_tx.borrow() == snapshot };
+        if !unchanged {
+            let _ = self.inner.snapshot_tx.send_replace(snapshot);
+        }
+    }
+}
+
+fn snapshot_terminal_error(snap: &EnvironmentConnectionSnapshot) -> Option<EnvironmentClientError> {
+    if snap.state_label != "failed" {
+        return None;
+    }
+    match (snap.failure_reason, &snap.local_protocol_mismatch) {
+        (Some(DisconnectReason::ProtocolMismatch), Some(mismatch)) => {
+            Some(EnvironmentClientError::LocalProtocolMismatch {
+                update_desktop: mismatch.update_desktop,
+                daemon_version: mismatch.daemon_version.clone(),
+            })
+        }
+        (Some(DisconnectReason::PermissionDenied), _) => Some(
+            EnvironmentClientError::PermissionDenied(String::from("connection permission denied")),
+        ),
+        _ => Some(EnvironmentClientError::Transport(String::from(
+            "environment connection failed",
+        ))),
     }
 }
 

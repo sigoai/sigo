@@ -84,8 +84,9 @@ pub use model_access::{
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
     BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    DaemonEvent, DaemonHolder, LoginItemMachine, LoginItemPolicy, QUIT_ONLINE_CONFIRMATION_MESSAGE,
-    QuitPolicy, TrayStatusProjection, evaluate_quit_policy, project_tray_status,
+    DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
+    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
+    project_tray_status,
 };
 pub use sigo_host_core::SocketEndpoint;
 pub use transport::local::{
@@ -102,8 +103,8 @@ pub use types::{
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, RevokedDeviceInfo,
-    TerminalStreamPriority, TransportTarget,
+    LayoutSnapshot, LinkAccountResult, LocalProtocolMismatchInfo, PendingDeviceApprovalInfo,
+    RelayTarget, RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

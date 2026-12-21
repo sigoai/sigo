@@ -916,6 +916,19 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         })
     }
 
+    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        let wait = self
+            .client
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(LocalDaemonClient::wait_closed);
+        Box::pin(async move {
+            let wait = wait?;
+            Some(wait.await)
+        })
+    }
+
     fn close(&self) {
         let client = self
             .client
@@ -1190,12 +1203,60 @@ impl CarrierStreamPort for LocalCarrierStream {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
     use std::time::Duration;
 
+    use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+    use tokio::net::UnixListener;
     use tokio::sync::mpsc;
 
     use super::*;
+
+    #[tokio::test]
+    async fn local_wait_closed_resolves_when_daemon_socket_session_closes() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            PathBuf::from("/tmp").join(format!("sigo-local-close-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let socket = dir.join("daemon.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (close_tx, close_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let session = MuxSession::open_local_unix(
+                stream,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let _ = close_rx.await;
+            session.close("daemon shutting down");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        });
+
+        let connector = LocalUnixConnector;
+        let target = TransportTarget::Local {
+            state_dir: dir.clone(),
+        };
+        let conn = connector
+            .connect(&target, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let _ = close_tx.send(());
+        let reason = tokio::time::timeout(Duration::from_secs(2), conn.wait_closed())
+            .await
+            .expect("wait_closed must resolve on session close")
+            .expect("closed session reports a reason");
+        assert!(!reason.is_empty());
+        server.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     struct ChannelResponseSource {
         rx: mpsc::UnboundedReceiver<
