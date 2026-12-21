@@ -55,6 +55,10 @@ pub enum ShellError {
 /// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct PaneSummarySnapshot {
     /// Stable UI pane identifier (e.g. `"pane-0"`).
     pub pane_id: String,
@@ -111,6 +115,10 @@ pub struct PaneSummarySnapshot {
 /// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ShellSnapshot {
     /// Window title shown in the desktop shell.
     pub window_title: String,

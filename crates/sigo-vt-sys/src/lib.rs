@@ -664,17 +664,17 @@ pub struct RawKeyEncoder {
 // SAFETY: Exclusive ownership of opaque Ghostty C handles; no thread-local state.
 unsafe impl Send for RawKeyEncoder {}
 
-/// Low-level options mirroring `GhosttyKeyEncoderOption`.
-#[derive(Clone, Copy, Debug)]
-pub struct RawKeyOptions {
-    pub cursor_key_application: bool,
-    pub keypad_key_application: bool,
-    pub ignore_keypad_with_numlock: bool,
-    pub alt_esc_prefix: bool,
-    pub modify_other_keys_2: bool,
-    pub kitty_flags: u8,
-    pub macos_option_as_alt: i32,
-    pub backarrow: bool,
+/// One key encoder option and its value, mirroring `GhosttyKeyEncoderOption`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawKeyOption {
+    CursorKeyApplication(bool),
+    KeypadKeyApplication(bool),
+    IgnoreKeypadWithNumlock(bool),
+    AltEscPrefix(bool),
+    ModifyOtherKeys2(bool),
+    KittyFlags(u8),
+    MacosOptionAsAlt(i32),
+    Backarrow(bool),
 }
 
 /// Low-level key event fields passed to `ghostty_key_encoder_encode`.
@@ -706,53 +706,52 @@ impl RawKeyEncoder {
         Some(Self { encoder, event })
     }
 
-    pub fn set_options(&mut self, options: &RawKeyOptions) {
-        let set_bool = |enc: ffi::GhosttyKeyEncoder, opt: i32, val: bool| {
-            let byte = u8::from(val);
-            // SAFETY: Boolean key encoder options read a single byte (`bool`).
-            unsafe { ffi::ghostty_key_encoder_setopt(enc, opt, (&raw const byte).cast()) };
-        };
-        set_bool(
-            self.encoder,
-            ffi::KEY_OPT_CURSOR_KEY_APPLICATION,
-            options.cursor_key_application,
-        );
-        set_bool(
-            self.encoder,
-            ffi::KEY_OPT_KEYPAD_KEY_APPLICATION,
-            options.keypad_key_application,
-        );
-        set_bool(
-            self.encoder,
-            ffi::KEY_OPT_IGNORE_KEYPAD_WITH_NUMLOCK,
-            options.ignore_keypad_with_numlock,
-        );
-        set_bool(
-            self.encoder,
-            ffi::KEY_OPT_ALT_ESC_PREFIX,
-            options.alt_esc_prefix,
-        );
-        set_bool(
-            self.encoder,
-            ffi::KEY_OPT_MODIFY_OTHER_KEYS_2,
-            options.modify_other_keys_2,
-        );
-        set_bool(self.encoder, ffi::KEY_OPT_BACKARROW, options.backarrow);
-        let kitty = options.kitty_flags;
-        let opt_alt = options.macos_option_as_alt;
-        // SAFETY: `kitty` is `u8` (`GhosttyKittyKeyFlags`) and `opt_alt` is `i32` (`GhosttyOptionAsAlt`).
-        unsafe {
-            ffi::ghostty_key_encoder_setopt(
-                self.encoder,
-                ffi::KEY_OPT_KITTY_FLAGS,
-                (&raw const kitty).cast(),
-            );
-            ffi::ghostty_key_encoder_setopt(
-                self.encoder,
-                ffi::KEY_OPT_MACOS_OPTION_AS_ALT,
-                (&raw const opt_alt).cast(),
-            );
+    pub fn set_options(&mut self, options: &[RawKeyOption]) {
+        for &option in options {
+            self.set_option(option);
         }
+    }
+
+    pub fn set_option(&mut self, option: RawKeyOption) {
+        let (opt, flag) = match option {
+            RawKeyOption::CursorKeyApplication(value) => {
+                (ffi::KEY_OPT_CURSOR_KEY_APPLICATION, value)
+            }
+            RawKeyOption::KeypadKeyApplication(value) => {
+                (ffi::KEY_OPT_KEYPAD_KEY_APPLICATION, value)
+            }
+            RawKeyOption::IgnoreKeypadWithNumlock(value) => {
+                (ffi::KEY_OPT_IGNORE_KEYPAD_WITH_NUMLOCK, value)
+            }
+            RawKeyOption::AltEscPrefix(value) => (ffi::KEY_OPT_ALT_ESC_PREFIX, value),
+            RawKeyOption::ModifyOtherKeys2(value) => (ffi::KEY_OPT_MODIFY_OTHER_KEYS_2, value),
+            RawKeyOption::Backarrow(value) => (ffi::KEY_OPT_BACKARROW, value),
+            RawKeyOption::KittyFlags(kitty) => {
+                // SAFETY: `kitty` is `u8` (`GhosttyKittyKeyFlags`).
+                unsafe {
+                    ffi::ghostty_key_encoder_setopt(
+                        self.encoder,
+                        ffi::KEY_OPT_KITTY_FLAGS,
+                        (&raw const kitty).cast(),
+                    );
+                }
+                return;
+            }
+            RawKeyOption::MacosOptionAsAlt(opt_alt) => {
+                // SAFETY: `opt_alt` is `i32` (`GhosttyOptionAsAlt`).
+                unsafe {
+                    ffi::ghostty_key_encoder_setopt(
+                        self.encoder,
+                        ffi::KEY_OPT_MACOS_OPTION_AS_ALT,
+                        (&raw const opt_alt).cast(),
+                    );
+                }
+                return;
+            }
+        };
+        let byte = u8::from(flag);
+        // SAFETY: Boolean key encoder options read a single byte (`bool`).
+        unsafe { ffi::ghostty_key_encoder_setopt(self.encoder, opt, (&raw const byte).cast()) };
     }
 
     pub fn set_options_from_terminal(&mut self, terminal: &RawTerminal, macos_option_as_alt: i32) {

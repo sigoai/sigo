@@ -12,11 +12,11 @@ use sigo_records::records::{
     UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
-    CellSize, GridSize, TerminalAction, TerminalEvent, TerminalMachine, ViewerPresence,
+    CellSize, GridSize, TakePolicy, TerminalAction, TerminalEvent, TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
-    KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
-    TerminalEvent as VtEvent,
+    ActiveScreen, KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig,
+    Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -80,20 +80,40 @@ struct PaneCore {
     is_remote_machine: bool,
     fallback_cwd: Option<String>,
     resume: PaneResumeState,
-    auto_take: bool,
+    take: TakePolicy,
     title: String,
     bell_count: u64,
-    synchronized_output: bool,
-    password_input: bool,
-    alt_screen: bool,
-    bracketed_paste: bool,
+    /// Terminal modes read from the most recent `sigo-vt` capture.
+    captured: CapturedModes,
     unmounted_reason: Option<UnmountReason>,
-    needs_full_render: bool,
+    /// Scope of the next capture: the renderer repacks every row after a reset, resize or scroll.
+    next_capture: CaptureScope,
     kitty_generations: HashMap<u32, u32>,
     kitty_placement_count: usize,
     pending_file_insert_ids: HashSet<u32>,
     upload_receipts: Vec<UploadReceipt>,
     clipboard_writes: Vec<Vec<u8>>,
+}
+
+/// Terminal-owned modes the pane mirrors from its last `sigo-vt` capture.
+#[derive(Clone, Copy, Debug, Default)]
+struct CapturedModes {
+    /// DEC 2026 synchronized output is active.
+    synchronized_output: bool,
+    /// The cursor sits in a password prompt (echo off).
+    password_input: bool,
+    /// DEC 2004 bracketed paste is active.
+    bracketed_paste: bool,
+    screen: ActiveScreen,
+}
+
+/// How much of the grid the next [`TerminalPane::with_render_frame`] capture repacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptureScope {
+    /// Only rows the VT marked dirty since the previous capture.
+    Dirty,
+    /// Every row (after a reset, resize, scroll, overlay or font change).
+    Full,
 }
 
 /// Thread-safe handle for one mounted terminal pane.
@@ -160,7 +180,7 @@ impl TerminalPane {
             // when a tab or window starts hidden (ADR-0087 section 4). Local GPU rendering is
             // gated independently by `self.visible`.
             visible: true,
-            auto_take: config.auto_take,
+            take: config.take,
         });
         let font =
             TerminalFontSettings::normalized(config.font.family.clone(), config.font.size_px);
@@ -220,15 +240,12 @@ impl TerminalPane {
                 is_remote_machine: config.is_remote_machine,
                 fallback_cwd: config.fallback_cwd.clone(),
                 resume: PaneResumeState::default(),
-                auto_take: config.auto_take,
+                take: config.take,
                 title: String::new(),
                 bell_count: 0,
-                synchronized_output: false,
-                password_input: false,
-                alt_screen: false,
-                bracketed_paste: false,
+                captured: CapturedModes::default(),
                 unmounted_reason: None,
-                needs_full_render: true,
+                next_capture: CaptureScope::Full,
                 kitty_generations: HashMap::new(),
                 kitty_placement_count: 0,
                 pending_file_insert_ids: HashSet::new(),
@@ -357,7 +374,7 @@ impl TerminalPane {
         {
             let mut core = self.lock_core();
             if visible && !prev {
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             self.publish_view_model_locked(&core);
         }
@@ -496,7 +513,7 @@ impl TerminalPane {
                 false
             } else {
                 core.font = normalized;
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
                 self.publish_view_model_locked(&core);
                 true
             }
@@ -515,7 +532,7 @@ impl TerminalPane {
     /// Returns `true` when the VT reports a password prompt (no-echo input, `NT-10`).
     #[must_use]
     pub fn is_password_input(&self) -> bool {
-        self.lock_core().password_input
+        self.lock_core().captured.password_input
     }
 
     /// Evaluates the `Ctrl+V` paste-key policy (`DP-085..087`, `DP-089`).
@@ -548,7 +565,7 @@ impl TerminalPane {
             };
             let _ = core.selection.clear();
             if snapped {
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             let len = encoded.len();
             self.input_bytes.fetch_add(len as u64, Ordering::Relaxed);
@@ -592,7 +609,7 @@ impl TerminalPane {
                 scrollback.snap_to_bottom(vt)
             };
             if snapped {
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             let actions = core.machine.transition(TerminalEvent::UserInput {
                 data: bytes.to_vec(),
@@ -621,7 +638,7 @@ impl TerminalPane {
         if self.is_input_gated() || !core.machine.is_controlled() {
             return PendingTextSubmission::NotReady;
         }
-        if secure_entry || core.password_input {
+        if secure_entry || core.captured.password_input {
             return PendingTextSubmission::Secure;
         }
         if text.is_empty() {
@@ -674,10 +691,10 @@ impl TerminalPane {
         let bracketed = {
             let mut core = self.lock_core();
             if let Ok(state) = core.vt.capture(false) {
-                core.bracketed_paste = state.modes.bracketed_paste();
+                core.captured.bracketed_paste = state.modes.bracketed_paste();
             }
-            core.needs_full_render = true;
-            core.bracketed_paste
+            core.next_capture = CaptureScope::Full;
+            core.captured.bracketed_paste
         };
         let payload = encode_text_paste(text, bracketed);
         self.send_raw_bytes(&payload)
@@ -704,11 +721,11 @@ impl TerminalPane {
                 Vec::new()
             };
             if let Ok(state) = core.vt.capture(false) {
-                core.bracketed_paste = state.modes.bracketed_paste();
+                core.captured.bracketed_paste = state.modes.bracketed_paste();
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, core.bracketed_paste, take_actions)
+            (epoch, core.captured.bracketed_paste, take_actions)
         };
         self.dispatch_actions(take_actions);
         let records = build_image_paste_records(
@@ -862,23 +879,24 @@ impl TerminalPane {
         let (outcome, pty_bytes) = {
             let mut core = self.lock_core();
             // Capture live mouse/alt-screen modes without clearing dirty rows for the render thread.
-            let (mouse_modes, alt_screen, cursor_keys, kitty_flags) = {
+            let (mouse_modes, screen, cursor_keys, kitty_flags) = {
                 let captured = core.vt.capture(false).ok().map(|state| {
                     (
                         state.mouse_modes(),
-                        state.alt_screen,
+                        state.screen,
                         state.modes.cursor_keys(),
                         state.kitty_keyboard_flags,
                     )
                 });
                 if let Some(tuple) = captured {
-                    core.alt_screen = tuple.1;
+                    core.captured.screen = tuple.1;
                     tuple
                 } else {
-                    (Default::default(), core.alt_screen, false, 0)
+                    (Default::default(), core.captured.screen, false, 0)
                 }
             };
-            core.needs_full_render = true;
+            let alt_screen = screen.is_alternate();
+            core.next_capture = CaptureScope::Full;
 
             // If mouse tracking is active and Shift is not held, forward wheel clicks to MouseEncoder.
             if MouseController::should_report(&mouse_modes, mods) {
@@ -943,7 +961,7 @@ impl TerminalPane {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 scrollback.scroll_by_rows(vt, delta_rows)
             };
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             snap
         };
@@ -959,7 +977,7 @@ impl TerminalPane {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 scrollback.scroll_to_top(vt)
             };
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             snap
         };
@@ -975,7 +993,7 @@ impl TerminalPane {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.snap_to_bottom(vt);
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             core.scrollback.snapshot()
         };
@@ -997,7 +1015,7 @@ impl TerminalPane {
                 Ok(state) => state.mouse_modes(),
                 Err(_) => return MouseRouteOutcome::HandleLocally,
             };
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             core.mouse.handle_event(input, &modes)
         };
         if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
@@ -1018,7 +1036,7 @@ impl TerminalPane {
                         let cells = state.row_cells_decoded(row);
                         word_bounds_in_row(&cells, col)
                     });
-                    core.needs_full_render = true;
+                    core.next_capture = CaptureScope::Full;
                     let (start_col, end_col) = bounds.unwrap_or((col, col));
                     core.selection.begin_span(
                         AbsCellPos {
@@ -1047,7 +1065,7 @@ impl TerminalPane {
                     core.selection.begin(AbsCellPos { abs_row, col }, mode);
                 }
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
         }
         self.mark_dirty_and_wake();
     }
@@ -1062,7 +1080,7 @@ impl TerminalPane {
             let sb = core.vt.scrollbar();
             let abs_row = sb.offset.saturating_add(u64::from(row));
             core.selection.update(AbsCellPos { abs_row, col });
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
         }
         self.mark_dirty_and_wake();
     }
@@ -1098,7 +1116,7 @@ impl TerminalPane {
                 SelectionMode::Char
             };
             core.selection.set_span(anchor, focus, mode);
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
         }
         self.mark_dirty_and_wake();
     }
@@ -1109,7 +1127,7 @@ impl TerminalPane {
             let mut core = self.lock_core();
             let cleared = core.selection.clear();
             if cleared {
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             cleared
         };
@@ -1131,7 +1149,7 @@ impl TerminalPane {
         let mut core = self.lock_core();
         let range = core.selection.range()?;
         let text = extract_selection_text(&mut core.vt, range);
-        core.needs_full_render = true;
+        core.next_capture = CaptureScope::Full;
         Some(text)
     }
 
@@ -1155,7 +1173,7 @@ impl TerminalPane {
                 let PaneCore { vt, search, .. } = &mut *core;
                 search.close(vt)?
             };
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             snap
         };
@@ -1179,7 +1197,7 @@ impl TerminalPane {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.scroll_to_row(vt, row);
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             core.search.snapshot()
         };
@@ -1194,7 +1212,7 @@ impl TerminalPane {
             if let Some(row) = core.search.next_match() {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.scroll_to_row(vt, row);
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             self.publish_view_model_locked(&core);
             core.search.snapshot()
@@ -1210,7 +1228,7 @@ impl TerminalPane {
             if let Some(row) = core.search.prev_match() {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.scroll_to_row(vt, row);
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
             self.publish_view_model_locked(&core);
             core.search.snapshot()
@@ -1235,7 +1253,7 @@ impl TerminalPane {
             .capture(true)
             .ok()
             .and_then(|state| detect_link_at(&state, col, row, fallback_cwd.as_deref()));
-        core.needs_full_render = true;
+        core.next_capture = CaptureScope::Full;
         detected
     }
 
@@ -1249,7 +1267,7 @@ impl TerminalPane {
                 .capture(true)
                 .ok()
                 .and_then(|state| detect_link_at(&state, col, row, fallback_cwd.as_deref()));
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             let changed = core.hovered_link != detected;
             if changed {
                 core.hovered_link.clone_from(&detected);
@@ -1410,7 +1428,7 @@ impl TerminalPane {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.sync(vt);
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             let actions = core.machine.transition(TerminalEvent::GridResized {
                 grid: GridSize::new(cols, rows),
                 cell,
@@ -1460,8 +1478,8 @@ impl TerminalPane {
             None
         };
 
-        let effective_full = force_full || core.needs_full_render;
-        core.needs_full_render = false;
+        let effective_full = force_full || core.next_capture == CaptureScope::Full;
+        core.next_capture = CaptureScope::Dirty;
 
         // First capture to read placements and determine which Kitty image generations need upload.
         let (needed_images, had_kitty, placement_count) = {
@@ -1506,7 +1524,7 @@ impl TerminalPane {
         }
 
         // Capture final snapshot (if `kitty_image` ran, keep full flag so dirty rows are preserved).
-        let (result, sync_out, password_input, alt_screen, bracketed_paste) = {
+        let (result, sync_out, password_input, screen, bracketed_paste) = {
             let PaneCore {
                 vt,
                 selection,
@@ -1518,7 +1536,7 @@ impl TerminalPane {
             let state = vt.capture(effective_full || !kitty_uploads.is_empty())?;
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
-            let alt_screen = state.alt_screen;
+            let screen = state.screen;
             let bracketed_paste = state.modes.bracketed_paste();
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
@@ -1538,33 +1556,27 @@ impl TerminalPane {
                 kitty_uploads,
                 kitty_cleared,
                 password_input,
-                alt_screen,
+                alt_screen: screen.is_alternate(),
             };
             let result = f(&state, &extras);
-            (
-                result,
-                sync_out,
-                password_input,
-                alt_screen,
-                bracketed_paste,
-            )
+            (result, sync_out, password_input, screen, bracketed_paste)
         };
 
         let mut vm_changed = false;
-        if core.synchronized_output != sync_out {
-            core.synchronized_output = sync_out;
+        if core.captured.synchronized_output != sync_out {
+            core.captured.synchronized_output = sync_out;
             vm_changed = true;
         }
-        if core.password_input != password_input {
-            core.password_input = password_input;
+        if core.captured.password_input != password_input {
+            core.captured.password_input = password_input;
             vm_changed = true;
         }
         if core.kitty_placement_count != placement_count {
             core.kitty_placement_count = placement_count;
             vm_changed = true;
         }
-        core.alt_screen = alt_screen;
-        core.bracketed_paste = bracketed_paste;
+        core.captured.screen = screen;
+        core.captured.bracketed_paste = bracketed_paste;
         if vm_changed {
             self.publish_view_model_locked(&core);
         }
@@ -1583,7 +1595,7 @@ impl TerminalPane {
             lines.push(state.row_text(row));
         }
         drop(state);
-        core.needs_full_render = true;
+        core.next_capture = CaptureScope::Full;
         let text = lines.join("\n");
         Ok(PaneGridText {
             pane_id: self.pane_id.clone(),
@@ -1607,7 +1619,7 @@ impl TerminalPane {
             visible_lines.push(state.row_text(row));
         }
         drop(state);
-        core.needs_full_render = true;
+        core.next_capture = CaptureScope::Full;
 
         let value = visible_lines.join("\n");
         let selected_text = core
@@ -1707,15 +1719,15 @@ impl TerminalPane {
                 (
                     state.cursor.password_input,
                     state.placements.len(),
-                    state.alt_screen,
+                    state.screen,
                     state.modes.bracketed_paste(),
                 )
             });
-            if let Some((pwd, kitty_count, alt_screen, bracketed_paste)) = captured_flags {
-                core.alt_screen = alt_screen;
-                core.bracketed_paste = bracketed_paste;
-                if core.password_input != pwd {
-                    core.password_input = pwd;
+            if let Some((pwd, kitty_count, screen, bracketed_paste)) = captured_flags {
+                core.captured.screen = screen;
+                core.captured.bracketed_paste = bracketed_paste;
+                if core.captured.password_input != pwd {
+                    core.captured.password_input = pwd;
                     vm_changed = true;
                 }
                 if core.kitty_placement_count != kitty_count {
@@ -1723,7 +1735,7 @@ impl TerminalPane {
                     vm_changed = true;
                 }
             }
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             if vm_changed {
                 self.publish_view_model_locked(&core);
             }
@@ -1749,7 +1761,7 @@ impl TerminalPane {
                     let PaneCore { vt, scrollback, .. } = &mut *core;
                     let _ = scrollback.sync(vt);
                 }
-                core.needs_full_render = true;
+                core.next_capture = CaptureScope::Full;
             }
         }
         self.publish_view_model_locked(&core);
@@ -1764,16 +1776,16 @@ impl TerminalPane {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
             let grid = core.machine.grid();
-            let auto_take = core.auto_take;
+            let take = core.take;
             let _ = core.machine.transition(TerminalEvent::StreamReset);
             let actions = core.machine.transition(TerminalEvent::MountRequested {
                 grid,
                 cell: None,
                 visible: true,
-                auto_take,
+                take,
             });
             core.unmounted_reason = None;
-            core.needs_full_render = true;
+            core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             actions
         };
@@ -2003,7 +2015,7 @@ impl TerminalPane {
             other_holder,
             viewers: core.machine.viewers().to_vec(),
             viewer_presence_label: core.machine.viewer_presence_label(),
-            synchronized_output: core.synchronized_output,
+            synchronized_output: core.captured.synchronized_output,
             bell_count: core.bell_count,
             output_bytes: self.output_bytes.load(Ordering::Relaxed),
             input_bytes: self.input_bytes.load(Ordering::Relaxed),
@@ -2015,7 +2027,7 @@ impl TerminalPane {
             search: core.search.snapshot(),
             font_family: core.font.family.clone(),
             font_size_px: saturating_u16(core.font.size_px.round()),
-            password_input: core.password_input,
+            password_input: core.captured.password_input,
             keyboard_access: core.keyboard_access.label(),
             is_remote_machine: core.is_remote_machine,
             kitty_placement_count: core.kitty_placement_count,

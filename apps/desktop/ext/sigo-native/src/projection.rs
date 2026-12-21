@@ -68,6 +68,10 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct SidebarSpaceSliceVm {
     pub environment_id: String,
     pub space_id: String,
@@ -138,6 +142,10 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ComputerGroupSliceVm {
     pub environment_id: String,
     pub name: String,
@@ -324,6 +332,10 @@ pub struct InboxGroupSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct InboxEntrySliceVm {
     pub environment_id: String,
     pub computer_name: String,
@@ -464,6 +476,10 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct TabItemSliceVm {
     pub id: String,
     pub title: String,
@@ -522,6 +538,10 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct PaneChromeSliceVm {
     pub pane_id: String,
     pub environment_id: String,
@@ -679,6 +699,10 @@ pub struct SidebarWorkspaceItemSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct SidebarBotsSliceVm {
     pub signed_in: bool,
     pub active_bots: Vec<SidebarBotItemSliceVm>,

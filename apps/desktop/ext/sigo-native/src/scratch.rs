@@ -29,6 +29,10 @@ const DEFAULT_SCRATCH_ROWS: u16 = 22;
 /// Acyclic, read-only Scratch sheet view-model exposed to NSH TSX via `SigoScratch.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ScratchSnapshot {
     pub open: bool,
     pub pane_id: String,

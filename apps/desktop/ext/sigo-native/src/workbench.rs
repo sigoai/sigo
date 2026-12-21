@@ -24,8 +24,8 @@ use sigo_host_core::{
     restart_service, start_service,
 };
 use sigo_terminal_client::{
-    KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TerminalAddress, TerminalPane,
-    TerminalPaneConfig, TerminalSession, keys,
+    KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TakePolicy, TerminalAddress,
+    TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
 use crate::runtime::ShellRuntime;
@@ -1647,7 +1647,7 @@ impl WorkbenchManager {
         );
         config.visible = visible;
         config.focused = focused;
-        config.auto_take = auto_take;
+        config.take = TakePolicy::from_auto_take(auto_take);
         config.font = persisted.font_settings();
 
         let lane = if focused {

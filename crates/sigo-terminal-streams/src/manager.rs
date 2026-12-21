@@ -446,9 +446,7 @@ impl TerminalStreams {
         rows: u16,
     ) -> Arc<SharedTerminalStream> {
         let observe_channel_id = channel.channel();
-        let resize_notifications = channel.resize_notifications();
-        let size_control = channel.size_control();
-        let automatic_input = channel.automatic_input();
+        let features = channel.features();
         let data_notify = Arc::new(Notify::new());
         let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
 
@@ -467,9 +465,7 @@ impl TerminalStreams {
                 cols,
                 rows,
                 observe_channel_id,
-                resize_notifications,
-                size_control,
-                automatic_input,
+                features,
                 active_viewers: 0,
                 last_core_rx_at: None,
             }),
@@ -480,7 +476,7 @@ impl TerminalStreams {
         });
 
         let pump_stream = Arc::clone(&shared);
-        let tracks_grid = !resize_notifications && !size_control;
+        let tracks_grid = !features.resize_notifications && !features.size_control;
         let tasks = self.inner.tasks.clone();
         let handle = tasks.spawn(async move {
             let mut grid_poll = tokio::time::interval(Duration::from_millis(500));

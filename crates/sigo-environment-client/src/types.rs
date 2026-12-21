@@ -206,18 +206,36 @@ pub struct EnvironmentConnectionSnapshot {
     pub planned_restart: bool,
     /// `true` while the host OS is suspended (`DP-001`).
     pub power_suspended: bool,
-    /// `true` when disconnect notices should be suppressed (planned restart or sleep).
-    pub suppress_interruption_notice: bool,
     /// Consecutive transport/handshake failures since last `Hello`.
     pub consecutive_failures: u32,
-    /// Active verification code when awaiting new-device approval on a remote computer.
-    pub approval_pending_code: Option<String>,
-    /// Expiration timestamp (Unix ms) for the pending approval code, if any.
-    pub approval_expires_at_ms: i64,
-    /// `true` when the remote computer explicitly refused/revoked this device.
-    pub revoked: bool,
-    /// `true` when the remote computer is currently offline (`Computer offline`).
-    pub offline: bool,
+    /// Why a remote computer is not reachable over Relay, when known.
+    pub relay_access: RelayAccessInfo,
+}
+
+impl EnvironmentConnectionSnapshot {
+    /// `true` when disconnect notices should be suppressed (planned restart or sleep).
+    #[must_use]
+    pub const fn suppress_interruption_notice(&self) -> bool {
+        self.planned_restart || self.power_suspended
+    }
+}
+
+/// Relay-side access state of a remote computer, reported while it is not connected.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum RelayAccessInfo {
+    /// No Relay-side obstacle is known.
+    #[default]
+    Clear,
+    /// Waiting for the owner to approve this device on the remote computer.
+    ApprovalPending {
+        verification_code: String,
+        /// Expiration timestamp (Unix ms) of `verification_code`.
+        expires_at_ms: i64,
+    },
+    /// The remote computer explicitly refused or revoked this device.
+    Revoked,
+    /// The remote computer is offline (`Computer offline`).
+    Offline,
 }
 
 impl Default for EnvironmentConnectionSnapshot {
@@ -231,12 +249,8 @@ impl Default for EnvironmentConnectionSnapshot {
             protocol_version: 0,
             planned_restart: false,
             power_suspended: false,
-            suppress_interruption_notice: false,
             consecutive_failures: 0,
-            approval_pending_code: None,
-            approval_expires_at_ms: 0,
-            revoked: false,
-            offline: false,
+            relay_access: RelayAccessInfo::Clear,
         }
     }
 }
@@ -428,10 +442,8 @@ pub struct LinkAccountResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceAccessInfo {
     pub id: String,
-    pub name: String,
-    pub has_name: bool,
-    pub kind: String,
-    pub has_kind: bool,
+    pub name: Option<String>,
+    pub kind: Option<String>,
     pub added_via: String,
     pub added_at_ms: Option<i64>,
     pub last_active_at_ms: Option<i64>,
@@ -443,10 +455,8 @@ pub struct DeviceAccessInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingDeviceApprovalInfo {
     pub device_id: String,
-    pub name: String,
-    pub has_name: bool,
-    pub kind: String,
-    pub has_kind: bool,
+    pub name: Option<String>,
+    pub kind: Option<String>,
     pub code: String,
     pub expires_at_ms: i64,
 }

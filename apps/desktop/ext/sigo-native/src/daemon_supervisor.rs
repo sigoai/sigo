@@ -58,6 +58,10 @@ pub struct DegradedModuleSnapshot {
 /// Acyclic, read-only view-model snapshot of `This computer` exposed to NSH TSX via `SigoComputer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ComputerSnapshot {
     /// `DeskComputerService` state (`running`, `degraded`, `offline`, `starting`, `restarting`,
     /// `updating`, `attention`, `startFailed`, `updateDesktop`, `updateComputer`, `removed`).
@@ -1271,7 +1275,7 @@ impl ComputerController {
                             last_degraded_refresh = Instant::now();
                         }
                     } else if env_snap.state_label == "reconnecting"
-                        && !env_snap.suppress_interruption_notice
+                        && !env_snap.suppress_interruption_notice()
                     {
                         controller.workbench.set_all_pane_input_gated(true);
                     }

@@ -721,11 +721,21 @@ impl Drop for StdinReaderHandle {
     }
 }
 
+/// Whether the terminal has been mounted, and whether that happened on the current attempt.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MountHistory {
+    Never,
+    /// Mounted on an earlier connection attempt, not on the current one.
+    Earlier,
+    /// Mounted on the current connection attempt.
+    ThisAttempt,
+}
+
 #[cfg(unix)]
 struct AttachState {
     cursor: Option<TerminalResumeCursor>,
-    mounted_ever: bool,
-    reconnected_this_attempt: bool,
+    mounts: MountHistory,
     ready: bool,
     resume_control: bool,
     epoch: Option<u32>,
@@ -745,8 +755,7 @@ impl AttachState {
     fn new(geometry: GeometrySource) -> Self {
         Self {
             cursor: None,
-            mounted_ever: false,
-            reconnected_this_attempt: false,
+            mounts: MountHistory::Never,
             ready: false,
             resume_control: false,
             epoch: None,
@@ -936,7 +945,9 @@ async fn run_attach_loop(
     let mut reconnect_deadline: Option<Instant> = None;
 
     let exit_code = loop {
-        state.reconnected_this_attempt = false;
+        if state.mounts == MountHistory::ThisAttempt {
+            state.mounts = MountHistory::Earlier;
+        }
         let outcome = run_single_connection(
             state_dir,
             &mut target,
@@ -956,8 +967,8 @@ async fn run_attach_loop(
             AttemptOutcome::CleanExit => break ExitCode::Success,
             AttemptOutcome::Fatal(err) => break output.failure(&err),
             AttemptOutcome::Disconnected => {
-                if state.reconnected_this_attempt
-                    || (state.mounted_ever && reconnect_deadline.is_none())
+                if state.mounts == MountHistory::ThisAttempt
+                    || (state.mounts == MountHistory::Earlier && reconnect_deadline.is_none())
                 {
                     attempts = 0;
                     reconnect_deadline = Some(Instant::now() + RECONNECT_WINDOW);
@@ -1230,8 +1241,7 @@ async fn run_single_connection(
                         }
                         DownstreamRecord::Mounted { mount_id } if mount_id == MOUNT_ID => {
                             mounted_this_conn = true;
-                            state.mounted_ever = true;
-                            state.reconnected_this_attempt = true;
+                            state.mounts = MountHistory::ThisAttempt;
                         }
                         DownstreamRecord::ResumeStarted {
                             mount_id,

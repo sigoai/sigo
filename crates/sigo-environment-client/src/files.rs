@@ -350,7 +350,20 @@ pub struct FilesDiffHunkInfo {
     pub lines: Vec<FilesDiffHunkLineInfo>,
 }
 
-/// Metadata frame from `FilesService/ReadDiff`.
+/// What a `ReadDiff` response carries instead of, or as, text hunks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FilesDiffBodyInfo {
+    /// Text hunks follow.
+    #[default]
+    Text,
+    /// Binary content; no hunks.
+    Binary,
+    /// Diff exceeds the size limit; no hunks.
+    Oversized,
+}
+
+/// Metadata frame from `FilesService/ReadDiff`. `status` is `Untracked` for untracked files.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesDiffMetaInfo {
@@ -359,9 +372,7 @@ pub struct FilesDiffMetaInfo {
     pub status: FilesDiffStatusInfo,
     pub added: u64,
     pub removed: u64,
-    pub binary: bool,
-    pub oversized: bool,
-    pub untracked: bool,
+    pub body: FilesDiffBodyInfo,
     pub sensitive: bool,
 }
 
@@ -1078,9 +1089,14 @@ fn map_diff_meta(meta: FilesFileDiffMeta) -> FilesDiffMetaInfo {
         status,
         added: meta.added,
         removed: meta.removed,
-        binary: meta.binary,
-        oversized: meta.oversized,
-        untracked: meta.untracked,
+        // The Host daemon never sets both flags; oversized wins if a peer ever does.
+        body: if meta.oversized {
+            FilesDiffBodyInfo::Oversized
+        } else if meta.binary {
+            FilesDiffBodyInfo::Binary
+        } else {
+            FilesDiffBodyInfo::Text
+        },
         sensitive: meta.sensitive,
     }
 }

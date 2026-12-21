@@ -63,7 +63,7 @@ pub fn project_control_snapshot(machine: &TerminalMachine) -> PaneControlSnapsho
 
 #[cfg(test)]
 mod tests {
-    use sigo_terminal_machine::{GridSize, TerminalEvent};
+    use sigo_terminal_machine::{GridSize, TakePolicy, TerminalEvent};
 
     use super::*;
 
@@ -74,7 +74,7 @@ mod tests {
             grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            auto_take: false,
+            take: TakePolicy::Observe,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
@@ -105,7 +105,7 @@ mod tests {
             grid: GridSize::new(100, 30),
             cell: None,
             visible: true,
-            auto_take: true,
+            take: TakePolicy::Auto,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {

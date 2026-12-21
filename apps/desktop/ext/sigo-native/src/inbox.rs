@@ -31,6 +31,10 @@ const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 /// Acyclic view-model row for one Inbox agent entry (including nested helper depth).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct InboxEntryVm {
     pub environment_id: String,
     pub core_id: String,
@@ -93,6 +97,10 @@ pub struct InboxJumpResultVm {
 /// never re-render terminal panes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct InboxSnapshotVm {
     pub connected: bool,
     pub inbox_collapsed: bool,

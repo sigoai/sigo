@@ -1,6 +1,10 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072, ADR-0081).
 
 pub mod access {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract; reshaping them is a protocol version bump (P4)"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.access.v1.rs"));
     }
@@ -52,6 +56,10 @@ pub mod explainers {
 }
 
 pub mod files {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract; reshaping them is a protocol version bump (P4)"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.files.v1.rs"));
     }
@@ -76,6 +84,10 @@ pub mod notifications {
 }
 
 pub mod routines {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract; reshaping them is a protocol version bump (P4)"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.routines.v1.rs"));
     }
@@ -92,6 +104,10 @@ pub mod runtime {
 }
 
 pub mod skills {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract; reshaping them is a protocol version bump (P4)"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.skills.v1.rs"));
     }
@@ -99,8 +115,9 @@ pub mod skills {
 
 pub mod terminals {
     #[expect(
+        clippy::struct_excessive_bools,
         clippy::large_enum_variant,
-        reason = "prost-generated oneofs; variant sizes follow the proto schema"
+        reason = "prost-generated messages and oneofs mirror the .proto wire contract (P4)"
     )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminals.v1.rs"));
@@ -108,6 +125,10 @@ pub mod terminals {
 }
 
 pub mod workspaces {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract; reshaping them is a protocol version bump (P4)"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.workspaces.v1.rs"));
     }

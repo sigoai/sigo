@@ -1,6 +1,6 @@
 use sigo_vt::{
-    KeyMods, MouseAction, MouseButton, MouseEncoder, MouseFormat, MouseInput, MouseModes,
-    MouseTracking, ScrollViewport, ScrollbackConfig, Terminal, TerminalEvent,
+    CursorVisibility, KeyMods, MouseAction, MouseButton, MouseEncoder, MouseFormat, MouseInput,
+    MouseModes, MouseTracking, ScrollViewport, ScrollbackConfig, Terminal, TerminalEvent,
 };
 
 #[test]
@@ -15,8 +15,7 @@ fn feeds_utf8_cjk_graphemes_and_tracks_dirty_rows() {
     assert_eq!(first.row_text(0), "hi 你好 e\u{0301}");
     assert_eq!(first.row_text(1), "red");
     assert_eq!((first.cursor.x, first.cursor.y), (3, 1));
-    assert!(first.cursor.visible);
-    assert!(first.cursor.in_viewport);
+    assert_eq!(first.cursor.visibility, CursorVisibility::Visible);
 
     // Capturing again with no input reports zero dirty rows.
     let clean = term.capture(false).expect("clean capture");

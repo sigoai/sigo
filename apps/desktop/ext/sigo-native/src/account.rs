@@ -37,6 +37,10 @@ use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
 /// Never carries the Keychain bearer, PKCE verifier, or Account JWT secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct AccountSnapshot {
     /// `"signedOut"` | `"signingIn"` | `"signedIn"` | `"failed"`.
     pub phase: String,

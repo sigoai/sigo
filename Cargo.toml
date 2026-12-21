@@ -165,6 +165,8 @@ mem_forget = "warn"
 print_stdout = "warn"
 print_stderr = "warn"
 exit = "warn"
+# Several bools encoding one state become an enum so illegal combinations are unrepresentable (ADR-0096).
+struct_excessive_bools = "warn"
 
 # Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]

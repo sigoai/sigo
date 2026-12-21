@@ -69,9 +69,16 @@ impl SessionAttachment {
     }
 }
 
+/// Trust lifecycle of one Relay device channel; `LoggedOut` is terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeviceTrust {
+    Untrusted,
+    Trusted,
+    LoggedOut,
+}
+
 struct RelayDeviceMutable {
-    trusted: bool,
-    logged_out: bool,
+    trust: DeviceTrust,
     enrollment_added_at: Option<Option<UnixMs>>,
     challenge: Option<String>,
     commitment: Option<String>,
@@ -108,17 +115,16 @@ impl RelayDeviceContext {
         let (logout_tx, logout_rx) = watch::channel(false);
         let initial_rev_rx = initial_watch.as_ref().map(|(w, _)| w.receiver());
         let (revocation_rx_tx, revocation_rx_rx) = watch::channel(initial_rev_rx);
-        let (trusted, enrollment_added_at, session_watch) = match initial_watch {
-            Some((watch, added_at)) => (true, Some(added_at), Some(watch)),
-            None => (false, None, None),
+        let (trust, enrollment_added_at, session_watch) = match initial_watch {
+            Some((watch, added_at)) => (DeviceTrust::Trusted, Some(added_at), Some(watch)),
+            None => (DeviceTrust::Untrusted, None, None),
         };
         let ctx = Arc::new(Self {
             device_id,
             public_key,
             environment_key_b64u,
             state: Mutex::new(RelayDeviceMutable {
-                trusted,
-                logged_out: false,
+                trust,
                 enrollment_added_at,
                 challenge,
                 commitment,
@@ -139,7 +145,7 @@ impl RelayDeviceContext {
     pub fn is_active_trusted(&self, access: &AccessManager) -> bool {
         let expected_enrollment = {
             let guard = self.state.lock_unpoisoned();
-            if !guard.trusted || guard.logged_out {
+            if guard.trust != DeviceTrust::Trusted {
                 return false;
             }
             if guard
@@ -194,7 +200,7 @@ impl RelayDeviceContext {
     pub fn record_activity(&self, access: &AccessManager) {
         let enrollment = {
             let guard = self.state.lock_unpoisoned();
-            if !guard.trusted || guard.logged_out {
+            if guard.trust != DeviceTrust::Trusted {
                 return;
             }
             guard.enrollment_added_at
@@ -217,10 +223,10 @@ impl RelayDeviceContext {
         let rx = watch.receiver();
         {
             let mut guard = self.state.lock_unpoisoned();
-            if guard.logged_out {
+            if guard.trust == DeviceTrust::LoggedOut {
                 return false;
             }
-            guard.trusted = true;
+            guard.trust = DeviceTrust::Trusted;
             guard.enrollment_added_at = Some(added_at);
             guard.session_watch = Some(watch);
         }
@@ -232,8 +238,7 @@ impl RelayDeviceContext {
     /// Begins a single-flight grant redemption, consuming the handshake challenge.
     pub fn begin_grant_redemption(&self) -> Option<(String, String)> {
         let mut guard = self.state.lock_unpoisoned();
-        if guard.trusted
-            || guard.logged_out
+        if guard.trust != DeviceTrust::Untrusted
             || guard.enrollment_running
             || guard.pending_receipt.is_some()
         {
@@ -255,7 +260,10 @@ impl RelayDeviceContext {
 
     pub fn begin_ticket_redemption(&self) -> bool {
         let mut guard = self.state.lock_unpoisoned();
-        if guard.logged_out || guard.enrollment_running || guard.pending_receipt.is_some() {
+        if guard.trust == DeviceTrust::LoggedOut
+            || guard.enrollment_running
+            || guard.pending_receipt.is_some()
+        {
             return false;
         }
         guard.enrollment_running = true;
@@ -303,8 +311,7 @@ impl RelayDeviceContext {
         if is_trusted {
             {
                 let mut guard = self.state.lock_unpoisoned();
-                guard.trusted = false;
-                guard.logged_out = true;
+                guard.trust = DeviceTrust::LoggedOut;
                 guard.session_watch = None;
             }
             let _ = self.logout_tx.send(true);
@@ -312,7 +319,7 @@ impl RelayDeviceContext {
         }
         let pending = {
             let mut guard = self.state.lock_unpoisoned();
-            if guard.logged_out {
+            if guard.trust == DeviceTrust::LoggedOut {
                 None
             } else {
                 guard.pending_receipt.take()

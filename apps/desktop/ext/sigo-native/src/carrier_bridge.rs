@@ -536,14 +536,8 @@ fn validate_owner_action(action: &BridgeOwnerAccessAction) -> Result<(), &'stati
     }
 }
 
-fn sanitize_device_kind(raw: &str, present: bool) -> Option<&str> {
-    if !present {
-        return None;
-    }
-    match raw {
-        "phone" | "tablet" | "computer" | "browser" => Some(raw),
-        _ => None,
-    }
+fn sanitize_device_kind(raw: Option<&str>) -> Option<&str> {
+    raw.filter(|kind| matches!(*kind, "phone" | "tablet" | "computer" | "browser"))
 }
 
 fn owner_devices_json(info: &EnvironmentDevicesInfo) -> serde_json::Value {
@@ -558,8 +552,8 @@ fn owner_devices_json(info: &EnvironmentDevicesInfo) -> serde_json::Value {
         .map(|a| {
             json!({
                 "deviceId": a.device_id,
-                "name": a.has_name.then_some(a.name.as_str()),
-                "kind": sanitize_device_kind(&a.kind, a.has_kind),
+                "name": a.name.as_deref(),
+                "kind": sanitize_device_kind(a.kind.as_deref()),
                 "code": a.code,
                 "expiresAt": a.expires_at_ms,
             })
@@ -576,8 +570,8 @@ fn owner_devices_json(info: &EnvironmentDevicesInfo) -> serde_json::Value {
             };
             json!({
                 "id": d.id,
-                "name": d.has_name.then_some(d.name.as_str()),
-                "kind": sanitize_device_kind(&d.kind, d.has_kind),
+                "name": d.name.as_deref(),
+                "kind": sanitize_device_kind(d.kind.as_deref()),
                 "addedVia": added_via,
                 "addedAt": d.added_at_ms,
                 "lastActiveAt": d.last_active_at_ms,
@@ -611,19 +605,19 @@ fn device_label<'a>(
 ) -> (&'a str, Option<&'a str>) {
     if let Some(devices) = info {
         if let Some(approval) = devices.approvals.iter().find(|a| a.device_id == device_id) {
-            let label = if approval.has_name && !approval.name.is_empty() {
-                approval.name.as_str()
-            } else {
-                device_id
-            };
+            let label = approval
+                .name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .unwrap_or(device_id);
             return (label, Some(approval.code.as_str()));
         }
         if let Some(device) = devices.devices.iter().find(|d| d.id == device_id) {
-            let label = if device.has_name && !device.name.is_empty() {
-                device.name.as_str()
-            } else {
-                device_id
-            };
+            let label = device
+                .name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .unwrap_or(device_id);
             return (label, None);
         }
     }

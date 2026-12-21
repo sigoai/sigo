@@ -4,7 +4,7 @@
 //! mid-UTF-8 and mid-escape-sequence splits) must yield identical `RenderState` snapshots.
 
 use proptest::prelude::*;
-use sigo_vt::{ScrollbackConfig, Terminal};
+use sigo_vt::{ActiveScreen, CursorVisibility, ScrollbackConfig, Terminal};
 
 fn vt_segment_strategy() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
@@ -61,12 +61,11 @@ struct FrozenState {
     rows: u16,
     cursor_x: u16,
     cursor_y: u16,
-    cursor_visible: bool,
-    cursor_in_viewport: bool,
+    cursor_visibility: CursorVisibility,
     modes: u32,
     kitty_keyboard_flags: u8,
     modify_other_keys_2: bool,
-    alt_screen: bool,
+    screen: ActiveScreen,
     scrollback_rows: u32,
     scrollbar_total: u64,
     scrollbar_offset: u64,
@@ -83,12 +82,11 @@ fn freeze(term: &mut Terminal) -> FrozenState {
         rows: cap.rows,
         cursor_x: cap.cursor.x,
         cursor_y: cap.cursor.y,
-        cursor_visible: cap.cursor.visible,
-        cursor_in_viewport: cap.cursor.in_viewport,
+        cursor_visibility: cap.cursor.visibility,
         modes: cap.modes.bits(),
         kitty_keyboard_flags: cap.kitty_keyboard_flags,
         modify_other_keys_2: cap.modify_other_keys_2,
-        alt_screen: cap.alt_screen,
+        screen: cap.screen,
         scrollback_rows: cap.scrollback_rows,
         scrollbar_total: sb.total,
         scrollbar_offset: sb.offset,

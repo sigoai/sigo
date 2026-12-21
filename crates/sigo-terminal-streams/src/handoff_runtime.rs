@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(unix)]
-use herdr_client::session::{AdoptedAttachSpec, AttachFrame, CoreSession};
+use herdr_client::session::{AdoptedAttachSpec, AttachFeatures, AttachFrame, CoreSession};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 
@@ -68,9 +68,11 @@ impl TerminalStreams {
                 .map(|(hs, grids)| AdoptedAttachSpec {
                     channel: hs.observe_channel,
                     terminal: synthetic_terminal(hs, grids.grid),
-                    resize_notifications: hs.resize_notifications,
-                    size_control: hs.size_control,
-                    automatic_input: hs.automatic_input,
+                    features: AttachFeatures {
+                        resize_notifications: hs.resize_notifications,
+                        size_control: hs.size_control,
+                        automatic_input: hs.automatic_input,
+                    },
                 })
                 .collect();
 
@@ -234,9 +236,9 @@ impl TerminalStreams {
                 pty_created_ms: g.pty_created_ms,
                 cols: u32::from(g.cols),
                 rows: u32::from(g.rows),
-                resize_notifications: g.resize_notifications,
-                size_control: g.size_control,
-                automatic_input: g.automatic_input,
+                resize_notifications: g.features.resize_notifications,
+                size_control: g.features.size_control,
+                automatic_input: g.features.automatic_input,
                 start_offset: snap.start_offset,
                 end_offset: snap.end_offset,
                 ring_bytes: snap.bytes,

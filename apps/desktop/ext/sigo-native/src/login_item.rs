@@ -40,6 +40,10 @@ struct PersistedLoginItem {
 /// Read-only snapshot of the desktop login-item and window-activation state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct LoginItemSnapshot {
     pub open_at_login: bool,
     pub policy: String,

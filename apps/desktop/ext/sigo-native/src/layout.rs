@@ -134,6 +134,10 @@ pub struct TabSummaryVm {
 /// Acyclic chrome view model for one pane in the active Tab (zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct PaneChromeVm {
     pub pane_id: String,
     pub terminal_id: String,
@@ -165,6 +169,10 @@ pub struct PeekHelperVm {
 /// Acyclic Terminal Peek overlay view model matching `TerminalPeek.dc.html`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct PeekSnapshotVm {
     pub open: bool,
     pub pane_id: String,
@@ -294,6 +302,10 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 /// Acyclic, read-only layout view-model snapshot exposed from Rust to NSH TSX as `SigoLayout.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
     pub core_id: String,

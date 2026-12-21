@@ -8,6 +8,7 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
 use sigo_types::error::codes;
 
+use super::ledger::FollowUpKind;
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
@@ -199,7 +200,7 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
             let (scope, attempt) = find_assignment(&self.state, peer)
                 .await?
                 .ok_or_else(permission_denied)?;
-            if request.checked && !attempt.is_code_check {
+            if request.checked && attempt.kind != FollowUpKind::CodeCheck {
                 return Err(invalid_answer());
             }
             let db = ledger::open(&self.state.state_dir).map_err(|_| unavailable())?;
@@ -320,8 +321,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         }
     }
 

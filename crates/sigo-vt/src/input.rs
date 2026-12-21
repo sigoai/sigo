@@ -2,11 +2,11 @@
 
 use sigo_vt_sys::ffi;
 use sigo_vt_sys::{
-    RawKeyEncoder, RawKeyEvent, RawKeyOptions, RawMouseEncoder, RawMouseEvent, RawMouseOptions,
+    RawKeyEncoder, RawKeyEvent, RawKeyOption, RawMouseEncoder, RawMouseEvent, RawMouseOptions,
 };
 
 use crate::VtError;
-use crate::terminal::Terminal;
+use crate::terminal::{Terminal, TerminalModes};
 
 /// Key event action mirroring `GhosttyKeyAction`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,27 +61,19 @@ impl KeyMods {
 /// Terminal modes that control key sequence encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyModes {
-    pub cursor_keys: bool,
-    pub keypad: bool,
+    /// DEC private modes; the encoder reads DECCKM, DECNKM, DECBKM, 1035 and 1036.
+    pub dec: TerminalModes,
     pub kitty_flags: u8,
     pub modify_other_keys_2: bool,
-    /// DEC 1036; Ghostty defaults to `true`.
-    pub alt_esc_prefix: bool,
-    pub backarrow: bool,
-    /// DEC 1035; Ghostty defaults to `true`.
-    pub ignore_keypad_with_numlock: bool,
 }
 
 impl Default for KeyModes {
+    /// Ghostty defaults: DEC 1035 and DEC 1036 are on, every other key mode is off.
     fn default() -> Self {
         Self {
-            cursor_keys: false,
-            keypad: false,
+            dec: TerminalModes::IGNORE_KEYPAD_WITH_NUMLOCK.union(TerminalModes::ALT_ESC_PREFIX),
             kitty_flags: 0,
             modify_other_keys_2: false,
-            alt_esc_prefix: true,
-            backarrow: false,
-            ignore_keypad_with_numlock: true,
         }
     }
 }
@@ -122,16 +114,17 @@ impl KeyEncoder {
         modes: &KeyModes,
         option_as_alt: OptionAsAlt,
     ) -> Vec<u8> {
-        self.raw.set_options(&RawKeyOptions {
-            cursor_key_application: modes.cursor_keys,
-            keypad_key_application: modes.keypad,
-            ignore_keypad_with_numlock: modes.ignore_keypad_with_numlock,
-            alt_esc_prefix: modes.alt_esc_prefix,
-            modify_other_keys_2: modes.modify_other_keys_2,
-            kitty_flags: modes.kitty_flags,
-            macos_option_as_alt: option_as_alt as i32,
-            backarrow: modes.backarrow,
-        });
+        let dec = modes.dec;
+        self.raw.set_options(&[
+            RawKeyOption::CursorKeyApplication(dec.cursor_keys()),
+            RawKeyOption::KeypadKeyApplication(dec.keypad()),
+            RawKeyOption::IgnoreKeypadWithNumlock(dec.ignore_keypad_with_numlock()),
+            RawKeyOption::AltEscPrefix(dec.alt_esc_prefix()),
+            RawKeyOption::ModifyOtherKeys2(modes.modify_other_keys_2),
+            RawKeyOption::KittyFlags(modes.kitty_flags),
+            RawKeyOption::MacosOptionAsAlt(option_as_alt as i32),
+            RawKeyOption::Backarrow(dec.backarrow()),
+        ]);
         self.raw.encode(&RawKeyEvent {
             action: input.action as i32,
             key: input.key,

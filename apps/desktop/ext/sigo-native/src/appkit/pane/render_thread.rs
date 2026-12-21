@@ -656,9 +656,9 @@ fn render_loop(
             sync_active = state.modes.synchronized_output();
             captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
             captured_password_input = extras.password_input;
-            let visible_cursor = state.cursor.visible && state.cursor.in_viewport;
+            let visibility = state.cursor.visibility;
             let cursor_flags =
-                (u32::from(state.cursor.in_viewport)) | (u32::from(visible_cursor) << 1);
+                u32::from(visibility.in_viewport()) | (u32::from(visibility.is_visible()) << 1);
             let raw_cursor_style = match state.cursor.style {
                 sigo_terminal_client::CursorStyle::Bar => 0,
                 sigo_terminal_client::CursorStyle::Block => 1,

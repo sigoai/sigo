@@ -1,5 +1,9 @@
 //! Generated OpenRPC 1.3.2 types for `herdr-core` and pinned `herdr-app` contracts.
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "generated from the pinned herdr-core OpenRPC schema; the JSON wire shape is the contract (P4)"
+)]
 pub mod openrpc {
     include!(concat!(env!("OUT_DIR"), "/openrpc_generated.rs"));
 }
