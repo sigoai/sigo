@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import process from "node:process";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
@@ -27,6 +29,9 @@ const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-packag
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
 const DESKTOP_E2E_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-e2e.yml");
 const SETUP_NSH_ACTION_PATH = join(REPO_ROOT, ".github/actions/setup-nsh/action.yml");
+const NSH_MANIFEST_PATH = join(REPO_ROOT, "apps/desktop/nsh.json");
+const NSH_CLI_PATH = join(REPO_ROOT, "apps/desktop/scripts/nsh-cli.mjs");
+const WORKSPACE_MANIFEST_PATH = join(REPO_ROOT, "Cargo.toml");
 
 function generatePkcs8Base64Keypair() {
   const { privateKey } = generateKeyPairSync("ed25519");
@@ -272,10 +277,36 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.ok(archiveIdx > stapleIdx);
   });
 
-  test("desktop workflows install NSH through setup-nsh at the path nsh-cli.mjs resolves by default", () => {
+  test("apps/desktop/nsh.json pins NSH exactly and is the single version source for Cargo, the CLI cache, and CI", () => {
+    const manifest = JSON.parse(readFileSync(NSH_MANIFEST_PATH, "utf8"));
+    assert.match(manifest.nsh, /^=\d+\.\d+\.\d+$/);
+    assert.equal(`=${NSH_VERSION}`, manifest.nsh);
+
+    const printed = spawnSync(process.execPath, [NSH_CLI_PATH, "version"], { encoding: "utf8" });
+    assert.equal(printed.status, 0, printed.stderr);
+    assert.equal(printed.stdout, `${NSH_VERSION}\n`);
+
+    const workspace = readFileSync(WORKSPACE_MANIFEST_PATH, "utf8");
+    const nshDeps = [...workspace.matchAll(/^(nsh-[a-z-]+) = (.+)$/gm)];
+    assert.ok(nshDeps.length > 0);
+    for (const [line, , spec] of nshDeps) {
+      const version = spec.startsWith("{")
+        ? spec.match(/version = "([^"]+)"/)?.[1]
+        : JSON.parse(spec);
+      assert.equal(version, `=${NSH_VERSION}`, line);
+    }
+  });
+
+  test("desktop workflows install the pinned NSH CLI from crates.io through setup-nsh at the path nsh-cli.mjs resolves by default", () => {
     const action = readFileSync(SETUP_NSH_ACTION_PATH, "utf8");
-    const pinned = action.match(/^\s+NSH_VERSION: "([^"]+)"$/m)?.[1];
-    assert.equal(pinned, NSH_VERSION);
+    assert.ok(action.includes("node apps/desktop/scripts/nsh-cli.mjs version"));
+    assert.equal(
+      /NSH_VERSION: "\d/.test(action),
+      false,
+      "setup-nsh must not hard-code the NSH version",
+    );
+    assert.ok(action.includes('cargo install --locked nsh-cli --version "=$NSH_VERSION"'));
+    assert.equal(action.includes("--git"), false);
     assert.ok(action.includes('root="$HOME/.cache/sigo-nsh/nsh-v$NSH_VERSION"'));
     assert.ok(
       DEFAULT_CACHE_BIN.endsWith(join(".cache", "sigo-nsh", `nsh-v${NSH_VERSION}`, "bin", "nsh")),
@@ -285,11 +316,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     for (const path of [NSH_WORKFLOW_PATH, DESKTOP_E2E_WORKFLOW_PATH]) {
       const workflow = readFileSync(path, "utf8");
       assert.ok(workflow.includes("uses: ./.github/actions/setup-nsh"), path);
-      assert.equal(
-        workflow.includes("cargo install --locked --git https://github.com/longbridge/nsh.git"),
-        false,
-        path,
-      );
+      assert.equal(workflow.includes("cargo install --locked --git"), false, path);
     }
   });
 });
