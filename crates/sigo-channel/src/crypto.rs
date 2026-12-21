@@ -16,12 +16,18 @@ use crate::limits::{DEVICE_SIGNATURE_SIZE, POINT_SIZE};
 
 /// Validated uncompressed SEC1 P-256 public key point (`0x04 || X(32) || Y(32)`).
 pub fn validate_p256_point(bytes: &[u8]) -> Result<[u8; POINT_SIZE], HandshakeError> {
-    if bytes.len() != POINT_SIZE || bytes[0] != 0x04 {
-        return Err(HandshakeError::InvalidPoint);
+    match <[u8; POINT_SIZE]>::try_from(bytes) {
+        Ok(point) if point.first() == Some(&0x04) => Ok(point),
+        _ => Err(HandshakeError::InvalidPoint),
     }
-    let mut point = [0u8; POINT_SIZE];
-    point.copy_from_slice(bytes);
-    Ok(point)
+}
+
+/// Splits a validated leading P-256 point off `bytes`, returning the point and the remainder.
+pub fn split_p256_point(bytes: &[u8]) -> Result<([u8; POINT_SIZE], &[u8]), HandshakeError> {
+    let (point, rest) = bytes
+        .split_first_chunk::<POINT_SIZE>()
+        .ok_or(HandshakeError::InvalidPoint)?;
+    Ok((validate_p256_point(point)?, rest))
 }
 
 /// Cryptographic backend abstraction isolating Noise NK and device proof primitives
@@ -128,12 +134,16 @@ fn p256_scalar_to_sec1_der(scalar: &[u8; 32]) -> Zeroizing<[u8; 51]> {
     //   INTEGER 1: 02 01 01
     //   OCTET STRING (32 bytes): 04 20 <scalar>
     //   [0] OID prime256v1 (1.2.840.10045.3.1.7): a0 0a 06 08 2a 86 48 ce 3d 03 01 07
-    let mut der = Zeroizing::new([0u8; 51]);
-    der[..7].copy_from_slice(&[0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20]);
-    der[7..39].copy_from_slice(scalar);
-    der[39..].copy_from_slice(&[
+    const PREFIX: [u8; 7] = [0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20];
+    const SUFFIX: [u8; 12] = [
         0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
-    ]);
+    ];
+    const _: () = assert!(PREFIX.len() + 32 + SUFFIX.len() == 51);
+    let mut der = Zeroizing::new([0u8; 51]);
+    let source = PREFIX.iter().chain(scalar).chain(&SUFFIX);
+    for (dst, src) in der.iter_mut().zip(source) {
+        *dst = *src;
+    }
     der
 }
 
@@ -216,11 +226,10 @@ impl CryptoProvider for AwsLcCryptoProvider {
         let mut raw = Zeroizing::new([0u8; 64]);
         okm.fill(raw.as_mut_slice())
             .map_err(|_| HandshakeError::Crypto("HKDF fill failed".into()))?;
-        let half = |bytes: &[u8]| {
-            SecretKey32::try_from(bytes)
-                .map_err(|_| HandshakeError::Crypto("HKDF output has the wrong length".into()))
-        };
-        Ok((half(&raw[..32])?, half(&raw[32..])?))
+        let wrong_length = || HandshakeError::Crypto("HKDF output has the wrong length".into());
+        let (first, second) = raw.split_first_chunk::<32>().ok_or_else(wrong_length)?;
+        let half = |bytes: &[u8]| SecretKey32::try_from(bytes).map_err(|_| wrong_length());
+        Ok((half(first.as_slice())?, half(second)?))
     }
 
     fn aes_256_gcm_seal(

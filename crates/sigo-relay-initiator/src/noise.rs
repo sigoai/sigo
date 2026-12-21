@@ -142,24 +142,30 @@ pub fn verification_code(
         "Sigo verification code v1\n{environment_key_b64u}\n{}\n{}\n{challenge}\n{nonce}",
         device_key.x, device_key.y
     );
-    let digest = Sha256::digest(message.as_bytes());
-    format_verification_code(&digest)
+    let digest: [u8; 32] = Sha256::digest(message.as_bytes()).into();
+    let [b0, b1, b2, b3, b4, ..] = digest;
+    format_verification_code([b0, b1, b2, b3, b4])
 }
 
-/// Formats the leading 40 bits of a SHA-256 digest into `XXXX-XXXX` using the Sigo code alphabet.
+/// Formats 40 bits (the leading five bytes of a SHA-256 digest) into `XXXX-XXXX` using the Sigo
+/// code alphabet.
 #[must_use]
-pub fn format_verification_code(digest: &[u8]) -> String {
-    let mut bits: u64 = 0;
-    for &byte in &digest[..5] {
-        bits = (bits << 8) | u64::from(byte);
-    }
+pub fn format_verification_code(prefix: [u8; 5]) -> String {
+    let bits = prefix
+        .iter()
+        .fold(0_u64, |bits, &byte| (bits << 8) | u64::from(byte));
     let mut code = String::with_capacity(9);
     for idx in 0..8 {
         if idx == 4 {
             code.push('-');
         }
         let shift = 35 - (idx * 5);
-        code.push(char::from(CODE_ALPHABET[((bits >> shift) & 0x1f) as usize]));
+        // The 5-bit mask keeps the index inside the 32-symbol alphabet, so the fallback never shows.
+        let symbol = CODE_ALPHABET
+            .get(((bits >> shift) & 0x1f) as usize)
+            .copied()
+            .unwrap_or(b'?');
+        code.push(char::from(symbol));
     }
     code
 }
@@ -898,8 +904,48 @@ mod tests {
     #[test]
     fn verification_code_maps_five_bit_groups_in_order() {
         assert_eq!(
-            format_verification_code(&[0x00, 0x44, 0x32, 0x14, 0xc7]),
+            format_verification_code([0x00, 0x44, 0x32, 0x14, 0xc7]),
             "2345-6789"
+        );
+    }
+
+    #[test]
+    fn verification_code_reaches_both_ends_of_the_alphabet() {
+        assert_eq!(format_verification_code([0; 5]), "2222-2222");
+        assert_eq!(format_verification_code([0xff; 5]), "ZZZZ-ZZZZ");
+    }
+
+    #[test]
+    fn malformed_p256_points_fail_with_the_error_that_names_the_defect() {
+        let point = [&[0x04_u8][..], &[7; POINT_SIZE - 1]].concat();
+        let encode = |bytes: &[u8]| URL_SAFE_NO_PAD.encode(bytes);
+        // Empty, truncated and overlong keys report the length.
+        for bytes in [
+            &[][..],
+            &point[..POINT_SIZE - 1],
+            &[point.as_slice(), &[0]].concat(),
+        ] {
+            assert!(
+                matches!(
+                    decode_p256_point_b64u(&encode(bytes)),
+                    Err(RelayInitiatorError::KeyLength)
+                ),
+                "{} bytes",
+                bytes.len()
+            );
+        }
+        assert!(matches!(
+            decode_p256_point_b64u("not base64!"),
+            Err(RelayInitiatorError::KeyEncoding(_))
+        ));
+        let compressed = [&[0x02_u8][..], &point[1..]].concat();
+        assert!(matches!(
+            decode_p256_point_b64u(&encode(&compressed)),
+            Err(RelayInitiatorError::KeyCompressed)
+        ));
+        assert_eq!(
+            decode_p256_point_b64u(&encode(&point)).ok(),
+            Some(point.try_into().unwrap())
         );
     }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 use sigo_types::secret::SecretKey32;
 
 use crate::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
-use crate::crypto::{CryptoProvider, DeviceSigner, validate_p256_point};
+use crate::crypto::{CryptoProvider, DeviceSigner, split_p256_point, validate_p256_point};
 use crate::device_signature::normalize_device_signature;
 use crate::error::{HandshakeError, MuxError};
 use crate::limits::{
@@ -165,24 +165,27 @@ fn encode_early(intent: Option<&EarlyIntent>) -> Result<Vec<u8>, HandshakeError>
 }
 
 fn decode_early(encoded: &[u8]) -> Result<Option<EarlyIntent>, HandshakeError> {
-    if encoded.is_empty() {
+    let Some((&len, rest)) = encoded.split_first() else {
         return Err(HandshakeError::InvalidEarlyIntent);
-    }
-    let len = usize::from(encoded[0]);
-    if len == 0 && encoded.len() == 1 {
+    };
+    let len = usize::from(len);
+    if len == 0 && rest.is_empty() {
         return Ok(None);
     }
-    let offset = 1 + len;
-    if len == 0
-        || len > MAX_EARLY_OPERATION_LEN
-        || offset > encoded.len()
-        || encoded.len() - offset > MAX_EARLY_PAYLOAD
-    {
+    if len == 0 || len > MAX_EARLY_OPERATION_LEN {
         return Err(HandshakeError::InvalidEarlyIntent);
     }
-    let operation = read_ascii(&encoded[1..offset])?;
-    let payload = encoded[offset..].to_vec();
-    Ok(Some(EarlyIntent { operation, payload }))
+    let (operation, payload) = rest
+        .split_at_checked(len)
+        .ok_or(HandshakeError::InvalidEarlyIntent)?;
+    if payload.len() > MAX_EARLY_PAYLOAD {
+        return Err(HandshakeError::InvalidEarlyIntent);
+    }
+    let operation = read_ascii(operation)?;
+    Ok(Some(EarlyIntent {
+        operation,
+        payload: payload.to_vec(),
+    }))
 }
 
 fn validate_flight(frame: &[u8], min_payload: usize) -> Result<(), HandshakeError> {
@@ -294,19 +297,21 @@ where
     sender.send(flight1).await.map_err(map_carrier_err)?;
 
     let frame = receiver.recv().await.map_err(map_carrier_err)?;
-    if config.request_certificate_refresh && frame.first() == Some(&CERTIFIED_KEY_PREFACE) {
-        if frame.len() < 2 || frame.len() > MAX_CERTIFICATE_BYTES + 1 {
+    if config.request_certificate_refresh
+        && let Some((&CERTIFIED_KEY_PREFACE, certificate)) = frame.split_first()
+    {
+        if certificate.is_empty() || certificate.len() > MAX_CERTIFICATE_BYTES {
             return Err(HandshakeError::InvalidCertificateLength);
         }
-        return Err(HandshakeError::ChannelKeyRefresh(frame[1..].to_vec()));
+        return Err(HandshakeError::ChannelKeyRefresh(certificate.to_vec()));
     }
 
     validate_flight(&frame, 0)?;
-    let remote_point = validate_p256_point(&frame[..POINT_SIZE])?;
+    let (remote_point, ciphertext) = split_p256_point(&frame)?;
     state.mix_hash(&remote_point);
     let ee = provider.ecdh_p256_ephemeral(&ephemeral_secret, &remote_point)?;
     state.mix_key(ee.expose_secret())?;
-    let reply = state.decrypt_and_hash(&frame[POINT_SIZE..])?;
+    let reply = state.decrypt_and_hash(ciphertext)?;
     let (outbound, inbound) = state.split()?;
 
     Ok(NegotiatedChannel {
@@ -371,14 +376,15 @@ where
     let (environment_key, frame) = match &config.key_selector {
         ResponderKeySelector::Select(select_fn) => {
             let first = receiver.recv().await.map_err(map_carrier_err)?;
-            if first.first() != Some(&CERTIFIED_KEY_PREFACE)
-                || first.get(1) != Some(&0x04)
-                || first.len() <= 1 + POINT_SIZE
-            {
-                return Err(HandshakeError::InvalidCertifiedKeyPreface);
-            }
-            let selector = validate_p256_point(&first[1..1 + POINT_SIZE])?;
-            let flight1 = first[1 + POINT_SIZE..].to_vec();
+            let (selector, flight1) = match first.split_first() {
+                Some((&CERTIFIED_KEY_PREFACE, rest))
+                    if rest.first() == Some(&0x04) && rest.len() > POINT_SIZE =>
+                {
+                    split_p256_point(rest)?
+                }
+                _ => return Err(HandshakeError::InvalidCertifiedKeyPreface),
+            };
+            let flight1 = flight1.to_vec();
             validate_flight(&flight1, INTENT_OFFSET + 1)?;
             match select_fn(&selector) {
                 KeySelection::EnvironmentKey(key) => (key, flight1),
@@ -409,7 +415,7 @@ where
     )?;
     let (ephemeral_secret, ephemeral_point) = provider.generate_ephemeral_p256()?;
 
-    let remote_point = validate_p256_point(&frame[..POINT_SIZE])?;
+    let (remote_point, ciphertext) = split_p256_point(&frame)?;
     state.mix_hash(&remote_point);
     let es = provider.ecdh_p256_static(
         environment_key.private_scalar.expose_secret(),
@@ -419,14 +425,15 @@ where
 
     // Capture `h` before DecryptAndHash mutates it.
     let sig_prefix = state.signature_input(&[], &[]);
-    let payload = state.decrypt_and_hash(&frame[POINT_SIZE..])?;
+    let payload = state.decrypt_and_hash(ciphertext)?;
     if payload.len() < INTENT_OFFSET + 1 {
         return Err(HandshakeError::InvalidFlightLength);
     }
 
-    let device_pub = validate_p256_point(&payload[..POINT_SIZE])?;
-    let signature = &payload[POINT_SIZE..INTENT_OFFSET];
-    let intent_bytes = &payload[INTENT_OFFSET..];
+    let (device_pub, rest) = split_p256_point(&payload)?;
+    let (signature, intent_bytes) = rest
+        .split_at_checked(DEVICE_SIGNATURE_SIZE)
+        .ok_or(HandshakeError::InvalidFlightLength)?;
 
     let mut signed_bytes = Vec::with_capacity(sig_prefix.len() + POINT_SIZE + intent_bytes.len());
     signed_bytes.extend_from_slice(&sig_prefix);

@@ -12,16 +12,15 @@ use super::{
     verify_posix_path_inside_root,
 };
 use crate::classification::{
-    FILES_IMAGE_MAX_BYTES, FILES_TEXT_MAX_BYTES, FILES_TEXT_MAX_LINES, classify_file_bytes,
-    count_text_lines,
+    FILES_IMAGE_MAX_BYTES, FILES_TEXT_MAX_BYTES, FILES_TEXT_MAX_LINES, byte_prefix,
+    classify_file_bytes, count_text_lines,
 };
 use crate::error::FilesError;
 use crate::local_source::{LocalFileBody, LocalFileReadPrepared, ResolvedLocalRoot};
 use crate::paths::{is_sensitive_file_path, validate_relative_path};
 
 fn trim_preview_budget(bytes: &[u8]) -> Vec<u8> {
-    let end = bytes.len().min(OVERSIZED_PREVIEW_MAX_BYTES);
-    bytes[..end].to_vec()
+    byte_prefix(bytes, OVERSIZED_PREVIEW_MAX_BYTES).to_vec()
 }
 
 /// Parameters for [`prepare_remote_file_read`].
@@ -187,7 +186,7 @@ async fn prepare_remote_text_reply(
         });
     }
 
-    let sniff = &first_bytes[..first_bytes.len().min(SNIFF_BYTES)];
+    let sniff = byte_prefix(first_bytes, SNIFF_BYTES);
     let classified = classify_file_bytes(sniff, first_bytes.len() as u64);
     let text_mime = if classified.mime == "application/xml" {
         "application/xml"
@@ -252,7 +251,7 @@ async fn prepare_remote_text_reply(
                 sensitive,
             },
             partial,
-            body: LocalFileBody::Buffered(svg_bytes[..limit].to_vec()),
+            body: LocalFileBody::Buffered(byte_prefix(&svg_bytes, limit).to_vec()),
         });
     }
 
@@ -262,7 +261,7 @@ async fn prepare_remote_text_reply(
         if total_size <= FILES_TEXT_MAX_BYTES {
             let limit = max_bytes.map_or(first_bytes.len(), |m| first_bytes.len().min(m as usize));
             let partial = max_bytes.is_some_and(|m| m < total_size);
-            let slice = first_bytes[..limit].to_vec();
+            let slice = byte_prefix(first_bytes, limit).to_vec();
             let line_count = count_text_lines(&slice);
             return Ok(LocalFileReadPrepared {
                 meta: FilesFileReadMeta {
@@ -288,7 +287,7 @@ async fn prepare_remote_text_reply(
 
         let is_prefetch_window = purpose == FilesFileReadPurpose::Prefetch && max_bytes.is_some();
         let preview = if let Some(m) = max_bytes.filter(|_| is_prefetch_window) {
-            first_bytes[..first_bytes.len().min(m as usize)].to_vec()
+            byte_prefix(first_bytes, m as usize).to_vec()
         } else {
             trim_preview_budget(first_bytes)
         };
@@ -323,7 +322,7 @@ async fn prepare_remote_text_reply(
     if purpose == FilesFileReadPurpose::Prefetch
         && let Some(m) = max_bytes
     {
-        let slice = first_bytes[..first_bytes.len().min(m as usize)].to_vec();
+        let slice = byte_prefix(first_bytes, m as usize).to_vec();
         let line_count = count_text_lines(&slice);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
@@ -514,7 +513,7 @@ async fn prepare_remote_binary_or_image(
     } else {
         raw_bytes.len() as u64
     };
-    let sniff = &raw_bytes[..raw_bytes.len().min(SNIFF_BYTES)];
+    let sniff = byte_prefix(&raw_bytes, SNIFF_BYTES);
     let classified = classify_file_bytes(sniff, total_size);
 
     if classified.kind == FilesFileKind::Image
@@ -542,7 +541,7 @@ async fn prepare_remote_binary_or_image(
                 sensitive,
             },
             partial,
-            body: LocalFileBody::Buffered(raw_bytes[..limit].to_vec()),
+            body: LocalFileBody::Buffered(byte_prefix(&raw_bytes, limit).to_vec()),
         });
     }
 

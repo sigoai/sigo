@@ -207,7 +207,7 @@ impl StreamState {
             payload.extend_from_slice(&(out.original_len as u32).to_be_bytes());
             payload.extend_from_slice(&(out.encoded.len() as u32).to_be_bytes());
         }
-        payload.extend_from_slice(&out.encoded[start..start + chunk_len]);
+        payload.extend(out.encoded.iter().skip(start).take(chunk_len));
         self.outgoing_credit -= payload.len();
         if end {
             self.awaiting_consumption = true;
@@ -875,7 +875,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
         state.last_inbound = Instant::now();
 
         if state.pending_auth {
-            if bytes.len() != 1 || bytes[0] != AUTH_ACK {
+            if bytes.as_slice() != [AUTH_ACK] {
                 return Err(MuxError::ExpectedAuthAck);
             }
             state.pending_auth = false;
@@ -884,21 +884,21 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             return Ok(());
         }
 
-        if bytes.len() < MUX_HEADER_SIZE {
+        let Some((&[frame_type, id0, id1, id2, id3], payload)) =
+            bytes.split_first_chunk::<MUX_HEADER_SIZE>()
+        else {
             return Err(MuxError::InvalidFrame);
-        }
-        let frame_type = bytes[0];
+        };
         if !matches!(
             frame_type,
             FRAME_OPEN | FRAME_DATA | FRAME_CREDIT | FRAME_CLOSE | FRAME_RESET
         ) {
             return Err(MuxError::InvalidFrame);
         }
-        let id = u32::from_be_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+        let id = u32::from_be_bytes([id0, id1, id2, id3]);
         if id == 0 {
             return Err(MuxError::InvalidStreamId);
         }
-        let payload = &bytes[MUX_HEADER_SIZE..];
         let from_remote = (id % 2) == state.remote_parity;
 
         if frame_type == FRAME_OPEN {
@@ -975,11 +975,11 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
 }
 
 fn receive_credit(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<(), MuxError> {
-    if payload.len() != 5 || (payload[0] != 0 && payload[0] != 1) {
+    let &[complete @ (0 | 1), a0, a1, a2, a3] = payload else {
         return Err(MuxError::InvalidCredit);
-    }
-    let complete = payload[0] == 1;
-    let amount = u32::from_be_bytes([payload[1], payload[2], payload[3], payload[4]]) as usize;
+    };
+    let complete = complete == 1;
+    let amount = u32::from_be_bytes([a0, a1, a2, a3]) as usize;
     let stream = state.streams.get_mut(&id).ok_or(MuxError::UnopenedStream)?;
     let credit = stream.outgoing_credit.saturating_add(amount);
     if amount == 0
@@ -996,22 +996,29 @@ fn receive_credit(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<(
 }
 
 fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<bool, MuxError> {
-    if payload.is_empty() {
+    let Some((&flags, after_flags)) = payload.split_first() else {
         return Err(MuxError::InvalidData);
-    }
-    let flags = payload[0];
+    };
     let first = (flags & DATA_START) != 0;
     let end = (flags & DATA_END) != 0;
     let compressed = (flags & DATA_COMPRESSED) != 0;
-    let header_size = if first { 9 } else { 1 };
+    // A START chunk carries `[original_len: u32][wire_len: u32]` before its bytes.
+    let (lengths, chunk) = if first {
+        match after_flags.split_first_chunk::<8>() {
+            Some((lengths, chunk)) => (Some(*lengths), chunk),
+            None => (None, after_flags),
+        }
+    } else {
+        (None, after_flags)
+    };
 
     let (should_reset_stream, begin_reservation) = {
         let stream = state.streams.get(&id).ok_or(MuxError::UnopenedStream)?;
         if stream.received_close
-            || payload.len() < header_size
+            || (first && lengths.is_none())
             || payload.len() > stream.incoming_credit
             || (flags & !(DATA_START | DATA_END | DATA_COMPRESSED)) != 0
-            || (!first && (compressed || payload.len() == header_size))
+            || (!first && (compressed || chunk.is_empty()))
             || first == stream.incoming.is_some()
             || stream
                 .incoming
@@ -1021,11 +1028,9 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
             return Err(MuxError::InvalidData);
         }
 
-        if first {
-            let orig_len =
-                u32::from_be_bytes([payload[1], payload[2], payload[3], payload[4]]) as usize;
-            let wire_len =
-                u32::from_be_bytes([payload[5], payload[6], payload[7], payload[8]]) as usize;
+        if let Some([o0, o1, o2, o3, w0, w1, w2, w3]) = lengths {
+            let orig_len = u32::from_be_bytes([o0, o1, o2, o3]) as usize;
+            let wire_len = u32::from_be_bytes([w0, w1, w2, w3]) as usize;
             if orig_len > stream.max_incoming_bytes
                 && stream.max_incoming_bytes < MAX_STREAM_MESSAGE
             {
@@ -1072,7 +1077,6 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
         });
     }
 
-    let chunk = &payload[header_size..];
     let mut wake_writer = false;
     let mut credit_frame_to_send: Option<Vec<u8>> = None;
     let mut consumed_reserved: Option<usize> = None;
@@ -1081,11 +1085,14 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
         let stream = state.streams.get_mut(&id).ok_or(MuxError::UnopenedStream)?;
         let inc = stream.incoming.as_mut().ok_or(MuxError::InvalidData)?;
         let next_offset = inc.offset.saturating_add(chunk.len());
-        if next_offset > inc.wire.len() || end != (next_offset == inc.wire.len()) {
-            return Err(MuxError::MessageLengthMismatch);
-        }
+        let completes = next_offset == inc.wire.len();
+        let destination = inc
+            .wire
+            .get_mut(inc.offset..next_offset)
+            .filter(|_| end == completes)
+            .ok_or(MuxError::MessageLengthMismatch)?;
+        destination.copy_from_slice(chunk);
         stream.incoming_credit -= payload.len();
-        inc.wire[inc.offset..next_offset].copy_from_slice(chunk);
         inc.offset = next_offset;
 
         if end {
