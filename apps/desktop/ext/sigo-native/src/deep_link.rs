@@ -345,9 +345,9 @@ mod tests {
         let computers = ComputersManager::new(&runtime, account.clone(), workbench);
         let shortcuts = crate::shortcuts::ShortcutsController::from_env();
         let web_surface = WebSurfaceController::from_env(
-            store.clone(),
+            store,
             layout.clone(),
-            account.clone(),
+            account,
             computers.clone(),
             shortcuts,
         );
