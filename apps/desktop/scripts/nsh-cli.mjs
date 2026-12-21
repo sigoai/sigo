@@ -53,10 +53,7 @@ function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   const bin = resolveNshBin(env);
   const result = spawnSync(bin, args, {
     cwd,
-    env: {
-      ...env,
-      CARGO_TARGET_DIR: env.CARGO_TARGET_DIR || join(REPO_ROOT, "target"),
-    },
+    env,
     stdio: "inherit",
   });
   if (result.error) throw result.error;
