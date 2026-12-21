@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 
 import {
   accountProviderSchema,
+  DESKTOP_DOWNLOAD_URL,
   type DesktopSignInAccount,
   desktopSignInApprovalSchema,
   type DesktopSignInState,
@@ -71,11 +72,22 @@ ${refresh ? '<meta http-equiv="refresh" content="2">' : ""}
   );
 }
 
-export function desktopUpdateRequired(): Response {
+export function desktopUpdateRequired(request: Request): Response {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
   return page(
     "Update Sigo Desktop",
-    `<p>This self-hosted Service requires a newer version of Sigo Desktop. Install the update, then sign in again from Settings.</p>
-<a class="action primary" href="https://github.com/sigoai/sigo/releases/latest">Download Sigo Desktop</a>`,
+    `<p>This Service requires a newer version of Sigo Desktop. Install the update, then sign in again from Settings.</p>
+<a class="action primary" href="${DESKTOP_DOWNLOAD_URL}">Download Sigo Desktop</a>`,
+    426,
+  );
+}
+
+export function cliUpdateRequired(request: Request): Response {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  return page(
+    "Update the Sigo CLI",
+    `<p>Return to your terminal and press Ctrl+C to stop the waiting sign-in. Install the latest Sigo CLI, then try signing in again.</p>
+<a class="action primary" href="${DESKTOP_DOWNLOAD_URL}">Download the Sigo CLI</a>`,
     426,
   );
 }

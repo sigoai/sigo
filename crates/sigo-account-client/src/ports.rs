@@ -7,9 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
-use sigo_service_client::account::{
-    AccountSession, AddDeviceLogin, BrowserTokenExchange, DeleteUserOutcome,
-};
+use sigo_service_client::account::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
 use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::environments::{
     AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
@@ -308,13 +306,6 @@ impl SignOutListenerPort for NoopSignOutListener {
 
 /// Port abstracting Service HTTP operations (backed in production by `sigo_service_client::ServiceClient`).
 pub trait ServiceAccountPort: Send + Sync {
-    fn exchange_browser_code<'a>(
-        &'a self,
-        identifier: &'a str,
-        state: &'a str,
-        code_verifier: &'a str,
-    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>>;
-
     fn get_session<'a>(
         &'a self,
         bearer: &'a str,
@@ -410,19 +401,6 @@ impl HttpServiceAccountPort {
 }
 
 impl ServiceAccountPort for HttpServiceAccountPort {
-    fn exchange_browser_code<'a>(
-        &'a self,
-        identifier: &'a str,
-        state: &'a str,
-        code_verifier: &'a str,
-    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>> {
-        Box::pin(async move {
-            self.client
-                .exchange_browser_code(identifier, state, code_verifier)
-                .await
-        })
-    }
-
     fn get_session<'a>(
         &'a self,
         bearer: &'a str,

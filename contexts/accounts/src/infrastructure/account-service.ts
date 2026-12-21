@@ -29,21 +29,11 @@ import {
 } from "./auth.ts";
 import { handleCliSignInRequest } from "./cli-sign-in-request.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
-import { desktopUpdateRequired } from "./desktop-sign-in-browser.ts";
+import { cliUpdateRequired, desktopUpdateRequired } from "./desktop-sign-in-browser.ts";
 import { handleDesktopSignInRequest } from "./desktop-sign-in-request.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
-import {
-  completeCliSignIn,
-  completeDesktopSignIn,
-  completeWebSignIn,
-  redirectCliSignIn,
-  redirectDesktopSignIn,
-  signInWithApple,
-  startCliSignIn,
-  startDesktopSignIn,
-  startWebSignIn,
-} from "./sign-in-handoff.ts";
+import { completeWebSignIn, signInWithApple, startWebSignIn } from "./sign-in-handoff.ts";
 import { readPublicSigningKeys } from "./signing-keys.ts";
 
 // HTTP entrypoint for the account service: dispatches routes owned by accounts to metadata, sign-in handoff, or better-auth.
@@ -96,11 +86,6 @@ function cliSignInRequest({ db, config, auth, request, rest }: RouteContext) {
   return handleCliSignInRequest(db, config, auth, request, rest);
 }
 
-// Until SIGO-1152 coordinates rollout, scope legacy browser guidance to combined self-hosted Services.
-function requiresDesktopUpdate({ config, request }: RouteContext) {
-  return request.method === "GET" && config.serviceOrigin === config.relayOrigin;
-}
-
 const routes: readonly Route[] = [
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, handle: desktopSignInRequest },
   { path: DESKTOP_SIGN_IN_REQUESTS_PATH, prefix: true, handle: desktopSignInRequest },
@@ -117,39 +102,16 @@ const routes: readonly Route[] = [
   },
   { path: CLI_SIGN_IN_REQUESTS_PATH, handle: cliSignInRequest },
   { path: CLI_SIGN_IN_REQUESTS_PATH, prefix: true, handle: cliSignInRequest },
-  {
-    path: CLI_SIGN_IN_PATH,
-    handle: ({ request, config }) => redirectCliSignIn(request, config),
-  },
-  {
-    path: CLI_SIGN_IN_PATH,
-    prefix: true,
-    handle: async ({ auth, request, rest }) => startCliSignIn(await auth(), request, rest),
-  },
-  {
-    path: CLI_HANDOFF_PATH,
-    handle: async ({ auth, request }) => completeCliSignIn(await auth(), request),
-  },
-  {
-    path: DESKTOP_SIGN_IN_PATH,
-    handle: (context) =>
-      requiresDesktopUpdate(context)
-        ? desktopUpdateRequired()
-        : redirectDesktopSignIn(context.request, context.config),
-  },
+  { path: CLI_SIGN_IN_PATH, handle: ({ request }) => cliUpdateRequired(request) },
+  { path: CLI_SIGN_IN_PATH, prefix: true, handle: ({ request }) => cliUpdateRequired(request) },
+  { path: CLI_HANDOFF_PATH, handle: ({ request }) => cliUpdateRequired(request) },
+  { path: DESKTOP_SIGN_IN_PATH, handle: ({ request }) => desktopUpdateRequired(request) },
   {
     path: DESKTOP_SIGN_IN_PATH,
     prefix: true,
-    handle: async (context) =>
-      requiresDesktopUpdate(context)
-        ? desktopUpdateRequired()
-        : startDesktopSignIn(await context.auth(), context.request, context.rest),
+    handle: ({ request }) => desktopUpdateRequired(request),
   },
-  {
-    path: DESKTOP_HANDOFF_PATH,
-    handle: async ({ auth, request, config }) =>
-      completeDesktopSignIn(await auth(), request, config),
-  },
+  { path: DESKTOP_HANDOFF_PATH, handle: ({ request }) => desktopUpdateRequired(request) },
   {
     path: ACCOUNT_AUTH_PATH + APPLE_NATIVE_SIGN_IN_PATH,
     handle: ({ db, request, config, forward }) => signInWithApple(db, request, config, forward),

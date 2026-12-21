@@ -27,7 +27,7 @@ export async function routeGitHub(
 ) {
   // Local workbench sign-in carries `?origin=`; Desktop and CLI sign-in use platform-specific routes.
   const entry =
-    /\/v1\/(?:(?:web|desktop|cli)\/sign-in|desktop\/sign-in-requests\/[A-Za-z0-9_-]{43}\/browser|cli\/sign-in-requests\/browser)\/github(?:\?.*)?$/;
+    /\/v1\/(?:web\/sign-in|desktop\/sign-in-requests\/[A-Za-z0-9_-]{43}\/browser|cli\/sign-in-requests\/browser)\/github(?:\?.*)?$/;
   await page.route(entry, async (route) => {
     const response = await route.fetch({ maxRedirects: 0 });
     const authorize = new URL(response.headers()["location"] ?? "");

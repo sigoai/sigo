@@ -83,7 +83,7 @@ export const API_ROUTE_POLICIES = {
         "POST /api/auth/apple/native-sign-in": PUBLIC,
         "GET /api/auth/jwks": PUBLIC,
         "GET|POST /api/auth/{callback/*,sign-in/social,error,ok}": PUBLIC,
-        "POST /api/auth/{one-time-token/verify,electron/token,add-device-login/redeem,device/code,device/token}":
+        "POST /api/auth/{one-time-token/verify,add-device-login/redeem,device/code,device/token}":
           PUBLIC,
         "GET /api/auth/get-session": ANY_ACCOUNT,
         "GET /api/auth/token": SESSION_OR_PAT,
@@ -91,7 +91,6 @@ export const API_ROUTE_POLICIES = {
         "POST /api/auth/personal-access-token/revoke": SESSION_OR_JWT,
         "POST /api/auth/personal-access-token/create": SESSION_ONLY,
         "POST /api/auth/add-device-login/{issue,cancel}": SESSION_ONLY,
-        "POST /api/auth/desktop/authorize": SESSION_ONLY,
         "GET|POST /api/auth/device{,/approve,/deny}": SESSION_ONLY,
         "POST /api/auth/delete-user": SESSION_ONLY,
         "GET|POST /api/auth/* (default-deny for PAT and Account JWT)": SESSION_ONLY,

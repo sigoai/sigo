@@ -7,12 +7,12 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { coreRpc, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { computerClient } from "./desktop-native-computer-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop managed Host daemon, reconnect, planned restart, login item, and process
@@ -39,26 +39,6 @@ function isPidAlive(pid: number): boolean {
   } catch {
     return false;
   }
-}
-
-async function completeNativeSignIn(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.clearExternalUrls();
-  await session.client.accountSignIn("github");
-  await expect
-    .poll(async () => (await session.client.externalUrls()).length, { timeout: 10_000 })
-    .toBeGreaterThanOrEqual(1);
-  const [authUrl] = await session.client.externalUrls();
-  expect(authUrl).toBeDefined();
-
-  const { deepLink } = await followDesktopSignIn(site.service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
 }
 
 test.describe("native NSH desktop managed Host daemon & reconnect @desktop-native", () => {
@@ -714,7 +694,7 @@ time.sleep(600)
       .toBe("connected");
     const comp = computerClient(session.client);
     await comp.computerSync();
-    await completeNativeSignIn(session, site, github);
+    await signInNativeDesktop(session, site.service, github);
 
     await expect
       .poll(async () => (await session!.client.traySnapshot()).status, { timeout: 15_000 })
@@ -771,7 +751,7 @@ time.sleep(600)
     expect((await comp.loginItemSnapshot()).openAtLogin).toBe(false);
 
     // Sign in -> auto-enables; sign out -> auto-disables (DP-020).
-    await completeNativeSignIn(session, site, github);
+    await signInNativeDesktop(session, site.service, github);
     await expect
       .poll(async () => (await comp.loginItemSnapshot()).openAtLogin, {
         timeout: 10_000,
@@ -786,7 +766,7 @@ time.sleep(600)
       .toBe(false);
 
     // Manual override sticks across sign-in and sign-out.
-    await completeNativeSignIn(session, site, github);
+    await signInNativeDesktop(session, site.service, github);
     await expect
       .poll(async () => (await comp.loginItemSnapshot()).openAtLogin, {
         timeout: 10_000,
@@ -796,7 +776,7 @@ time.sleep(600)
     expect((await comp.loginItemSnapshot()).policy).toBe("manualOverride");
 
     await session.client.accountSignOut();
-    await completeNativeSignIn(session, site, github);
+    await signInNativeDesktop(session, site.service, github);
     expect((await comp.loginItemSnapshot()).openAtLogin).toBe(false);
 
     // Invalid non-boolean rejected with stable error without leaking internals.

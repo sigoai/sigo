@@ -18,8 +18,6 @@ export function formatServerDescription(official: boolean, serverHost: string): 
 /** Formats inline sign-in failure body copy matching `DeskDevices` (`account=failed`). */
 export function formatFailureDescription(failureCode: string): string {
   switch (failureCode) {
-    case "state_mismatch":
-      return "The sign-in callback did not match this request. Try signing in again.";
     case "keychain_denied":
       return "Sigo could not save your session to Keychain. Unlock Keychain, then try again.";
     case "browser_unavailable":
@@ -33,6 +31,6 @@ export function formatFailureDescription(failureCode: string): string {
     case "service_unreachable":
       return "Could not reach the Account service. Check your connection, then try again.";
     default:
-      return "The browser did not return to Sigo. Check your connection, then try again.";
+      return "Sign-in did not complete. Start a new sign-in.";
   }
 }

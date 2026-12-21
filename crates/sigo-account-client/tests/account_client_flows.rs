@@ -9,10 +9,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use sigo_account_client::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountClient, AccountClientPorts, AccountError, AccountPhase,
-    BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
-    DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort, LinkedAccountNotice,
-    PlatformKeychainPort, SensitiveAction, SensitiveActionResult, ServiceAccountPort,
-    SignInFailure, SignOutEvent, SignOutListenerPort,
+    AccountProfile, BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
+    CredentialSource, DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort,
+    LinkedAccountNotice, PlatformKeychainPort, SensitiveAction, SensitiveActionResult,
+    ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
 };
 use sigo_platform::keychain::{FakeKeychain, KeychainBackend, KeychainError};
 use sigo_protocol::desktop_bridge::v1::{
@@ -23,8 +23,7 @@ use sigo_protocol::desktop_bridge::v1::{
     sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::account::{
-    AccountSession, AccountUser, AddDeviceLogin, BrowserTokenExchange, DESKTOP_CALLBACK_URL,
-    DESKTOP_RETRY_URL, DeleteUserOutcome, SessionInfo,
+    AccountProvider, AccountSession, AccountUser, AddDeviceLogin, DeleteUserOutcome, SessionInfo,
 };
 use sigo_service_client::cloud::{
     CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
@@ -154,27 +153,6 @@ impl FakeService {
 }
 
 impl ServiceAccountPort for FakeService {
-    fn exchange_browser_code<'a>(
-        &'a self,
-        identifier: &'a str,
-        state: &'a str,
-        code_verifier: &'a str,
-    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>> {
-        self.record(&format!("exchange:{identifier}:{state}"));
-        assert!(!code_verifier.is_empty());
-        Box::pin(async move {
-            Ok(BrowserTokenExchange {
-                token: SecretString::new(TEST_BEARER.to_owned()),
-                user: AccountUser {
-                    id: "acc-ada".into(),
-                    name: "Ada Lovelace".into(),
-                    email: "ada@sigo.test".into(),
-                    image: None,
-                },
-            })
-        })
-    }
-
     fn get_session<'a>(
         &'a self,
         bearer: &'a str,
@@ -531,27 +509,26 @@ impl TestHarness {
         })
     }
 
-    async fn sign_in_ok(&self) {
-        let signing_in = self.client.begin_sign_in(None, None).await.unwrap();
-        assert_eq!(signing_in.phase, AccountPhase::SigningIn);
-        let opened = self.browser.urls.lock().unwrap().last().unwrap().clone();
-        let parsed = url::Url::parse(&opened).unwrap();
-        let state = parsed
-            .query_pairs()
-            .find(|(k, _)| k == "state")
-            .unwrap()
-            .1
-            .into_owned();
-        let encoded_code = URL_SAFE_NO_PAD.encode(
-            serde_json::json!({
-                "identifier": "AuthCode0123456789xyz",
-                "state": state,
+    async fn restore_existing_session(&self) {
+        self.keychain
+            .save_session(&StoredDesktopSession {
+                service_origin: self.client.service_origin().as_str().to_owned(),
+                bearer: SecretString::new(TEST_BEARER.to_owned()),
+                account: AccountProfile {
+                    id: "acc-ada".into(),
+                    name: "Ada Lovelace".into(),
+                    email: "ada@sigo.test".into(),
+                    image: None,
+                    provider: Some(AccountProvider::Github),
+                },
+                credential_source: CredentialSource::InteractiveSession,
+                pending_confirmation: None,
             })
-            .to_string(),
+            .unwrap();
+        assert_eq!(
+            self.client.reload_from_keychain().await.unwrap().phase,
+            AccountPhase::SignedIn
         );
-        let callback = format!("{DESKTOP_CALLBACK_URL}#token={encoded_code}&provider=github");
-        assert!(self.client.handle_deep_link(&callback).await.unwrap());
-        assert_eq!(self.client.view_model().phase, AccountPhase::SignedIn);
     }
 }
 
@@ -580,7 +557,7 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
         Some("Ada Lovelace")
     );
 
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let signed_in = h.client.view_model();
     assert_eq!(signed_in.phase, AccountPhase::SignedIn);
     assert!(signed_in.linked_notice.is_none());
@@ -594,69 +571,9 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
 }
 
 #[tokio::test]
-async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persistence() {
+async fn existing_desktop_session_remains_usable_after_restart() {
     let h = TestHarness::new();
-
-    // Begin sign-in includes display-only computer name, and open_browser_again reuses exact URL.
-    let signing_in = h.client.begin_sign_in(None, None).await.unwrap();
-    assert_eq!(signing_in.phase, AccountPhase::SigningIn);
-    h.client.open_browser_again().await.unwrap();
-    {
-        let urls = h.browser.urls.lock().unwrap();
-        assert_eq!(urls.len(), 2);
-        assert_eq!(urls[0], urls[1]);
-        let parsed = url::Url::parse(&urls[0]).unwrap();
-        let computer = parsed
-            .query_pairs()
-            .find(|(k, _)| k == "computer")
-            .map(|(_, v)| v.into_owned());
-        assert_eq!(computer.as_deref(), Some("Studio MacBook"));
-    }
-
-    // Cancel returns cleanly to SignedOut.
-    let cancelled = h.client.cancel_sign_in().await;
-    assert_eq!(cancelled.phase, AccountPhase::SignedOut);
-
-    // Error callback transitions SigningIn -> Failed.
-    h.client.begin_sign_in(None, None).await.unwrap();
-    assert!(
-        h.client
-            .handle_deep_link(&format!("{DESKTOP_CALLBACK_URL}#error=sign_in_failed"))
-            .await
-            .unwrap()
-    );
-    let failed = h.client.view_model();
-    assert_eq!(failed.phase, AccountPhase::Failed);
-    assert_eq!(failed.failure, Some(SignInFailure::SignInFailed));
-
-    // Retry deep link restarts PKCE sign-in.
-    assert!(h.client.handle_deep_link(DESKTOP_RETRY_URL).await.unwrap());
-    assert_eq!(h.client.view_model().phase, AccountPhase::SigningIn);
-
-    // Mismatched PKCE state is rejected with zero Service exchange calls and zero Keychain writes.
-    let bad_code = URL_SAFE_NO_PAD.encode(
-        serde_json::json!({
-            "identifier": "AuthCode0123456789xyz",
-            "state": "wrong_state_value_1234",
-        })
-        .to_string(),
-    );
-    assert!(
-        h.client
-            .handle_deep_link(&format!("{DESKTOP_CALLBACK_URL}#token={bad_code}"))
-            .await
-            .unwrap()
-    );
-    assert_eq!(h.client.view_model().phase, AccountPhase::Failed);
-    assert_eq!(
-        h.client.view_model().failure,
-        Some(SignInFailure::StateMismatch)
-    );
-    assert!(h.service.calls().is_empty());
-    assert!(h.keychain.load_session(TEST_ORIGIN).unwrap().is_none());
-
-    // Valid callback completes sign-in and persists bearer to Keychain.
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let stored = h.keychain.load_session(TEST_ORIGIN).unwrap().unwrap();
     assert_eq!(stored.bearer.expose_secret(), TEST_BEARER);
     assert_eq!(stored.account.id, "acc-ada");
@@ -675,6 +592,10 @@ async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persist
     });
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
     assert_eq!(
+        restarted.verify_session().await.unwrap().unwrap().id,
+        "acc-ada"
+    );
+    assert_eq!(
         restarted.view_model().account.as_ref().unwrap().email,
         "ada@sigo.test"
     );
@@ -688,7 +609,7 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
         Err(AccountError::Unauthenticated)
     ));
 
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
 
     // First mint validates iss/aud/sub/exp and caches in memory.
     let jwt1 = h.client.account_jwt(false).await.unwrap();
@@ -736,7 +657,7 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
 #[tokio::test]
 async fn sign_out_calls_service_wipes_keychain_and_notifies_listeners() {
     let h = TestHarness::new();
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let _ = h.client.account_jwt(false).await.unwrap();
     assert!(h.client.view_model().has_cached_account_jwt);
 
@@ -758,7 +679,7 @@ async fn sign_out_calls_service_wipes_keychain_and_notifies_listeners() {
 #[tokio::test]
 async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_calls() {
     let h = TestHarness::new();
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     h.service.calls.lock().unwrap().clear();
 
     // Cancel confirmation -> ActionCancelled, prompt describes action & target, ZERO Service calls.
@@ -880,7 +801,7 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
 }
 
 #[tokio::test]
-async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_actions() {
+async fn desktop_bridge_protobuf_handles_token_sign_out_and_sensitive_actions() {
     let h = TestHarness::new();
 
     // 1. Signed-out RequestAccountToken -> SignedOut.
@@ -896,7 +817,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let reply_bytes = h
         .client
-        .handle_desktop_bridge_frame(&req_bytes)
+        .handle_desktop_bridge_frame(&req_bytes, |_| unreachable!("unexpected sign-in"))
         .await
         .unwrap();
     let reply = NativeToWeb::decode(reply_bytes.as_slice()).unwrap();
@@ -909,29 +830,10 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
         other => panic!("unexpected reply: {other:?}"),
     }
 
-    // 2. RequestNativeSignIn starts browser PKCE.
-    let sign_in_req = WebToNative {
-        request_id: "req-2".into(),
-        payload: Some(web_to_native::Payload::RequestNativeSignIn(
-            RequestNativeSignIn {
-                service_origin: TEST_ORIGIN.into(),
-                reason: "needs_auth".into(),
-            },
-        )),
-    }
-    .encode_to_vec();
-    let _ = h
-        .client
-        .handle_desktop_bridge_frame(&sign_in_req)
-        .await
-        .unwrap();
-    assert_eq!(h.client.view_model().phase, AccountPhase::SigningIn);
-
-    // Complete sign-in, then RequestAccountToken returns Authenticated 15m JWT.
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let reply_bytes = h
         .client
-        .handle_desktop_bridge_frame(&req_bytes)
+        .handle_desktop_bridge_frame(&req_bytes, |_| unreachable!("unexpected sign-in"))
         .await
         .unwrap();
     let reply = NativeToWeb::decode(reply_bytes.as_slice()).unwrap();
@@ -944,7 +846,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
         other => panic!("unexpected reply: {other:?}"),
     }
 
-    // 3. Sensitive PAT creation: cancel returns CANCELLED with zero Service calls; confirm returns PAT.
+    // Sensitive PAT creation: cancel returns CANCELLED with zero Service calls; confirm returns PAT.
     let pat_req = WebToNative {
         request_id: "req-pat".into(),
         payload: Some(web_to_native::Payload::SensitiveAccountAction(
@@ -966,7 +868,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     h.confirmation.set(ConfirmationDecision::Cancelled);
     let cancelled_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&pat_req)
+            .handle_desktop_bridge_frame(&pat_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -985,7 +887,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     h.confirmation.set(ConfirmationDecision::Confirmed);
     let ok_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&pat_req)
+            .handle_desktop_bridge_frame(&pat_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1020,7 +922,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let dev_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&dev_req)
+            .handle_desktop_bridge_frame(&dev_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1051,7 +953,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let add_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&add_req)
+            .handle_desktop_bridge_frame(&add_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1078,7 +980,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let bad_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&wrong_origin)
+            .handle_desktop_bridge_frame(&wrong_origin, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1099,7 +1001,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let out_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&sign_out_req)
+            .handle_desktop_bridge_frame(&sign_out_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1242,9 +1144,34 @@ async fn restart_before_approval_reopens_the_same_desktop_request() {
     let h = TestHarness::with_origin(&service.origin);
     h.browser.unavailable.store(true, Ordering::Relaxed);
     let reference = "a".repeat(43);
-    let browser_url = service
-        .start(&h.client, &reference, h.clock.now().0 + 300_000)
-        .await;
+    let request = WebToNative {
+        request_id: "begin".into(),
+        payload: Some(web_to_native::Payload::RequestNativeSignIn(
+            RequestNativeSignIn {
+                service_origin: service.origin.clone(),
+                reason: "needs_auth".into(),
+            },
+        )),
+    }
+    .encode_to_vec();
+    let mut started = None;
+    let begin = h
+        .client
+        .handle_desktop_bridge_frame(&request, |id| started = Some(id));
+    let serve = async {
+        let socket = service.next_request("/v1/desktop/sign-in-requests").await;
+        service
+            .send_start(socket, &reference, h.clock.now().0 + 300_000)
+            .await
+    };
+    let (reply, browser_url) = tokio::join!(begin, serve);
+    assert_eq!(
+        NativeToWeb::decode(reply.unwrap().as_slice())
+            .unwrap()
+            .request_id,
+        "begin"
+    );
+    assert_eq!(started.as_deref(), Some(reference.as_str()));
     assert_eq!(
         h.client.view_model().failure,
         Some(SignInFailure::BrowserUnavailable)

@@ -710,30 +710,6 @@ impl AccountController {
         Ok(self.publish_now(&self.client.view_model()))
     }
 
-    #[cfg(feature = "automation")]
-    pub(crate) async fn begin_legacy_sign_in(
-        &self,
-        provider: Option<&str>,
-    ) -> Result<AccountSnapshot, ShellError> {
-        let parsed_provider = match provider.map(str::trim).filter(|p| !p.is_empty()) {
-            None => None,
-            Some("github") => Some(AccountProvider::Github),
-            Some("google") => Some(AccountProvider::Google),
-            Some("apple") => Some(AccountProvider::Apple),
-            Some(other) => {
-                return Err(ShellError::InvalidIntent(format!(
-                    "unsupported sign-in provider: {other}"
-                )));
-            }
-        };
-        let view = self
-            .client
-            .begin_sign_in(parsed_provider, None)
-            .await
-            .map_err(map_account_error)?;
-        Ok(self.publish_now(&view))
-    }
-
     fn poll_sign_in_request(&self, request_id: String) {
         let client = self.client.clone();
         let shutdown = self.runtime.shutdown_token();
@@ -755,7 +731,7 @@ impl AccountController {
         Ok(self.publish_now(&view))
     }
 
-    /// Cancels an in-progress PKCE sign-in (`DP-048`).
+    /// Cancels an in-progress browser sign-in (`DP-048`).
     pub async fn cancel_sign_in(&self) -> AccountSnapshot {
         let view = self.client.cancel_sign_in().await;
         self.publish_now(&view)
@@ -768,19 +744,6 @@ impl AccountController {
             .await
             .map_err(map_account_error)?;
         Ok(self.publish_now(&self.client.view_model()))
-    }
-
-    /// Forwards an incoming deep link (`sh.sigo.desktop:/auth/...`) to `AccountClient`.
-    pub async fn handle_deep_link(&self, url: &str) -> Result<bool, ShellError> {
-        let handled = self
-            .client
-            .handle_deep_link(url)
-            .await
-            .map_err(map_account_error)?;
-        if handled {
-            let _ = self.publish_now(&self.client.view_model());
-        }
-        Ok(handled)
     }
 
     /// Mints or returns a cached 15-minute Account JWT.
@@ -950,7 +913,7 @@ impl AccountController {
         })?;
         let reply = self
             .client
-            .handle_desktop_bridge_frame(&raw)
+            .handle_desktop_bridge_frame(&raw, |request_id| self.poll_sign_in_request(request_id))
             .await
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let _ = self.publish_now(&self.client.view_model());
@@ -1010,7 +973,6 @@ fn build_snapshot(
     let failure_code = match view.failure {
         Some(SignInFailure::SignInFailed) => "sign_in_failed",
         Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
-        Some(SignInFailure::StateMismatch) => "state_mismatch",
         Some(SignInFailure::KeychainDenied) => "keychain_denied",
         Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
         Some(SignInFailure::RequestExpired) => "request_expired",

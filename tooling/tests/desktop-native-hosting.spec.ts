@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import {
@@ -28,6 +27,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 
 // Native NSH Desktop built-in `sigo-app://web/` origin, CSP, WKContentRuleList, and Web bundle
 // packaging E2E verification (ADR-0087 §5 & §7, SIGO-1061).
@@ -62,22 +62,6 @@ function listeningTcpPorts(pid: number): string[] {
     throw new Error(`lsof failed: ${result.stderr}`);
   }
   return result.stdout.split("\n").filter((line) => line.startsWith("n"));
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  service: TestService,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.accountSignIn();
-  const authUrl = (await session.client.externalUrls()).at(-1);
-  expect(authUrl).toBeDefined();
-  const { deepLink } = await followDesktopSignIn(service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
-  return session.client.accountSnapshot();
 }
 
 async function serviceMutate(
@@ -448,7 +432,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const githubUser = { ...DEFAULT_GITHUB_USER };
     const github = fakeGitHub(githubUser);
     // Start ONLY the local Miniflare sigo-server (ZERO loopback Web asset server!).
-    // `webOrigin` is the non-listening public login redirect URL required by Service PKCE chooser;
+    // `webOrigin` is the non-listening public login redirect URL used by the Service Web OAuth handoff;
     // the Desktop Web surface loads strictly from bundled `sigo-app://web/` (admitted by Service CORS/WS).
     const started = await startLocalService({
       webOrigin: "https://web.sigo.test",

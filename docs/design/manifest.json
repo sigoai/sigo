@@ -1301,9 +1301,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
+        "component": "apps/web/src/features/account/desktop-sign-in-request-page.tsx#DesktopSignInRequestPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#signed-in Web Desktop sign-in shows Continue as with Computer name, never authorizes before click, and enters Connected to Sigo on click",
+      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#HTTPS Desktop handoff preserves account choice and waits for confirmed persistence",
       "status": "implemented",
       "exceptions": [
         {
@@ -1411,7 +1411,7 @@
       "target": {
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
       "exceptions": [
         {
@@ -1446,7 +1446,7 @@
       "target": {
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
       "exceptions": [
         {
@@ -7910,7 +7910,7 @@
       "target": {
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented",
       "exceptions": [
         {
@@ -7918,6 +7918,12 @@
           "what": "A version mismatch names which side of Desktop sign-in needs an update",
           "reason": "The recovery action depends on whether the selected Service or the Desktop app supports the required contract.",
           "ticket": "SIGO-1149"
+        },
+        {
+          "state": { "platform": "desktop", "account": "failed" },
+          "what": "Generic failure asks the user to start a new sign-in",
+          "reason": "Desktop uses the Service request status as the source of truth for sign-in.",
+          "ticket": "SIGO-1152"
         }
       ]
     },
@@ -7931,7 +7937,7 @@
       "target": {
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
+      "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
       "status": "implemented"
     },
     {
@@ -8967,9 +8973,9 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/account/desktop-connected-page.tsx#DesktopConnectedPage"
+        "component": "apps/web/src/features/account/desktop-sign-in-request-page.tsx#DesktopSignInRequestPage"
       },
-      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#Desktop sign-in lands on Connected to Sigo with account name and avatar, strips URL credentials, stays signed in on reload, and yields independent Desktop and Web sessions",
+      "fixture": "e2e:tooling/tests/desktop-sign-in-web.spec.ts#HTTPS Desktop handoff preserves account choice and waits for confirmed persistence",
       "status": "implemented",
       "exceptions": [
         {
@@ -8983,6 +8989,12 @@
           "what": "The Service-only status is rendered in a self-contained card, and provider failure returns to provider selection",
           "reason": "A self-hosted Service can present an authoritative outcome and recovery action without a hosted Web shell.",
           "ticket": "SIGO-1149"
+        },
+        {
+          "state": { "state": "webFailed|oauthFailed" },
+          "what": "Retired entry URLs show upgrade guidance. Active HTTPS requests recover provider selection or show Service status",
+          "reason": "ADR-0094 removes the callback, combined token exchange, and app-opening retry depicted by these board states.",
+          "ticket": "SIGO-1152"
         }
       ]
     },

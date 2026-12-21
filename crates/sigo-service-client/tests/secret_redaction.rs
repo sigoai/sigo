@@ -1,6 +1,4 @@
-use sigo_service_client::account::{
-    AddDeviceLogin, BrowserTokenExchange, DeviceCode, DeviceTokenPoll,
-};
+use sigo_service_client::account::{AddDeviceLogin, DeviceCode, DeviceTokenPoll};
 use sigo_service_client::pat::CreatedPersonalAccessToken;
 
 const SENTINEL: &str = "sentinel-account-credential";
@@ -13,13 +11,6 @@ fn assert_redacted(value: &impl std::fmt::Debug) {
 
 #[test]
 fn account_responses_never_render_credentials() {
-    let exchange: BrowserTokenExchange = serde_json::from_value(serde_json::json!({
-        "token": SENTINEL,
-        "user": { "id": "acc-1", "name": "A", "email": "a@example.com" },
-    }))
-    .unwrap();
-    assert_redacted(&exchange);
-
     let code: DeviceCode = serde_json::from_value(serde_json::json!({
         "device_code": SENTINEL,
         "user_code": "ABCD1234",

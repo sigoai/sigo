@@ -84,7 +84,7 @@ for (const webOrigin of [undefined, "https://web.example.test"]) {
       const login = createDesktopPkce();
       const entry = new URL(DESKTOP_SIGN_IN_PATH, service.origin);
       entry.search = new URLSearchParams({
-        state: login.state,
+        state: "retired-desktop-state",
         code_challenge: login.challenge,
       }).toString();
       for (const suffix of ["", "/github"]) {

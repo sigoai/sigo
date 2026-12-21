@@ -6,13 +6,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AccountLoadError } from "../features/account/account-states.tsx";
-import { resolveDesktopConnectedRoute } from "../features/account/desktop-connected-handoff.ts";
-import { DesktopConnectedPage } from "../features/account/desktop-connected-page.tsx";
 import { DesktopSignInRequestPage } from "../features/account/desktop-sign-in-request-page.tsx";
+import { DesktopUpdatePage } from "../features/account/desktop-update-page.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
 import { enforceShell } from "../features/environment/shell-guard.ts";
 
-// Post-sign-in browser landing page for Desktop sign-in (`WebDesktopConnected` board, decision 0104).
+// Browser status for a versioned Desktop request, with upgrade guidance for old bookmarks.
 // Browser-only: redirects Desktop renderer to local workbench settings.
 export const Route = createFileRoute("/desktop/connected")({
   validateSearch: z.object({
@@ -20,15 +19,6 @@ export const Route = createFileRoute("/desktop/connected")({
   }),
   beforeLoad: ({ context }) => {
     enforceShell(context);
-  },
-  loaderDeps: ({ search }) => ({ service: search.service, requestId: search.desktop_request }),
-  loader: async ({ context: { queryClient }, deps, location, preload }) => {
-    if (preload || deps.requestId) return { kind: "missingService" as const };
-    return resolveDesktopConnectedRoute({
-      queryClient,
-      service: selectedService(deps),
-      location,
-    });
   },
   errorComponent: AccountLoadError,
   component: function DesktopConnectedRoute() {
@@ -39,7 +29,7 @@ export const Route = createFileRoute("/desktop/connected")({
         requestId={search.desktop_request}
       />
     ) : (
-      <DesktopConnectedPage />
+      <DesktopUpdatePage />
     );
   },
 });

@@ -50,7 +50,6 @@ function DesktopRequest({ service, requestId }: { service: URL; requestId: strin
         notice={undefined}
         returnPath={returnPath}
         desktopSignIn={{
-          requestId,
           computer: status.data.computer,
           approve: async (accountId) => {
             const bearer = readAccountBearerToken(service);

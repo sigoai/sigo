@@ -97,7 +97,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     ).toEqual([]);
   });
 
-  test("allows Relay peer pool origin and Better Auth desktop token endpoint per ADR-0087", () => {
+  test("allows the Relay peer pool origin and rejects the retired Account exchange", () => {
     expect(
       scanFileContent(
         "crates/sigo-relay-initiator/src/noise.rs",
@@ -109,7 +109,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
         "crates/sigo-service-client/src/account.rs",
         'const PATH: &str = "/api/auth/electron/token";',
       ),
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ ruleId: "no-electron-account-exchange" })]);
     expect(
       scanFileContent(
         "docs/adr/0087-native-desktop-workbench-on-nsh.md",

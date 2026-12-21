@@ -96,9 +96,8 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       });
       expect(await session.client.externalUrls()).toEqual(["https://sigo.sh/docs"]);
 
-      // Deep-link delivery hook.
-      const afterDeepLink = await session.client.injectDeepLink("sigo://auth/callback?code=abc");
-      expect(afterDeepLink.lastDeepLink).toBe("sigo://auth/callback?code=abc");
+      const navigation = await session.client.injectWorkbenchDeepLink("sigo://open");
+      expect(navigation.workbenchTarget).toEqual({ kind: "open" });
 
       // Isolated test keychain persists only to the temp file, never macOS Keychain.
       await session.client.keychainSet("account-bearer", "tok_smoke_test");

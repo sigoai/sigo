@@ -58,8 +58,8 @@ pub use crate::computers::{
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
 pub use crate::deep_link::{
-    IncomingDeepLinkOutcome, WorkbenchDeepLink, WorkbenchDeepLinkOutcome,
-    dispatch_incoming_deep_link, handle_workbench_deep_link, parse_workbench_deep_link,
+    WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
+    parse_workbench_deep_link,
 };
 pub use crate::files::{
     FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
@@ -395,16 +395,12 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
             let Ok(active_root) = root() else {
                 continue;
             };
-            let store = active_root.store.clone();
-            let account = active_root.account.clone();
             let layout = active_root.layout.clone();
             let computers = active_root.computers.clone();
             let web_surface = active_root.web_surface.clone();
             active_root.runtime.spawn_tracked(async move {
-                match crate::deep_link::dispatch_incoming_deep_link(
+                match crate::deep_link::handle_workbench_deep_link(
                     &url,
-                    &store,
-                    &account,
                     &layout,
                     &computers,
                     &web_surface,
@@ -413,8 +409,7 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
                 {
                     Ok(outcome) => {
                         tracing::info!(
-                            account_handled = outcome.account_handled,
-                            workbench_handled = outcome.workbench.handled,
+                            workbench_handled = outcome.handled,
                             "dispatched OS deep link"
                         );
                     }
@@ -798,7 +793,7 @@ impl SigoAccount {
         Ok(active.account.snapshot())
     }
 
-    /// Cancels an in-progress PKCE sign-in and returns to signed-out state.
+    /// Cancels an in-progress browser sign-in and returns to signed-out state.
     pub fn cancel_sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
         let active = root()?;
         let account = active.account.clone();

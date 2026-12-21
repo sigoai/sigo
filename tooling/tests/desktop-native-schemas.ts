@@ -34,7 +34,6 @@ export const shellSnapshotSchema = z.object({
   revision: z.number(),
   reducedMotion: z.boolean(),
   openAtLogin: z.boolean(),
-  lastDeepLink: z.string(),
   lastExternalUrl: z.string(),
   runtimeReady: z.boolean(),
   automationActive: z.boolean(),
