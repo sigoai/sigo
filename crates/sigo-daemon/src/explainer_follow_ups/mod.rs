@@ -89,8 +89,10 @@ const LABEL: &str = "sigo.explainer.follow-up";
 const CORE_TIMEOUT: Duration = Duration::from_secs(4);
 const ORIGINAL_WAIT_TIMEOUT_MS: u64 = 45_000;
 /// Service delivery has no push channel, so a linked Computer with remote writes enabled
-/// checks for queued follow-ups on this idle cadence while it has no local work.
-const REMOTE_PULL_INTERVAL: Duration = Duration::from_secs(5);
+/// checks for queued follow-ups once per minute while it has no local work. One pull per minute
+/// keeps this worker within the ADR-0072 idle wakeup budget (<= 1/min) without dropping queued
+/// follow-ups; local writes/authorization and link changes still wake immediately.
+const REMOTE_PULL_INTERVAL: Duration = Duration::from_secs(60);
 const FAST_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const ERROR_BACKOFF_MIN: Duration = Duration::from_secs(4);
 const ERROR_BACKOFF_MAX: Duration = Duration::from_secs(60);
@@ -1612,7 +1614,10 @@ mod scheduler_tests {
             TickOutcome::Fast.next_delay(),
             Some(Duration::from_millis(500))
         );
-        assert_eq!(TickOutcome::Pull.next_delay(), Some(Duration::from_secs(5)));
+        assert_eq!(
+            TickOutcome::Pull.next_delay(),
+            Some(Duration::from_secs(60))
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1666,6 +1671,103 @@ mod scheduler_tests {
 
         stop_tx.send(true).unwrap();
         let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn linked_idle_follow_up_loop_with_remote_writes_pulls_at_wake_budget_cadence() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-linked-pull-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (handled_tx, mut handled_rx) = tokio::sync::mpsc::unbounded_channel();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let handled_tx = handled_tx.clone();
+                tokio::spawn(async move {
+                    let mut request = vec![0u8; 4096];
+                    let _ = stream.read(&mut request).await;
+                    let body = r#"{"job":null}"#;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    let _ = handled_tx.send(());
+                });
+            }
+        });
+
+        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        env_store.load_or_create_environment_id().unwrap();
+        let signer = EnvironmentSigner::generate().unwrap();
+        env_store.save_relay_identity(&signer).unwrap();
+        let origin = format!("http://{address}");
+        env_store
+            .save_account_link_at(&origin, "acct-1", 1000, None, None)
+            .unwrap();
+        let mut wiring = crate::test_support::make_test_wiring(&state_dir);
+        Arc::get_mut(&mut wiring).unwrap().allow_remote_writes = true;
+        let state = wiring.explainer_deps();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let wakeups = Arc::new(AtomicU64::new(0));
+
+        // Keep one task runnable so paused time only moves on explicit `advance` calls while the
+        // local HTTP fixture and loop still progress on real I/O.
+        let keep_busy = tokio::spawn(async move {
+            loop {
+                tokio::task::yield_now().await;
+            }
+        });
+        let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
+        // Wait for the initial tick to hit the fixture Service, then let tick arm its deadline.
+        let _ = handled_rx.recv().await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+
+        // No 5 s polling: the pull timer stays parked until the one-minute budget deadline.
+        tokio::time::advance(Duration::from_secs(59)).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+            if wakeups.load(Ordering::Relaxed) >= 2 {
+                break;
+            }
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 2);
+        let _ = handled_rx.recv().await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::advance(Duration::from_secs(60)).await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+            if wakeups.load(Ordering::Relaxed) >= 3 {
+                break;
+            }
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 3);
+
+        stop_tx.send(true).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        keep_busy.abort();
+        server.abort();
         let _ = fs::remove_dir_all(&base);
     }
 }

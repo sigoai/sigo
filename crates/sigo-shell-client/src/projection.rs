@@ -27,11 +27,12 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, InboxEntrySlice, InboxGroupSlice, PaletteBotItem, PaletteComputerItem,
-    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
+    ComputerGroupSlice, Density, InboxEntrySlice, InboxGroupSlice, PaletteBotItem,
+    PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
+    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
+    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarWorkspaceItemSlice,
+    TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -393,9 +394,9 @@ struct ProjectionState {
     reduced_motion: bool,
     signed_in: bool,
     computer_filter: String,
-    theme_preference: String,
-    resolved_theme: String,
-    density: String,
+    theme_preference: ThemePreference,
+    resolved_theme: ResolvedTheme,
+    density: Density,
     inbox_collapsed: bool,
     group_collapsed_overrides: BTreeMap<String, bool>,
     computers: BTreeMap<String, ComputerRecord>,
@@ -422,9 +423,9 @@ impl Default for ProjectionState {
             reduced_motion: false,
             signed_in: false,
             computer_filter: String::from("this"),
-            theme_preference: String::from("system"),
-            resolved_theme: String::from("dark"),
-            density: String::from("comfortable"),
+            theme_preference: ThemePreference::System,
+            resolved_theme: ResolvedTheme::Dark,
+            density: Density::Comfortable,
             inbox_collapsed: false,
             group_collapsed_overrides: BTreeMap::new(),
             computers: BTreeMap::new(),
@@ -743,33 +744,18 @@ impl WorkbenchProjection {
 
     /// Updates shell appearance projected from the native appearance owner (no WebView needed).
     ///
-    /// Invalid values fall back to the current/default appearance so malformed input never
-    /// produces an illegal shell state.
+    /// Invalid preference/density values keep the current value and invalid resolved themes fall
+    /// back to dark so malformed input never produces an illegal shell state.
     pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
         {
             let mut state = self.lock_state();
-            let preference = match theme_preference {
-                "light" => "light",
-                "dark" => "dark",
-                "system" => "system",
-                _ => state.theme_preference.as_str(),
+            if let Some(preference) = ThemePreference::parse(theme_preference) {
+                state.theme_preference = preference;
             }
-            .to_owned();
-            let resolved = if resolved_theme == "light" {
-                "light"
-            } else {
-                "dark"
+            state.resolved_theme = ResolvedTheme::parse(resolved_theme).unwrap_or_default();
+            if let Some(next_density) = Density::parse(density) {
+                state.density = next_density;
             }
-            .to_owned();
-            let next_density = match density {
-                "compact" => "compact",
-                "comfortable" => "comfortable",
-                _ => state.density.as_str(),
-            }
-            .to_owned();
-            state.theme_preference = preference;
-            state.resolved_theme = resolved;
-            state.density = next_density;
         }
         self.recompute_all();
     }
@@ -1274,9 +1260,9 @@ impl WorkbenchProjection {
             reduced_motion: state.reduced_motion,
             signed_in: state.signed_in,
             computer_filter: state.computer_filter.clone(),
-            theme_preference: state.theme_preference.clone(),
-            theme: state.resolved_theme.clone(),
-            density: state.density.clone(),
+            theme_preference: state.theme_preference,
+            theme: state.resolved_theme,
+            density: state.density,
         };
 
         let palette_slice = PaletteIndexSlice {

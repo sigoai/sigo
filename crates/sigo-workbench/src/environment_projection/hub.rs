@@ -680,10 +680,11 @@ impl EnvironmentProjectionHub {
             // watched. When no core is watched, OS filesystem events on the candidate socket
             // roots wake discovery; only when no watcher can be installed do we fall back to the
             // bounded reconnect retry (preserving older-core reconnect behavior).
-            let mut source_watch = active_watchers
-                .is_empty()
+            let has_active_watchers = !active_watchers.is_empty();
+            let mut source_watch = (!has_active_watchers)
                 .then(|| start_source_watch(self.inner.core_state.source_roots()))
                 .flatten();
+            let retry_allowed = !has_active_watchers && source_watch.is_none();
             let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
                 _ = shutdown.wait_for(|&v| v) => break,
@@ -697,7 +698,7 @@ impl EnvironmentProjectionHub {
                         None => std::future::pending::<()>().await,
                     }
                 } => {}
-                _ = retry, if source_watch.is_none() => {}
+                _ = retry, if retry_allowed => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         let old_ids: Vec<String> = {

@@ -5,6 +5,100 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Persisted appearance theme preference (`appearance.json` and slice JSON contract: `"system"`,
+/// `"light"`, `"dark"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePreference {
+    /// Parses the persisted string form; unknown values return `None`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+
+    /// Returns the persisted string form.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+/// Resolved shell theme (`"dark"` | `"light"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ResolvedTheme {
+    Light,
+    #[default]
+    Dark,
+}
+
+impl ResolvedTheme {
+    /// Parses the slice string form; unknown values return `None`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+
+    /// Returns the slice string form.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+/// Persisted appearance density (`"comfortable"` | `"compact"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+impl Density {
+    /// Parses the persisted string form; unknown values return `None`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "comfortable" => Some(Self::Comfortable),
+            "compact" => Some(Self::Compact),
+            _ => None,
+        }
+    }
+
+    /// Returns the persisted string form.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Comfortable => "comfortable",
+            Self::Compact => "compact",
+        }
+    }
+}
+
 /// Window-level shell chrome slice (title, active selection, connection status, filter).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,11 +118,11 @@ pub struct WindowChromeSlice {
     /// `"this"` | `"all"` | `<environment_id>`.
     pub computer_filter: String,
     /// Persisted appearance theme preference: `"system"` | `"light"` | `"dark"`.
-    pub theme_preference: String,
+    pub theme_preference: ThemePreference,
     /// Resolved shell theme: `"dark"` | `"light"`.
-    pub theme: String,
+    pub theme: ResolvedTheme,
     /// Persisted appearance density: `"comfortable"` | `"compact"`.
-    pub density: String,
+    pub density: Density,
 }
 
 impl Default for WindowChromeSlice {
@@ -47,9 +141,9 @@ impl Default for WindowChromeSlice {
             reduced_motion: false,
             signed_in: false,
             computer_filter: String::from("this"),
-            theme_preference: String::from("system"),
-            theme: String::from("dark"),
-            density: String::from("comfortable"),
+            theme_preference: ThemePreference::System,
+            theme: ResolvedTheme::Dark,
+            density: Density::Comfortable,
         }
     }
 }
