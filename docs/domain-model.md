@@ -346,7 +346,7 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
                      sigo-terminal-client, sigo-layout-client, sigo-conversation-client
   Layer 4:           sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),
-                     apps/desktop/ext/sigo-native (Desktop nshm composition root)
+                     apps/desktop/ext/sigo-native (Desktop composition root, nsh.json "rust")
 
 packages/
   desktop-bridge/ relay-tunnel/ terminal-vt/ streaming-render/ code-view/

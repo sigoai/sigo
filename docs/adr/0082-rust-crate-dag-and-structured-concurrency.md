@@ -114,7 +114,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
                               ADR-0079), zero-Tokio fast paths (--help, version, __complete), and dispatch to sigo-cli,
                               sigo-daemon, sigo-runtime (--internal-runtime), sigo-conversations (chat), and upgrade
                               migration rehearsal (--internal-rehearse-migrations aggregating SchemaPlans across crates).
-  apps/desktop/ext/sigo-native (Desktop client branch, ADR-0087) Thin nshm composition root; sole workspace member allowed
+  apps/desktop/ext/sigo-native (Desktop client branch, ADR-0087) Thin composition root (`nsh.json` `"rust"`); sole workspace member allowed
                               to depend on nsh*; owns render/submitter/glyph threads and AppKit native components.
 ```
 

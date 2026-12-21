@@ -8,7 +8,11 @@ import process from "node:process";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { DEFAULT_CACHE_BIN, NSH_VERSION } from "../../apps/desktop/scripts/nsh-cli.mjs";
+import {
+  DEFAULT_CACHE_BIN,
+  NSH_VERSION,
+  automationNshConfig,
+} from "../../apps/desktop/scripts/nsh-cli.mjs";
 import {
   FEED_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -318,5 +322,36 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       assert.ok(workflow.includes("uses: ./.github/actions/setup-nsh"), path);
       assert.equal(workflow.includes("cargo install --locked --git"), false, path);
     }
+  });
+
+  test('nsh.json declares sigo-native as the app\'s own crate under "rust", not as a "dependencies" nshm (ADR-0096)', () => {
+    const manifest = JSON.parse(readFileSync(NSH_MANIFEST_PATH, "utf8"));
+    assert.equal(manifest.rust, "ext/sigo-native");
+    assert.equal(manifest.dependencies?.["sigo-native"], undefined);
+  });
+
+  test('the automation build moves sigo-native to a "dependencies" entry, the only nsh.json form that turns on the automation feature', () => {
+    const release = {
+      name: "Sigo",
+      nsh: "=0.10.1",
+      rust: "ext/sigo-native",
+      window: { title: "Sigo" },
+    };
+    const staged = automationNshConfig(release, "/repo/apps/desktop");
+    assert.deepEqual(staged, {
+      name: "Sigo",
+      nsh: "=0.10.1",
+      window: { title: "Sigo" },
+      dependencies: {
+        "sigo-native": {
+          path: "/repo/apps/desktop/ext/sigo-native",
+          features: ["automation"],
+        },
+      },
+    });
+    assert.throws(
+      () => automationNshConfig({ name: "Sigo" }, "/repo/apps/desktop"),
+      /"rust" must name the sigo-native crate/,
+    );
   });
 });
