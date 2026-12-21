@@ -140,3 +140,97 @@ test("expired and canceled requests cannot issue or activate a Desktop session",
     await service.dispose();
   }
 });
+
+test("lost claim and confirmation responses preserve one Desktop session and terminal result", async () => {
+  const github = fakeGitHub();
+  const service = await startService({ outbound: github.outbound });
+  try {
+    const web = await signInOnWeb(service, github);
+    const accountId = await accountIdFor(service, web);
+    const { verifier, challenge } = createDesktopPkce();
+    const { requestId } = started.parse(
+      await (await post(service, "", { version: 1, challenge })).json(),
+    );
+    const request = `/${requestId}`;
+    const mutate = (action: string) => post(service, `${request}/${action}`, { verifier });
+    const approve = () => post(service, request + "/approve", { accountId }, web);
+    expect((await approve()).status).toBe(200);
+
+    // The first response is intentionally discarded after the Service commits.
+    await (await mutate("claim")).body?.cancel();
+    const retry = credential.parse(await (await mutate("claim")).json());
+    const repeated = credential.parse(await (await mutate("claim")).json());
+    expect(repeated.bearer).toBe(retry.bearer);
+    expect(await (await service.fetch(path + request)).json()).toEqual({ state: "approved" });
+
+    await (await mutate("confirm")).body?.cancel();
+    for (const action of ["cancel", "confirm", "claim"]) {
+      expect(await (await mutate(action)).json()).toEqual({ state: "complete" });
+    }
+    expect((await approve()).status).toBe(409);
+    expect(await accountIdFor(service, retry.bearer)).toBe(accountId);
+    const sessions = await service.fetch("/api/auth/list-sessions", {
+      headers: { Authorization: `Bearer ${web}` },
+    });
+    const list = z.array(z.object({ id: z.string() })).parse(await sessions.json());
+    expect(list.filter((session) => session.id === requestId)).toHaveLength(1);
+  } finally {
+    await service.dispose();
+  }
+});
+
+test("concurrent approval, claim, confirmation and cancellation give one terminal result", async () => {
+  const github = fakeGitHub();
+  const service = await startService({ outbound: github.outbound });
+  try {
+    const web = await signInOnWeb(service, github);
+    const accountId = await accountIdFor(service, web);
+    for (const approveBeforeRace of [false, true]) {
+      const { verifier, challenge } = createDesktopPkce();
+      const { requestId } = started.parse(
+        await (await post(service, "", { version: 1, challenge })).json(),
+      );
+      const request = `/${requestId}`;
+      const mutate = (action: string) => post(service, `${request}/${action}`, { verifier });
+      const approve = () => post(service, request + "/approve", { accountId }, web);
+      const staged = approveBeforeRace
+        ? await approve().then(async (response) => {
+            if (!response.ok) throw new Error("Could not approve Desktop sign-in");
+            return credential.parse(await (await mutate("claim")).json()).bearer;
+          })
+        : undefined;
+      const [, claim, confirm, cancel] = await Promise.all([
+        approve(),
+        mutate("claim"),
+        mutate("confirm"),
+        mutate("cancel"),
+      ]);
+      const terminal = z
+        .object({ state: z.enum(["canceled", "complete"]) })
+        .parse(await cancel.json());
+      expect(await (await service.fetch(path + request)).json()).toEqual(terminal);
+      for (const action of ["cancel", "confirm", "claim"]) {
+        expect(await (await mutate(action)).json()).toEqual(terminal);
+      }
+      expect((await approve()).status).toBe(409);
+      const outcome = z.object({ state: z.string() }).parse(await confirm.json());
+      expect(["waiting", "approved", terminal.state]).toContain(outcome.state);
+      const claimed = credential.safeParse(await claim.json());
+      expect(claimed.success && staged ? claimed.data.bearer : staged).toBe(staged);
+      const bearer = staged ?? (claimed.success ? claimed.data.bearer : undefined);
+      const sessions = await service.fetch("/api/auth/list-sessions", {
+        headers: { Authorization: `Bearer ${web}` },
+      });
+      const list = z.array(z.object({ id: z.string() })).parse(await sessions.json());
+      expect(list.filter((session) => session.id === requestId)).toHaveLength(
+        terminal.state === "complete" ? 1 : 0,
+      );
+      const headers = bearer ? { Authorization: `Bearer ${bearer}` } : {};
+      expect((await service.fetch(ACCOUNT_ENVIRONMENTS_PATH, { headers })).status).toBe(
+        terminal.state === "complete" ? 200 : 401,
+      );
+    }
+  } finally {
+    await service.dispose();
+  }
+});

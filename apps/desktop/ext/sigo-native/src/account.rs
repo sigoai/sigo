@@ -479,6 +479,14 @@ impl AccountController {
                 resumed.poll_sign_in_request(request_id);
             }
         });
+        let client = controller.client.clone();
+        let shutdown = runtime.spawner().shutdown_token();
+        runtime.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = client.reconcile_retired_desktop_sign_ins() => {}
+            }
+        });
         controller
     }
 
@@ -535,14 +543,6 @@ impl AccountController {
         };
 
         let is_official = probed.origin == self.official_origin;
-        if is_official {
-            clear_service_override(&self.service_origin_file)
-                .map_err(|err| ShellError::Account(err.to_string()))?;
-        } else {
-            write_service_override(&self.service_origin_file, &probed.origin)
-                .map_err(|err| ShellError::Account(err.to_string()))?;
-        }
-
         let service_client = ServiceClient::new(probed.origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let new_port: Arc<dyn ServiceAccountPort> =
@@ -550,7 +550,14 @@ impl AccountController {
 
         let view = self
             .client
-            .switch_service_origin(probed.origin, new_port, is_official)
+            .switch_service_origin(probed.origin.clone(), new_port, is_official, || {
+                if is_official {
+                    clear_service_override(&self.service_origin_file)
+                } else {
+                    write_service_override(&self.service_origin_file, &probed.origin)
+                }
+                .map_err(|err| AccountError::InvalidRequest(err.to_string()))
+            })
             .await
             .map_err(map_account_error)?;
 
@@ -563,9 +570,6 @@ impl AccountController {
 
     /// Removes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn use_official_service(&self) -> Result<AccountSnapshot, ShellError> {
-        clear_service_override(&self.service_origin_file)
-            .map_err(|err| ShellError::Account(err.to_string()))?;
-
         let service_client = ServiceClient::new(self.official_origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let discovered_relay = service_client
@@ -580,7 +584,10 @@ impl AccountController {
 
         let view = self
             .client
-            .switch_service_origin(self.official_origin.clone(), new_port, true)
+            .switch_service_origin(self.official_origin.clone(), new_port, true, || {
+                clear_service_override(&self.service_origin_file)
+                    .map_err(|err| AccountError::InvalidRequest(err.to_string()))
+            })
             .await
             .map_err(map_account_error)?;
 

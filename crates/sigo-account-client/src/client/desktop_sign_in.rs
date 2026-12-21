@@ -1,38 +1,182 @@
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use sigo_service_client::ServiceClient;
 use sigo_service_client::desktop_sign_in::{DesktopSignInAction, DesktopSignInResult};
 
 use super::*;
 use crate::lifecycle::sanitize_computer_name;
-use crate::ports::PendingDesktopConfirmation;
+use crate::ports::{PendingDesktopConfirmation, serialize_pending_confirmation};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
 const POLL_INTERVAL: Duration = Duration::from_millis(650);
 const REQUEST_LIFETIME: Duration = Duration::from_secs(300);
 const CONFIRMATION_RETRY_WINDOW: Duration = Duration::from_secs(3600);
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActiveRequest {
+    origin: String,
+    #[serde(serialize_with = "serialize_pending_confirmation")]
+    proof: PendingDesktopConfirmation,
+    browser_url: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RetiredRequest {
+    origin: String,
+    #[serde(serialize_with = "serialize_pending_confirmation")]
+    proof: PendingDesktopConfirmation,
+    #[serde(serialize_with = "serialize_optional_secret")]
+    bearer: Option<SecretString>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SignInRecord {
+    active: Option<ActiveRequest>,
+    retired: Vec<RetiredRequest>,
+}
+
+fn serialize_optional_secret<S>(
+    secret: &Option<SecretString>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    secret
+        .as_ref()
+        .map(SecretString::expose_secret)
+        .serialize(serializer)
+}
+
+impl SignInRecord {
+    fn load(keychain: &dyn KeychainPort) -> Result<Self, AccountError> {
+        match keychain.load_desktop_sign_in()? {
+            Some(raw) => serde_json::from_str(raw.expose_secret()).map_err(|err| {
+                AccountError::Keychain(format!("corrupt Desktop sign-in record: {err}"))
+            }),
+            None => Ok(Self::default()),
+        }
+    }
+
+    fn save(&self, keychain: &dyn KeychainPort) -> Result<(), AccountError> {
+        if self.active.is_none() && self.retired.is_empty() {
+            return keychain.clear_desktop_sign_in();
+        }
+        let raw = serde_json::to_string(self).map_err(|err| {
+            AccountError::Keychain(format!("serialize Desktop sign-in record: {err}"))
+        })?;
+        keychain.save_desktop_sign_in(&SecretString::new(raw))
+    }
+}
+
+pub(super) fn restore_browser_request(
+    keychain: &dyn KeychainPort,
+    origin: &ServiceOrigin,
+    state: &mut AccountState,
+) {
+    let Ok(record) = SignInRecord::load(keychain) else {
+        // A staged credential must not resume without first checking for retirement.
+        if matches!(state.lifecycle, AccountLifecycle::BrowserRequest { .. }) {
+            state.lifecycle = AccountLifecycle::Failed {
+                failure: SignInFailure::KeychainDenied,
+                linked_notice: state.linked_notice.clone(),
+            };
+        }
+        return;
+    };
+
+    if let AccountLifecycle::BrowserRequest {
+        pending,
+        browser_url,
+        ..
+    } = &mut state.lifecycle
+    {
+        if record.retired.iter().any(|retired| {
+            retired.origin == origin.as_str() && retired.proof.request_id == pending.request_id
+        }) {
+            state.lifecycle = AccountLifecycle::SignedOut {
+                linked_notice: state.linked_notice.clone(),
+            };
+        } else if let Some(active) = &record.active
+            && active.origin == origin.as_str()
+            && active.proof.request_id == pending.request_id
+        {
+            *browser_url = Some(active.browser_url.clone());
+        }
+    }
+    if matches!(state.lifecycle, AccountLifecycle::SignedOut { .. })
+        && let Some(active) = record.active
+        && active.origin == origin.as_str()
+    {
+        state.lifecycle = AccountLifecycle::BrowserRequest {
+            pending: active.proof,
+            browser_url: Some(active.browser_url),
+            staged: None,
+            retire_requested: false,
+            failure: None,
+            linked_notice: state.linked_notice.clone(),
+        };
+    }
+}
+
 impl AccountClient {
     /// Starts an HTTPS Desktop sign-in request and opens the system browser.
     /// Returns the reference for the caller's tracked polling task.
     pub async fn begin_desktop_sign_in_request(&self) -> Result<Option<String>, AccountError> {
-        let mut state = self.state.lock().await;
-        if matches!(
-            &state.lifecycle,
-            AccountLifecycle::SignedIn { .. } | AccountLifecycle::BrowserRequest { .. }
-        ) {
-            return Ok(None);
-        }
         let pkce = generate_pkce()?;
-        let service = ServiceClient::with_timeout(self.service_origin(), HTTP_TIMEOUT)?;
+        let service = {
+            let mut state = self.state.lock().await;
+            if matches!(
+                state.lifecycle,
+                AccountLifecycle::SignedIn { .. } | AccountLifecycle::StartingBrowserRequest { .. }
+            ) {
+                return Ok(None);
+            }
+            let service = ServiceClient::with_timeout(self.service_origin(), HTTP_TIMEOUT)?;
+            if let Err(error) = self.cancel_browser_request(&mut state) {
+                self.publish(&state);
+                return Err(error);
+            }
+            state.lifecycle = AccountLifecycle::StartingBrowserRequest {
+                attempt: pkce.state.clone(),
+                linked_notice: state.linked_notice.clone(),
+            };
+            self.publish(&state);
+            service
+        };
         let computer = self
             .computer_name
             .as_deref()
             .and_then(sanitize_computer_name);
-        let response = match service
+        let response = service
             .start_desktop_sign_in(&pkce.code_challenge, computer.as_deref())
-            .await
-        {
+            .await;
+        let mut state = self.state.lock().await;
+        let is_current = matches!(&state.lifecycle,
+            AccountLifecycle::StartingBrowserRequest { attempt, .. } if *attempt == pkce.state
+        ) && self.service_origin() == *service.origin();
+        let response = match response {
+            _ if !is_current => {
+                if let Ok(response) = response {
+                    let mut record = SignInRecord::load(self.keychain.as_ref())?;
+                    record.retired.push(RetiredRequest {
+                        origin: service.origin().as_str().into(),
+                        proof: PendingDesktopConfirmation {
+                            request_id: response.request_id,
+                            verifier: pkce.code_verifier,
+                            expires_at: response.expires_at,
+                        },
+                        bearer: None,
+                    });
+                    record.save(self.keychain.as_ref())?;
+                    self.desktop_sign_in_cleanup.notify_one();
+                }
+                return Ok(None);
+            }
             Ok(response) => response,
             Err(error) => {
                 let failure = match &error {
@@ -54,21 +198,39 @@ impl AccountClient {
                 return Err(error.into());
             }
         };
+        let pending = PendingDesktopConfirmation {
+            request_id: response.request_id.clone(),
+            verifier: pkce.code_verifier,
+            expires_at: response
+                .expires_at
+                .min(self.clock.now().saturating_add(REQUEST_LIFETIME).0),
+        };
+        let saved = SignInRecord::load(self.keychain.as_ref()).and_then(|mut record| {
+            record.active = Some(ActiveRequest {
+                origin: service.origin().as_str().into(),
+                proof: pending.clone(),
+                browser_url: response.browser_url.clone(),
+            });
+            record.save(self.keychain.as_ref())
+        });
+        if let Err(error) = saved {
+            state.lifecycle = AccountLifecycle::Failed {
+                failure: SignInFailure::KeychainDenied,
+                linked_notice: state.linked_notice.clone(),
+            };
+            self.publish(&state);
+            return Err(error);
+        }
         let failure = self
             .browser
             .open_external(response.browser_url.as_str())
             .err()
             .map(|_| SignInFailure::BrowserUnavailable);
         state.lifecycle = AccountLifecycle::BrowserRequest {
-            pending: PendingDesktopConfirmation {
-                request_id: response.request_id.clone(),
-                verifier: pkce.code_verifier,
-                expires_at: response
-                    .expires_at
-                    .min(self.clock.now().saturating_add(REQUEST_LIFETIME).0),
-            },
+            pending,
             browser_url: Some(response.browser_url),
             staged: None,
+            retire_requested: false,
             failure,
             linked_notice: state.linked_notice.clone(),
         };
@@ -76,18 +238,30 @@ impl AccountClient {
         Ok(Some(response.request_id))
     }
 
-    /// Reference of a staged credential loaded from Keychain at startup.
+    /// Reference of the pending sign-in request restored from Keychain.
     pub async fn pending_desktop_sign_in(&self) -> Option<String> {
         let state = self.state.lock().await;
         match &state.lifecycle {
-            AccountLifecycle::BrowserRequest { pending, .. } => Some(pending.request_id.clone()),
+            AccountLifecycle::BrowserRequest {
+                pending,
+                retire_requested: false,
+                ..
+            } => Some(pending.request_id.clone()),
             _ => None,
         }
     }
 
     /// Polls one attempt until it completes, expires, or is replaced.
     pub async fn complete_desktop_sign_in_request(&self, request_id: &str) {
-        let Ok(service) = ServiceClient::with_timeout(self.service_origin(), HTTP_TIMEOUT) else {
+        let origin = {
+            let state = self.state.lock().await;
+            if !matches!(&state.lifecycle, AccountLifecycle::BrowserRequest { pending, .. } if pending.request_id == request_id)
+            {
+                return;
+            }
+            self.service_origin()
+        };
+        let Ok(service) = ServiceClient::with_timeout(origin, HTTP_TIMEOUT) else {
             return;
         };
         while self.poll_desktop_sign_in(&service, request_id).await {
@@ -96,11 +270,57 @@ impl AccountClient {
     }
 
     async fn poll_desktop_sign_in(&self, service: &ServiceClient, request_id: &str) -> bool {
+        let mut changes = self.subscribe();
+        let (pending, has_staged) = {
+            let state = self.state.lock().await;
+            let AccountLifecycle::BrowserRequest {
+                pending,
+                staged,
+                retire_requested: false,
+                ..
+            } = &state.lifecycle
+            else {
+                return false;
+            };
+            if pending.request_id != request_id || service.origin() != &self.service_origin() {
+                return false;
+            }
+            (pending.clone(), staged.is_some())
+        };
+        let now = self.clock.now();
+        let deadline = sigo_types::time::UnixMs(pending.expires_at).saturating_add(if has_staged {
+            CONFIRMATION_RETRY_WINDOW
+        } else {
+            Duration::ZERO
+        });
+        let result = if now < deadline {
+            let action = if has_staged {
+                DesktopSignInAction::Confirm
+            } else {
+                DesktopSignInAction::Claim
+            };
+            tokio::select! {
+                result = service.desktop_sign_in(request_id, &pending.verifier, action) => Some(result),
+                () = async {
+                    while changes.changed().await.is_ok() {
+                        if !matches!(&self.state.lock().await.lifecycle,
+                            AccountLifecycle::BrowserRequest { pending, retire_requested: false, .. } if pending.request_id == request_id)
+                        {
+                            break;
+                        }
+                    }
+                } => return false,
+            }
+        } else {
+            None
+        };
+
         let mut state = self.state.lock().await;
         let AccountLifecycle::BrowserRequest {
             pending,
             staged,
             failure,
+            retire_requested: false,
             ..
         } = &mut state.lifecycle
         else {
@@ -109,18 +329,23 @@ impl AccountClient {
         if pending.request_id != request_id || service.origin() != &self.service_origin() {
             return false;
         }
-        let confirmed = staged.is_some();
-        let action = if confirmed {
-            DesktopSignInAction::Confirm
+        let result = if !has_staged && self.clock.now() >= deadline {
+            None
         } else {
-            DesktopSignInAction::Claim
+            result
         };
-        let result = service
-            .desktop_sign_in(request_id, &pending.verifier, action)
-            .await;
         match result {
-            Ok(DesktopSignInResult::Waiting | DesktopSignInResult::Approved) => return true,
-            Ok(DesktopSignInResult::Claimed { bearer, account }) if !confirmed => {
+            Some(Ok(DesktopSignInResult::Waiting | DesktopSignInResult::Approved)) => {
+                if *failure == Some(SignInFailure::ServiceUnreachable) {
+                    *failure = None;
+                    self.publish(&state);
+                }
+                return true;
+            }
+            Some(Ok(DesktopSignInResult::Claimed { bearer, account })) => {
+                if staged.is_some() {
+                    return true;
+                }
                 let credential = Box::new(StoredDesktopSession {
                     service_origin: service.origin().as_str().into(),
                     bearer,
@@ -128,27 +353,41 @@ impl AccountClient {
                     credential_source: CredentialSource::InteractiveSession,
                     pending_confirmation: Some(pending.clone()),
                 });
-                match self.keychain.save_session(&credential) {
-                    Ok(()) => {
-                        *staged = Some(credential);
-                        *failure = None;
-                        self.publish(&state);
-                        return true;
+                if self.keychain.save_session(&credential).is_ok() {
+                    *staged = Some(credential);
+                    *failure = None;
+                } else {
+                    *failure = Some(SignInFailure::KeychainDenied);
+                }
+                self.publish(&state);
+                return true;
+            }
+            Some(Ok(DesktopSignInResult::Complete)) => {
+                let saved = if let Some(session) = staged.as_ref() {
+                    Some(session.as_ref().clone())
+                } else {
+                    match self.keychain.load_session(service.origin().as_str()) {
+                        Ok(session) => session.filter(|session| {
+                            session
+                                .pending_confirmation
+                                .as_ref()
+                                .is_some_and(|proof| proof.request_id == request_id)
+                        }),
+                        Err(_) => {
+                            *failure = Some(SignInFailure::KeychainDenied);
+                            self.publish(&state);
+                            return true;
+                        }
                     }
-                    Err(_) => {
+                };
+                if let Some(mut active) = saved {
+                    active.pending_confirmation = None;
+                    if self.keychain.save_session(&active).is_err() {
                         *failure = Some(SignInFailure::KeychainDenied);
                         self.publish(&state);
                         return true;
                     }
-                }
-            }
-            Ok(DesktopSignInResult::Complete) => {
-                if let Some(session) = staged.as_ref() {
-                    let mut active = session.as_ref().clone();
-                    active.pending_confirmation = None;
-                    // The credential is already durable. If metadata cleanup fails, startup
-                    // reconciles the staged record against the committed Service result again.
-                    let _ = self.keychain.save_session(&active);
+                    let _ = self.clear_browser_request_record(service.origin());
                     state.bearer = Some(active.bearer);
                     state.cached_jwt = None;
                     state.lifecycle = AccountLifecycle::SignedIn {
@@ -160,70 +399,163 @@ impl AccountClient {
                     return false;
                 }
             }
-            Err(ServiceError::Http(_))
-                if self.clock.now()
-                    < sigo_types::time::UnixMs(pending.expires_at).saturating_add(
-                        if confirmed {
-                            CONFIRMATION_RETRY_WINDOW
-                        } else {
-                            Duration::ZERO
-                        },
-                    ) =>
+            Some(Err(ServiceError::Http(error)))
+                if error
+                    .status()
+                    .is_none_or(|status| status.is_server_error() || status.as_u16() == 429) =>
             {
+                if failure.is_none() {
+                    *failure = Some(SignInFailure::ServiceUnreachable);
+                    self.publish(&state);
+                }
                 return true;
             }
             _ => {}
         }
-        if staged.is_some()
-            && self
-                .keychain
-                .clear_session(service.origin().as_str())
-                .is_err()
-        {
-            *failure = Some(SignInFailure::KeychainDenied);
+        let reason = match result {
+            None
+            | Some(Ok(DesktopSignInResult::Expired | DesktopSignInResult::Canceled))
+            | Some(Err(ServiceError::NotFound)) => SignInFailure::RequestExpired,
+            _ => SignInFailure::SignInFailed,
+        };
+        if self.cancel_browser_request(&mut state).is_err() {
             self.publish(&state);
-            return true;
+            return false;
         }
         state.lifecycle = AccountLifecycle::Failed {
-            failure: SignInFailure::RequestExpired,
+            failure: reason,
             linked_notice: state.linked_notice.clone(),
         };
         self.publish(&state);
         false
     }
 
-    pub(super) async fn cancel_browser_request(
+    pub(super) fn clear_browser_request_record(
+        &self,
+        origin: &ServiceOrigin,
+    ) -> Result<(), AccountError> {
+        let mut record = SignInRecord::load(self.keychain.as_ref())?;
+        if record
+            .active
+            .as_ref()
+            .is_some_and(|active| active.origin == origin.as_str())
+        {
+            record.active = None;
+            record.save(self.keychain.as_ref())?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn cancel_browser_request(
         &self,
         state: &mut AccountState,
     ) -> Result<(), AccountError> {
         let AccountLifecycle::BrowserRequest {
-            pending, staged, ..
-        } = &state.lifecycle
+            pending,
+            staged,
+            failure,
+            retire_requested,
+            ..
+        } = &mut state.lifecycle
         else {
             return Ok(());
         };
+        *retire_requested = true;
+        *failure = Some(SignInFailure::KeychainDenied);
+        let mut record = SignInRecord::load(self.keychain.as_ref())?;
         let origin = self.service_origin();
-        let service = ServiceClient::with_timeout(origin.clone(), HTTP_TIMEOUT)?;
-        if staged.is_some() {
-            self.keychain.clear_session(origin.as_str())?;
-        }
-        let canceled = service
-            .desktop_sign_in(
-                &pending.request_id,
-                &pending.verifier,
-                DesktopSignInAction::Cancel,
-            )
-            .await;
-        if !matches!(
-            canceled,
-            Ok(DesktopSignInResult::Canceled | DesktopSignInResult::Expired)
-        ) && let Some(session) = staged
+        if record
+            .active
+            .as_ref()
+            .is_some_and(|active| active.origin == origin.as_str())
         {
-            let _ = service.sign_out(session.bearer.expose_secret()).await;
+            record.active = None;
         }
+        record.retired.push(RetiredRequest {
+            origin: origin.as_str().into(),
+            proof: pending.clone(),
+            bearer: staged.as_ref().map(|session| session.bearer.clone()),
+        });
+        record.save(self.keychain.as_ref())?;
         state.lifecycle = AccountLifecycle::SignedOut {
             linked_notice: state.linked_notice.clone(),
         };
+        self.desktop_sign_in_cleanup.notify_one();
         Ok(())
+    }
+
+    /// Reconciles retired requests against the Service. The runtime cancels this worker on shutdown.
+    pub async fn reconcile_retired_desktop_sign_ins(&self) {
+        loop {
+            let retired = {
+                let _state = self.state.lock().await;
+                match SignInRecord::load(self.keychain.as_ref()) {
+                    Ok(record) => Some(record.retired),
+                    Err(_) => None,
+                }
+            };
+            match retired {
+                Some(retired) if retired.is_empty() => {
+                    self.desktop_sign_in_cleanup.notified().await
+                }
+                Some(retired) => {
+                    for request in retired {
+                        if Self::reconcile_retired_request(&request).await {
+                            let _state = self.state.lock().await;
+                            let _ = self.forget_retired_request(&request);
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+                None => tokio::time::sleep(Duration::from_secs(5)).await,
+            }
+        }
+    }
+
+    async fn reconcile_retired_request(retired: &RetiredRequest) -> bool {
+        let Ok(service) = ServiceOrigin::parse(&retired.origin)
+            .and_then(|origin| ServiceClient::with_timeout(origin, HTTP_TIMEOUT))
+        else {
+            return false;
+        };
+        let result = service
+            .desktop_sign_in(
+                &retired.proof.request_id,
+                &retired.proof.verifier,
+                DesktopSignInAction::Cancel,
+            )
+            .await;
+        match result {
+            Ok(DesktopSignInResult::Canceled | DesktopSignInResult::Expired) => true,
+            Ok(DesktopSignInResult::Complete) | Err(ServiceError::NotFound) => {
+                match &retired.bearer {
+                    Some(bearer) => matches!(
+                        service.sign_out(bearer.expose_secret()).await,
+                        Ok(()) | Err(ServiceError::Unauthorized)
+                    ),
+                    None => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn forget_retired_request(&self, retired: &RetiredRequest) -> Result<(), AccountError> {
+        if self
+            .keychain
+            .load_session(&retired.origin)?
+            .is_some_and(|session| {
+                session
+                    .pending_confirmation
+                    .is_some_and(|pending| pending.request_id == retired.proof.request_id)
+            })
+        {
+            self.keychain.clear_session(&retired.origin)?;
+        }
+        let mut record = SignInRecord::load(self.keychain.as_ref())?;
+        record.retired.retain(|request| {
+            request.proof.request_id != retired.proof.request_id || request.origin != retired.origin
+        });
+        record.save(self.keychain.as_ref())
     }
 }

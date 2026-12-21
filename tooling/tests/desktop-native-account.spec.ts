@@ -104,19 +104,27 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     }
   });
 
-  test("HTTPS handoff confirms a Desktop Account from browser approval", async ({ page }) => {
+  test("HTTPS Desktop sign-in survives restart before approval and browser close after approval", async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     root = mkdtempSync(join(tmpdir(), "sigo-native-account-handoff-"));
     const github = fakeGitHub();
     site = await startAccountSite({ github });
-    session = await launchNativeDesktop(root, {
+    const options = {
       serviceOrigin: site.service.origin.origin,
       env: { SIGO_COMPUTER_NAME: "Studio MacBook" },
-    });
+    };
+    session = await launchNativeDesktop(root, options);
     await routeGitHub(page, github);
     expect((await session.client.beginDesktopBrowserSignIn()).phase).toBe("signingIn");
     const browserUrl = (await session.client.externalUrls()).at(-1);
     if (!browserUrl) throw new Error("Desktop did not open the browser");
+    await session.close();
+    session = await launchNativeDesktop(root, options);
+    expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
+    await session.client.accountOpenBrowserAgain();
+    expect((await session.client.externalUrls()).at(-1) === browserUrl).toBe(true);
     await page.goto(browserUrl);
     await expect(
       page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio MacBook" }),
@@ -124,8 +132,14 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
     expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
+    const approved = page.waitForResponse(
+      (response) => response.url().endsWith("/approve") && response.ok(),
+    );
     await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
-    await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+    await approved;
+    const context = page.context();
+    const statusUrl = page.url();
+    await page.close();
     await expect
       .poll(() => session?.client.accountSnapshot())
       .toMatchObject({
@@ -133,7 +147,10 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
         accountName: "Ada Lovelace",
       });
     expect(await session.client.keychainList()).toHaveLength(1);
-    expect(new URL(page.url()).hash).toBe("");
+    const reopened = await context.newPage();
+    await reopened.goto(statusUrl);
+    await expect(reopened.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+    expect(new URL(reopened.url()).hash).toBe("");
   });
 
   test("DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions", async () => {
