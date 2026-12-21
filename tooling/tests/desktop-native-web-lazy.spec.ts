@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { discoverWebKitHelperPids } from "../bench/desktop-nsh/lib/memory-sampler.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop demand-allocated WebKit lifecycle (ADR-0093 Web surfaces, SIGO-1150):
@@ -119,14 +119,8 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
     expect(newHelperPids(baselineHelpers)).toEqual([]);
 
     // Native sign-in does not allocate WebKit; the first Web open binds the signed-in store.
-    await session.client.accountSignIn();
-    const authUrl = (await session.client.externalUrls()).at(-1);
-    expect(authUrl).toBeDefined();
-    const { deepLink } = await followDesktopSignIn(site.service, github, authUrl!);
-    await session.client.injectDeepLink(deepLink);
-    await expect
-      .poll(async () => (await session!.client.accountSnapshot()).phase, { timeout: 15_000 })
-      .toBe("signedIn");
+    const signedIn = await signInNativeDesktop(session, site.service, github);
+    expect(signedIn.accountId.length).toBeGreaterThan(0);
     expect((await session.client.webviewState()).mounted).toBe(false);
     expect(newHelperPids(baselineHelpers)).toEqual([]);
 
