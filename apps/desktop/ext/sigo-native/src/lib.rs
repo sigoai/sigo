@@ -667,17 +667,46 @@ async fn dispatch_desktop_layout_intent(
     web_surface: &WebSurfaceController,
     intent: LayoutShellIntent,
 ) -> Result<LayoutShellSnapshot, ShellError> {
-    let opening_space = match &intent {
-        LayoutShellIntent::SelectSpace { space_id } => Some(space_id.clone()),
+    use LayoutShellIntent::{ClosePane, CloseTab, FocusTerminal, OpenPeek, SelectSpace, SelectTab};
+    if matches!(
+        &intent,
+        ClosePane { pane_id: None, .. } | CloseTab { tab_id: None, .. }
+    ) && web_surface.close_foreground().await
+    {
+        return Ok(layout.snapshot());
+    }
+    enum Target {
+        Space(String),
+        Tab(String),
+        Terminal(String),
+        Peek(String),
+    }
+    let navigation = match &intent {
+        SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
+        SelectTab { tab_id, .. } => Some(Target::Tab(tab_id.clone())),
+        FocusTerminal { terminal_id } => Some(Target::Terminal(terminal_id.clone())),
+        OpenPeek { terminal_id, .. } => Some(Target::Peek(terminal_id.clone())),
         _ => None,
-    };
+    }
+    .map(|target| (web_surface.begin_workbench_navigation(), target));
     let updated = layout.dispatch_intent_async(intent).await?;
-    if opening_space.is_some_and(|space_id| {
-        !space_id.is_empty() && updated.connected && updated.active_space_id == space_id
-    }) {
-        let web = web_surface.snapshot();
-        if web.visible || web.peek_open {
-            web_surface.hide();
+    if let Some((epoch, target)) = navigation {
+        let selected = match target {
+            Target::Space(id) => !id.is_empty() && updated.active_space_id == id,
+            Target::Tab(id) => !id.is_empty() && updated.active_tab_id == id,
+            Target::Terminal(id) => {
+                !id.is_empty()
+                    && updated
+                        .panes
+                        .iter()
+                        .any(|pane| pane.focused && pane.terminal_id == id)
+            }
+            Target::Peek(id) => {
+                !id.is_empty() && updated.peek.open && updated.peek.terminal_id == id
+            }
+        };
+        if updated.connected && selected {
+            web_surface.complete_workbench_navigation(epoch);
         }
     }
     Ok(updated)
@@ -1843,7 +1872,10 @@ impl SigoShortcuts {
     /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).
     pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        if !pane_id.is_empty() {
+        if active.web_surface.snapshot().presentation
+            == web_surface::WebSurfacePresentation::Workbench
+            && !pane_id.is_empty()
+        {
             active.workbench.focus_pane_if_present(&pane_id);
         }
         Ok(())
@@ -2087,9 +2119,17 @@ impl SigoInbox {
     pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
+        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move { inbox.next_needs_you_async().await })
+            .run_tracked(async move {
+                let epoch = web.begin_workbench_navigation();
+                let result = inbox.next_needs_you_async().await?;
+                if result.jumped {
+                    web.complete_workbench_navigation(epoch);
+                }
+                Ok(result)
+            })
             .await?
     }
 
@@ -2100,9 +2140,17 @@ impl SigoInbox {
     ) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
+        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move { inbox.open_entry_async(&core_id, &terminal_id).await })
+            .run_tracked(async move {
+                let epoch = web.begin_workbench_navigation();
+                let result = inbox.open_entry_async(&core_id, &terminal_id).await?;
+                if result.jumped {
+                    web.complete_workbench_navigation(epoch);
+                }
+                Ok(result)
+            })
             .await?
     }
 

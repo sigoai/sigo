@@ -98,6 +98,7 @@ export interface DesktopBridgePreferences {
 }
 
 export interface DesktopBridgeNavigateEvent {
+  readonly requestId?: string | undefined;
   readonly tabId: string;
   readonly route: string;
   readonly activate: boolean;
@@ -122,6 +123,7 @@ export interface DesktopBridgeOpenTerminalPaneInput {
 }
 
 export interface DesktopBridgeReportWebRouteInput {
+  readonly requestId?: string | undefined;
   readonly tabId: string;
   readonly route: string;
   readonly title: string;

@@ -18,6 +18,7 @@ export interface ExplainerPeekProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
   readonly theme?: string | Accessor<string>;
   readonly sidebarCollapsed?: Accessor<boolean>;
+  readonly rightRailInlineWidth?: Accessor<number>;
   readonly onPin?: () => void;
   readonly onClose?: () => void;
 }
@@ -29,11 +30,11 @@ export interface ExplainerPeekProps {
  * Uses NSH `AnimatedValue` (snapping under `reduceMotion`) so Peek transitions stay off QuickJS.
  */
 export function ExplainerPeek(props: ExplainerPeekProps) {
-  const opacityAnim = createAnimatedValue(props.webSurface().peekOpen ? 1 : 0);
-  let lastOpen = props.webSurface().peekOpen;
+  const opacityAnim = createAnimatedValue(props.webSurface().presentation.kind === "peek" ? 1 : 0);
+  let lastOpen = props.webSurface().presentation.kind === "peek";
 
   effect(() => {
-    const open = props.webSurface().peekOpen;
+    const open = props.webSurface().presentation.kind === "peek";
     if (open === lastOpen) return;
     lastOpen = open;
     const target = open ? 1 : 0;
@@ -69,7 +70,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
 
   // Close Explainer Peek on Escape while open.
   effect(() => {
-    if (!props.webSurface().peekOpen) return;
+    if (!(props.webSurface().presentation.kind === "peek")) return;
     try {
       const unbind = keymap.bind("escape", handleClose, {
         when: "always",
@@ -84,8 +85,8 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
 
   const insetClass = computed(() =>
     props.sidebarCollapsed?.()
-      ? "absolute top-[48px] bottom-[6px] left-[6px] right-[6px]"
-      : "absolute top-[48px] bottom-[6px] left-[272px] right-[6px]",
+      ? "absolute top-[48px] bottom-[6px] left-[6px]"
+      : "absolute top-[48px] bottom-[6px] left-[270px]",
   );
 
   return (
@@ -96,18 +97,22 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
     >
       {() => {
         const snap = props.webSurface();
-        if (!snap.peekOpen) return null;
+        if (snap.presentation.kind !== "peek") return null;
         return (
           <View
             testID="explainer-peek-dialog"
             role="dialog"
             accessibilityLabel={`${snap.peekTitle || "Explainer"} peek`}
-            class={`${insetClass()} flex-col bg-surface-modal border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
-            style={{ opacity: opacityAnim }}
+            class={`${insetClass()} flex-col border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
+            style={{
+              opacity: opacityAnim,
+              pointerEvents: "box-none",
+              right: 6 + (props.rightRailInlineWidth?.() ?? 0),
+            }}
           >
             <View
               testID="explainer-peek-header"
-              class="h-[40px] flex-row items-center gap-2 pl-3.5 pr-2 border-b border-line-hair"
+              class="h-[40px] flex-row items-center gap-2 pl-3.5 pr-2 border-b border-line-hair bg-surface-modal"
             >
               <Icon name="book-open" size="sm" tone="muted" />
               <Text

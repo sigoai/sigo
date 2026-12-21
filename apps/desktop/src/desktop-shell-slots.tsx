@@ -91,6 +91,7 @@ export interface ResolveSidebarSlotsInput {
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
   readonly computers?: Accessor<ComputersSnapshot> | undefined;
   readonly activeWebRoute: Accessor<string>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly onOpenSettings: () => void;
   readonly computerNotice?: Accessor<boolean>;
@@ -104,6 +105,7 @@ export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellS
     ? createDefaultSidebarBotsSlots({
         slice: input.sidebarBots,
         activeWebRoute: input.activeWebRoute,
+        ...(input.webSurface ? { webSurface: input.webSurface } : {}),
         onOpenSettings: input.onOpenSettings,
         ...(input.computerNotice ? { computerNotice: input.computerNotice } : {}),
         ...(input.onOpenComputer ? { onOpenComputer: input.onOpenComputer } : {}),
@@ -201,9 +203,13 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
       )),
     webSurface:
       input.customSlots?.webSurface ??
-      ((surfaceProps: { readonly active: Accessor<boolean> }) =>
+      ((surfaceProps) =>
         input.webSurface ? (
-          <WebSurfaceView webSurface={input.webSurface} active={surfaceProps.active} />
+          <WebSurfaceView
+            webSurface={input.webSurface}
+            active={surfaceProps.active}
+            headerInset={surfaceProps.headerInset}
+          />
         ) : null),
   };
 }
@@ -251,6 +257,7 @@ export interface DeskOverlayRootProps {
   readonly computers?: Accessor<ComputersSnapshot> | undefined;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot> | undefined;
   readonly sidebarCollapsed: Accessor<boolean>;
+  readonly rightRailInlineWidth: Accessor<number>;
   readonly coreLost: Accessor<boolean>;
   readonly newTerminalOpen: Accessor<boolean>;
   readonly onNewTerminalOpenChange: (open: boolean) => void;
@@ -270,6 +277,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       <DeskWorkbenchOverlays
         snapshot={props.snapshot}
         sidebarCollapsed={props.sidebarCollapsed}
+        rightRailInlineWidth={props.rightRailInlineWidth}
         coreLost={props.coreLost}
         resolvedTheme={props.resolvedTheme}
         newTerminalOpen={props.newTerminalOpen}
@@ -282,9 +290,13 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         {...(props.overlays ? { slots: props.overlays } : {})}
       />
 
-      {!props.overlays?.peek && props.filePeek ? (
-        <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
-      ) : null}
+      {() =>
+        !props.overlays?.peek &&
+        props.filePeek &&
+        (props.webSurface?.().presentation.kind ?? "workbench") === "workbench" ? (
+          <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
+        ) : null
+      }
 
       {props.overlays?.commandPalette ? (
         props.overlays.commandPalette()

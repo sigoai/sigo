@@ -8,12 +8,13 @@ import { ComputerServiceCard } from "./ComputerServiceCard.tsx";
 export function StartupRecoveryView(props: {
   readonly snapshot: Accessor<ComputerSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
+  readonly inMainStage?: boolean;
 }) {
   return (
     <View testID="desktop-startup-recovery" class="absolute inset-0 flex-col bg-surface-card">
       <View
         class="h-[44px] flex-row items-center border-b border-line-hair bg-surface-ground px-4"
-        desktop={{ windowDrag: true }}
+        desktop={{ windowDrag: !props.inMainStage }}
       >
         <View class="flex-1" />
         <Text class="text-(--text-body) font-semibold text-fg">Sigo</Text>

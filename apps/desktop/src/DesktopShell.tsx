@@ -114,6 +114,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
   );
+  const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
+  const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
+  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
@@ -126,7 +129,9 @@ export function DesktopShell(props: DesktopShellProps) {
   );
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
-  const rightRailMode = computed(() => narrowLayout().rightRailMode);
+  const rightRailMode = computed(() =>
+    webSurfaceActive() || recovering() ? "closed" : narrowLayout().rightRailMode,
+  );
 
   // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
   effect(() => {
@@ -154,16 +159,6 @@ export function DesktopShell(props: DesktopShellProps) {
       Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
   );
 
-  const webSurfaceActive = computed(() =>
-    Boolean(
-      !props.computerSnapshot?.().startupRecovery &&
-      props.webSurface &&
-      props.webSurface().visible &&
-      !props.webSurface().peekOpen,
-    ),
-  );
-  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
-
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
     if (!snap || snap.plannedRestartInFlight) return "connected";
@@ -186,6 +181,7 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
+    if (recovering()) return "recovery";
     if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
     if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
     if (!hasWorkbench()) return "emptyWork";
@@ -224,7 +220,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleToggleRightRail = () => {
-    setRightRailOpenState(!rightRailOpen());
+    if (!webSurfaceActive()) setRightRailOpenState(!rightRailOpen());
   };
 
   const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
@@ -307,6 +303,7 @@ export function DesktopShell(props: DesktopShellProps) {
     sidebarInbox: props.sidebarInbox,
     computers: props.computers,
     activeWebRoute,
+    webSurface: props.webSurface,
     resolvedTheme,
     onOpenSettings: openSettings,
     onOpenAddPhone: handleOpenAddPhone,
@@ -339,15 +336,7 @@ export function DesktopShell(props: DesktopShellProps) {
       testID="desktop-shell-root"
       class="relative flex-1 flex-col bg-surface-ground overflow-hidden"
     >
-      <View
-        class="flex-1 flex-col"
-        style={{
-          visibility: recovering() ? "hidden" : "visible",
-          pointerEvents: recovering() ? "none" : "auto",
-        }}
-      >
-        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
-
+      <View class="flex-1 flex-col">
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -359,6 +348,20 @@ export function DesktopShell(props: DesktopShellProps) {
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
+            webPeekActive={webPeekActive}
+            hiddenWorkbenchRailWidth={() =>
+              webSurfaceActive() || recovering() ? narrowLayout().rightRailInlineWidth : 0
+            }
+            recovery={() =>
+              props.computerSnapshot ? (
+                <StartupRecoveryView
+                  snapshot={props.computerSnapshot}
+                  inMainStage
+                  {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+                />
+              ) : null
+            }
+            webHeaderInset={() => (sidebarMode() === "inline" ? 0 : fullScreen() ? 52 : 120)}
           />
 
           <DeskRightRailHost
@@ -369,6 +372,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
         </View>
+        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
 
         <DeskOverlayRoot
           overlays={props.slots?.overlays}
@@ -387,6 +391,7 @@ export function DesktopShell(props: DesktopShellProps) {
           computers={props.computers}
           updaterSnapshot={props.updaterSnapshot}
           sidebarCollapsed={() => sidebarMode() !== "inline"}
+          rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
           coreLost={dimWorkbench}
           newTerminalOpen={newTerminalOpen}
           onNewTerminalOpenChange={handleNewTerminalOpenChange}
@@ -396,14 +401,6 @@ export function DesktopShell(props: DesktopShellProps) {
           windowWidth={windowWidth}
         />
       </View>
-      {() =>
-        recovering() && props.computerSnapshot ? (
-          <StartupRecoveryView
-            snapshot={props.computerSnapshot}
-            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-          />
-        ) : null
-      }
     </View>
   );
 }

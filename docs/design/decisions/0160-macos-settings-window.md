@@ -28,8 +28,8 @@ The Desktop Settings dialog was sized for the longest page and dimmed the workbe
 
 ### Startup recovery
 
-- When a service startup failure or an actionable version mismatch blocks the workbench, show the status and recovery actions directly in the main window. Reuse the This computer status and actions from [0152](./0152-this-computer-explains-itself.md), including retry or update when applicable.
-- Settings is still available on request. When the service recovers, the main window returns to the workbench.
+- When a local Core startup failure or an actionable version mismatch blocks the Workbench, show the recovery view directly in the main area when the Workbench is selected. Reuse the This computer status and actions from [0152](./0152-this-computer-explains-itself.md), including retry or update when applicable.
+- Settings and accessible Web surfaces remain available. A local Core failure leaves the current Web surface in place so the user can keep working. When Core recovers, a selected Workbench resumes in place. Any selected Web surface stays in the foreground. See [ADR-0087](../../adr/0087-native-desktop-workbench-on-nsh.md#5-web-surfaces).
 
 ## Rationale
 

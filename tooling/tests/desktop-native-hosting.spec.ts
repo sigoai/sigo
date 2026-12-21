@@ -190,6 +190,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
@@ -449,6 +450,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
@@ -728,6 +730,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
     expect((await session.client.webviewState()).mounted).toBe(false);
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });

@@ -52,6 +52,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       if (envelope.payload.case === "navigateWebSurface") {
         const nav = envelope.payload.value;
         const event: DesktopBridgeNavigateEvent = {
+          ...(envelope.requestId ? { requestId: envelope.requestId } : {}),
           tabId: nav.tabId,
           route: nav.route,
           activate: nav.activate,
@@ -226,7 +227,7 @@ export function createWebSurfaceSenders(
     reportWebRoute(input: DesktopBridgeReportWebRouteInput) {
       if (isDisposed()) return;
       sendRaw({
-        requestId: "",
+        requestId: input.requestId ?? "",
         payload: {
           case: "reportWebRoute",
           value: {

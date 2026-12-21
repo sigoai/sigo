@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
@@ -92,12 +93,40 @@ export function DesktopHostSurface({
   accountImage,
 }: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
   const pool = useDesktopHostTabPool(desktopHost);
+  const history = useRouter().history;
   const scrollByTabRef = useRef<Map<string, { readonly top: number; readonly left: number }>>(
     new Map(),
   );
   const selectionByTabRef = useRef<Map<string, SavedTabSelection>>(new Map());
   const tabNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevActiveRef = useRef<string | undefined>(pool.activeTabId);
+
+  useEffect(() => {
+    let fromNative = false;
+    const restorePageRoute = () => {
+      const state = desktopHost.getTabPool();
+      const tab = state.tabs.find((item) => item.tabId === state.activeTabId);
+      if (!tab || history.location.href === tab.route || tab.route.split(/[?#]/, 1)[0] !== "/")
+        return;
+      fromNative = true;
+      try {
+        history.replace(tab.route, undefined, { ignoreBlocker: true });
+      } finally {
+        fromNative = false;
+      }
+    };
+    const offNavigate = desktopHost.onNavigate(restorePageRoute);
+    const offClose = desktopHost.onCloseTab(restorePageRoute);
+    const offHistory = history.subscribe(({ location }) => {
+      if (!fromNative && location.pathname === "/") desktopHost.updateActiveTabRoute(location.href);
+    });
+    restorePageRoute();
+    return () => {
+      offNavigate();
+      offClose();
+      offHistory();
+    };
+  }, [desktopHost, history]);
 
   // Continuously capture per-tab caret, selection, and focused element inside the active Web tab,
   // and clear per-tab scroll/selection state when tabs close.
@@ -289,6 +318,7 @@ export function DesktopHostSurface({
     const activeTab = pool.tabs.find((tab) => tab.tabId === pool.activeTabId);
     if (!activeTab) return;
     desktopHost.reportWebRoute({
+      requestId: activeTab.requestId,
       tabId: activeTab.tabId,
       route: activeTab.route,
       title: document.title || "Sigo",

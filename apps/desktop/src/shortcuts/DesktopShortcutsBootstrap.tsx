@@ -256,7 +256,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
             if (currentShortcuts.diagnosticFocused) return;
             runDesktopCommand(spec.action, props.layout?.());
           },
-          { when: spec.when, repeat: false },
+          { when: spec.when, repeat: false, overFocused: spec.when === "always" },
         );
         disposers.push(unbind);
       } catch {

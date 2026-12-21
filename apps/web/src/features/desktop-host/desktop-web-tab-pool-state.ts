@@ -10,6 +10,7 @@ import {
 export const MAX_MOUNTED_WEB_TABS = 8;
 
 export interface MountedWebTab {
+  readonly requestId?: string | undefined;
   readonly tabId: string;
   readonly route: string;
   readonly peek: boolean;
@@ -20,6 +21,7 @@ export interface WebTabPoolState {
   readonly tabs: readonly MountedWebTab[];
   readonly activeTabId: string | undefined;
   readonly nextSeq: number;
+  readonly latestNativeRequest?: bigint | undefined;
 }
 
 export function createInitialWebTabPool(initialRoute: string): WebTabPoolState {
@@ -47,6 +49,16 @@ export function navigateWebTabPool(
   event: DesktopBridgeNavigateEvent,
   maxTabs: number = MAX_MOUNTED_WEB_TABS,
 ): WebTabPoolState {
+  const request =
+    event.requestId && /^\d+$/.test(event.requestId) ? BigInt(event.requestId) : undefined;
+  if (
+    request !== undefined &&
+    state.latestNativeRequest !== undefined &&
+    request < state.latestNativeRequest
+  ) {
+    return state;
+  }
+  const latestNativeRequest = request ?? state.latestNativeRequest;
   const tabId = event.tabId.trim() || "primary";
   const route = event.route.trim() || "/";
   const seq = state.nextSeq;
@@ -54,9 +66,12 @@ export function navigateWebTabPool(
 
   if (existingIndex !== -1) {
     const updated = state.tabs.map((tab, idx) =>
-      idx === existingIndex ? { ...tab, route, peek: event.peek, lastUsedSeq: seq } : tab,
+      idx === existingIndex
+        ? { ...tab, route, peek: event.peek, lastUsedSeq: seq, requestId: event.requestId }
+        : tab,
     );
     return {
+      latestNativeRequest,
       tabs: updated,
       activeTabId: event.activate ? tabId : state.activeTabId,
       nextSeq: seq + 1,
@@ -74,12 +89,12 @@ export function navigateWebTabPool(
     baseTabs = [];
   }
 
-  while (baseTabs.length >= maxTabs) {
+  while (!event.peek && baseTabs.filter((tab) => !tab.peek).length >= maxTabs) {
     let evictIdx = -1;
     let lowestSeq = Number.POSITIVE_INFINITY;
     for (let i = 0; i < baseTabs.length; i += 1) {
       const candidate = baseTabs[i];
-      if (!candidate) continue;
+      if (!candidate || candidate.peek) continue;
       if (candidate.tabId === state.activeTabId && !event.activate) continue;
       if (candidate.lastUsedSeq < lowestSeq) {
         lowestSeq = candidate.lastUsedSeq;
@@ -95,9 +110,11 @@ export function navigateWebTabPool(
     route,
     peek: event.peek,
     lastUsedSeq: seq,
+    requestId: event.requestId,
   });
 
   return {
+    latestNativeRequest,
     tabs: baseTabs,
     activeTabId: event.activate ? tabId : (state.activeTabId ?? tabId),
     nextSeq: seq + 1,
@@ -119,9 +136,9 @@ export function closeWebTabPool(state: WebTabPoolState, tabId: string): WebTabPo
   }
 
   return {
+    ...state,
     tabs: remaining,
     activeTabId: nextActive,
-    nextSeq: state.nextSeq,
   };
 }
 

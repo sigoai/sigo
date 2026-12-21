@@ -8,13 +8,12 @@ function hiddenSurface(): WebSurfaceSnapshot {
   return {
     mounted: false,
     ready: false,
-    visible: false,
+    presentation: { kind: "workbench" },
     activeTabId: "",
     activeRoute: "/",
     activeTitle: "",
     mountedTabs: 0,
     openTabs: [],
-    peekOpen: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",
@@ -52,7 +51,7 @@ mount(() => (
             const cur = webState();
             webState.set({
               ...cur,
-              visible: true,
+              presentation: { kind: "page" },
               activeTabId: "tab-workspaces",
               activeRoute: "/?workspaces=ws-1",
               activeTitle: "Workspaces",
@@ -76,7 +75,11 @@ mount(() => (
           role="button"
           onPress={() => {
             const cur = webState();
-            webState.set({ ...cur, visible: false, revision: cur.revision + 1 });
+            webState.set({
+              ...cur,
+              presentation: { kind: "workbench" },
+              revision: cur.revision + 1,
+            });
           }}
         >
           <Text>Hide Web</Text>

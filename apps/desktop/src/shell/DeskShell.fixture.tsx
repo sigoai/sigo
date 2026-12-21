@@ -153,7 +153,7 @@ mount(() => (
                   ),
                 );
                 computerSnap.set({ ...computerSnap(), corePhase: "connected" });
-                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: false });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
             />
             <Button
@@ -165,7 +165,7 @@ mount(() => (
                   ...makeFixtureShellSnapshot(false),
                   connectionState: "connecting",
                 });
-                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: false });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
             />
             <Button
@@ -184,7 +184,7 @@ mount(() => (
                   ),
                 );
                 computerSnap.set({ ...computerSnap(), corePhase: "connected" });
-                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: false });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
             />
             <Button
@@ -194,7 +194,7 @@ mount(() => (
               onPress={() => {
                 shellSnap.set(makeFixtureShellSnapshot(true));
                 computerSnap.set({ ...computerSnap(), corePhase: "warning" });
-                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: false });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "workbench" } });
               }}
             />
             <Button
@@ -202,7 +202,18 @@ mount(() => (
               size="sm"
               label="Stage Web"
               onPress={() => {
-                webSurfaceSnap.set({ ...webSurfaceSnap(), visible: true });
+                webSurfaceSnap.set({ ...webSurfaceSnap(), presentation: { kind: "page" } });
+              }}
+            />
+            <Button
+              testID="btn-toggle-recovery"
+              size="sm"
+              label="Toggle startup recovery"
+              onPress={() => {
+                computerSnap.set({
+                  ...computerSnap(),
+                  startupRecovery: !computerSnap().startupRecovery,
+                });
               }}
             />
             <Button

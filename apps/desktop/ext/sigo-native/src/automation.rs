@@ -1566,6 +1566,10 @@ async fn dispatch_method(
                 text.to_owned(),
                 key_code,
                 expected_pane.to_owned(),
+                params
+                    .get("command")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))

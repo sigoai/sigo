@@ -26,6 +26,7 @@ export interface DeskWorkbenchOverlaysProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed: Accessor<boolean>;
+  readonly rightRailInlineWidth: Accessor<number>;
   readonly coreLost: Accessor<boolean>;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly newTerminalOpen: Accessor<boolean>;
@@ -42,6 +43,9 @@ export interface DeskWorkbenchOverlaysProps {
  */
 export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   const noticeId = computed(() => props.layout?.()?.paneEditNoticeId);
+  const workbenchForeground = computed(
+    () => (props.webSurface?.().presentation.kind ?? "workbench") === "workbench",
+  );
   let shown = noticeId();
   effect(() => {
     const id = noticeId();
@@ -79,17 +83,20 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         props.slots.peek()
       ) : (
         <>
-          {props.layout ? (
-            <TerminalPeekOverlay
-              layout={props.layout}
-              sidebarCollapsed={props.sidebarCollapsed}
-              {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
-            />
-          ) : null}
+          {() =>
+            props.layout && workbenchForeground() ? (
+              <TerminalPeekOverlay
+                layout={props.layout}
+                sidebarCollapsed={props.sidebarCollapsed}
+                {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
+              />
+            ) : null
+          }
           {props.webSurface ? (
             <ExplainerPeek
               webSurface={props.webSurface}
               sidebarCollapsed={props.sidebarCollapsed}
+              rightRailInlineWidth={props.rightRailInlineWidth}
               {...(props.layout ? { theme: () => props.layout!().theme } : {})}
             />
           ) : null}
@@ -107,11 +114,16 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         />
       )}
 
-      {props.layout ? (
-        <View class="absolute inset-x-0 top-12 items-center" style={{ pointerEvents: "box-none" }}>
-          <PendingInputRecovery layout={props.layout} />
-        </View>
-      ) : null}
+      {() =>
+        props.layout && workbenchForeground() ? (
+          <View
+            class="absolute inset-x-0 top-12 items-center"
+            style={{ pointerEvents: "box-none" }}
+          >
+            <PendingInputRecovery layout={props.layout} />
+          </View>
+        ) : null
+      }
       {props.slots?.toasts ? (
         props.slots.toasts()
       ) : (

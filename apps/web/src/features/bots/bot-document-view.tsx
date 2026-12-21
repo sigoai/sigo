@@ -1,6 +1,8 @@
 import type { BotDocument } from "@sigo/bots/contract";
+import { useEffect, useRef } from "react";
 
 import { Button, cn, Textarea } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import {
   BOT_HOME_BAR_ACTION_CLASS,
   BOT_HOME_BAR_TITLE_CLASS,
@@ -39,6 +41,19 @@ export function BotDocumentView({
 }) {
   const title = botDocumentTitle(doc);
   const dirty = draft !== doc.content;
+  const editor = useRef<HTMLElement>(null);
+  const desktopHost = useDesktopHost();
+  useEffect(() => {
+    if (!desktopHost || !dirty) return;
+    const onClose = (event: Event) => {
+      const tab = editor.current?.closest<HTMLElement>('[data-slot="desktop-web-tab"]');
+      if (tab && event instanceof CustomEvent && tab.dataset.tabId === event.detail) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("sigo:before-close-web-surface", onClose);
+    return () => window.removeEventListener("sigo:before-close-web-surface", onClose);
+  }, [desktopHost, dirty]);
   return (
     <>
       <BotHomeCardBar
@@ -68,7 +83,7 @@ export function BotDocumentView({
         </Button>
       </BotHomeCardBar>
       <BotHomeCardBody className="pb-3">
-        <section aria-label={`Edit ${title}`} className="flex min-h-0 flex-1 flex-col">
+        <section ref={editor} aria-label={`Edit ${title}`} className="flex min-h-0 flex-1 flex-col">
           <label className="flex min-h-0 flex-1 flex-col">
             <span className="sr-only">{doc.fileName} contents</span>
             <Textarea

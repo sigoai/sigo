@@ -309,8 +309,8 @@ export async function runColdWebOpen(
     const startedAt = performance.now();
     const opened = await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     const openTabAckMs = performance.now() - startedAt;
-    if (!opened.visible) {
-      throw new Error("Cold Web open did not mark the surface visible for feedback.");
+    if (opened.presentation.kind !== "page") {
+      throw new Error("Cold Web open did not select the page presentation for feedback.");
     }
     if (opened.ready) {
       throw new Error(
@@ -320,8 +320,7 @@ export async function runColdWebOpen(
     await waitForCondition(
       async () => {
         const state = await session.client.webviewState();
-        if (!state.mounted && !state.visible) return false;
-        if (!state.ready) return false;
+        if (!state.mounted || state.presentation.kind !== "page" || !state.ready) return false;
         try {
           return typeof (await session.client.webviewEval("document.readyState")) === "string";
         } catch {
