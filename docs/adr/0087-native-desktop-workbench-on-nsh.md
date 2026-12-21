@@ -4,7 +4,7 @@ status: accepted (unsafe quarantine mechanism, thread rule, machine crate constr
 
 # Native Desktop Workbench on NSH with Web Surfaces
 
-> Revised by [ADR-0096](./0096-rust-harness-v2.md): the `unsafe` quarantine is enforced by `unsafe_code = "deny"` with allowlisted `expect(unsafe_code)` sites; the thread ban covers the whole workspace through clippy `disallowed-methods`, with each thread creation justified locally; machine crates are `#![no_std]` where possible, otherwise banned from clocks, threads, `std::fs`, and `std::net` by their own clippy configuration; and `sigo-native` is declared under `"rust"` in `nsh.json` once verified.
+> Revised by [ADR-0096](./0096-rust-harness-v2.md): the `unsafe` quarantine is enforced by `unsafe_code = "deny"` with allowlisted `expect(unsafe_code)` sites; the thread ban covers the whole workspace through clippy `disallowed-methods`, with each thread creation justified locally; machine crates are `#![no_std]` where possible, otherwise banned from clocks, threads, `std::fs`, and `std::net` by their own clippy configuration; and `sigo-native` is declared under `"rust"` in `nsh.json` as the app's own crate (verified in `SIGO-1169`).
 
 Date: 2026-12-18 (accepted 2026-12-18 in `SIGO-1045`). Decided in `SIGO-1041` on delegation from the owner ("ultimate user experience, no legacy constraints, no technical debt, large changes are fine, follow Rust community and NSH best practices"). A three-round PoC (see "PoC results") passed every initial native gate; the owner chose on 2026-12-18 to keep this ADR `proposed` until all five acceptance preconditions passed. After `SIGO-1042`, `SIGO-1043`, `SIGO-1044`, `SIGO-1065`, and `SIGO-1066` all passed on 2026-12-18, this ADR moved to `accepted`.
 
@@ -34,11 +34,11 @@ We will rebuild the Desktop app on [`longbridge/nsh`](https://github.com/longbri
 
 Desktop is layered as:
 
-| Layer                                                           | Owns                                                                                                                                          | Must not                                                                 |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Rust client crates (`crates/`, no NSH dependency)               | Environment connections, account session, terminal byte path, VT, rendering, input encoding, layout, Conversations, multi-Computer projection | Depend on `nsh*` crates                                                  |
-| `apps/desktop/ext/sigo-native` (nshm binding, composition root) | Exposing Rust client APIs and equality-checked signals to TSX; the Sigo-owned native components (pane surface, text input view, web surface)  | Hold domain logic                                                        |
-| TSX on QuickJS (`apps/desktop/src`)                             | Shell UI only: tab bar, sidebar, pane chrome, Chat view, native Settings, dialogs, Command palette, Web surface placement                     | Decode terminal bytes, speak the daemon protocol, or decide domain state |
+| Layer                                                        | Owns                                                                                                                                          | Must not                                                                 |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Rust client crates (`crates/`, no NSH dependency)            | Environment connections, account session, terminal byte path, VT, rendering, input encoding, layout, Conversations, multi-Computer projection | Depend on `nsh*` crates                                                  |
+| `apps/desktop/ext/sigo-native` (app crate, composition root) | Exposing Rust client APIs and equality-checked signals to TSX; the Sigo-owned native components (pane surface, text input view, web surface)  | Hold domain logic                                                        |
+| TSX on QuickJS (`apps/desktop/src`)                          | Shell UI only: tab bar, sidebar, pane chrome, Chat view, native Settings, dialogs, Command palette, Web surface placement                     | Decode terminal bytes, speak the daemon protocol, or decide domain state |
 
 Terminal bytes never enter JavaScript. QuickJS's cycle collector is stop-the-world and walks the whole live heap (13-24 ms at 80k live objects, `longbridge/nsh#5393`), and the NSH maintainers have stated that no schedule fixes it, so the input/output path cannot cross it. TSX reuses only pure shared packages: `@sigo/keymap`, `@sigo/commands`, and `@sigo/design-tokens`, so shortcuts and Commands share one definition with Mobile. The earlier idea of running `contexts/{layout,terminals,environment}` in QuickJS is rejected: they depend on `node:*`, React, and the TS secure channel, and duplicating them in the desktop process would recreate the logic this layering removes.
 
@@ -76,7 +76,7 @@ Layer 3 (client domains, mirroring GLOSSARY.md contexts):
                             cross-Computer Inbox grouping and ordering, AgentState from InboxService, Command palette
                             index, and PartialEq view-model slices
 Layer 4:
-  apps/desktop/ext/sigo-native   Thin nshm composition root; the only crate allowed to depend on nsh
+  apps/desktop/ext/sigo-native   Thin composition root, the app's own crate (`nsh.json` `"rust"`); the only crate allowed to depend on nsh
 ```
 
 - **One implementation per connection path.** The repository already has these, and the client crates reuse them instead of writing a second copy:

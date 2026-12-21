@@ -83,17 +83,29 @@ function stageAutomationApp(stageDir) {
   cpSync(join(APP_DIR, "types"), join(stageDir, "types"), { recursive: true });
 
   const releaseConfig = JSON.parse(readFileSync(join(APP_DIR, "nsh.json"), "utf8"));
-  const automationConfig = {
-    ...releaseConfig,
+  const automationConfig = automationNshConfig(releaseConfig, APP_DIR);
+  writeFileSync(join(stageDir, "nsh.json"), `${JSON.stringify(automationConfig, null, 2)}\n`);
+}
+
+// The release `nsh.json` declares sigo-native under `"rust"` (the app's own crate, ADR-0096), but
+// NSH 0.10.1 takes Cargo features only on `"dependencies"` entries and rejects a crate listed in
+// both. The automation build therefore moves the crate to a `"dependencies"` entry that turns on
+// its test-only `automation` feature (ADR-0087 section 7); the generated crate graph is otherwise
+// the same.
+export function automationNshConfig(releaseConfig, appDir) {
+  const { rust, ...rest } = releaseConfig;
+  if (typeof rust !== "string") {
+    throw new Error(
+      `nsh.json "rust" must name the sigo-native crate directory (got ${JSON.stringify(rust)}).`,
+    );
+  }
+  return {
+    ...rest,
     dependencies: {
-      ...releaseConfig.dependencies,
-      "sigo-native": {
-        path: join(APP_DIR, "ext", "sigo-native"),
-        features: ["automation"],
-      },
+      ...rest.dependencies,
+      "sigo-native": { path: resolve(appDir, rust), features: ["automation"] },
     },
   };
-  writeFileSync(join(stageDir, "nsh.json"), `${JSON.stringify(automationConfig, null, 2)}\n`);
 }
 
 function ensureWebDist(env = process.env) {

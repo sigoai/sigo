@@ -1,11 +1,4 @@
 {
   "version": 2,
-  "packages": [
-    {
-      "name": "sigo-native",
-      "version": "0.1.0",
-      "path": "ext/sigo-native",
-      "module": "sigo-native"
-    }
-  ]
+  "packages": []
 }

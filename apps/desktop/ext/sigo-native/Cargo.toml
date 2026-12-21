@@ -1,6 +1,6 @@
 [package]
 name = "sigo-native"
-description = "Thin nshm composition root for the Sigo native Desktop app (ADR-0087)."
+description = "Thin composition root and NSH app crate (nsh.json \"rust\") for the Sigo native Desktop app (ADR-0087)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -6,11 +6,7 @@
   "nsh": "=0.10.1",
   "icon": "assets/app-icon.svg",
   "theme": "theme.json",
-  "dependencies": {
-    "sigo-native": {
-      "path": "ext/sigo-native"
-    }
-  },
+  "rust": "ext/sigo-native",
   "resolve": {
     "conditions": ["@sigo/source", "import", "module", "default"]
   },
