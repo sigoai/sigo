@@ -76,3 +76,55 @@ generator tests run under Vitest's `tooling` project:
 ```sh
 pnpm vitest run --project tooling tooling/bench/desktop-nsh
 ```
+
+## Compare pane interactions with Herdr App
+
+Use the optimized NSH automation app and a release Host daemon built from the same Sigo checkout.
+Use the official Herdr App binary and set `SIGO_TEST_HC` to the same absolute, pinned `hc` for
+both products. The collector needs Node, `swiftc`, macOS Accessibility and Screen Recording,
+and the same display as the foreground window. The analyzer needs Python and Pillow 12.2+.
+
+```sh
+cargo build --release --locked -p sigo
+pnpm exec turbo run build --filter=@sigo/web
+pnpm --filter @sigo/desktop package:automation
+export SIGO_TEST_HC="$(command -v hc)"
+export SIGO_BENCH_PANE_ROI=1 SIGO_BENCH_PANE_REQUIRE_READY=1 SIGO_BENCH_PANE_QUIET=1
+sigo_app="$PWD/apps/desktop/.nsh/out/automation/Sigo.app/Contents/MacOS/Sigo"
+herdr_app="$HOME/Applications/Herdr.app/Contents/MacOS/Herdr"
+driver=$(node --input-type=module -e 'import {ensureDesktopDriverBinary} from "./tooling/bench/desktop-nsh/lib/native-driver.ts"; console.log(ensureDesktopDriverBinary());')
+"$driver" displays
+"$driver" display-cadence 2
+for load in idle output; do
+  node tooling/bench/desktop-nsh/pane-latency.mjs sigo "$load" 25 2 \
+    ".scratch/pane-latency/sigo-$load" "$sigo_app" "$PWD/target/release/sigo"
+  node tooling/bench/desktop-nsh/pane-latency.mjs herdr "$load" 25 2 \
+    ".scratch/pane-latency/herdr-$load" "$herdr_app"
+done
+python3 tooling/bench/desktop-nsh/analyze-pane-latency.py .scratch/pane-latency/sigo-idle
+```
+
+Replace the example display ID with the same fixed-refresh display for every run. Use the same
+keyboard input source and shell fixture, keep the benchmark window foregrounded, and record each
+condition even when another process interrupts a run. Test both product orders when repeating
+the matrix. Each invocation uses isolated app state and an isolated core, and saves its window
+bounds, measured refresh period, binary hashes and versions, system load, raw events, and
+presentation timestamps. ROI mode measures sampled BGRA pixels without image encoding in the
+capture callback. Run a short separate calibration with ROI mode off to retain representative
+PNGs. Keep the capture mode fixed across latency comparisons. The `output` scenario uses the same existing PTY probe for both apps,
+with repeated ANSI output and graphics in the original pane. Herdr App uses an isolated shortcut
+file so the same physical commands trigger split and Close in both apps. Its Close ends the
+terminal, and Sigo Close preserves it.
+
+Four warm-ups precede the measured samples. Each set of 25 yields 50 observations for each
+split axis, each prompt axis, explicit Close, and exit collapse. `SIGO_BENCH_PANE_WIRE=1` enables
+a separate Sigo-only diagnostic run that timestamps core requests and responses. Run the
+comparison without that proxy. The analyzer scores layout and prompt pixels independently of
+the application, verifies exit against the shell and the core, and ranks missing outcomes
+as failures. The collector can restore a Sigo pane left open at the cutoff via a scoped Close
+after capture, and records that recovery separately. The ZLE input proof records a control key accepted by the shell after the split.
+Sigo's sampled input-control state, the shell proof, and visible prompt are separate observations.
+ScreenCaptureKit gives the first _captured_ complete changed frame, so capture gaps and missing
+frames remain a measurement limitation. The quiet guard rejects a busy start when enabled. Each completed run records the sampled
+system load, external CPU, and quiet-machine verdict in `quiet.json`. Results outside those
+limits are diagnostic.

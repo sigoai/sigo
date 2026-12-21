@@ -113,9 +113,18 @@ function parseJsonSafe(buffer: Buffer): Record<string, unknown> | undefined {
   }
 }
 
+export interface CoreRpcTiming {
+  connection: number;
+  id: number;
+  method: string;
+  phase: "request" | "response";
+  at: number;
+}
+
 export async function startCoreFaultProxy(
   upstreamSocketPath: string,
   proxySocketPath: string,
+  onTiming?: (timing: CoreRpcTiming) => void,
 ): Promise<CoreFaultProxy> {
   mkdirSync(dirname(proxySocketPath), { recursive: true, mode: 0o700 });
   rmSync(proxySocketPath, { force: true });
@@ -179,6 +188,7 @@ export async function startCoreFaultProxy(
       return;
     }
     connections += 1;
+    const connection = connections;
     const upstream = createConnection({ path: upstreamSocketPath });
     sockets.add(client);
     sockets.add(upstream);
@@ -245,7 +255,16 @@ export async function startCoreFaultProxy(
       observedMethods.add(method);
       methodCounts[method] = (methodCounts[method] ?? 0) + 1;
       if (typeof msg["id"] === "number") {
-        pendingMethods.set(msg["id"], method);
+        const id = msg["id"];
+        pendingMethods.set(id, method);
+        if (onTiming)
+          onTiming({
+            connection,
+            id,
+            method,
+            phase: "request",
+            at: Number(process.hrtime.bigint()) / 1e9,
+          });
       }
       if (
         method === "terminal.attach" &&
@@ -291,6 +310,14 @@ export async function startCoreFaultProxy(
       const method = id !== undefined ? pendingMethods.get(id) : undefined;
       if (id !== undefined && method !== undefined) {
         pendingMethods.delete(id);
+        if (onTiming)
+          onTiming({
+            connection,
+            id,
+            method,
+            phase: "response",
+            at: Number(process.hrtime.bigint()) / 1e9,
+          });
       }
 
       // If the hello handshake reply negotiates framed: true, switch parser state on both sides before sending to the client,

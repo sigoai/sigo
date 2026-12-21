@@ -20,6 +20,12 @@ func usage() -> Never {
       desktop-driver move-resize <pid> <x> <y> <w> <h>
       desktop-driver click <x> <y>
       desktop-driver key <keycode> [modifiers-csv]
+      desktop-driver guarded-key <pid> <keycode> [modifiers-csv]
+      desktop-driver idle
+      desktop-driver input-source
+      desktop-driver secure-input
+      desktop-driver display-cadence [display-id]
+      desktop-driver displays
       desktop-driver resize-sweep <pid> <x> <y> <w0> <h0> <w1> <h1 > <steps> <interval-ms>
       desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms> [--one-way]
       desktop-driver inertial-scroll <x> <y> <v0-pt-per-frame> <decay> <frames> <interval-ms>
@@ -142,7 +148,15 @@ func cmdClick(_ args: [String]) {
     print("click x=\(Int(x)) y=\(Int(y))")
 }
 
-func cmdKey(_ args: [String]) {
+func cmdKey(_ args: [String], target: pid_t? = nil) {
+    if let target {
+        guard CGPreflightPostEventAccess(),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target
+        else {
+            fputs("guarded-key: target must be frontmost and keyboard posting authorized\n", stderr)
+            exit(1)
+        }
+    }
     guard args.count >= 1, let code = UInt16(args[0]) else { usage() }
     var flags = CGEventFlags()
     if args.count >= 2 {
@@ -159,7 +173,9 @@ func cmdKey(_ args: [String]) {
     let src = CGEventSource(stateID: .hidSystemState)
     if let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: true) {
         down.flags = flags
+        let keyTime = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         down.post(tap: .cghidEventTap)
+        if target != nil { print("keydown_host=\(keyTime)") }
     }
     usleep(25_000)
     if let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: false) {
@@ -167,6 +183,47 @@ func cmdKey(_ args: [String]) {
         up.post(tap: .cghidEventTap)
     }
     print("key code=\(code)")
+}
+
+func describeDisplay(_ display: CGDirectDisplayID) -> [String: Any] {
+    let bounds = CGDisplayBounds(display)
+    return [
+        "display": display, "x": bounds.minX, "y": bounds.minY,
+        "width": bounds.width, "height": bounds.height,
+        "mode_hz": CGDisplayCopyDisplayMode(display)?.refreshRate ?? 0,
+    ]
+}
+
+func cmdDisplays() {
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &count) == .success else { exit(1) }
+    var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetActiveDisplayList(count, &displays, &count) == .success else { exit(1) }
+    writeJson(["displays": displays.prefix(Int(count)).map(describeDisplay)])
+}
+
+func cmdDisplayCadence(_ args: [String]) {
+    let display = args.first.flatMap(CGDirectDisplayID.init) ?? CGMainDisplayID()
+    var link: CVDisplayLink?
+    guard CVDisplayLinkCreateWithCGDisplay(display, &link) == kCVReturnSuccess, let link else {
+        fputs("display-cadence: no display link for the main display\n", stderr)
+        exit(1)
+    }
+    let nominal = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(link)
+    let nominalSeconds = Double(nominal.timeValue) / Double(nominal.timeScale)
+    CVDisplayLinkSetOutputHandler(link) { _, _, _, _, _ in kCVReturnSuccess }
+    guard CVDisplayLinkStart(link) == kCVReturnSuccess else { exit(1) }
+    Thread.sleep(forTimeInterval: 0.55)
+    let actual = CVDisplayLinkGetActualOutputVideoRefreshPeriod(link)
+    CVDisplayLinkStop(link)
+    guard actual.isFinite, actual > 0 else {
+        fputs("display-cadence: display refresh could not be measured\n", stderr)
+        exit(1)
+    }
+    var report = describeDisplay(display)
+    report["nominal_ms"] = nominalSeconds * 1000
+    report["actual_ms"] = actual * 1000
+    writeJson(report)
 }
 
 func cmdResizeSweep(_ args: [String]) {
@@ -309,6 +366,62 @@ func cmdInertialScroll(_ args: [String]) {
     print("inertial-scroll done events=\(totalEvents)")
 }
 
+// Match the analyzer's sampled divider stripe and magenta prompt crop without PNG encoding.
+struct PanePixelRegion {
+    let right: Bool
+    let sidebar: Int
+
+    func sample(_ buffer: CVPixelBuffer) -> [String: Any]? {
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let xCenter = (width + sidebar) / 2
+        let yCenter = (height + 44) / 2
+        guard width > max(xCenter + 190, 830), height > max(yCenter + 125, 650) else {
+            return nil
+        }
+
+        func brightness(x: Int, y: Int) -> Int {
+            let offset = y * stride + x * 4
+            return Int(bytes[offset]) + Int(bytes[offset + 1]) + Int(bytes[offset + 2])
+        }
+        func median(_ values: [Int]) -> Double {
+            let sorted = values.sorted()
+            let mid = sorted.count / 2
+            if sorted.count.isMultiple(of: 2) {
+                return Double(sorted[mid - 1] + sorted[mid]) / 2
+            }
+            return Double(sorted[mid])
+        }
+        let signature = right
+            ? (xCenter - 30..<xCenter + 30).map { x in
+                median(Swift.stride(from: 200, through: 650, by: 50).map { y in brightness(x: x, y: y) })
+            }
+            : (yCenter - 30..<yCenter + 30).map { y in
+                median(Swift.stride(from: 480, through: 830, by: 50).map { x in brightness(x: x, y: y) })
+            }
+        let promptX = right ? (xCenter - 25..<xCenter + 190) : (sidebar - 12..<sidebar + 190)
+        let promptY = right ? (65..<160) : (yCenter + 12..<yCenter + 125)
+        var promptPixels = 0
+        for y in promptY {
+            for x in promptX {
+                let offset = y * stride + x * 4
+                let blue = Int(bytes[offset])
+                let green = Int(bytes[offset + 1])
+                let red = Int(bytes[offset + 2])
+                if red > 75, blue > 85, red > green + 15, blue > green + 22 {
+                    promptPixels += 1
+                }
+            }
+        }
+        return ["signature": signature, "prompt_pixels": promptPixels]
+    }
+}
+
 final class FrameCollector: NSObject, SCStreamOutput, @unchecked Sendable {
     let outDir: URL
     let ciContext = CIContext(options: nil)
@@ -317,17 +430,32 @@ final class FrameCollector: NSObject, SCStreamOutput, @unchecked Sendable {
     var records: [[String: Any]] = []
     let maxFrames: Int
     let writePng: Bool
+    let displayTiming: Bool
+    let paneRegion: PanePixelRegion?
 
-    init(outDir: URL, maxFrames: Int, writePng: Bool) {
+    init(outDir: URL, maxFrames: Int, writePng: Bool, displayTiming: Bool, paneRegion: PanePixelRegion?) {
         self.outDir = outDir
         self.maxFrames = maxFrames
         self.writePng = writePng
+        self.displayTiming = displayTiming
+        self.paneRegion = paneRegion
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen else { return }
         guard let pixelBuf = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        var displayTime: Double?
+        if displayTiming {
+            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                    as? [[SCStreamFrameInfo: Any]],
+                  let info = attachments.first,
+                  let status = info[.status] as? Int,
+                  status == SCFrameStatus.complete.rawValue,
+                  let ticks = info[.displayTime] as? UInt64
+            else { return }
+            displayTime = CMClockMakeHostTimeFromSystemUnits(ticks).seconds
+        }
         let w = CVPixelBufferGetWidth(pixelBuf)
         let h = CVPixelBufferGetHeight(pixelBuf)
 
@@ -351,7 +479,12 @@ final class FrameCollector: NSObject, SCStreamOutput, @unchecked Sendable {
             }
         }
         lock.lock()
-        records.append(["index": idx, "file": filename, "pts": pts, "w": w, "h": h])
+        var record: [String: Any] = ["index": idx, "file": filename, "pts": pts, "w": w, "h": h]
+        if let displayTime { record["display_time"] = displayTime }
+        if let paneRegion {
+            record["pane_pixels"] = paneRegion.sample(pixelBuf) ?? [:]
+        }
+        records.append(record)
         lock.unlock()
     }
 }
@@ -365,6 +498,14 @@ func cmdCaptureFrames(_ args: [String]) async {
     let outDir = URL(fileURLWithPath: args[3])
     let captureDisplay = args.contains("--display")
     let timestampsOnly = args.contains("--timestamps-only")
+    let displayTiming = args.contains("--display-timing")
+    var paneRegion: PanePixelRegion?
+    if let index = args.firstIndex(of: "--pane-roi") {
+        guard displayTiming, index + 2 < args.count, ["right", "down"].contains(args[index + 1]),
+              let sidebar = Int(args[index + 2]), (12..<400).contains(sidebar)
+        else { usage() }
+        paneRegion = PanePixelRegion(right: args[index + 1] == "right", sidebar: sidebar)
+    }
     try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
     _ = CGMainDisplayID()
@@ -398,18 +539,23 @@ func cmdCaptureFrames(_ args: [String]) async {
                 exit(1)
             }
             filter = SCContentFilter(desktopIndependentWindow: win)
-            cfg.width = max(Int(win.frame.width * 2), 200)
-            cfg.height = max(Int(win.frame.height * 2), 200)
-            cfg.scalesToFit = false
-            cfg.captureResolution = .best
+            let scale: CGFloat = displayTiming ? 1 : 2
+            cfg.width = max(Int(win.frame.width * scale), 200)
+            cfg.height = max(Int(win.frame.height * scale), 200)
+            cfg.scalesToFit = displayTiming
+            cfg.captureResolution = displayTiming ? .nominal : .best
         }
 
         let maxFrames = min(max((durationMs * fps) / 1000 + 30, 30), 600)
-        let collector = FrameCollector(outDir: outDir, maxFrames: maxFrames, writePng: !timestampsOnly)
+        let collector = FrameCollector(outDir: outDir, maxFrames: maxFrames, writePng: !timestampsOnly && paneRegion == nil, displayTiming: displayTiming, paneRegion: paneRegion)
         let queue = DispatchQueue(label: "sh.sigo.bench.capture", qos: .userInteractive)
         let stream = SCStream(filter: filter, configuration: cfg, delegate: nil)
         try stream.addStreamOutput(collector, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
+        if displayTiming {
+            print("capture_ready")
+            fflush(stdout)
+        }
         try await Task.sleep(nanoseconds: UInt64(durationMs) * 1_000_000)
         try await stream.stopCapture()
 
@@ -661,6 +807,18 @@ struct DesktopDriver {
         case "move-resize": cmdMoveResize(rest)
         case "click": cmdClick(rest)
         case "key": cmdKey(rest)
+        case "guarded-key":
+            guard let value = rest.first, let pid = pid_t(value) else { usage() }
+            cmdKey(Array(rest.dropFirst()), target: pid)
+        case "input-source":
+            let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+            guard let identifier = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { exit(1) }
+            print(Unmanaged<CFString>.fromOpaque(identifier).takeUnretainedValue())
+        case "secure-input": print(IsSecureEventInputEnabled() ? "active" : "inactive")
+        case "idle":
+            print(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))
+        case "display-cadence": cmdDisplayCadence(rest)
+        case "displays": cmdDisplays()
         case "resize-sweep": cmdResizeSweep(rest)
         case "drag-divider": cmdDragDivider(rest)
         case "inertial-scroll": cmdInertialScroll(rest)
