@@ -1,5 +1,5 @@
 // Portable NSH CLI wrapper for apps/desktop (ADR-0087).
-// Resolves the `nsh` executable from NSH_BIN, PATH, or the standard per-user cache, and supports
+// Resolves the `nsh` executable from NSH_BIN, the versioned per-user cache, or PATH, and supports
 // staging an automation-enabled test build without touching the release `apps/desktop/nsh.json`.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,13 +31,13 @@ export function resolveNshBin(env = process.env) {
     }
     return configured;
   }
+  if (existsSync(DEFAULT_CACHE_BIN)) {
+    return DEFAULT_CACHE_BIN;
+  }
   const onPath = spawnSync("which", ["nsh"], { encoding: "utf8" });
   if (onPath.status === 0) {
     const resolved = onPath.stdout.trim();
     if (resolved) return resolved;
-  }
-  if (existsSync(DEFAULT_CACHE_BIN)) {
-    return DEFAULT_CACHE_BIN;
   }
   throw new Error(
     `Unable to locate the \`nsh\` (>= ${NSH_VERSION}) CLI executable. Install \`nsh\` on PATH or set NSH_BIN.`,
