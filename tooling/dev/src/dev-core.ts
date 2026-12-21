@@ -1,5 +1,5 @@
-import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -149,32 +149,107 @@ export function readServerStatus(stdout: string): { pid: number; version: string
 }
 
 const ISOLATED_CORE_SCRIPT = join(repositoryRoot, "tooling/accept/isolated-core.sh");
+const ISOLATED_CORE_PREFIX = "/tmp/sigo-accept.";
+
+/** PIDs and versions recorded by the isolated core launcher in `<root>/core-status.json`. */
+export interface IsolatedCoreStatus {
+  pid: number;
+  version: string;
+}
+
+export function readIsolatedCoreStatus(root: string): IsolatedCoreStatus | undefined {
+  try {
+    return readServerStatus(readFileSync(join(root, "core-status.json"), "utf8"));
+  } catch {
+    // Missing status file: the core may have failed before recording it.
+    return undefined;
+  }
+}
+
+function isolatedCoreRoot(root: string): boolean {
+  if (!root.startsWith(ISOLATED_CORE_PREFIX) || root.length === ISOLATED_CORE_PREFIX.length)
+    return false;
+  const name = root.slice(ISOLATED_CORE_PREFIX.length);
+  return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." && !name.includes("..");
+}
+
+export interface IsolatedCore {
+  readonly root: string;
+  readonly socket: string;
+  readonly status?: IsolatedCoreStatus;
+  /** Stop this isolated core's own socket and remove its temporary root; idempotent. */
+  stop(): Promise<void>;
+}
+
+/** Run `isolated-core.sh down <root>` for a root created by `up`; never targets another root. */
+export async function stopIsolatedCore(
+  root: string,
+  scriptPath: string = ISOLATED_CORE_SCRIPT,
+): Promise<void> {
+  if (!isolatedCoreRoot(root)) throw new Error(`Not an isolated core root: ${root}`);
+  if (!existsSync(root)) return;
+  const env = scrubCoreEnvironment(process.env);
+  if (!existsSync(join(root, "env.sh"))) {
+    // A partial `up` trap or watchdog may already have removed the metadata; remove only this root.
+    rmSync(root, { recursive: true, force: true });
+    return;
+  }
+  await run("bash", [scriptPath, "down", root], { cwd: repositoryRoot, env });
+}
 
 /**
- * `--isolated`: start a one-off isolated core and return its root and socket, attaching a detached watchdog
- * that runs `isolated-core.sh down` after `owner` exits. Cleanup is not done in this process's exit handler
- * because pnpm terminates child processes directly on Ctrl+C before async cleanup can run; this also cleans up on SIGKILL.
+ * `--isolated`: start a one-off isolated core and return its root, socket, recorded status, and an explicit
+ * stop for this launcher's cleanup stack. A detached watchdog runs `isolated-core.sh down` after `owner`
+ * exits as a SIGKILL safety net; explicit stop terminates that watchdog before down to avoid races.
  */
 export async function startIsolatedCore(
   owner: number = process.pid,
-): Promise<{ root: string; socket: string }> {
+  scriptPath: string = ISOLATED_CORE_SCRIPT,
+): Promise<IsolatedCore> {
   const env = scrubCoreEnvironment(process.env);
-  const { stdout } = await run("bash", [ISOLATED_CORE_SCRIPT, "up"], { cwd: repositoryRoot, env });
+  const { stdout } = await run("bash", [scriptPath, "up"], { cwd: repositoryRoot, env });
   const root = stdout.trim();
-  const socket = /^export HC_SOCKET="(.+)"$/m.exec(readFileSync(join(root, "env.sh"), "utf8"))?.[1];
-  if (!socket) throw new Error(`HC_SOCKET not found in isolated core env.sh: ${root}`);
-  const watchdog = spawn(
+  if (!isolatedCoreRoot(root)) {
+    throw new Error(`Isolated core launcher returned an invalid root: ${root || "<empty>"}`);
+  }
+  let socket: string | undefined;
+  try {
+    socket = /^export HC_SOCKET="(.+)"$/m.exec(readFileSync(join(root, "env.sh"), "utf8"))?.[1];
+    if (!socket) throw new Error(`HC_SOCKET not found in isolated core env.sh: ${root}`);
+  } catch (error: unknown) {
+    await stopIsolatedCore(root, scriptPath).catch(() => undefined);
+    throw error;
+  }
+  const status = readIsolatedCoreStatus(root);
+  const watchdog: ChildProcess = spawn(
     "bash",
     [
       "-c",
-      'while kill -0 "$1" 2>/dev/null; do sleep 0.5; done; exec bash "$2" down "$3"',
+      'while kill -0 "$1" 2>/dev/null; do sleep 0.5; done; if [ -f "$2/env.sh" ]; then exec bash "$3" down "$2"; fi',
       "sigo-dev-isolated-core",
       String(owner),
-      ISOLATED_CORE_SCRIPT,
       root,
+      scriptPath,
     ],
     { cwd: repositoryRoot, env, detached: true, stdio: "ignore" },
   );
   watchdog.unref();
-  return { root, socket };
+  let stopping: Promise<void> | undefined;
+  const stop = () =>
+    (stopping ??= (async () => {
+      if (watchdog.pid !== undefined) {
+        const exited = new Promise<void>((resolve) => {
+          if (watchdog.exitCode !== null || watchdog.signalCode !== null) resolve();
+          else watchdog.once("exit", () => resolve());
+        });
+        try {
+          process.kill(-watchdog.pid, "SIGTERM");
+        } catch {
+          watchdog.kill("SIGTERM");
+        }
+        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 300))]);
+      }
+      await stopIsolatedCore(root, scriptPath);
+    })());
+  return { root, socket, ...(status && { status }), stop };
 }
