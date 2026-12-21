@@ -178,10 +178,6 @@ function main(argv) {
   ];
   const run = spawnSync(nshBin, args, {
     cwd: APP_DIR,
-    env: {
-      ...process.env,
-      CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR || join(REPO_ROOT, "target"),
-    },
     stdio: "inherit",
   });
   if (run.error) throw run.error;

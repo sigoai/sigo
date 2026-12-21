@@ -150,8 +150,7 @@ JS
 )
 
 rm -rf -- "$OUT_DIR/Sigo.app" "$OUT_DIR"/Sigo-*.tar.gz "$OUT_DIR"/Sigo-*.tar.gz.sha256 "$OUT_DIR"/Sigo-*.dmg "$OUT_DIR"/*.nshpkg
-CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}" \
-  SIGO_DESKTOP_RELEASE_VERSION="$VERSION" \
+SIGO_DESKTOP_RELEASE_VERSION="$VERSION" \
   "$NSH_BIN" package --target macos --arch arm64 --app-version "$VERSION" --out "$OUT_DIR" "$STAGE_APP"
 
 APP_BUNDLE="$OUT_DIR/Sigo.app"
