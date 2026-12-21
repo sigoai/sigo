@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
-use sigo_environment_client::{EnvironmentClient, RpcResponseStreamPort};
+use sigo_environment_client::{EnvironmentClient, EnvironmentClientError, RpcResponseStreamPort};
 use sigo_layout_machine::{
     AgentPreset, CloseDisposition, CreateTerminalPlacement, LayoutIntent, MovePaneZone,
-    SplitDirection, TerminalLaunch, VersionedLayoutDocument,
+    SplitDirection, TerminalLaunch, VersionedLayoutDocument, layout_ids,
 };
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, AgentPresetLaunch, CloseDisposition as ProtoCloseDisposition,
@@ -23,6 +23,8 @@ use sigo_protocol::layout::v1::{
     WatchLayoutResponse, edit_layout_request, edit_layout_response, layout_service,
     terminal_launch, terminal_placement,
 };
+
+use sigo_types::error::codes;
 
 use crate::port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
 use crate::types::{
@@ -74,6 +76,10 @@ impl LayoutTransportPort for EnvironmentLayoutTransport {
         intent: LayoutIntent,
     ) -> BoxFuture<'a, Result<LayoutEditResult, LayoutClientError>> {
         let env = self.env.clone();
+        let create_pane_id = match &intent {
+            LayoutIntent::CreateTerminal { id, .. } => Some(layout_ids(id).pane_id),
+            _ => None,
+        };
         let req = build_edit_request(core_id, version, intent);
         Box::pin(async move {
             // Never auto-replay non-idempotent layout writes on ambiguous disconnect.
@@ -83,10 +89,8 @@ impl LayoutTransportPort for EnvironmentLayoutTransport {
                     req.encode_to_vec(),
                     false,
                 )
-                .await?;
-            let resp = EditLayoutResponse::decode(bytes.as_slice())
-                .map_err(|err| LayoutClientError::Transport(format!("decode EditLayout: {err}")))?;
-            map_edit_response(resp)
+                .await;
+            decode_edit_reply(bytes, create_pane_id.as_deref())
         })
     }
 
@@ -159,6 +163,52 @@ fn map_read_response(resp: ReadLayoutResponse) -> Result<LayoutReadResult, Layou
     })
 }
 
+fn decode_edit_reply(
+    bytes: Result<Vec<u8>, EnvironmentClientError>,
+    create_pane_id: Option<&str>,
+) -> Result<LayoutEditResult, LayoutClientError> {
+    let bytes = bytes.map_err(|err| {
+        // The Environment transport does not distinguish an unsent request from a lost reply.
+        if create_pane_id.is_some() && matches!(err, EnvironmentClientError::Transport(_)) {
+            return create_reply_unknown();
+        }
+        err.into()
+    })?;
+    let decoded = (|| {
+        let response = EditLayoutResponse::decode(bytes.as_slice())
+            .map_err(|err| LayoutClientError::Transport(format!("decode EditLayout: {err}")))?;
+        if let Some(expected) = create_pane_id {
+            let unproven_create = match &response.result {
+                Some(edit_layout_response::Result::TerminalCreated(created)) => {
+                    created.pane_id != expected
+                }
+                Some(edit_layout_response::Result::Settled(settled)) => {
+                    settled.created_pane_id.is_some() || settled.created_tab_id.is_some()
+                }
+                _ => false,
+            };
+            if unproven_create {
+                return Err(LayoutClientError::Transport(String::from(
+                    "EditLayout returned a different terminal creation",
+                )));
+            }
+        }
+        map_edit_response(response)
+    })();
+    if create_pane_id.is_some() {
+        return decoded.map_err(|_| create_reply_unknown());
+    }
+    decoded
+}
+
+fn create_reply_unknown() -> LayoutClientError {
+    LayoutClientError::Domain {
+        code: codes::OUTCOME_UNKNOWN.to_owned(),
+        message: "Terminal creation is unconfirmed. Check the layout and terminal list for the original terminal."
+            .to_owned(),
+    }
+}
+
 fn map_edit_response(resp: EditLayoutResponse) -> Result<LayoutEditResult, LayoutClientError> {
     match resp.result {
         Some(edit_layout_response::Result::Settled(s)) => Ok(LayoutEditResult::Settled {
@@ -192,8 +242,10 @@ fn map_edit_response(resp: EditLayoutResponse) -> Result<LayoutEditResult, Layou
                 document
                     .model
                     .locate_pane(&created.pane_id)
-                    .is_some_and(|(space, tab, _)| {
-                        space.id == created.space_id && tab.id == created.tab_id
+                    .is_some_and(|(space, tab, pane)| {
+                        space.id == created.space_id
+                            && tab.id == created.tab_id
+                            && pane.terminal_id().is_some_and(|id| !id.is_empty())
                     });
             if !valid_position {
                 return Err(LayoutClientError::Transport(String::from(
@@ -514,6 +566,46 @@ mod tests {
     use sigo_layout_machine::NewWorktreeSpec;
 
     use super::*;
+
+    #[test]
+    fn lost_or_invalid_create_reply_has_unknown_outcome() {
+        for reply in [
+            Err(EnvironmentClientError::Transport("channel closed".into())),
+            Ok(vec![0xff]),
+            Ok(EditLayoutResponse { result: None }.encode_to_vec()),
+            Ok(EditLayoutResponse {
+                result: Some(edit_layout_response::Result::TerminalCreated(
+                    sigo_protocol::layout::v1::LayoutTerminalCreated {
+                        pane_id: "p-other".into(),
+                        ..Default::default()
+                    },
+                )),
+            }
+            .encode_to_vec()),
+        ] {
+            assert!(matches!(
+                decode_edit_reply(reply, Some("p-original")),
+                Err(LayoutClientError::Domain { code, .. }) if code == codes::OUTCOME_UNKNOWN
+            ));
+        }
+        assert!(matches!(
+            decode_edit_reply(
+                Err(EnvironmentClientError::Domain {
+                    code: codes::CORE_UNAVAILABLE.to_owned(),
+                    message: "Computer unavailable".into(),
+                }),
+                Some("p-original"),
+            ),
+            Err(LayoutClientError::Domain { code, .. }) if code == codes::CORE_UNAVAILABLE
+        ));
+        assert!(matches!(
+            decode_edit_reply(
+                Err(EnvironmentClientError::Transport("channel closed".into())),
+                None,
+            ),
+            Err(LayoutClientError::Transport(_))
+        ));
+    }
 
     #[test]
     fn maps_read_and_watch_repositories_and_skips_malformed_entries() {

@@ -26,7 +26,8 @@ use herdr_client::layout::{
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     CoreErrorKind, DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET,
-    METHOD_DOC_SET, MachineState, MachineView, TerminalRunParams, TerminalState,
+    METHOD_DOC_SET, MachineState, MachineView, TerminalListParams, TerminalRunParams,
+    TerminalState,
 };
 use serde_json::Value;
 use sigo_protocol::layout::v1::{
@@ -314,8 +315,14 @@ pub struct LayoutManager {
 #[derive(Clone)]
 enum CreateProgress {
     InFlight,
-    LaunchUnknown,
-    PlacementUnknown(String),
+    LaunchUnknown(String),
+    Launched(CreateBinding),
+}
+
+#[derive(Clone)]
+struct CreateBinding {
+    address: String,
+    created_ms: u64,
 }
 
 struct CoreLayoutFeed {

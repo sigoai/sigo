@@ -1,5 +1,9 @@
 use super::*;
 
+// Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
+const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
+const RECONCILE_DELAYS_MS: [u64; 4] = [0, 250, 500, 1000];
+
 impl LayoutManager {
     pub fn new(config: Config, streams: TerminalStreams) -> Self {
         Self {
@@ -258,13 +262,7 @@ impl LayoutManager {
                             .await
                     })
                     .await
-                    .map_err(|err| {
-                        Trailer::error(
-                            StatusCode::Internal,
-                            codes::LAYOUT_UNAVAILABLE,
-                            err.to_string(),
-                        )
-                    })?
+                    .map_err(|_| launch_outcome_unknown())?
             }
             ParsedIntent::RestoreClosed(restore) => {
                 self.handle_restore_closed(
@@ -681,17 +679,20 @@ impl LayoutManager {
         match previous {
             Some(CreateProgress::InFlight) => {
                 return Err(create_outcome_unknown(
-                    "Terminal creation is still being confirmed. Check the layout before trying again.",
+                    "Terminal creation is still being confirmed. Check the layout for the original pane.",
                 ));
             }
-            Some(CreateProgress::LaunchUnknown) => {
-                return Err(create_outcome_unknown(
-                    "The terminal launch is unconfirmed. Check the terminal list before trying again.",
-                ));
+            Some(CreateProgress::LaunchUnknown(token)) => {
+                if let Some((binding, _)) = self.find_create_launch(core_id, &token).await {
+                    return self
+                        .reconcile_create_placement(core_id, &req.id, &binding)
+                        .await;
+                }
+                return Err(launch_outcome_unknown());
             }
-            Some(CreateProgress::PlacementUnknown(address)) => {
+            Some(CreateProgress::Launched(binding)) => {
                 return self
-                    .reconcile_create_placement(core_id, &req.id, &address)
+                    .reconcile_create_placement(core_id, &req.id, &binding)
                     .await;
             }
             None => {}
@@ -713,38 +714,127 @@ impl LayoutManager {
             CreateProgress::InFlight => {
                 creates.remove(&key);
             }
-            uncertain => {
-                creates.insert(key, uncertain);
+            dispatched => {
+                // Retain the token or birth for this Host lifetime. A later removal of the
+                // pane cannot make a dispatched operation safe to launch again.
+                creates.insert(key, dispatched);
             }
         }
         result
+    }
+
+    async fn find_create_launch(
+        &self,
+        core_id: &str,
+        token: &str,
+    ) -> Option<(CreateBinding, String)> {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            for delay in RECONCILE_DELAYS_MS {
+                if delay != 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                let Some((session, on)) = self.resolve_layout_target(core_id).await else {
+                    continue;
+                };
+                let Ok(list) = session
+                    .terminal_list(TerminalListParams {
+                        all: Some(true),
+                        labels: Some(BTreeMap::from([(
+                            CREATE_LAUNCH_LABEL.to_owned(),
+                            token.to_owned(),
+                        )])),
+                    })
+                    .await
+                else {
+                    continue;
+                };
+                if on.as_ref().is_some_and(|name| {
+                    !list
+                        .machines
+                        .iter()
+                        .any(|machine| machine.id == core_id && &machine.name == name)
+                }) {
+                    continue;
+                }
+                let mut candidates = list.terminals.into_iter().filter(|term| {
+                    let machine = term.address.split_once('/').map(|(machine, _)| machine);
+                    machine == on.as_deref()
+                        && term
+                            .labels
+                            .get(CREATE_LAUNCH_LABEL)
+                            .is_some_and(|value| value == token)
+                });
+                let Some(candidate) = candidates.next() else {
+                    continue;
+                };
+                if candidates.next().is_some() {
+                    return None;
+                }
+                if let Ok(term) = session.terminal_get(&candidate.address).await
+                    && term.created_ms == candidate.created_ms
+                    && term.address == candidate.address
+                    && term
+                        .labels
+                        .get(CREATE_LAUNCH_LABEL)
+                        .is_some_and(|value| value == token)
+                    && match term.state {
+                        TerminalState::Live => term.pid.is_some_and(|pid| pid != 0),
+                        TerminalState::Finished => {
+                            matches!(term.reason.as_deref(), Some("exited" | "signaled"))
+                        }
+                        TerminalState::Unknown(_) => false,
+                    }
+                {
+                    return Some((
+                        CreateBinding {
+                            address: strip_machine_address(on.as_deref(), &term.address),
+                            created_ms: term.created_ms,
+                        },
+                        term.cwd,
+                    ));
+                }
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     async fn reconcile_create_placement(
         &self,
         core_id: &str,
         intent_id: &str,
-        address: &str,
+        binding: &CreateBinding,
     ) -> Result<EditLayoutResponse, Trailer> {
-        for delay in [0, 250, 500, 1000] {
-            if delay != 0 {
-                tokio::time::sleep(Duration::from_millis(delay)).await;
-            }
-            if let Ok(snapshot) = self.read_core_layout_snapshot(core_id).await {
+        let settled = tokio::time::timeout(Duration::from_secs(3), async {
+            for delay in RECONCILE_DELAYS_MS {
+                if delay != 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                let Some((session, on)) = self.resolve_layout_target(core_id).await else {
+                    continue;
+                };
+                let Ok(snapshot) = read_layout_doc(&session, on.as_deref()).await else {
+                    continue;
+                };
                 self.notify(core_id, snapshot.clone()).await;
-                if let Some(position) = snapshot
-                    .value
-                    .as_ref()
-                    .and_then(|doc| created_terminal_position(doc, intent_id, Some(address)))
+                if let Some(position) = snapshot.value.as_ref().and_then(|doc| {
+                    created_terminal_position(doc, intent_id, Some(&binding.address))
+                }) && binding.exists(&session, on.as_deref()).await
                 {
-                    return terminal_created_response(&snapshot, position, intent_id);
+                    return Some(terminal_created_response(&snapshot, position, intent_id));
                 }
                 // A missing pane can also mean a concurrent removal or an in-flight write.
             }
-        }
-        Err(create_outcome_unknown(
-            "The pane placement is unconfirmed. Check the layout and terminal list before trying again.",
-        ))
+            None
+        })
+        .await
+        .ok()
+        .flatten();
+        settled.unwrap_or_else(|| Err(create_outcome_unknown(
+            "Pane placement is unconfirmed. Check the layout and terminal list for the original terminal.",
+        )))
     }
 
     #[expect(
@@ -958,7 +1048,9 @@ impl LayoutManager {
             Some(self.terminal_argv(&shell, &req.run, &agent_extra_args))
         };
 
-        let launch = match run_session_terminal(
+        let launch_token = uuid::Uuid::new_v4().to_string();
+        labels.insert(CREATE_LAUNCH_LABEL.to_owned(), launch_token.clone());
+        let (binding, launch_cwd, recovered) = match run_session_terminal(
             session,
             on,
             argv,
@@ -968,24 +1060,48 @@ impl LayoutManager {
         )
         .await
         {
-            Ok(launch) => launch,
+            Ok(launch) => (
+                CreateBinding {
+                    address: strip_machine_address(on, &launch.address),
+                    created_ms: launch.created_ms,
+                },
+                launch.cwd,
+                false,
+            ),
             Err(err) if create_write_uncertain(&err) => {
-                *progress = CreateProgress::LaunchUnknown;
-                return Err(create_outcome_unknown(
-                    "The terminal launch is unconfirmed. Check the terminal list before trying again.",
-                ));
+                *progress = CreateProgress::LaunchUnknown(launch_token.clone());
+                let Some((binding, launch_cwd)) =
+                    self.find_create_launch(core_id, &launch_token).await
+                else {
+                    return Err(launch_outcome_unknown());
+                };
+                (binding, launch_cwd, true)
             }
             Err(err) => return Err(map_layout_core_error(err)),
         };
-        let address = strip_machine_address(on, &launch.address);
-        let actual_cwd = if launch.cwd.trim().is_empty() {
+        // After a lost reply, route the first placement through the current permanent core.
+        let recovered_route = if recovered {
+            Some(
+                self.resolve_layout_target(core_id)
+                    .await
+                    .ok_or_else(launch_outcome_unknown)?,
+            )
+        } else {
+            None
+        };
+        let (session, on) = recovered_route
+            .as_ref()
+            .map_or((session, on), |(session, on)| (session, on.as_deref()));
+        *progress = CreateProgress::Launched(binding.clone());
+        let address = binding.address.clone();
+        let actual_cwd = if launch_cwd.trim().is_empty() {
             let routed_address = route_terminal_address(on, &address);
             match session.terminal_get(&routed_address).await {
                 Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
                 _ => cwd,
             }
         } else {
-            Some(launch.cwd)
+            Some(launch_cwd)
         };
 
         let started = StartedTerminal {
@@ -998,9 +1114,32 @@ impl LayoutManager {
             name: req.name.clone(),
         };
 
-        let mut current = initial;
-        let reclaim = || self.reclaim_unplaced_create(core_id, &address);
+        let mut current = if recovered {
+            read_layout_doc(session, on)
+                .await
+                .map_err(|_| launch_outcome_unknown())?
+        } else {
+            initial
+        };
+        if recovered
+            && let Some(doc) = current.value.as_ref()
+            && (layout_shows_terminal(doc, &address) || already_placed(doc, &req.id))
+        {
+            return self
+                .reconcile_create_placement(core_id, &req.id, &binding)
+                .await;
+        }
+        let reclaim = || async {
+            if recovered {
+                return Err(launch_outcome_unknown());
+            }
+            self.reclaim_unplaced_create(core_id, &binding).await;
+            Ok(())
+        };
         for attempt in 1..=PLACE_ATTEMPTS {
+            if recovered && !binding.exists(session, on).await {
+                return Err(launch_outcome_unknown());
+            }
             if matches!(
                 &req.placement,
                 CreateTerminalPlacement::Split { .. }
@@ -1013,7 +1152,7 @@ impl LayoutManager {
                     current_target.source_terminal != target.source_terminal
                 })
             {
-                reclaim().await;
+                reclaim().await?;
                 return settled_response(&current, true, None, None, None);
             }
 
@@ -1025,7 +1164,7 @@ impl LayoutManager {
                 Some(&started),
             );
             let Some(after_doc) = edited.after else {
-                reclaim().await;
+                reclaim().await?;
                 let obsolete = matches!(
                     edited.outcome,
                     LayoutEditOutcome::Settled { obsolete: true, .. }
@@ -1035,7 +1174,7 @@ impl LayoutManager {
 
             let Some(position) = created_terminal_position(&after_doc, &req.id, Some(&address))
             else {
-                reclaim().await;
+                reclaim().await?;
                 return Ok(rejected_response("placement_unavailable"));
             };
             match write_layout_doc(session, on, current.version, after_doc.clone()).await {
@@ -1051,7 +1190,7 @@ impl LayoutManager {
                     let latest = match read_layout_doc(session, on).await {
                         Ok(snap) => snap,
                         Err(read_err) => {
-                            reclaim().await;
+                            reclaim().await?;
                             return Err(map_layout_core_error(read_err));
                         }
                     };
@@ -1063,40 +1202,39 @@ impl LayoutManager {
                             return terminal_created_response(&latest, position, &req.id);
                         }
                         if layout_shows_terminal(latest_doc, &address) {
-                            *progress = CreateProgress::PlacementUnknown(address.clone());
                             return self
-                                .reconcile_create_placement(core_id, &req.id, &address)
+                                .reconcile_create_placement(core_id, &req.id, &binding)
                                 .await;
                         }
                         if already_placed(latest_doc, &req.id) {
-                            reclaim().await;
+                            reclaim().await?;
                             return Ok(rejected_response("placement_unavailable"));
                         }
                     }
                     if attempt >= PLACE_ATTEMPTS {
-                        reclaim().await;
+                        reclaim().await?;
                         return Ok(rejected_response("placement_conflict"));
                     }
                     current = latest;
                 }
                 Err(err) if create_write_uncertain(&err) => {
-                    *progress = CreateProgress::PlacementUnknown(address.clone());
                     return self
-                        .reconcile_create_placement(core_id, &req.id, &address)
+                        .reconcile_create_placement(core_id, &req.id, &binding)
                         .await;
                 }
                 Err(err) => {
-                    reclaim().await;
+                    reclaim().await?;
                     return Err(map_layout_core_error(err));
                 }
             }
         }
 
-        reclaim().await;
+        reclaim().await?;
         Ok(rejected_response("placement_conflict"))
     }
 
-    async fn reclaim_unplaced_create(&self, core_id: &str, address: &str) {
+    async fn reclaim_unplaced_create(&self, core_id: &str, binding: &CreateBinding) {
+        let address = &binding.address;
         // Only callers with a definite placement failure enter here. Re-resolve the permanent
         // core before releasing the PTY and give a concurrently placed terminal priority.
         if let Some((session, on)) = self.resolve_layout_target(core_id).await
@@ -1105,9 +1243,20 @@ impl LayoutManager {
                 .value
                 .as_ref()
                 .is_some_and(|doc| layout_shows_terminal(doc, address))
+            && binding.exists(&session, on.as_deref()).await
         {
             reclaim_terminal(&session, &route_terminal_address(on.as_deref(), address)).await;
         }
+    }
+}
+
+impl CreateBinding {
+    async fn exists(&self, session: &CoreSession, on: Option<&str>) -> bool {
+        let routed = route_terminal_address(on, &self.address);
+        session
+            .terminal_get(&routed)
+            .await
+            .is_ok_and(|term| term.address == routed && term.created_ms == self.created_ms)
     }
 }
 
@@ -1124,6 +1273,12 @@ fn create_write_uncertain(err: &CoreError) -> bool {
         ),
         CoreError::Protocol(_) | CoreError::Codec(_) | CoreError::IdentityChanged(_) => true,
     }
+}
+
+fn launch_outcome_unknown() -> Trailer {
+    create_outcome_unknown(
+        "Terminal creation is unconfirmed. Check the layout and terminal list for the original terminal.",
+    )
 }
 
 fn create_outcome_unknown(message: &str) -> Trailer {

@@ -297,6 +297,8 @@ for (const fault of [
   "concurrent move",
   "concurrent close",
   "lost launch",
+  "lost launch then rebound",
+  "lost launch then removed",
 ] as const) {
   test(`routed split handles ${fault}`, async () => {
     test.skip(!hc, "Requires isolated herdr-core (SIGO_TEST_HC).");
@@ -390,13 +392,39 @@ for (const fault of [
         }
         response = await editing;
       } else {
-        const dropped = proxy.dropNextReply(fault === "lost launch" ? "terminal.run" : "doc.set");
+        const dropped = proxy.dropNextReply(
+          fault.startsWith("lost launch") ? "terminal.run" : "doc.set",
+        );
         const editing = owner("/api/layout/edit", edit);
         await dropped;
         startedAddress = (await listTerminals()).find(
           (address) => !originalAddresses.includes(address),
         );
-        if (fault !== "lost launch") {
+        if (fault === "lost launch then rebound") {
+          const next = structuredClone(seed);
+          next.spaces[0]!.tabs[0]!.root.children[0]!.content.terminal = "t6";
+          expect(
+            (await layoutRpc(machine.socketPath, "doc.set", { version: 1, value: next })).result,
+          ).toEqual({ version: 2 });
+        }
+        if (fault === "lost launch then removed") {
+          expect(startedAddress).toBeDefined();
+          expect(
+            (
+              await coreRpc(machine.socketPath, "terminal.kill", {
+                terminal: startedAddress,
+              })
+            ).error,
+          ).toBeUndefined();
+          expect(
+            (
+              await coreRpc(machine.socketPath, "terminal.rm", {
+                terminal: startedAddress,
+              })
+            ).error,
+          ).toBeUndefined();
+        }
+        if (!fault.startsWith("lost launch")) {
           expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
             version: 2,
           });
@@ -446,13 +474,17 @@ for (const fault of [
         response = await editing;
       }
       expect(startedAddress).toBeDefined();
-      if (fault === "lost launch" || fault === "committed then removed") {
+      if (fault.startsWith("lost launch then") || fault === "committed then removed") {
         expect(response.status).toBe(504);
-        expect((await owner("/api/layout/edit", edit)).status).toBe(504);
+        const version =
+          fault === "committed then removed" ? 3 : fault === "lost launch then rebound" ? 2 : 1;
+        expect((await owner("/api/layout/edit", { ...edit, version })).status).toBe(504);
         expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
-          version: fault === "lost launch" ? 1 : 3,
+          version,
         });
-        expect(proxy.stats().methodCounts["doc.set"] ?? 0).toBe(fault === "lost launch" ? 0 : 1);
+        expect(proxy.stats().methodCounts["doc.set"] ?? 0).toBe(
+          fault === "committed then removed" ? 1 : 0,
+        );
       } else {
         expect(response.status).toBe(200);
         const receipt = layoutReceiptSchema.parse(await response.json());
@@ -489,8 +521,23 @@ for (const fault of [
           }
         }
       }
+      if (fault === "lost launch") {
+        expect(
+          (
+            await layoutRpc(machine.socketPath, "doc.set", {
+              version: expectedVersion,
+              value: seed,
+            })
+          ).result,
+        ).toEqual({ version: expectedVersion + 1 });
+        expect(
+          (await owner("/api/layout/edit", { ...edit, version: expectedVersion + 1 })).status,
+        ).toBe(504);
+      }
       expect(await listTerminals()).toEqual(
-        obsolete ? originalAddresses : [...originalAddresses, startedAddress],
+        obsolete || fault === "lost launch then removed"
+          ? originalAddresses
+          : [...originalAddresses, startedAddress],
       );
       expect(proxy.stats().methodCounts["terminal.run"]).toBe(1);
       expect((await layoutRpc(front.socketPath, "doc.get")).result).toMatchObject({ version: 0 });
