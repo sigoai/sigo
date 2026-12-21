@@ -121,6 +121,7 @@ impl Drop for ManagedDaemon {
 struct MountPaneArgs {
     pane_id: String,
     requested_terminal: Option<String>,
+    layout_core_id: Option<String>,
     cols: u16,
     rows: u16,
     visible: bool,
@@ -128,7 +129,7 @@ struct MountPaneArgs {
     auto_take: bool,
 }
 
-struct ActiveCatalog {
+pub(crate) struct ActiveCatalog {
     environment_id: String,
     core_id: String,
     /// `(terminal_id, display_name, state_label, is_live)` tuples from the active core catalog.
@@ -136,11 +137,36 @@ struct ActiveCatalog {
 }
 
 /// Active local Environment + core target published whenever `WorkbenchManager` connects.
+impl ActiveCatalog {
+    fn from_target(
+        environment_id: String,
+        target: &sigo_environment_client::CatalogTargetInfo,
+    ) -> Self {
+        Self {
+            environment_id,
+            core_id: target.id.clone(),
+            terminals: target
+                .terminals
+                .iter()
+                .map(|terminal| {
+                    (
+                        terminal.terminal_id.clone(),
+                        terminal.name.clone(),
+                        terminal.state.clone(),
+                        terminal.state == "live",
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ConnectedCoreHandle {
     pub env: EnvironmentClient,
     pub core_id: String,
     pub state_dir: PathBuf,
+    pub machine_target: bool,
 }
 
 type FilePeekListener = Arc<dyn Fn(&crate::terminal_interactions::FilePeekState) + Send + Sync>;
@@ -362,6 +388,59 @@ impl WorkbenchManager {
     #[must_use]
     pub fn connected_core(&self) -> Option<ConnectedCoreHandle> {
         self.inner.connected_core_tx.borrow().clone()
+    }
+
+    pub(crate) async fn layout_target(
+        &self,
+        environment_id: &str,
+        machine_id: Option<&str>,
+    ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
+        let env = self.require_env()?;
+        if env.snapshot().environment_id != environment_id {
+            return Err(ShellError::Workbench(String::from(
+                "Select a target on this computer.",
+            )));
+        }
+        let catalog = env
+            .get_catalog()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let target = catalog
+            .targets
+            .iter()
+            .find(|target| {
+                if let Some(machine_id) = machine_id {
+                    target.id == machine_id && target.socket_path.is_empty()
+                } else {
+                    !target.socket_path.is_empty() && target.status == "ready"
+                }
+            })
+            .filter(|target| target.status == "ready")
+            .ok_or_else(|| {
+                ShellError::Workbench(String::from("Target is offline. Reconnect and try again."))
+            })?;
+        Ok((
+            ConnectedCoreHandle {
+                env,
+                core_id: target.id.clone(),
+                state_dir: self.state_dir(),
+                machine_target: machine_id.is_some(),
+            },
+            ActiveCatalog::from_target(catalog.environment_id, target),
+        ))
+    }
+
+    pub(crate) fn activate_layout_target(
+        &self,
+        handle: ConnectedCoreHandle,
+        catalog: ActiveCatalog,
+    ) {
+        *self
+            .inner
+            .catalog
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(catalog);
+        self.inner.connected_core_tx.send_replace(Some(handle));
     }
 
     /// Returns cached `(terminal_id, display_name, state_label, is_live)` entries for the active core.
@@ -716,6 +795,7 @@ impl WorkbenchManager {
                 self.mount_pane_async(MountPaneArgs {
                     pane_id,
                     requested_terminal: terminal_id,
+                    layout_core_id: None,
                     cols: cols.unwrap_or(80),
                     rows: rows.unwrap_or(24),
                     visible: visible.unwrap_or(true),
@@ -1169,11 +1249,21 @@ impl WorkbenchManager {
         // Fetch local workbench catalog and mount initial terminal(s) if available.
         match env.get_catalog().await {
             Ok(catalog) => {
-                let active_target = catalog
-                    .targets
-                    .iter()
-                    .find(|t| t.status == "ready")
-                    .or_else(|| catalog.targets.first());
+                let selected = self.connected_core();
+                let active_target = match selected.as_ref().filter(|handle| {
+                    handle.machine_target
+                        && handle.env.snapshot().environment_id == env_snap.environment_id
+                }) {
+                    Some(handle) => catalog
+                        .targets
+                        .iter()
+                        .find(|target| target.id == handle.core_id),
+                    None => catalog
+                        .targets
+                        .iter()
+                        .find(|t| t.status == "ready")
+                        .or_else(|| catalog.targets.first()),
+                };
                 if let Some(target) = active_target {
                     let terminals: Vec<(String, String, String, bool)> = target
                         .terminals
@@ -1233,6 +1323,7 @@ impl WorkbenchManager {
                                 .mount_pane_async(MountPaneArgs {
                                     pane_id: String::from("pane-0"),
                                     requested_terminal: Some(tid),
+                                    layout_core_id: None,
                                     cols: 80,
                                     rows: 24,
                                     visible: true,
@@ -1249,6 +1340,7 @@ impl WorkbenchManager {
                             env: env.clone(),
                             core_id: target.id.clone(),
                             state_dir: state_dir.clone(),
+                            machine_target: target.socket_path.is_empty(),
                         }));
                 }
             }
@@ -1394,6 +1486,7 @@ impl WorkbenchManager {
         self.mount_pane_async(MountPaneArgs {
             pane_id,
             requested_terminal,
+            layout_core_id: None,
             cols,
             rows,
             visible,
@@ -1403,10 +1496,37 @@ impl WorkbenchManager {
         .await
     }
 
+    pub(crate) async fn mount_layout_pane(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        pane_id: String,
+        terminal_id: String,
+        visible: bool,
+    ) -> Result<(), ShellError> {
+        if self.require_env()?.snapshot().environment_id != environment_id {
+            return Err(ShellError::Workbench(String::from(
+                "The active computer changed.",
+            )));
+        }
+        self.mount_pane_async(MountPaneArgs {
+            pane_id,
+            requested_terminal: Some(terminal_id),
+            layout_core_id: Some(core_id.to_owned()),
+            cols: 80,
+            rows: 24,
+            visible,
+            focused: false,
+            auto_take: true,
+        })
+        .await
+    }
+
     async fn mount_pane_async(&self, args: MountPaneArgs) -> Result<(), ShellError> {
         let MountPaneArgs {
             pane_id,
             requested_terminal,
+            layout_core_id,
             cols,
             rows,
             visible,
@@ -1437,9 +1557,15 @@ impl WorkbenchManager {
             }
         };
 
-        let (environment_id, core_id, terminal_id) = self
-            .resolve_terminal_target(&env, requested_terminal.as_deref())
-            .await?;
+        let (environment_id, core_id, terminal_id) = match (layout_core_id, requested_terminal) {
+            (Some(core_id), Some(terminal_id)) => {
+                (env.snapshot().environment_id, core_id, terminal_id)
+            }
+            (_, requested) => {
+                self.resolve_terminal_target(&env, requested.as_deref())
+                    .await?
+            }
+        };
 
         let persisted = self.inner.interactions.settings();
         let mut config = TerminalPaneConfig::new(
@@ -1602,14 +1728,21 @@ impl WorkbenchManager {
                     .get_catalog()
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                let target = fresh
-                    .targets
-                    .iter()
-                    .find(|t| t.status == "ready")
-                    .or_else(|| fresh.targets.first())
-                    .ok_or_else(|| {
-                        ShellError::Workbench(String::from("no local herdr-core target available"))
-                    })?;
+                let selected = self.connected_core();
+                let target = match selected {
+                    Some(handle) => fresh
+                        .targets
+                        .iter()
+                        .find(|target| target.id == handle.core_id),
+                    None => fresh
+                        .targets
+                        .iter()
+                        .find(|t| t.status == "ready")
+                        .or_else(|| fresh.targets.first()),
+                }
+                .ok_or_else(|| {
+                    ShellError::Workbench(String::from("no local herdr-core target available"))
+                })?;
                 let terms: Vec<(String, String, String, bool)> = target
                     .terminals
                     .iter()
@@ -1717,6 +1850,7 @@ impl WorkbenchManager {
                     self.mount_pane_async(MountPaneArgs {
                         pane_id,
                         requested_terminal: Some(newest.terminal_id.clone()),
+                        layout_core_id: None,
                         cols: 80,
                         rows: 24,
                         visible: true,

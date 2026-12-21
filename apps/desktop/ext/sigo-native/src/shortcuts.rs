@@ -1372,6 +1372,8 @@ impl ShortcutsController {
                         name: None,
                         folder: None,
                         command: None,
+                        environment_id: None,
+                        machine_id: None,
                     })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;

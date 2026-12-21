@@ -9,6 +9,7 @@ import {
 } from "sigo-native";
 
 import { Icon, IconButton, popupMenu, Scroll } from "../ui/index.ts";
+import { RemoteMachineRow } from "./RemoteMachineRow.tsx";
 import { SpaceRow } from "./SpaceRow.tsx";
 import {
   buildComputerFilterMenuItems,
@@ -17,7 +18,6 @@ import {
   isGitCheckoutSpace,
   resolveComputerStatusInfo,
   resolveFilterButtonLabel,
-  resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
 
 export interface SpacesSectionProps {
@@ -98,7 +98,9 @@ export function SpacesSection(props: SpacesSectionProps) {
       props.onCreateSpace(environmentId, machineId);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" })).catch(() => {
+    void SigoLayout.dispatch(
+      JSON.stringify({ type: "createSpace", environmentId, machineId }),
+    ).catch(() => {
       // Non-fatal when local core is disconnected.
     });
   };
@@ -301,52 +303,9 @@ export function SpacesSection(props: SpacesSectionProps) {
           hasRemoteMachines() ? (
             <View testID={`spaces-remote-machines-${compEnvId()}`} class="flex-col gap-0.5 mt-0.5">
               <Each of={computer().remoteMachines} key={(rm) => rm.id}>
-                {(rm) => {
-                  const notice = computed(() => resolveRemoteMachineNotice(rm()));
-                  const noticeLabel = computed(() => notice().label);
-                  const showNewSpace = computed(() => notice().showNewSpace);
-                  return (
-                    <View
-                      testID={`remote-machine-row-${rm().id}`}
-                      role="region"
-                      accessibilityLabel={`Remote machine ${rm().name}`}
-                      class="h-[26px] pl-3 pr-1 flex-row items-center gap-1.5 rounded-(--radius-row) select-none"
-                    >
-                      <Icon name="server" size="xs" tone="subtle" />
-                      <Text class="text-(--text-caption) font-medium text-fg-muted select-none truncate">
-                        {() => rm().name}
-                      </Text>
-                      {() =>
-                        noticeLabel().length > 0 ? (
-                          <Text
-                            testID={`remote-machine-status-${rm().id}`}
-                            class={
-                              rm().online
-                                ? "flex-1 text-(--text-caption) text-fg-subtle select-none truncate"
-                                : "flex-1 text-(--text-caption) text-danger select-none truncate"
-                            }
-                          >
-                            {() => noticeLabel()}
-                          </Text>
-                        ) : (
-                          <View class="flex-1" />
-                        )
-                      }
-                      {() =>
-                        showNewSpace() ? (
-                          <IconButton
-                            testID={`remote-machine-new-space-${rm().id}`}
-                            icon="plus"
-                            size="sm"
-                            variant="ghost"
-                            accessibilityLabel={`New Space on remote machine ${rm().name}`}
-                            onPress={() => handleCreateSpace(compEnvId(), rm().id)}
-                          />
-                        ) : null
-                      }
-                    </View>
-                  );
-                }}
+                {(machine) => (
+                  <RemoteMachineRow machine={machine} onCreateSpace={handleCreateSpace} />
+                )}
               </Each>
             </View>
           ) : null

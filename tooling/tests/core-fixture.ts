@@ -3,7 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { hcRunReceiptSchema, startRealCore } from "./core-fixture/real-core.ts";
+import { hcRunReceiptSchema, linkCoreMachine, startRealCore } from "./core-fixture/real-core.ts";
 import { startProtocolFixture } from "./core-fixture/server.ts";
 import { createFixtureState } from "./core-fixture/state.ts";
 import type { StartCoreOptions } from "./core-fixture/types.ts";
@@ -23,7 +23,7 @@ export {
   stopCoreAndWait,
   waitForProcessesExit,
 } from "./core-fixture/helpers.ts";
-export { hcRunReceiptSchema };
+export { hcRunReceiptSchema, linkCoreMachine };
 export type {
   FixtureAgent,
   FixtureMachineOption,

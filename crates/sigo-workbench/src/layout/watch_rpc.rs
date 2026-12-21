@@ -46,7 +46,8 @@ impl LayoutManager {
                 Ok(snap) => snap,
                 Err(_) => continue,
             };
-            let sub = self.subscribe_core(core_id, fresh.clone()).await;
+            let mut sub = self.subscribe_core(core_id, fresh, on.is_some()).await;
+            let fresh = sub.rx.borrow_and_update().clone();
             let cwds = self.config.agent_projection.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);
             let (repositories_json, pending_repositories) = if on.is_some() {

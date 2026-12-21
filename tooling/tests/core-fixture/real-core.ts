@@ -1,8 +1,9 @@
 // Real isolated herdr-core branch of `startCore`: starts hc under temporary HOME/XDG and probes a real PTY.
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { expect } from "@playwright/test";
 import { z } from "zod";
@@ -15,6 +16,41 @@ const probe = fileURLToPath(
 );
 const flood = fileURLToPath(new URL("../flood.py", import.meta.url));
 const directViewer = fileURLToPath(new URL("../direct-viewer.py", import.meta.url));
+
+/** Links an isolated front core to another isolated core through a real Machine transport. */
+export async function linkCoreMachine(
+  hc: string,
+  front: { home: string; socket: string },
+  machine: { home: string; socket: string },
+  via: string,
+): Promise<void> {
+  const isolated = (home: string, socket: string) => ({
+    HOME: home,
+    HC_SESSION: basename(home),
+    XDG_RUNTIME_DIR: home,
+    XDG_CONFIG_HOME: home,
+    XDG_STATE_HOME: home,
+    XDG_DATA_HOME: home,
+    XDG_CACHE_HOME: home,
+    HC_SOCKET: socket,
+  });
+  writeFileSync(
+    via,
+    [
+      "#!/bin/sh",
+      ...Object.entries(isolated(machine.home, machine.socket)).map(
+        ([key, value]) => `export ${key}="${value}"`,
+      ),
+      'exec /bin/sh -c "$1"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(via, 0o700);
+  await promisify(execFile)(hc, ["machine", "add", "--via", via, "--name", "box", "--json"], {
+    env: { ...process.env, ...isolated(front.home, front.socket) },
+    timeout: 15_000,
+  });
+}
 
 /** `hc run --bg` CLI JSON boundary: herdr-core outputs `{ address }`. */
 export const hcRunReceiptSchema = z.object({ address: z.string().min(1) });

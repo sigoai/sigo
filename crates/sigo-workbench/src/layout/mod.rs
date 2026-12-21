@@ -20,13 +20,13 @@ use herdr_client::layout::{
     MovePaneZone, RestoreClosed, RestoreOutcome, SplitChildSize, SplitDirection, StartedTerminal,
     TerminalPosition, already_placed, closing_terminals, collect_node_terminals,
     created_terminal_position, edit_layout_document, find_block_by_id, layout_ids,
-    layout_shows_terminal, mounted_terminal_position, resolve_placement_target, restore_closed,
-    space_places, validate_layout_document,
+    layout_shows_terminal, resolve_placement_target, restore_closed, space_places,
+    validate_layout_document,
 };
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
-    DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET, METHOD_DOC_SET,
-    MachineState, MachineView, TerminalRunParams, TerminalState,
+    CoreErrorKind, DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET,
+    METHOD_DOC_SET, MachineState, MachineView, TerminalRunParams, TerminalState,
 };
 use serde_json::Value;
 use sigo_protocol::layout::v1::{
@@ -73,6 +73,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_CHECKS: u32 = 10;
 const IDLE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_CLOSED_SPACE_LEN: usize = 256 * 1024;
+const WATCH_MACHINE_REFRESH: Duration = Duration::from_secs(1);
 const WATCH_RETRY_MIN: Duration = Duration::from_millis(250);
 const WATCH_RETRY_MAX: Duration = Duration::from_secs(5);
 
@@ -307,6 +308,14 @@ pub struct LayoutManager {
     streams: TerminalStreams,
     feeds: Arc<StdMutex<HashMap<String, Arc<CoreLayoutFeed>>>>,
     topic_replays: Arc<StdMutex<HashMap<Vec<String>, LayoutTopicReplay>>>,
+    creates: Arc<StdMutex<HashMap<(String, String), CreateProgress>>>,
+}
+
+#[derive(Clone)]
+enum CreateProgress {
+    InFlight,
+    LaunchUnknown,
+    PlacementUnknown(String),
 }
 
 struct CoreLayoutFeed {
@@ -314,6 +323,18 @@ struct CoreLayoutFeed {
     latest: watch::Sender<VersionedSnapshot>,
     subscribers: AtomicUsize,
     stop_tx: watch::Sender<bool>,
+}
+
+impl CoreLayoutFeed {
+    fn publish(&self, snapshot: VersionedSnapshot) {
+        self.latest.send_if_modified(|current| {
+            if snapshot.version <= current.version {
+                return false;
+            }
+            *current = snapshot;
+            true
+        });
+    }
 }
 
 struct FeedSubscription {
@@ -324,13 +345,13 @@ struct FeedSubscription {
 
 impl Drop for FeedSubscription {
     fn drop(&mut self) {
+        let mut map = self.manager.feeds.lock_unpoisoned();
         if self.feed.subscribers.fetch_sub(1, Ordering::AcqRel) == 1 {
             let _ = self.feed.stop_tx.send_replace(true);
-            let mut map = self.manager.feeds.lock_unpoisoned();
             let core_id = &self.feed.core_id;
-            if let Some(current) = map.get(core_id)
-                && Arc::ptr_eq(current, &self.feed)
-                && current.subscribers.load(Ordering::Acquire) == 0
+            if map
+                .get(core_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.feed))
             {
                 map.remove(core_id);
             }

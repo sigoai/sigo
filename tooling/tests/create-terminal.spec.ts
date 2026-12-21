@@ -10,15 +10,18 @@ import { userInfo } from "node:os";
 import { basename, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import {
   layoutEditSchema,
   layoutIds,
   layoutReceiptSchema,
+  readLayoutEvents,
   type LayoutEdit,
   type LayoutIntent,
 } from "../../contexts/layout/src/contract.ts";
-import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { startCoreFaultProxy } from "./core-fault-fixture.ts";
+import { cleanUp, coreRpc, layoutRpc, linkCoreMachine, startCore } from "./core-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 
@@ -272,3 +275,223 @@ test("real core black-box: missing requested folder falls back to home directory
     );
   }
 });
+
+for (const fault of [
+  "lost receipt",
+  "connection loss",
+  "committed then removed",
+  "committed then mirrored",
+  "concurrent rename",
+  "concurrent rebound",
+  "concurrent move",
+  "concurrent close",
+  "lost launch",
+] as const) {
+  test(`routed split handles ${fault}`, async () => {
+    test.skip(!hc, "Requires isolated herdr-core (SIGO_TEST_HC).");
+    if (!hc) throw new Error("Missing isolated herdr-core.");
+    const root = realpathSync(mkdtempSync("/tmp/hb-routed-"));
+    const frontHome = join(root, "front");
+    const machineHome = join(root, "machine");
+    const front = await startCore(frontHome, "front-probe");
+    const machine = await startCore(machineHome, "machine-probe");
+    const proxy = await startCoreFaultProxy(front.socketPath, join(root, "proxy.sock"));
+    const env = isolatedEnv(root, frontHome, proxy.socketPath);
+    const daemon = runHostDaemon(env, 15_000, false);
+    const observer = new AbortController();
+    try {
+      await linkCoreMachine(
+        hc,
+        { home: frontHome, socket: front.socketPath },
+        { home: machineHome, socket: machine.socketPath },
+        join(root, "via"),
+      );
+      const origin = await daemon.origin;
+      const owner = await localOwnerFetch(env.SIGO_STATE_DIR!, origin);
+      const coreId = await resolveCoreId(machine.socketPath);
+      expect(
+        (await layoutRpc(machine.socketPath, "doc.set", { version: 0, value: seed })).result,
+      ).toEqual({ version: 1 });
+      await expect.poll(async () => (await owner("/api/layout", { coreId })).status).toBe(200);
+      const stream = await owner(
+        "/api/layout/watch",
+        { coreId },
+        AbortSignal.any([observer.signal, AbortSignal.timeout(20_000)]),
+      );
+      expect(stream.status).toBe(200);
+      if (!stream.body) throw new Error("Missing observer stream");
+      const snapshots = readLayoutEvents(stream.body.pipeThrough(new TextDecoderStream()));
+      expect((await snapshots.next()).value).toMatchObject({
+        snapshot: { version: 1, value: seed },
+      });
+
+      const edit = createPayload(coreId, 1, {
+        placement: {
+          kind: "split-current-directory",
+          spaceId: "sp-a",
+          tabId: "tb-1",
+          paneId: "p-1",
+          direction: "right",
+          terminal: "t7",
+        },
+        run: { kind: "command", command: "sleep 60" },
+        worktree: null,
+      });
+      const listTerminals = async () =>
+        z
+          .object({
+            terminals: z.array(z.object({ address: z.string() })),
+          })
+          .parse((await coreRpc(machine.socketPath, "terminal.list", { all: true })).result)
+          .terminals.map(({ address }) => address);
+      const originalAddresses = await listTerminals();
+      let expectedVersion = 2;
+      let obsolete = false;
+      let startedAddress: string | undefined;
+      let response: Response;
+      if (fault.startsWith("concurrent")) {
+        // The first terminal.run has executed, and the Host still holds its original version.
+        const held = proxy.holdNextReply("terminal.run");
+        const editing = owner("/api/layout/edit", edit);
+        try {
+          await held.held;
+          startedAddress = (await listTerminals()).find(
+            (address) => !originalAddresses.includes(address),
+          );
+          const next = structuredClone(seed);
+          const space = next.spaces[0]!;
+          const tab = space.tabs[0]!;
+          space.name = "Independent edit";
+          if (fault === "concurrent rebound") tab.root.children[0]!.content.terminal = "t6";
+          if (fault === "concurrent move") {
+            space.tabs.push({ ...structuredClone(tab), id: "tb-2" });
+          }
+          if (fault === "concurrent move" || fault === "concurrent close") {
+            space.tabs = space.tabs.filter(({ id }) => id !== "tb-1");
+          }
+          expect(
+            (await layoutRpc(machine.socketPath, "doc.set", { version: 1, value: next })).result,
+          ).toEqual({ version: 2 });
+          obsolete = fault !== "concurrent rename";
+          expectedVersion = obsolete ? 2 : 3;
+        } finally {
+          held.release();
+        }
+        response = await editing;
+      } else {
+        const dropped = proxy.dropNextReply(fault === "lost launch" ? "terminal.run" : "doc.set");
+        const editing = owner("/api/layout/edit", edit);
+        await dropped;
+        startedAddress = (await listTerminals()).find(
+          (address) => !originalAddresses.includes(address),
+        );
+        if (fault !== "lost launch") {
+          expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
+            version: 2,
+          });
+          if (fault === "connection loss") proxy.closeAllConnections();
+          if (fault === "committed then removed") {
+            expect(
+              (await layoutRpc(machine.socketPath, "doc.set", { version: 2, value: seed })).result,
+            ).toEqual({ version: 3 });
+          }
+          if (fault === "committed then mirrored") {
+            const { value } = z
+              .object({
+                value: z
+                  .object({
+                    spaces: z.array(
+                      z
+                        .object({
+                          tabs: z.array(
+                            z
+                              .object({
+                                root: z
+                                  .object({
+                                    children: z.array(z.unknown()),
+                                  })
+                                  .passthrough(),
+                              })
+                              .passthrough(),
+                          ),
+                        })
+                        .passthrough(),
+                    ),
+                  })
+                  .passthrough(),
+              })
+              .parse((await layoutRpc(machine.socketPath, "doc.get")).result);
+            value.spaces[0]!.tabs[0]!.root.children.unshift({
+              id: "external-mirror",
+              type: "block",
+              content: { terminal: startedAddress },
+            });
+            expect(
+              (await layoutRpc(machine.socketPath, "doc.set", { version: 2, value })).result,
+            ).toEqual({ version: 3 });
+            expectedVersion = 3;
+          }
+        }
+        response = await editing;
+      }
+      expect(startedAddress).toBeDefined();
+      if (fault === "lost launch" || fault === "committed then removed") {
+        expect(response.status).toBe(504);
+        expect((await owner("/api/layout/edit", edit)).status).toBe(504);
+        expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
+          version: fault === "lost launch" ? 1 : 3,
+        });
+        expect(proxy.stats().methodCounts["doc.set"] ?? 0).toBe(fault === "lost launch" ? 0 : 1);
+      } else {
+        expect(response.status).toBe(200);
+        const receipt = layoutReceiptSchema.parse(await response.json());
+        expect(receipt.obsolete).toBe(obsolete);
+        expect(receipt.snapshot.version).toBe(expectedVersion);
+        expect((await layoutRpc(machine.socketPath, "doc.get")).result).toEqual(receipt.snapshot);
+        if (obsolete) {
+          expect(receipt.createdPaneId).toBeUndefined();
+          expect(receipt.snapshot.value?.spaces[0]?.name).toBe("Independent edit");
+        } else {
+          const paneId = layoutIds(edit.intent).paneId;
+          expect(receipt.createdPaneId).toBe(paneId);
+          const rootNode = z
+            .object({ children: z.array(z.unknown()) })
+            .parse(receipt.snapshot.value?.spaces[0]?.tabs[0]?.root);
+          const group = z
+            .object({ children: z.array(z.unknown()) })
+            .parse(rootNode.children.at(-1));
+          expect(group.children).toContainEqual({
+            id: paneId,
+            type: "block",
+            content: { terminal: startedAddress },
+          });
+          expect((await owner("/api/layout/edit", edit)).status).toBe(200);
+          const expectedWrites = fault === "concurrent rename" ? 2 : 1;
+          expect(proxy.stats().methodCounts["doc.set"]).toBe(expectedWrites);
+        }
+        for (;;) {
+          const observed = await snapshots.next();
+          expect(observed.done).toBe(false);
+          if (observed.value?.snapshot.version === expectedVersion) {
+            expect(observed.value.snapshot).toEqual(receipt.snapshot);
+            break;
+          }
+        }
+      }
+      expect(await listTerminals()).toEqual(
+        obsolete ? originalAddresses : [...originalAddresses, startedAddress],
+      );
+      expect(proxy.stats().methodCounts["terminal.run"]).toBe(1);
+      expect((await layoutRpc(front.socketPath, "doc.get")).result).toMatchObject({ version: 0 });
+    } finally {
+      observer.abort();
+      await cleanUp(
+        () => daemon.stop(),
+        () => proxy.stop(),
+        () => front.stop(),
+        () => machine.stop(),
+        () => rmSync(root, { recursive: true, force: true }),
+      );
+    }
+  });
+}

@@ -377,6 +377,15 @@
           "what": "A failed split with buffered input shows a toast with a Copy unsent text action",
           "reason": "The static board shows attached terminals. A failed split needs an explicit way to recover text without sending it to a terminal.",
           "ticket": "SIGO-1134"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "sidebarCollapsed": "false"
+          },
+          "what": "Remote machine names in the Spaces sidebar open the machine's existing layout. Their New Space buttons create a Space on that machine.",
+          "reason": "DeskShell does not depict a core-routed Remote machine. Both controls reuse the existing machine row and preserve its status text.",
+          "ticket": "SIGO-1136"
         }
       ],
       "legacyDeviations": [

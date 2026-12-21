@@ -1960,12 +1960,18 @@ pub struct TerminalPosition {
     pub pane_id: String,
 }
 
-pub fn created_terminal_position(doc: &Value, intent_id: &str) -> Option<TerminalPosition> {
+pub fn created_terminal_position(
+    doc: &Value,
+    intent_id: &str,
+    expected_address: Option<&str>,
+) -> Option<TerminalPosition> {
     let pane_id = layout_ids(intent_id).pane_id;
     terminal_position(doc, |root| {
         let pane = find_block_by_id(root, &pane_id)?;
-        pane.get("content")?.get("terminal")?.as_str()?;
-        Some(pane)
+        let address = pane.get("content")?.get("terminal")?.as_str()?;
+        expected_address
+            .is_none_or(|expected| expected == address)
+            .then_some(pane)
     })
 }
 

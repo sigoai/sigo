@@ -81,6 +81,8 @@ export interface CoreFaultProxy {
   dropNextReply(method: string): Promise<void>;
   /** Freeze/unfreeze all control channel replies (including hello handshake) to simulate an unresponsive freeze fault. */
   setFreezeControl(frozen: boolean): void;
+  /** Refuse incoming connections while testing a sustained link outage. */
+  setAcceptConnections(accept: boolean): void;
   /** Override `core.id` in the hello handshake reply (to verify reconnect identity-change detection). */
   overrideCoreId(coreId: string | undefined): void;
   /** Actively close all current proxied connections (to verify disconnect reconnect). */
@@ -148,6 +150,7 @@ export async function startCoreFaultProxy(
   let connections = 0;
   let framedConnections = 0;
   let freezeControl = false;
+  let acceptConnections = true;
   let overriddenCoreId: string | undefined;
 
   function eventChannels(usingMethod?: string) {
@@ -171,6 +174,10 @@ export async function startCoreFaultProxy(
   }
 
   const server = createServer((client) => {
+    if (!acceptConnections) {
+      client.destroy();
+      return;
+    }
     connections += 1;
     const upstream = createConnection({ path: upstreamSocketPath });
     sockets.add(client);
@@ -589,6 +596,9 @@ export async function startCoreFaultProxy(
     },
     setFreezeControl(frozen: boolean) {
       freezeControl = frozen;
+    },
+    setAcceptConnections(accept: boolean) {
+      acceptConnections = accept;
     },
     overrideCoreId(coreId: string | undefined) {
       overriddenCoreId = coreId;

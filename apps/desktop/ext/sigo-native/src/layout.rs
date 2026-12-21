@@ -6,11 +6,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sigo_environment_client::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
     WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo,
@@ -27,9 +30,9 @@ use sigo_layout_client::{
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
 
-use crate::runtime::ShellRuntime;
+use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
-use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
+use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager};
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
 pub const PEEK_PANE_ID: &str = "__sigo_peek__";
@@ -47,7 +50,16 @@ struct FileClosedHistoryStore {
 }
 
 impl FileClosedHistoryStore {
-    fn new(state_dir: &Path) -> Self {
+    fn new(handle: &ConnectedCoreHandle) -> Self {
+        let state_dir = if handle.machine_target {
+            let id = Sha256::digest(handle.core_id.as_bytes());
+            handle
+                .state_dir
+                .join("machine-layouts")
+                .join(URL_SAFE_NO_PAD.encode(id))
+        } else {
+            handle.state_dir.clone()
+        };
         Self {
             path: state_dir.join(CLOSED_HISTORY_FILE),
         }
@@ -365,6 +377,16 @@ pub enum LayoutShellIntent {
         name: Option<String>,
         folder: Option<String>,
         command: Option<String>,
+        #[serde(rename = "environmentId")]
+        environment_id: Option<String>,
+        #[serde(rename = "machineId")]
+        machine_id: Option<String>,
+    },
+    SelectRemoteMachine {
+        #[serde(rename = "environmentId")]
+        environment_id: String,
+        #[serde(rename = "machineId")]
+        machine_id: String,
     },
     CreateTab {
         #[serde(rename = "spaceId")]
@@ -665,10 +687,23 @@ impl NativeDividerDrag {
     }
 }
 
+struct ActiveLayout {
+    handle: ConnectedCoreHandle,
+    client: LayoutClient,
+}
+
+impl ActiveLayout {
+    fn is_target(&self, handle: &ConnectedCoreHandle) -> bool {
+        self.handle.core_id == handle.core_id && self.handle.env.same_client(&handle.env)
+    }
+}
+
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
-    client: RwLock<Option<LayoutClient>>,
+    client: RwLock<Option<ActiveLayout>>,
     reconcile_lock: tokio::sync::Mutex<()>,
+    attach_lock: tokio::sync::Mutex<()>,
+    spawner: OnceLock<RuntimeSpawner>,
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     revision: AtomicU64,
@@ -775,6 +810,8 @@ impl LayoutController {
                 workbench,
                 client: RwLock::new(None),
                 reconcile_lock: tokio::sync::Mutex::new(()),
+                attach_lock: tokio::sync::Mutex::new(()),
+                spawner: OnceLock::new(),
                 snapshot_tx,
                 scene_tx,
                 revision: AtomicU64::new(0),
@@ -796,14 +833,14 @@ impl LayoutController {
     /// automatically as soon as the local Host daemon connects.
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
-        let spawner = runtime.spawner();
+        let _ = self.inner.spawner.set(runtime.spawner());
         let shutdown = runtime.shutdown_token();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
 
         runtime.spawn_tracked(async move {
             let initial = connected_rx.borrow_and_update().clone();
             if let Some(handle) = initial {
-                controller.attach_connected_core(handle, &spawner).await;
+                let _ = controller.attach_connected_core(handle, None).await;
             }
             loop {
                 tokio::select! {
@@ -814,7 +851,7 @@ impl LayoutController {
                         }
                         let next_handle = connected_rx.borrow_and_update().clone();
                         if let Some(handle) = next_handle {
-                            controller.attach_connected_core(handle, &spawner).await;
+                            let _ = controller.attach_connected_core(handle, None).await;
                         }
                     }
                 }
@@ -1261,9 +1298,28 @@ impl LayoutController {
             let _ = recovery_id;
             return Ok(self.reconcile_and_publish().await);
         }
-        let client = self.ensure_client().await?;
+        let client = match &intent {
+            LayoutShellIntent::CreateSpace {
+                environment_id: Some(environment_id),
+                machine_id,
+                ..
+            } => {
+                self.select_layout_target(environment_id, machine_id.as_deref())
+                    .await?
+            }
+            LayoutShellIntent::SelectRemoteMachine {
+                environment_id,
+                machine_id,
+            } => {
+                self.select_layout_target(environment_id, Some(machine_id))
+                    .await?;
+                return Ok(self.snapshot());
+            }
+            _ => self.ensure_client().await?,
+        };
         match intent {
-            LayoutShellIntent::CopyPendingInput { .. } => unreachable!(),
+            LayoutShellIntent::CopyPendingInput { .. }
+            | LayoutShellIntent::SelectRemoteMachine { .. } => unreachable!(),
             LayoutShellIntent::SyncLayout => {
                 client
                     .refresh()
@@ -1275,6 +1331,7 @@ impl LayoutController {
                 name,
                 folder,
                 command,
+                ..
             } => {
                 let run = match command {
                     Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
@@ -1356,13 +1413,26 @@ impl LayoutController {
                     );
                 }
                 if let Err(error) = result {
-                    let message =
-                        if matches!(error, sigo_layout_client::LayoutClientError::Transport(_)) {
-                            "Check the terminal list before trying the split again."
-                        } else {
-                            "Could not split the pane. Select an open terminal and try again."
-                        };
-                    return self.report_pane_edit_error(error, message).await;
+                    use sigo_layout_client::LayoutClientError;
+                    let message = match &error {
+                        LayoutClientError::Domain { code, message }
+                            if code == "outcome_unknown" =>
+                        {
+                            message.clone()
+                        }
+                        LayoutClientError::Transport(_) | LayoutClientError::Domain { .. } => {
+                            String::from("Reconnect to the terminal, then try the split again.")
+                        }
+                        LayoutClientError::Rejected { code } if code == "split_target_changed" => {
+                            String::from(
+                                "The split target changed. Select an open pane and try again.",
+                            )
+                        }
+                        _ => String::from(
+                            "Could not split the pane. Select an open terminal and try again.",
+                        ),
+                    };
+                    return self.report_pane_edit_error(error, &message).await;
                 }
                 Ok(self.reconcile_and_publish().await)
             }
@@ -2129,8 +2199,8 @@ impl LayoutController {
             .write()
             .unwrap_or_else(|p| p.into_inner())
             .take();
-        if let Some(client) = client {
-            client.shutdown().await;
+        if let Some(active) = client {
+            active.client.shutdown().await;
         }
     }
 
@@ -2264,65 +2334,73 @@ impl LayoutController {
             .client
             .read()
             .unwrap_or_else(|p| p.into_inner())
-            .clone()
+            .as_ref()
+            .map(|active| active.client.clone())
+    }
+
+    fn client_for_target(&self, handle: &ConnectedCoreHandle) -> Option<LayoutClient> {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .filter(|active| active.is_target(handle))
+            .map(|active| active.client.clone())
     }
 
     async fn ensure_client(&self) -> Result<LayoutClient, ShellError> {
         if let Some(existing) = self.current_client() {
             return Ok(existing);
         }
-        if let Some(connected) = self.inner.workbench.connected_core() {
-            let store: Arc<dyn ClosedHistoryStore> =
-                Arc::new(FileClosedHistoryStore::new(&connected.state_dir));
-            let client = LayoutClient::connect_environment(
-                connected.env,
-                connected.core_id,
-                store,
-                LayoutClientConfig::default(),
-            )
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-            let preferred = *self
-                .inner
-                .preferred_theme
-                .read()
-                .unwrap_or_else(|p| p.into_inner());
-            client.set_theme(preferred);
-            *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
-            self.reconcile_and_publish().await;
-            return Ok(client);
-        }
-        Err(ShellError::Workbench(String::from(
-            "layout client not connected to a local core",
-        )))
+        let handle = self.inner.workbench.connected_core().ok_or_else(|| {
+            ShellError::Workbench(String::from("layout client not connected to a core"))
+        })?;
+        self.attach_connected_core(handle, None).await
+    }
+
+    async fn select_layout_target(
+        &self,
+        environment_id: &str,
+        machine_id: Option<&str>,
+    ) -> Result<LayoutClient, ShellError> {
+        let (handle, catalog) = self
+            .inner
+            .workbench
+            .layout_target(environment_id, machine_id)
+            .await?;
+        self.attach_connected_core(handle, Some(catalog)).await
     }
 
     async fn attach_connected_core(
         &self,
         handle: ConnectedCoreHandle,
-        spawner: &crate::runtime::RuntimeSpawner,
-    ) {
-        let prev = self
-            .inner
-            .client
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
-        if let Some(old) = prev {
-            old.shutdown().await;
+        catalog: Option<ActiveCatalog>,
+    ) -> Result<LayoutClient, ShellError> {
+        let _attach = self.inner.attach_lock.lock().await;
+        let current = self.inner.workbench.connected_core();
+        let target_is_current = current.as_ref().is_some_and(|current| {
+            current.core_id == handle.core_id && current.env.same_client(&handle.env)
+        });
+        if let Some(client) = self.client_for_target(&handle) {
+            return Ok(client);
         }
-        let store: Arc<dyn ClosedHistoryStore> =
-            Arc::new(FileClosedHistoryStore::new(&handle.state_dir));
-        let Ok(client) = LayoutClient::connect_environment(
-            handle.env,
-            handle.core_id,
+        if catalog.is_none() && !target_is_current {
+            return Err(ShellError::Workbench(String::from(
+                "The selected target changed.",
+            )));
+        }
+        let spawner = self.inner.spawner.get().ok_or_else(|| {
+            ShellError::Workbench(String::from("Desktop layout is starting. Try again."))
+        })?;
+        let store: Arc<dyn ClosedHistoryStore> = Arc::new(FileClosedHistoryStore::new(&handle));
+        let client = LayoutClient::connect_environment(
+            handle.env.clone(),
+            handle.core_id.clone(),
             store,
             LayoutClientConfig::default(),
         )
         .await
-        else {
-            return;
-        };
+        .map_err(|err| ShellError::Workbench(err.to_string()))?;
 
         let preferred = *self
             .inner
@@ -2330,7 +2408,26 @@ impl LayoutController {
             .read()
             .unwrap_or_else(|p| p.into_inner());
         client.set_theme(preferred);
-        *self.inner.client.write().unwrap_or_else(|p| p.into_inner()) = Some(client.clone());
+        let old = {
+            let _reconcile = self.inner.reconcile_lock.lock().await;
+            if let Some(catalog) = catalog {
+                self.inner
+                    .workbench
+                    .activate_layout_target(handle.clone(), catalog);
+            }
+            self.inner
+                .client
+                .write()
+                .unwrap_or_else(|p| p.into_inner())
+                .replace(ActiveLayout {
+                    handle: handle.clone(),
+                    client: client.clone(),
+                })
+        };
+        if let Some(old) = old {
+            old.client.shutdown().await;
+            self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+        }
 
         // Subscribe before reconciling so a concurrent focus change remains observable.
         let mut rx = client.subscribe();
@@ -2346,7 +2443,7 @@ impl LayoutController {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
                     changed = rx.changed() => {
-                        if changed.is_err() {
+                        if changed.is_err() || controller.client_for_target(&handle).is_none() {
                             break;
                         }
                         #[cfg(not(target_os = "macos"))]
@@ -2363,7 +2460,7 @@ impl LayoutController {
                         controller.reconcile_and_publish().await;
                     }
                     _ = coalesce_tick.tick() => {
-                        let Some(active_client) = controller.current_client() else {
+                        let Some(active_client) = controller.client_for_target(&handle) else {
                             break;
                         };
                         let current = active_client.snapshot();
@@ -2390,6 +2487,7 @@ impl LayoutController {
                 }
             }
         });
+        Ok(client)
     }
 
     #[cfg(target_os = "macos")]
@@ -2509,25 +2607,43 @@ impl LayoutController {
             }
         });
 
+        let Some(handle) = self
+            .inner
+            .workbench
+            .connected_core()
+            .filter(|handle| handle.core_id == view.core_id)
+        else {
+            return;
+        };
+        let environment_id = handle.env.snapshot().environment_id;
+
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {
             let visible = visible_set.contains(pane_id.as_str());
-            let already_mounted = self.inner.workbench.terminal_pane(pane_id).is_some();
+            let already_mounted = self
+                .inner
+                .workbench
+                .terminal_pane(pane_id)
+                .is_some_and(|pane| {
+                    let address = pane.address();
+                    address.environment_id == environment_id
+                        && address.core_id == view.core_id
+                        && address.terminal_id == *terminal_id
+                });
             if !already_mounted {
+                self.inner.workbench.unmount_pane_if_present(pane_id);
                 self.inner
                     .workbench
                     .unmount_fallback_panes_for_terminal(terminal_id);
                 let _ = self
                     .inner
                     .workbench
-                    .mount_pane_with_options(
+                    .mount_layout_pane(
+                        &environment_id,
+                        &view.core_id,
                         pane_id.clone(),
-                        Some(terminal_id.clone()),
-                        80,
-                        24,
+                        terminal_id.clone(),
                         visible,
-                        false,
-                        true,
                     )
                     .await;
                 self.inner
@@ -2548,6 +2664,7 @@ impl LayoutController {
             .agent_states
             .write()
             .unwrap_or_else(|p| p.into_inner());
+        states.clear();
         for (tid, _, state_str, _) in self.inner.workbench.catalog_terminals() {
             states.insert(tid, AgentState::from_catalog_state(&state_str));
         }
