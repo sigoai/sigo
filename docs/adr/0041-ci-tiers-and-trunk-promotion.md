@@ -6,7 +6,7 @@ status: accepted (trunk promotion and release gating in force; job lists superse
 
 > Status 2026-12-20: decisions 1, 2, and 6 remain in force. The job lists in decisions 3 to 5 and the Unit Test Cache section describe the Electron and WASM renderer era. [ADR-0047](./0047-dependency-driven-ci.md) replaced the fixed job list and [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) replaced Electron. The current tiers are documented in [Quality Gates](../agents/acceptance.md#quality-gates) and planned by `tooling/check/ci-scope.mjs`. Differences from the text below:
 >
-> - The required tier also runs `test-discovery`, `sigo-bin`, and `cli-binary`; `sigo-bin` and `cli-binary` run on both `ubuntu-24.04` and `macos-15`, so the required tier is not Ubuntu only.
+> - The required tier also runs `test-discovery`, `sigo-bin`, and `cli-binary`; `sigo-bin` and `cli-binary` run on both `ubuntu-24.04` and `macos-15-intel` so required runs stay off the constrained Apple Silicon hosted pool; the required tier is not Ubuntu only.
 > - The full tier runs five fixture Web E2E shards and seven `macos-15` real-core shards (`tooling/check/ci-shard-plan.mjs`). There is no `renderer-gpu` job and no xvfb Desktop E2E; Desktop E2E is `.github/workflows/desktop-e2e.yml` on Apple Silicon macOS.
 > - Desktop packaging (`.github/workflows/desktop-nsh-package.yml`) does not run Desktop E2E; it verifies the packaged bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`.
 > - The renderer and GPU suites, `SIGO_RENDERER_NO_GPU`, and `SIGO_TERMINAL_VT_PREBUILT` are gone with the WASM terminal renderer.

@@ -158,7 +158,7 @@ Per the root `package.json`:
   Omit `SIGO_TEST_HC` for fixture-only runs.
 
 - CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
-  - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` and `cli-binary` build on `ubuntu-24.04` and `macos-15`.
+  - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` and `cli-binary` build on `ubuntu-24.04` and `macos-15-intel`; the full tier's `e2e-real-core` and `desktop` jobs add the Apple Silicon `macos-15` binary.
   - Add the `ci:full` label to PRs that change the terminal protocol, Host daemon, Relay transport, Desktop, or design-system UI. The full tier adds `test-browser`, `gallery-linux`, fixture Web E2E (`e2e`, five shards), real-core E2E (`e2e-real-core`, seven shards on `macos-15`), and NSH Desktop E2E (`desktop`, `.github/workflows/desktop-e2e.yml`); it also runs nightly and on manual dispatch, and nightly adds `clean-build` and `design-conformance`. Shard counts live in `tooling/check/ci-shard-plan.mjs`. Run `pnpm check:full` locally when reproducing the full gate.
   - Maintainers can push directly to `main` or squash-merge a PR with a Conventional Commit title. A code push to `main` releases to staging, then production, after `ci-ok` passes and while releases are enabled.
 
