@@ -80,12 +80,10 @@ const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
 
 /// Trigger source for waking the on-demand Runtime process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum RuntimeWakeSource {
     Request,
     Schedule,
     Webhook,
-    ConditionCheck,
 }
 
 impl RuntimeWakeSource {
@@ -94,7 +92,6 @@ impl RuntimeWakeSource {
             Self::Request => WakeSource::Request,
             Self::Schedule => WakeSource::Schedule,
             Self::Webhook => WakeSource::Webhook,
-            Self::ConditionCheck => WakeSource::ConditionCheck,
         }
     }
 }
@@ -350,8 +347,11 @@ impl ActiveRuntime {
     }
 }
 
-#[allow(dead_code)]
 enum Command {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the test-only `wake` entry point sends it")
+    )]
     Wake {
         source: RuntimeWakeSource,
         detail: Option<String>,
@@ -379,9 +379,7 @@ enum Command {
         call_token: CancellationToken,
         reply: oneshot::Sender<()>,
     },
-    ScheduleWakeAt(Option<i64>),
     ReconcileStartup,
-    RefreshWakeSchedule,
     Shutdown {
         reply: oneshot::Sender<()>,
     },
@@ -784,10 +782,6 @@ impl RuntimeSupervisorActor {
                 });
                 false
             }
-            Command::ScheduleWakeAt(wake_at_ms) => {
-                self.apply_wake_target(wake_at_ms);
-                false
-            }
             Command::ReconcileStartup => {
                 self.reload_snapshot_from_disk();
                 self.apply_wake_from_snapshot();
@@ -801,11 +795,6 @@ impl RuntimeSupervisorActor {
                     self.trigger_background_wake(RuntimeWakeSource::Schedule)
                         .await;
                 }
-                false
-            }
-            Command::RefreshWakeSchedule => {
-                self.reload_snapshot_from_disk();
-                self.apply_wake_from_snapshot();
                 false
             }
             Command::Shutdown { reply } => {
@@ -1666,7 +1655,7 @@ impl RuntimeSupervisor {
         }
     }
 
-    /// Public wake interface for requests, schedules, Relay webhooks, and condition checks.
+    /// Test-only wake entry point; production wakes go through the typed operations below.
     #[cfg(test)]
     pub async fn wake(
         &self,

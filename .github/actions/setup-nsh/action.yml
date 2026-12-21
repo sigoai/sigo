@@ -1,0 +1,53 @@
+name: Set up NSH CLI
+description: >-
+  Installs the pinned NSH CLI (ADR-0087) into the per-user cache layout that
+  apps/desktop/scripts/nsh-cli.mjs resolves by default, restores it from the Actions cache when
+  possible, and exposes it on PATH and via NSH_BIN. Requires a Rust toolchain on cache misses.
+outputs:
+  path:
+    description: Absolute path of the installed nsh executable.
+    value: ${{ steps.export.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      env:
+        # Single NSH pin for CI; keep in sync with DEFAULT_CACHE_BIN in apps/desktop/scripts/nsh-cli.mjs.
+        NSH_VERSION: "0.10.1"
+      run: |
+        set -euo pipefail
+        root="$HOME/.cache/sigo-nsh/nsh-v$NSH_VERSION"
+        printf 'version=%s\nroot=%s\n' "$NSH_VERSION" "$root" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.paths.outputs.root }}/bin
+        key: nsh-cli-v${{ steps.paths.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NSH_VERSION: ${{ steps.paths.outputs.version }}
+        NSH_ROOT: ${{ steps.paths.outputs.root }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$NSH_ROOT"
+        cargo install --locked --git https://github.com/longbridge/nsh.git --tag "v$NSH_VERSION" \
+          --root "$NSH_ROOT" nsh-cli
+    - id: export
+      shell: bash
+      env:
+        NSH_ROOT: ${{ steps.paths.outputs.root }}
+      run: |
+        set -euo pipefail
+        executable="$NSH_ROOT/bin/nsh"
+        test -x "$executable"
+        "$executable" --version
+        printf '%s\n' "$NSH_ROOT/bin" >> "$GITHUB_PATH"
+        printf 'NSH_BIN=%s\n' "$executable" >> "$GITHUB_ENV"
+        printf 'path=%s\n' "$executable" >> "$GITHUB_OUTPUT"
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.paths.outputs.root }}/bin
+        key: nsh-cli-v${{ steps.paths.outputs.version }}-${{ runner.os }}-${{ runner.arch }}

@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, test } from "vitest";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const RUN_CHECK_CLI = join(REPO_ROOT, "tooling/check/run-check.mjs");
-const QUICK_CHECK_CLI = join(REPO_ROOT, "tooling/check/quick-check.mjs");
+const QUICK_CHECK = join(REPO_ROOT, "tooling/check/quick-check.mjs");
 
 const tempDirs = [];
 
@@ -37,6 +37,22 @@ function createTempRepo(files = {}) {
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: dir });
   return dir;
 }
+
+/** Runs `pnpm check` (quick-check) in `repo` with `steps` (source text evaluated with `cwd` in scope) instead of the real step list. */
+function runQuickCheckWith(repo, stepsSource) {
+  const quickCheck = pathToFileURL(QUICK_CHECK).href;
+  const runCheck = pathToFileURL(RUN_CHECK_CLI).href;
+  const script = `import { runQuickCheck, runSteps } from ${JSON.stringify(quickCheck)};
+import { lintSteps } from ${JSON.stringify(runCheck)};
+process.exitCode = runQuickCheck(process.cwd(), { run: (cwd) => runSteps(cwd, ${stepsSource}) });`;
+  return spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+}
+
+const nodeStep = (code) =>
+  JSON.stringify([{ name: "check", command: process.execPath, args: ["-e", code] }]);
 
 function nonEmptyLines(text) {
   return text
@@ -141,22 +157,17 @@ test("types:check prints file:line TS diagnostic, summary line, and existing log
   assert.match(readFileSync(logPath, "utf8"), /TS2322/);
 });
 
-test("check prints only one summary line on success even when check:run is noisy", () => {
+test("check prints only one summary line on success even when a step is noisy", () => {
   const repo = createTempRepo({
-    "package.json": JSON.stringify({
-      name: "tmp-check",
-      type: "module",
-      scripts: {
-        "check:run":
-          "node -e \"console.log('noisy build step 1\\nnoisy build step 2'); console.error('noisy stderr')\"",
-      },
-    }),
+    "package.json": JSON.stringify({ name: "tmp-check", type: "module" }),
   });
 
-  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
-    cwd: repo,
-    encoding: "utf8",
-  });
+  const result = runQuickCheckWith(
+    repo,
+    nodeStep(
+      "console.log('noisy build step 1\\nnoisy build step 2'); console.error('noisy stderr')",
+    ),
+  );
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
@@ -168,20 +179,13 @@ test("check prints only one summary line on success even when check:run is noisy
 
 test("check prints diagnostics, summary line, and existing log path on failure", () => {
   const repo = createTempRepo({
-    "package.json": JSON.stringify({
-      name: "tmp-check",
-      type: "module",
-      scripts: {
-        "check:run":
-          "node -e \"console.log('src/fail.ts(7,3): error TS2345: Bad arg.'); process.exit(1)\"",
-      },
-    }),
+    "package.json": JSON.stringify({ name: "tmp-check", type: "module" }),
   });
 
-  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
-    cwd: repo,
-    encoding: "utf8",
-  });
+  const result = runQuickCheckWith(
+    repo,
+    nodeStep("console.log('src/fail.ts(7,3): error TS2345: Bad arg.'); process.exit(1)"),
+  );
 
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");
@@ -209,19 +213,10 @@ test("check fallback surfaces late unstructured failure lines instead of earlier
     "process.exit(1);",
   ].join(" ");
   const repo = createTempRepo({
-    "package.json": JSON.stringify({
-      name: "tmp-check-fallback",
-      type: "module",
-      scripts: {
-        "check:run": `node -e ${JSON.stringify(stepScript)}`,
-      },
-    }),
+    "package.json": JSON.stringify({ name: "tmp-check-fallback", type: "module" }),
   });
 
-  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
-    cwd: repo,
-    encoding: "utf8",
-  });
+  const result = runQuickCheckWith(repo, nodeStep(stepScript));
 
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");
@@ -241,23 +236,14 @@ test("check fallback surfaces late unstructured failure lines instead of earlier
   assert.match(result.stderr, /^check:\s+failed\b/m);
 });
 
-test("check failing on an oxlint violation under SIGO_CHECK_RAW=1 extracts file:line rule message", () => {
+test("check failing on an oxlint violation in its lint step extracts file:line rule message", () => {
   const repo = createTempRepo({
-    "package.json": JSON.stringify({
-      name: "tmp-check-oxlint",
-      type: "module",
-      scripts: {
-        "check:run": `node ${JSON.stringify(RUN_CHECK_CLI)} lint`,
-      },
-    }),
+    "package.json": JSON.stringify({ name: "tmp-check-oxlint", type: "module" }),
     ".oxlintrc.json": JSON.stringify({ categories: { correctness: "error" } }),
     "src/lint-fail.ts": "const unusedCheckVar = 1;\nexport const ok = 2;\n",
   });
 
-  const result = spawnSync(process.execPath, [QUICK_CHECK_CLI], {
-    cwd: repo,
-    encoding: "utf8",
-  });
+  const result = runQuickCheckWith(repo, "lintSteps(cwd)");
 
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");

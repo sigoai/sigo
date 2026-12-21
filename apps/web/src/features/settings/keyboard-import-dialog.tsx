@@ -191,7 +191,7 @@ export function KeyboardImportDialog({
           size="small"
           disabled={!canCoordinateKeyboardPreferences()}
         >
-          Import...
+          Import…
         </Button>
       </DialogTrigger>
       <DialogContent

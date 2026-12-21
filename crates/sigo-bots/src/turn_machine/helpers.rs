@@ -184,7 +184,10 @@ pub(crate) fn effective_tainted(state: &BotDurableState, turn: &TurnState) -> bo
             .is_some_and(|mirror| mirror.tainted)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn make_turn_message(
     state: &BotDurableState,
     turn_id: &str,

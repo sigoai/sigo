@@ -228,6 +228,7 @@ mod tests {
                     left: 0,
                     top: 0,
                     color: false,
+                    foreground: None,
                     data: vec![0x22; usize::from(width) * usize::from(height)],
                 });
             }
@@ -238,6 +239,7 @@ mod tests {
                 left: 0,
                 top: 0,
                 color: false,
+                foreground: None,
                 data: vec![0xff; usize::from(width) * usize::from(height)],
             })
         }

@@ -20,9 +20,24 @@ export const FIXTURE_STATES = [
 ] as const;
 
 const target = { account: "alex-chen", service: "api.sigo.sh", computer: "Studio Mac" };
-const phase = JSON.parse((await Storage.getItem("sigo_fixture_state")) ?? "{}") as {
-  state?: string;
-};
+async function readPhase(): Promise<string | undefined> {
+  try {
+    const raw = await Storage.getItem("sigo_fixture_state");
+    const parsed: unknown = raw ? JSON.parse(raw) : undefined;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "state" in parsed &&
+      typeof parsed.state === "string"
+    ) {
+      return parsed.state;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+const phase = await readPhase();
 const compact = (await Storage.getItem("sigo_fixture_compact")) === "true";
 const initiallyClosed = (await Storage.getItem("sigo_fixture_closed")) === "true";
 const open = signal(!initiallyClosed);
@@ -44,15 +59,15 @@ const approval: PhonePairingSnapshot = {
   expiresAtMs: Date.now() + 292_000,
 };
 const snapshot = signal<PhonePairingSnapshot>(
-  phase.state === "connected"
+  phase === "connected"
     ? { phase: "added", target, deviceName: "iPhone 17 Pro" }
-    : phase.state === "approval"
+    : phase === "approval"
       ? approval
-      : phase.state === "reconnecting"
+      : phase === "reconnecting"
         ? { phase: "reconnecting", target, approvalPending: true, retryAvailable: true }
-        : phase.state === "ready"
+        : phase === "ready"
           ? { phase: "ready", target }
-          : phase.state === "expired"
+          : phase === "expired"
             ? { phase: "expired", target }
             : waiting,
 );

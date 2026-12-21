@@ -25,6 +25,28 @@ test("--agent implies the desktop window without opening a browser", () => {
   expect(() => parseDevArguments(["--agents"])).toThrow(DevUsageError);
 });
 
+test.each([
+  ["--login", "pat"],
+  ["--no-login", "none"],
+])("%s selects a Desktop login mode and works with --dev-core", (flag, login) => {
+  expect(parseDevArguments(["--dev-core", flag])).toMatchObject({
+    core: { kind: "shared" },
+    desktop: true,
+    open: false,
+    agent: false,
+    login,
+  });
+});
+
+test.each([
+  ["--login", "--no-login"],
+  ["--no-login", "--login"],
+  ["--agent", "--login"],
+  ["--no-login", "--agent"],
+])("rejects conflicting login flags %s and %s", (first, second) => {
+  expect(() => parseDevArguments([first, second])).toThrow(DevUsageError);
+});
+
 test(".env.local values load under the shell environment, which wins", () => {
   root = mkdtempSync(join(tmpdir(), "sigo-dev-env-"));
   writeFileSync(

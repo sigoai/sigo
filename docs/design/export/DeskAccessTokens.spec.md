@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:26101e01fa4c7e30`
+- Source hash: `sha256:c78e496d5b34b630`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -76,7 +76,7 @@ State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -95,7 +95,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p
       - “Let scripts, CI, and the”
       - code “sigo”
-      - “CLI sign in to your account without a browser.”
+      - “CLI sign in to your account without a browser”
     - if `{{isLoading}}`
       - section aria-label=“Loading tokens”
         - h2 “Tokens”
@@ -104,14 +104,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - section
         - h2 “Tokens”
         - div role=“alert”
-          - “Could not load Personal access tokens”
-          - “Check your network and try again.”
-          - button type=“button” “Retry”
+          - “Couldn't load Personal access tokens”
+          - “Check your network, then try again”
+          - button type=“button” “Try again”
     - if `{{isEmpty}}`
       - section aria-label=“No tokens”
         - h2 “No Personal access tokens yet”
         - p “Create one for each script, CI pipeline, or server, so you can revoke it on its own later.”
-        - button type=“button” “Create token”
+        - button type=“button” “Create token…”
       - section
         - h2 “How to use a token”
         - each `{{usage}}` as `u`
@@ -123,36 +123,45 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{countLabel}}”
         - button type=“button”
           - svg
-          - “Create token”
+          - “Create token…”
         - ul aria-label=“Personal access tokens”
           - each `{{tokens}}` as `t`
-            - li
+            - li title=“Created {{t.created}}”
               - “{{t.name}}”
               - code “{{t.prefix}}”
-              - “· Created {{t.created}} · {{t.used}}”
               - if `{{t.soon}}`
-                - svg
-              - if `{{t.expired}}` “Expired”
-              - “{{t.expiry}}”
+              - “{{t.first}}”
+              - “· {{t.second}}”
               - button aria-label=“{{t.actionLabel}}” type=“button” “{{t.action}}”
-        - p
-          - “Send a token as”
-          - code “Authorization: Bearer”
-          - “, or link a computer with”
-          - code “sigo computer link --token”
-          - “. Expired tokens stay listed until you delete them.”
+      - if `{{hasExpired}}`
+        - section
+          - h2 “Expired”
+          - ul aria-label=“Expired tokens”
+            - each `{{expiredTokens}}` as `t`
+              - li title=“Created {{t.created}}”
+                - “{{t.name}}”
+                - code “{{t.prefix}}”
+                - if `{{t.soon}}`
+                - “{{t.first}}”
+                - “· {{t.second}}”
+                - button aria-label=“{{t.actionLabel}}” type=“button” “{{t.action}}”
+      - p
+        - “Send a token as”
+        - code “Authorization: Bearer”
+        - “, or link a computer with”
+        - code “sigo computer link --token”
   - if `{{creating}}`
     - form role=“dialog” aria-modal=“true”
       - h2 “Create Personal access token”
       - label
         - “Name”
         - “GitHub Actions deploy”
-        - “What will use this token? Up to 64 characters.”
+        - “What will use this token? Up to 64 characters”
       - “Expiration”
       - div role=“radiogroup”
         - each `{{expiries}}` as `e`
           - button role=“radio” aria-checked=“{{e.checked}}” type=“button” “{{e.label}}”
-      - if `{{hasExpiry}}` “Expires on Mar 9, 2027.”
+      - if `{{hasExpiry}}` “Expires on Mar 9, 2027”
       - if `{{noExpiry}}`
         - span role=“note”
           - svg
@@ -198,34 +207,36 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close settings”
 - “Let scripts, CI, and the”
 - “sigo”
-- “CLI sign in to your account without a browser.”
+- “CLI sign in to your account without a browser”
 - “Loading tokens”
 - “Tokens”
-- “Could not load Personal access tokens”
-- “Check your network and try again.”
-- “Retry”
+- “Couldn't load Personal access tokens”
+- “Check your network, then try again”
+- “Try again”
 - “No tokens”
 - “No Personal access tokens yet”
 - “Create one for each script, CI pipeline, or server, so you can revoke it on its own later.”
-- “Create token”
+- “Create token…”
 - “How to use a token”
-- “· Created {{t.created}} · {{t.used}}”
+- “Created {{t.created}}”
+- “· {{t.second}}”
 - “Expired”
+- “Expired tokens”
 - “Send a token as”
 - “Authorization: Bearer”
 - “, or link a computer with”
 - “sigo computer link --token”
-- “. Expired tokens stay listed until you delete them.”
 - “Create Personal access token”
 - “Name”
 - “GitHub Actions deploy”
-- “What will use this token? Up to 64 characters.”
+- “What will use this token? Up to 64 characters”
 - “Expiration”
-- “Expires on Mar 9, 2027.”
+- “Expires on Mar 9, 2027”
 - “This token never expires. If it leaks, it keeps working until you revoke it. Choose an expiry unless a long-running server needs this token.”
 - “Treat it like a password: it signs in as you. It can't manage tokens, sign-in methods, or your account, and never makes a device trusted.”
 - “You already have 50 active tokens, the most an account can have. Revoke one you no longer use, then try again.”
 - “Cancel”
+- “Create token”
 - “Copy your new token”
 - “GitHub Actions deploy · expires Mar 9, 2027. Store it in a secrets manager or your CI’s secrets.”
 - “You won't be able to see it again.”
@@ -249,7 +260,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Q7mK”
 - “Oct 3”
 - “Last used 5 minutes ago”
-- “No expiry”
+- “Never expires”
 - “nightly backup”
 - “r2Vd”
 - “Sep 13”
@@ -264,8 +275,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “9fTz”
 - “Aug 30”
 - “Last used Nov 28”
-- “Nov 28”
+- “Expired Nov 28”
+- “Never”
+- “Yesterday”
+- “In”
 - “Delete”
+- “Revoke…”
 - “Revoke”
 - “Link a computer without a browser”
 - “sigo computer link --token <token>”
@@ -273,6 +288,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO_TOKEN=<token> sigo computer link”
 - “Call the Sigo API”
 - “Authorization: Bearer <token>”
+- “No expiry”
 - “Link a computer”
 - “sigo computer link --token”
 - “Copy sigo computer link command”

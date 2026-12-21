@@ -229,7 +229,10 @@ pub struct ExecutedToolOutcome {
 
 /// Executes a registered built-in tool. Caller MUST enforce capability gating and write-ahead
 /// `bot_tool_idempotency(status = 'in_flight')` commit BEFORE invoking this function.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn execute_builtin_tool(
     store: &BotStore,
     files: &BotFileStore,

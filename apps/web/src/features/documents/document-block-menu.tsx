@@ -2,7 +2,12 @@ import { Check, ChevronRight, Copy, Repeat2, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
-import { cn } from "../../ui/index.ts";
+import {
+  cn,
+  OVERLAY_ITEM_CLASS,
+  OVERLAY_SEPARATOR_CLASS,
+  overlayContentVariants,
+} from "../../ui/index.ts";
 import {
   DOCUMENT_TURN_INTO_ITEMS,
   type DocumentTurnIntoBlockId,
@@ -124,8 +129,11 @@ export function DocumentBlockMenu({
     "--doc-menu-y": String(Math.round(subPos.top)),
   } as CSSProperties;
 
-  const itemClass =
-    "flex h-7.5 w-full cursor-pointer items-center gap-2.5 rounded-inner border-0 bg-transparent px-2 text-left text-body text-fg-on-popover outline-none hover:bg-fill-hover focus-visible:bg-fill-hover";
+  // Hand-rolled menu on the shared row (decision 0166); the pointer fills a row as Radix's focus-follows-pointer would.
+  const itemClass = cn(
+    OVERLAY_ITEM_CLASS,
+    "w-full border-0 bg-transparent text-left hover:bg-fill-strong",
+  );
 
   const content = (
     <>
@@ -150,7 +158,10 @@ export function DocumentBlockMenu({
             });
           }
         }}
-        className="sigo-doc-row-menu fixed z-(--z-overlay) box-border w-52 rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+        className={cn(
+          overlayContentVariants(),
+          "sigo-doc-row-menu fixed box-border w-52 text-body",
+        )}
       >
         {canTurnInto && (
           <button
@@ -159,19 +170,15 @@ export function DocumentBlockMenu({
             aria-haspopup="menu"
             aria-expanded={turnIntoOpen}
             data-slot="document-block-turn-into-trigger"
-            className={cn(itemClass, turnIntoOpen && "bg-fill-hover")}
+            className={cn(itemClass, turnIntoOpen && "bg-fill-strong")}
             onMouseEnter={() => setTurnIntoOpen(true)}
             onClick={() => setTurnIntoOpen(true)}
           >
-            <Repeat2
-              aria-hidden="true"
-              className="size-3.5 flex-none text-fg-muted"
-              strokeWidth={1.5}
-            />
+            <Repeat2 aria-hidden="true" className="size-3.5 flex-none" strokeWidth={1.5} />
             <span className="min-w-0 flex-1">Turn into</span>
             <ChevronRight
               aria-hidden="true"
-              className="size-3.5 flex-none text-fg-subtle"
+              className="size-3 flex-none text-fg-subtle"
               strokeWidth={1.6}
             />
           </button>
@@ -188,17 +195,17 @@ export function DocumentBlockMenu({
             onDuplicate();
           }}
         >
-          <Copy aria-hidden="true" className="size-3.5 flex-none text-fg-muted" strokeWidth={1.5} />
+          <Copy aria-hidden="true" className="size-3.5 flex-none" strokeWidth={1.5} />
           <span className="min-w-0 flex-1">Duplicate</span>
         </button>
 
-        <div role="separator" className="mx-0.5 my-1 h-px bg-line-overlay" />
+        <div role="separator" className={OVERLAY_SEPARATOR_CLASS} />
 
         <button
           type="button"
           role="menuitem"
           data-slot="document-block-delete"
-          className={cn(itemClass, "text-danger hover:bg-fill-hover")}
+          className={itemClass}
           onMouseEnter={() => setTurnIntoOpen(false)}
           onClick={() => {
             onClose();
@@ -230,7 +237,10 @@ export function DocumentBlockMenu({
               menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
             }
           }}
-          className="thin-scroll sigo-doc-row-menu sigo-doc-block-submenu fixed z-(--z-overlay) box-border w-56 overflow-y-auto rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+          className={cn(
+            overlayContentVariants(),
+            "thin-scroll sigo-doc-row-menu sigo-doc-block-submenu fixed box-border w-56 overflow-y-auto text-body",
+          )}
         >
           {DOCUMENT_TURN_INTO_ITEMS.map((item) => {
             const targetId = item.id as DocumentTurnIntoBlockId;
@@ -243,7 +253,7 @@ export function DocumentBlockMenu({
                 role="menuitem"
                 data-turn-into-id={targetId}
                 data-active={isActive ? "true" : undefined}
-                className={cn(itemClass, isActive && "bg-fill-selected")}
+                className={itemClass}
                 onClick={() => {
                   onClose();
                   onTurnInto(targetId);
@@ -259,7 +269,7 @@ export function DocumentBlockMenu({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   aria-hidden="true"
-                  className="flex-none text-fg-muted"
+                  className="flex-none"
                 >
                   <path d={item.iconPath} />
                 </svg>
@@ -267,7 +277,7 @@ export function DocumentBlockMenu({
                 {isActive && (
                   <Check
                     aria-hidden="true"
-                    className="size-3.5 flex-none text-accent"
+                    className="size-3.5 flex-none text-current"
                     strokeWidth={2}
                   />
                 )}

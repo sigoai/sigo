@@ -3,10 +3,10 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:eea71b5d743ec21c`
+- Source hash: `sha256:a0d171a37ff5d72f`
 - Page title: Desktop · This computer
 - Group: Desktop / Web
-- Preview size: 615 × 280
+- Preview size: 615 × 340
 - Theme: dark / light
 
 ## State table
@@ -55,7 +55,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`, `--surface-group`
+`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--status-attention`, `--status-done`, `--surface-pane`
 
 ## Structure
 
@@ -88,6 +88,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{m.step}}` “{{m.step}}”
           - if `{{m.command}}`
             - button type=“button” “Copy command”
+  - label “Start at login”
+  - “Starts in the background when you log in, with no window”
+  - button role=“switch” aria-checked=“{{loginOn}}” type=“button”
 
 ## Copy
 
@@ -103,31 +106,35 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Features that need attention”
 - “Run”
 - “Copy command”
+- “Start at login”
+- “Starts in the background when you log in, with no window”
 
 ### Script (default data and state-switched copy)
 
-- “Computer service is running”
-- “Sigo stays running on this computer after you quit the app.”
+- “Online”
+- “Your other devices can reach it, even after you quit Sigo”
 - “Go offline”
-- “Some features need attention. Everything else keeps working.”
-- “Computer offline”
-- “Other devices cannot connect until you go online.”
+- “Online, with problems”
+- “Some features need attention. Everything else keeps working”
+- “Offline”
+- “Your other devices can't reach it until you go online”
 - “Go online”
-- “Starting computer service”
-- “Other devices can connect once the service is ready.”
-- “Updating this computer”
-- “Installing the computer service that matches this version of Desktop.”
-- “Computer service needs attention”
-- “Try again to restore access from your other devices.”
-- “Sigo could not start on this computer. Go online to try again.”
+- “Going online”
+- “Your other devices can connect once it's ready”
+- “Updating”
+- “Bringing it up to date with this Desktop”
+- “Can't go online”
+- “Your other devices can't reach it. Go online to try again”
+- “Can't start”
+- “Sigo couldn't start on this computer. Go online to try again”
 - “Desktop needs an update”
-- “The computer service is version 0.5.0 and needs a newer Desktop. Update Desktop to connect.”
+- “This computer runs Sigo 0.5.0, which needs a newer Desktop”
 - “Update Desktop”
-- “This computer needs an update”
-- “The computer service is version 0.1.0 and is too old for this Desktop.”
+- “Needs an update”
+- “This computer runs Sigo 0.1.0, which is too old for this Desktop”
 - “Update this computer”
-- “Computer service removed”
-- “The background service and its system registration were removed.”
+- “Removed”
+- “It no longer runs in the background. Go online to set it up again”
 - “Bots”
 - “file is not a database”
 - “sigo doctor”

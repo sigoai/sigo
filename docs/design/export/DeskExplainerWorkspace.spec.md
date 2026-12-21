@@ -3,7 +3,7 @@
 # Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
 - Source: [DeskExplainerWorkspace.dc.html](../DeskExplainerWorkspace.dc.html)
-- Source hash: `sha256:05e16a95f8e26e61`
+- Source hash: `sha256:7c44a613b495ceb6`
 - Page title: Desktop / Web - Explainers in Documents and Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -56,11 +56,10 @@ State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/de
 - **DeskShell** (theme={{theme}}, focus=none, explainer-entry=available, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (theme={{theme}}, tab={{tab}}, explainer-tab=available, primary=false)
 - **ExplainerPage** (theme={{theme}})
-- **ExplainerPage** (theme={{theme}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
@@ -122,7 +121,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - div role=“listbox” aria-label=“Mention”
       - “Explainers”
       - button role=“option” aria-selected=“true” type=“button”
-        - component **ExplainerPage**
+        - svg
         - “How a terminal reaches your phone”
         - “Only you”
       - “Tasks”

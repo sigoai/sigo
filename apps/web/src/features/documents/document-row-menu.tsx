@@ -3,7 +3,12 @@ import { ArrowRightToLine, Download, Link2, Pencil, Plus, Sparkles, Trash2 } fro
 import { useEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
-import { cn } from "../../ui/index.ts";
+import {
+  cn,
+  OVERLAY_ITEM_CLASS,
+  OVERLAY_SEPARATOR_CLASS,
+  overlayContentVariants,
+} from "../../ui/index.ts";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 
 // Document tree row context menu matching `DeskWorkspaceDocuments` `tree-menu` (Decision 0077, ADR-0069).
@@ -116,8 +121,11 @@ export function DocumentRowMenu({
     items[nextIndex]?.focus();
   }
 
-  const itemClass =
-    "flex h-7.5 w-full cursor-pointer items-center gap-2.5 rounded-inner border-0 bg-transparent px-2 text-left text-body text-fg-on-popover outline-none hover:bg-fill-hover focus-visible:bg-fill-hover";
+  // Hand-rolled menu on the shared row (decision 0166); the pointer fills a row as Radix's focus-follows-pointer would.
+  const itemClass = cn(
+    OVERLAY_ITEM_CLASS,
+    "w-full border-0 bg-transparent text-left hover:bg-fill-strong",
+  );
 
   const content = (
     <div
@@ -136,7 +144,7 @@ export function DocumentRowMenu({
           moveFocus(-1);
         }
       }}
-      className="sigo-doc-row-menu fixed z-(--z-overlay) box-border w-60 rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className={cn(overlayContentVariants(), "sigo-doc-row-menu fixed box-border w-60 text-body")}
     >
       {canMutate && (
         <>
@@ -235,12 +243,12 @@ export function DocumentRowMenu({
 
       {canMutate && (
         <>
-          <div role="separator" className="mx-0.5 my-1 h-px bg-line-overlay" />
+          <div role="separator" className={OVERLAY_SEPARATOR_CLASS} />
           <button
             type="button"
             role="menuitem"
             aria-disabled={!onDelete || undefined}
-            className={cn(itemClass, "text-danger hover:bg-fill-hover")}
+            className={itemClass}
             onClick={() => {
               onClose();
               onDelete?.();

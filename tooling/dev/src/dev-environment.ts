@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 
-// `pnpm dev:desktop --agent` (SIGO-538): the worktree's gitignored `.env.local` carries SIGO_TOKEN (and optionally
-// SIGO_SERVICE_ORIGIN). Values are read into a separate object, never into this process's environment, so only the
-// Electron main process receives the token; the Host daemon child and Vite never see it.
+// Desktop PAT sign-in reads the worktree's gitignored .env.local without adding its values to process.env.
+
+export function devStateDirectory(root: string, profile: "default" | "login"): string {
+  return join(root, ".scratch/dev", profile === "login" ? "login" : "state");
+}
 
 /** Environment for agent mode: `<root>/.env.local` values overlaid by `env` (the shell wins); a missing file loads nothing. */
 export function readEnvLocal(root: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -23,7 +25,7 @@ export function readEnvLocal(root: string, env: NodeJS.ProcessEnv): NodeJS.Proce
   return { ...loaded, ...env };
 }
 
-/** Child process environment without SIGO_TOKEN (the token belongs to the Electron main process only). */
+/** Child process environment without SIGO_TOKEN (the token is for Desktop sign-in). */
 export function withoutToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { SIGO_TOKEN: _token, ...rest } = env;
   return rest;

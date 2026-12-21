@@ -338,7 +338,10 @@ impl AccountController {
     }
 
     /// Creates an `AccountController` with explicit ports (used by both `from_env` and unit tests).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn with_ports(
         runtime: &ShellRuntime,
         store: ShellStore,
@@ -370,7 +373,10 @@ impl AccountController {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn with_ports_and_official(
         runtime: &ShellRuntime,
         store: ShellStore,

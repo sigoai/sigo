@@ -125,7 +125,10 @@ impl AgentProjectionManager {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     fn replace_host_snapshot(
         &self,
         core_id: &str,
@@ -168,7 +171,10 @@ impl AgentProjectionManager {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     async fn apply_event(
         &self,
         session: &CoreSession,

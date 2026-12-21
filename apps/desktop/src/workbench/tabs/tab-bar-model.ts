@@ -5,6 +5,7 @@ import type {
   TabItemSliceVm,
 } from "sigo-native";
 
+import { NEW_TERMINAL_DIALOG_COMMAND_TITLE } from "../../shortcuts/desktop-command-routing.ts";
 import { getBrandAsset, type DesktopMenuEntry } from "../../ui/index.ts";
 
 /** Maximum capsule width for a single tab in points (`DeskShell.dc.html`, Decision 0084). */
@@ -193,6 +194,7 @@ export interface CreateMenuActions {
   readonly availability: AgentAvailabilityVm;
   readonly scratchRunning: boolean;
   readonly onCreateTerminal: () => void;
+  readonly onOpenNewTerminal?: () => void;
   readonly onToggleScratch: () => void;
   readonly onCreateAgent: (preset: AgentPresetId) => void;
   readonly onCreateSpace: () => void;
@@ -236,6 +238,12 @@ export function buildCreateMenuEntries(actions: CreateMenuActions): readonly Des
       icon: "terminal",
       shortcut: "mod+t",
       onSelect: actions.onCreateTerminal,
+    },
+    {
+      id: "open-new-terminal-dialog",
+      label: NEW_TERMINAL_DIALOG_COMMAND_TITLE,
+      icon: "terminal",
+      ...(actions.onOpenNewTerminal ? { onSelect: actions.onOpenNewTerminal } : { disabled: true }),
     },
     {
       id: "create-scratch",

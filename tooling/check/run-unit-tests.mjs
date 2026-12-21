@@ -217,15 +217,13 @@ async function auditUnitProjects(testTasks, allTasks) {
   const files = [...new Set(readGitPaths("--cached", "--others", "--exclude-standard").split("\0"))]
     .filter((file) => isUnitTest(file) && existsSync(file))
     .sort();
-  const { SIGO_PERF, SIGO_RENDERER_NO_GPU } = process.env;
-  // Check the active invocation and the superset that includes the opt-in renderer suites.
-  const activeProjects = await discoverProjects();
-  const problems = await auditDiscovery(activeProjects, testTasks);
+  const projects = await discoverProjects();
+  const problems = await auditDiscovery(projects, testTasks);
   for (const [lane, key] of [
     ["web", "test-web"],
     ["browser", "test-browser"],
   ]) {
-    const laneProjects = activeProjects
+    const laneProjects = projects
       .filter((project) => unitLane(project) === lane)
       .flatMap(({ names }) => Array.from(names));
     const expected = unitSuiteProjects[key];
@@ -238,23 +236,9 @@ async function auditUnitProjects(testTasks, allTasks) {
       );
     }
   }
-  for (const project of activeProjects) {
+  for (const project of projects) {
     if (project.instances.some(({ browser }) => browser) && unitLane(project) !== "browser") {
       problems.push(`${project.name}: real browser tests require the browser lane`);
-    }
-  }
-  let projects = activeProjects;
-  if (SIGO_PERF !== "1" || SIGO_RENDERER_NO_GPU === "1") {
-    process.env.SIGO_PERF = "1";
-    delete process.env.SIGO_RENDERER_NO_GPU;
-    try {
-      projects = await discoverProjects();
-      problems.push(...(await auditDiscovery(projects, testTasks)));
-    } finally {
-      if (SIGO_PERF === undefined) delete process.env.SIGO_PERF;
-      else process.env.SIGO_PERF = SIGO_PERF;
-      if (SIGO_RENDERER_NO_GPU !== undefined)
-        process.env.SIGO_RENDERER_NO_GPU = SIGO_RENDERER_NO_GPU;
     }
   }
   problems.push(...auditOrdinaryLaneDependencies(allTasks));
@@ -329,7 +313,7 @@ async function main(args) {
 
 export function unitTestCacheArgs({ env, passthrough, hasWebEnvOverride = false, args = [] }) {
   // External tools, wall-clock baselines and evidence writes require actual execution.
-  const externalTools = ["SIGO_PERF", "GHOSTTY_SRC", "ZIG", "WASM_BINDGEN"];
+  const externalTools = ["GHOSTTY_SRC"];
   // The dry run reports resolved pass-through entries as NAME=hash.
   const variables = [...externalTools, ...passthrough.map((entry) => entry.split("=")[0])];
   const customRuntime = variables.some((name) => Boolean(env[name]));

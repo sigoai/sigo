@@ -20,11 +20,11 @@ body{margin:0}
 
   <!-- Radio menu opening upward from its selector in the settings row: titled with the setting's name, each choice's description under its name, the setting's note last -->
   <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="{{menu.title}}" style="position: absolute; left: {{menu.left}}; bottom: 38px; width: 320px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
-      <div style="padding: 6px 8px 4px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{menu.title}}</div>
+    <div role="menu" aria-label="{{menu.title}}" style="position: absolute; left: {{menu.left}}; bottom: 38px; width: 320px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay)">
+      <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{menu.title}}</div>
       <sc-for list="{{menu.items}}" as="c" hint-placeholder-count="5">
         <sc-if value="{{c.ruleBefore}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
+          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         </sc-if>
         <div role="menuitemradio" aria-checked="{{c.checked}}" style="{{c.row}}">
           <span style="display: flex; flex-direction: column; min-width: 0; flex: 1">
@@ -32,24 +32,24 @@ body{margin:0}
             <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.description}}</span>
           </span>
           <sc-if value="{{c.isChecked}}" hint-placeholder-val="{{ false }}">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg>
           </sc-if>
         </div>
       </sc-for>
       <sc-if value="{{menu.hasMore}}" hint-placeholder-val="{{ false }}">
-        <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
-        <div role="menuitem" style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); font-size: 13px">
+        <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
+        <div role="menuitem" style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400">
           <span style="flex: 1">More models in terminal</span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M5 11l6-6M6 5h5v5"></path></svg>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M5 11l6-6M6 5h5v5"></path></svg>
         </div>
       </sc-if>
       <sc-if value="{{menu.hasNote}}" hint-placeholder-val="{{ false }}">
-        <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-hair)"></div>
+        <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         <!-- While the agent works a choice still goes in, and switches once the agent is idle (decision 0120) -->
         <sc-if value="{{working}}" hint-placeholder-val="{{ false }}">
-          <div style="padding: 4px 8px 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Switches when {{agentName}} is idle</div>
+          <div style="padding: 4px 8px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Switches when {{agentName}} is idle</div>
         </sc-if>
-        <div style="padding: 4px 8px 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">{{menu.note}}</div>
+        <div style="padding: 4px 8px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{menu.note}}</div>
       </sc-if>
     </div>
   </sc-if>
@@ -118,8 +118,9 @@ class Component extends DCLogic {
         ];
     const choice = (name, description, checked, extra) => ({
       name, description, checked: checked ? 'true' : 'false', isChecked: checked, ruleBefore: !!(extra && extra.ruleBefore),
-      nameStyle: 'font-size: 13px; line-height: 18px;' + (extra && extra.danger ? ' color: var(--danger);' : ''),
-      row: 'display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--radius-row);' + (checked ? ' background: var(--fill-selected);' : '')
+      // Menu row (decision 0166): 13/18 regular in the popover text colour; the choice's description sits under its name, so the row grows past 28px; selected is the check only
+      nameStyle: 'font-size: 13px; line-height: 18px; font-weight: 400',
+      row: 'display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: var(--radius-inner)'
     });
     const menu = (title, left, items, note, hasMore) => ({ title, left, items, note: note || '', hasNote: !!note, hasMore: !!hasMore });
     const menus = {
@@ -167,7 +168,7 @@ class Component extends DCLogic {
       permissionsMenu: menu('Permissions', '190px', [
         choice('Read Only', 'Codex can read files in the current workspace. Approval is required to edit files or access the internet.', false),
         choice('Default', 'Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.', true),
-        choice('Full Access', 'Codex can edit files outside this workspace and access the internet without asking for approval. Exercise caution when using.', false, { ruleBefore: true, danger: true })
+        choice('Full Access', 'Codex can edit files outside this workspace and access the internet without asking for approval. Exercise caution when using.', false, { ruleBefore: true })
       ])
     };
     return {

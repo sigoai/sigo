@@ -123,12 +123,12 @@
   color-scheme: light;
   --surface-canvas: #FFFFFF;
   --surface-grouped: #F2F2F7;
-  --surface-ground: #E9E9EA;
+  --surface-ground: #EEEEF0;
   --fg: #000000;
   --surface-card: #FFFFFF;
-  --surface-card-dim: #F4F4F5;
+  --surface-card-dim: #F6F6F7;
   --surface-pane: #FFFFFF;
-  --surface-pane-dim: #F4F4F5;
+  --surface-pane-dim: #F6F6F7;
   --surface-pane-solo: var(--surface-pane);
   --surface-card-plain: #F2F2F7;
   --fg-on-card: var(--fg);

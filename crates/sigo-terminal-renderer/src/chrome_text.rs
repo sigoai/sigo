@@ -18,7 +18,7 @@ use rustc_hash::FxHashMap as HashMap;
 use crate::atlas::{Atlas, AtlasFull, Bitmap, Entry, GlyphKey};
 use crate::chrome::Rgba;
 use crate::font::{FaceId, FontStack, Resolved, ShapedGlyph, Style, Synthesis};
-use crate::glyphs::{GlyphInstance, glyph_flags};
+use crate::glyphs::{GlyphInstance, atlas_flags};
 
 const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
@@ -227,6 +227,7 @@ impl UiText {
                                             left: i16::try_from(raster.left).ok()?,
                                             top: i16::try_from(raster.top).ok()?,
                                             color: raster.color,
+                                            foreground: None,
                                             data: raster.data,
                                         })
                                     });
@@ -300,7 +301,7 @@ fn place(
             width as u32 | u32::from(slot.height) << 16,
         ],
         color,
-        flags: if entry.color { glyph_flags::COLOR } else { 0 },
+        flags: atlas_flags(&entry),
     });
 }
 

@@ -41,6 +41,8 @@ export interface DevDesktopOptions {
   owner?: number;
   /** Agent mode (SIGO-538): the token handed to Desktop only; Desktop is launched with `--agent`. */
   agent?: { token: string } | undefined;
+  /** Start with an in-memory Keychain in the debug host. */
+  signedOut?: boolean;
   /** Base environment for Desktop (agent mode adds `.env.local` values); defaults to this process's environment. */
   env?: NodeJS.ProcessEnv | undefined;
   /** Called when Desktop exits on its own (app closed). */
@@ -65,11 +67,11 @@ export function devDesktopArguments(
 export function devDesktopEnvironment(
   options: Pick<
     DevDesktopOptions,
-    "webOrigin" | "stateDirectory" | "userData" | "coreSocket" | "agent"
+    "webOrigin" | "stateDirectory" | "userData" | "coreSocket" | "agent" | "signedOut"
   >,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const scrubbed = withoutToken(scrubCoreEnvironment(env));
+  const { SIGO_DEV_NO_LOGIN: _noLogin, ...scrubbed } = withoutToken(scrubCoreEnvironment(env));
   const service = options.agent
     ? scrubbed["SIGO_SERVICE_ORIGIN"] || AGENT_MODE_DEFAULT_SERVICE
     : scrubbed["SIGO_SERVICE_ORIGIN"] ||
@@ -78,6 +80,7 @@ export function devDesktopEnvironment(
   return {
     ...scrubbed,
     ...(options.agent && { SIGO_TOKEN: options.agent.token }),
+    ...(options.signedOut && { SIGO_DEV_NO_LOGIN: "1" }),
     HC_SOCKET: options.coreSocket,
     SIGO_SERVICE_ORIGIN: service,
     SIGO_STATE_DIR: options.stateDirectory,

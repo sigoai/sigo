@@ -10,12 +10,13 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 ## Settings modal
 
 - Settings overlays the workbench rather than navigating to a full page. `?settings=<section>` controls whether it is open and which section is active; path and other query params stay intact so closing returns to the previous view (including the active terminal).
-- Desktop and Web share one modal (decision 0039): 960 × 680 (capped to viewport height minus 64), radius `radius-panel` (decision 0055), `surface-card` content pane, `surface-card-dim` left column, `elevation-modal` with a 0.5px `line-hair` border over `fill-scrim`. The content pane uses macOS inset grouped styling: `fill-regular` groups with radius `radius-card`, no shadow, 0.5px `line-hair` dividers indented 16px inside groups, 12 / 600 `fg-subtle` group titles above groups, and capsule buttons, selects, and segmented controls.
-- Left column (208px wide): `Settings` heading (`body-lg` 600) above the nav; separated from the content pane by `surface-card-dim` fill rather than a divider line.
-- Right column: section heading (15 / 700) and circular close button with no bottom border; scrollable content area below, max width 720, padding 16 / 32 / 32, group gap 22.
+- Web uses one modal (decisions 0039 and 0164): 880 × 620 (capped to viewport height minus 64), radius `radius-panel` (decision 0055), nav and content on one `surface-pane`, `elevation-modal` with a 0.5px `line-hair` ring, over a lighter scrim (`fill-scrim` at 55%). The content is `SettingsPage`: an open list of sections (see [Settings patterns](../../ui/patterns/settings.spec.md)) with light secondary buttons.
+- Left column (200px wide, no background of its own): the `Settings` label (13/18 600 `fg-muted`) above the nav, separated from the content by a `line-hair` line.
+- Right column: page title (20/26 600, −0.01em tracking, 32px from the left edge) and circular close button; scrollable `SettingsPage` below, at most 640px wide with 32px side padding, sections 36px apart.
+- Desktop opens its standalone native Settings window (decision 0160).
 - Narrow screens (`< sm`) fill the viewport and move the left column into a horizontally scrollable top bar.
 - Changes apply immediately with no Save button. `Esc`, backdrop click, close button, and browser Back all dismiss the modal.
-- Entry points: sidebar footer gear (default section), signed-out footer account button (Account & devices), `⌘K` Settings, desktop `⌘,`. The account card at the top of the Settings nav holds the user's avatar, name, plan tag, and pending device notice badge.
+- Entry points: the sidebar Settings link, the signed-out sidebar account button, and the Settings and Shortcuts keyboard commands. The account card at the top of the Settings nav holds the user's avatar, name, plan tag, and pending device notice badge.
 
 ## Structure
 
@@ -24,9 +25,8 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## Variants
 
-- Local environment connected (Desktop or local browser): General, Appearance, Account & devices.
-- Hosted Web: Appearance, Account & devices. Requesting `general` falls back to `appearance`.
-- Default section: `general` on Desktop, `appearance` in browser.
+- Web opens Appearance by default. Requesting the native General section on hosted Web falls back to Appearance.
+- Account and devices shows the account even when no computer is open. It adds device controls when a computer is open.
 
 ## States
 
@@ -35,32 +35,30 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 - `planTag`: Free / Pro / Max
 - `platform`: desktop / web
 
-`page` (`section` in code) highlights the active section. `plan` (Plan & usage, decision 0054) is not yet implemented (SIGO-309). The board also lists `Personal access tokens` after `Models` (board [DeskAccessTokens](../../../../../docs/design/DeskAccessTokens.dc.html), decision 0100), hidden when signed out; not yet implemented (SIGO-536).
+`page` (`section` in code) highlights the active section. Code also has Shortcuts, Plan and usage (decision 0054), Models and Personal access tokens (board [DeskAccessTokens](../../../../../docs/design/DeskAccessTokens.dc.html), decision 0100); see `settingsSections` for which show on each platform.
 
 ## Props mapping
 
 | Board            | Code                             | Notes                                                                                                                                                                                                                                   |
 | ---------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `page`           | `section`                        | Renamed synonym; driven by `?settings=` query param                                                                                                                                                                                     |
-| `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not Signed In` and no plan tag (decision 0080); not implemented yet (SIGO-403)                                                                                                |
+| `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not signed in` and no plan tag (decisions 0080 and 0164)                                                                                                                      |
 | `planTag`        | —                                | Plan tag on the account card ([ADR-0046](../../../../../docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)): Free is neutral (`fill-strong` / `fg-muted`), Pro and Max use `accent-dim` / `accent`; not implemented yet |
 | `platform`       | `sections`                       | Code passes the visible section list (`settingsSections`) directly instead of platform                                                                                                                                                  |
 | `computerNotice` | `computerNotice`                 | Attention dot on `This computer` on Desktop (decision 0152 & 0158) while a module of this computer is degraded                                                                                                                          |
 
 ## Tokens
 
-- `surface-card`: modal content pane background
-- `surface-card-dim`: left column background
-- `fill-regular`: inset grouped container and capsule control background
+- `surface-pane`: the one surface of nav and content
 - `radius-panel`: modal corner radius (16)
-- `radius-card`: group corner radius (12)
 - `elevation-modal`: modal shadow
-- `fill-scrim`: backdrop scrim
+- `fill-scrim`: backdrop scrim, at 55%
+- `fill-faint`: account card at rest
 - `fill-selected`: active nav item background
 - `fill-hover`: hovered nav item background
 - `fg`: active nav text and headings
-- `fg-muted`: inactive nav items
-- `line-hair`: modal hairline border and in-group row dividers
+- `fg-muted`: inactive nav items and the `Settings` label
+- `line-hair`: modal hairline ring and the line between nav and content
 - `radius-row`: nav row corner radius (10)
 - `text-body`: row typography (13)
 
@@ -68,7 +66,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 - Modal has `role="dialog"` named `Settings`; close button is labeled `Close settings`.
 - `nav aria-label="Settings"` marks the active section with `aria-current="page"` and omits `aria-current` on inactive items.
-- The right column section heading is an `h2`.
+- The right column page title is an `h2`.
 
 ## Do not
 
@@ -81,4 +79,5 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 Recorded under `DeskSettingsNav` in the manifest:
 
 - The board includes a placeholder `Notifications` nav item not yet implemented in code (SIGO-143).
-- The board navigation adds a top account card and `Labs` item per decision 0069 (tracked separately from visual alignment).
+- The board navigation adds a `Labs` item per decision 0069 (tracked separately from visual alignment).
+- The line between nav and content is 1px, not the board's 0.5px: shell code cannot write a `px` value (`sigo/shell-visual-literal`).

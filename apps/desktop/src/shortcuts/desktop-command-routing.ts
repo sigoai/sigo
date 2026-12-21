@@ -17,7 +17,7 @@ export type TerminalCreationRoute =
 /**
  * Routes terminal-creation Commands:
  * - `new-tab` (`Cmd+T`) keeps the direct `createTab` behavior for parity.
- * - `new-terminal` (sidebar `+`, native menu, Command palette `New terminal...`) opens the
+ * - `new-terminal` (application menu and Command palette `New terminal...`) opens the
  *   `DeskNewTerminal` dialog for the active Space, and is unavailable without one.
  */
 export function routeTerminalCreationCommand(

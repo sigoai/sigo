@@ -531,7 +531,10 @@ impl NotificationsStore {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn reserve_delivery(
         &self,
         id: &str,

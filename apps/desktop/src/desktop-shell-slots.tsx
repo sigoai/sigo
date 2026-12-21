@@ -52,6 +52,7 @@ export interface ResolveTitleBarSlotsInput {
   readonly tabBar?: Accessor<TabBarSliceVm> | undefined;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
   readonly scratch?: Accessor<ScratchSnapshot> | undefined;
+  readonly onOpenNewTerminal: () => void;
 }
 
 export function resolveTitleBarSlots(input: ResolveTitleBarSlotsInput): DeskShellTitleBarSlots {
@@ -66,6 +67,7 @@ export function resolveTitleBarSlots(input: ResolveTitleBarSlotsInput): DeskShel
       (() =>
         input.tabBar || input.layout ? (
           <TabBar
+            onOpenNewTerminal={input.onOpenNewTerminal}
             {...(input.tabBar ? { tabBar: input.tabBar } : {})}
             {...(input.layout ? { layout: input.layout } : {})}
             {...(input.scratch ? { scratch: input.scratch } : {})}

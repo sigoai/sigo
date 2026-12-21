@@ -42,7 +42,7 @@ pnpm build:cli
 
 In the Desktop workbench, select a terminal and give it a name to create a space or open a new tab in the current space. Use **Split right** or **Split down** to add the selected terminal to the current tab. In multi-core environments, select spaces by core in the sidebar. Layout updates for each core sync to other connected clients. After closing a pane, you can still reopen the running program from **Terminals**.
 
-`SIGO_STATE_DIR` defaults to `~/.sigo`. When customized, pass the same directory to `login`, `devices`, and `daemon` commands, and keep it readable only by the current user. Host daemon serves local Desktop and CLI clients over its local Unix socket (`daemon.sock`) and receives remote API and terminal traffic over the end-to-end encrypted relay channel. Per [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), the loopback HTTP browser workbench is retired at Desktop cutover and `sigo open` launches the Desktop app instead of a browser.
+`SIGO_STATE_DIR` defaults to `~/.sigo-host`. When customized, pass the same directory to `login`, `devices`, and `daemon` commands, and keep it readable only by the current user. Host daemon serves local Desktop and CLI clients over its local Unix socket (`daemon.sock`) and receives remote API and terminal traffic over the end-to-end encrypted relay channel. Per [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md), the loopback HTTP browser workbench is retired at Desktop cutover and `sigo open` launches the Desktop app instead of a browser.
 
 A single Host daemon can serve multiple local cores in the same environment. Point `HC_SOCKET` at the first socket and pass extra absolute paths as a JSON array in `SIGO_CORE_SOCKETS`, e.g. `SIGO_CORE_SOCKETS='["/path/to/second.sock"]'`. Observing terminals requires a core supporting framed attach and resize notifications (verified with `hc` 0.1.21).
 
@@ -215,7 +215,7 @@ pnpm build
 pnpm dev:desktop
 ```
 
-On startup, Desktop discovers local `herdr-core` instances from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, pick one from **This computer**; the selection is persisted in `SIGO_STATE_DIR` (default `~/.sigo`) and shared by Desktop and the CLI Host daemon across restarts. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker.
+On startup, Desktop discovers local `herdr-core` instances from the system runtime directory and `herdr-core`'s local state directory, so it works even when the cloud service is offline. When multiple cores are running locally, pick one from **This computer**; the selection is persisted in `SIGO_STATE_DIR` (default `~/.sigo-host`) and shared by Desktop and the CLI Host daemon across restarts. Setting `HC_SOCKET` to an absolute path overrides the saved selection and hides the picker.
 
 Desktop and Mobile share the same core layout. Select a terminal to create a tab or split right/down, and navigate panes with native keyboard shortcuts or the Command palette (`⌘K`). Typing in a terminal implicitly takes control and resizes the PTY to the active pane. Closing a pane, closing a window, or quitting Sigo only disconnects the viewer—core keeps the program running so you can reopen it later. To stop a program inside core, run `hc kill <terminal-address>`.
 
@@ -227,7 +227,7 @@ The native Desktop shell holds no domain state—`herdr-core` owns terminals and
 
 Use the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md) to release the next patch or supply an explicit version.
 
-The **Desktop NSH package** workflow (`.github/workflows/desktop-nsh-package.yml`) runs when a new `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag is pushed on a `main` commit whose `ci-ok` job passed. CI packages the Apple Silicon (`arm64`) `Sigo.app`, bundles the `arm64` Rust Host daemon, signs inside-out with Developer ID + Hardened Runtime, notarizes and staples with Apple `notarytool`/`stapler`, builds the complete-app `.tar.gz` update archive and `SHA256SUMS`, verifies the bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`, and publishes the immutable GitHub Release and signed R2 update feed. Users install [herdr-core](https://herdr.dev/core/) separately.
+The **Desktop NSH package** workflow (`.github/workflows/desktop-nsh-package.yml`) runs when a new protected `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag is pushed on a commit reachable from `main`; the `release-desktop` skill only tags commits whose `ci-ok` job passed. CI packages the Apple Silicon (`arm64`) `Sigo.app`, bundles the `arm64` Rust Host daemon, signs inside-out with Developer ID + Hardened Runtime, notarizes and staples with Apple `notarytool`/`stapler`, builds the DMG and the complete-app `.tar.gz` update archive with its `.sha256`, verifies the bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`, uploads them as the `desktop-nsh-release-macos-aarch64` workflow artifact, and publishes the signed update feed at `https://updates.sigo.sh/nsh/stable/latest.json`. It creates no GitHub Release. Users install [herdr-core](https://herdr.dev/core/) separately.
 
 ```sh
 git fetch origin
@@ -235,11 +235,11 @@ git tag -a desktop-v0.1.0 <verified-main-sha> -m "Sigo Desktop 0.1.0"
 git push origin desktop-v0.1.0
 ```
 
-Check a downloaded archive's digest against `SHA256SUMS` from the same release. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
+Check a downloaded archive against its `.sha256` file and the `sha256` in the signed `latest.json`. Rerun a failed workflow against the same tag. After publication, ship fixes under a new version.
 
 To test a package without releasing, open **Desktop NSH package** in **Actions**, choose **Run workflow**, and select a branch. Preview bundles are ad-hoc signed.
 
-Keep immutable releases enabled in GitHub settings. Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
+Restrict creation of `desktop-v*` tags to releasers and block updates and deletion. Restrict the macOS `desktop-signing` environment to those tags and configure these secrets.
 
 | Secret                 | Description                                                           |
 | ---------------------- | --------------------------------------------------------------------- |
@@ -251,7 +251,7 @@ Keep immutable releases enabled in GitHub settings. Restrict creation of `deskto
 
 See [ADR-0043](./docs/adr/0043-desktop-release-publication.md) and [ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md) for the release and packaging rules.
 
-In the tag-restricted `desktop-release` environment, configure `DESKTOP_RELEASE_APP_ID` and the `DESKTOP_RELEASE_APP_PRIVATE_KEY` secret for a GitHub App installed on this repository with read-only Administration permission. CI uses its short-lived token to check that immutable releases are enabled. The workflow token handles Release creation and uploads.
+In the tag-restricted `desktop-release` environment, configure the R2 update-feed credentials (`CLOUDFLARE_ACCOUNT_ID`, `R2_UPDATES_ACCESS_KEY_ID`, `R2_UPDATES_SECRET_ACCESS_KEY`), the `SIGO_DESKTOP_UPDATE_SIGNING_KEY` secret, and the `SIGO_DESKTOP_UPDATE_PUBLIC_KEY` variable; see the [`release-desktop` skill](.agents/skills/release-desktop/SKILL.md#credentials).
 
 Native macOS Desktop (`apps/desktop`) and Mobile (`apps/mobile`) compile Ghostty VT directly from the pinned source and patches in [ghostty.json](./tooling/ghostty/ghostty.json). `packages/terminal-vt` provides pure TypeScript flow/layout helpers (`./flow` and `./layout`) for Mobile.
 
@@ -262,26 +262,22 @@ On Apple Silicon macOS, package and verify a local ad-hoc signed `Sigo.app` bund
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-bash apps/desktop/scripts/package-nsh-mac.sh --mode release --version 0.1.0
+cargo build --release --locked --target aarch64-apple-darwin -p sigo
+bash apps/desktop/scripts/package-nsh-mac.sh --mode release --version 0.1.0 \
+  --daemon target/aarch64-apple-darwin/release/sigo
 bash apps/desktop/scripts/verify-nsh-bundle.sh \
-  --app apps/desktop/.nsh/out/release/Sigo.app \
+  --app .scratch/desktop-nsh-package/release/Sigo.app \
   --mode release \
   --expected-version 0.1.0
 ```
 
 In environments with a graphical session, you can run native desktop E2E acceptance tests (`@desktop-native`) against a real core; tests start and stop an isolated core automatically.
 
-### Local terminal engine (wasm libghostty-vt)
-
-`packages/terminal-vt` exports pure TypeScript flow and layout projections (`./flow` and `./layout`) for Mobile, while native Ghostty VT compilation uses the pinned commit and patches in [ghostty.json](./tooling/ghostty/ghostty.json) ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
-
-Unit tests load the exact same wasm in Node. When `SIGO_TEST_HC` is set, the `core-parity` test feeds identical bytes into an isolated core and compares directly against `hc read --lines`; when unset, it compares against recorded fixtures in `test/fixtures` (update with `SIGO_VT_FIXTURE_UPDATE=1`).
-
 ```sh
-SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test
+SIGO_TEST_HC="$(command -v hc)" pnpm test:e2e --project=desktop-native
 ```
 
-`desktop-host-daemon.spec.ts` only requires `SIGO_TEST_DESKTOP=1`: a local Worker stands in for the account service and a fixture stubs GitHub OAuth to verify that signing in brings the computer online in Web **My computers**, closing windows keeps it online, and quitting marks it offline.
+`desktop-native-host-daemon.spec.ts` covers the Desktop-managed Host daemon (reconnect, planned restart, login item, and process isolation) against an isolated `herdr-core`, the compiled `sigo` binary, and the packaged automation app. Set `SIGO_TEST_NATIVE_DESKTOP_APP` to reuse an existing automation app; otherwise the fixture builds it with `pnpm --filter @sigo/desktop package:automation`.
 
 ## Viewing and typing on mobile
 
@@ -316,14 +312,14 @@ Host daemon reads the event-driven agent projection and sends three alert tiers:
 
 ## Development
 
-For everyday development, run the browser workflow:
+For everyday development, run:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` connects by default to your daily core (`herdr-core`'s `default` session with real terminals; it fails rather than starting it if not running), starts Host daemon and the Vite dev server in this worktree, prints the instance name, URL, and connected core, and opens your browser as the local owner. It runs workspace source directly without needing `pnpm build`: edits in `apps/web` hot-reload without dropping terminal streams, while edits in Host daemon, contexts, or packages automatically restart Host daemon and reconnect the page to the same terminal. The page title and status bar show the instance name (the worktree directory name). Because layout and space edits write into the connected core, pass `--dev-core` when experimenting or running agent dev instances so your daily core stays untouched.
+`pnpm dev` connects by default to your daily core (`herdr-core`'s `default` session with real terminals; it fails rather than starting it if not running), starts Host daemon and the Vite dev server for the Web surfaces in this worktree, prints the instance name, URL, and connected core, and opens the page in your browser. It runs workspace source directly without needing `pnpm build`: edits in `apps/web` hot-reload, while edits under `crates/` or `proto/` automatically restart Host daemon. The page title and status bar show the instance name (the worktree directory name). Because layout and space edits write into the connected core, pass `--dev-core` when experimenting or running agent dev instances so your daily core stays untouched.
 
 | Command                    | Purpose                                                                                                     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -332,13 +328,28 @@ pnpm dev
 | `pnpm dev --isolated`      | Start a throwaway isolated core for this instance (same isolation as acceptance tests); stops and cleans up |
 | `pnpm dev --core <socket>` | Connect to a specific core (e.g., another session or core version); leaves it running on exit               |
 | `pnpm dev --no-open`       | Do not open a browser automatically                                                                         |
-| `pnpm dev:desktop`         | Same as above plus a hot-reloading desktop window connected to the same Host daemon (does not open browser) |
-| `pnpm dev:open`            | Open the current worktree's dev instance (`--print` prints the tokenized URL only)                          |
-| `pnpm dev:api <path>`      | POST to the dev instance's `/api/*` as local owner (e.g., `/api/layout`)                                    |
+| `pnpm dev:desktop`         | Same as above plus the NSH Desktop app connected to the same Host daemon (does not open browser)            |
 | `pnpm dev:core status`     | Check whether the shared dev core is running and list active dev instances                                  |
 | `pnpm dev:core stop`       | Stop the shared dev core                                                                                    |
 
-Multiple worktrees can run `pnpm dev` in parallel: Vite picks the next free port starting at 5173, and each worktree keeps its own state directory under `.scratch/dev/state` so Access, Inbox marks, and local credentials never collide, while instances sharing a core see the same terminals and Spaces. `Ctrl+C` cleans up only the current instance. Test newer core versions with `--isolated` or `--core`. Use `pnpm dev:desktop` when editing native shell features (title bar, menu shortcuts, tray) or previewing Web changes inside the desktop window: the desktop window loads Vite from this instance and sends `/api` to this instance's Host daemon, sharing control arbitration with any open browser tab (restart after main-process edits; see the `verify-desktop` skill). When instance A types and takes control, instance B sees only the resize and cannot identify the other instance—matching the product boundary for direct `hc` CLI input.
+Multiple worktrees can run `pnpm dev` in parallel: Vite picks the next free port starting at 5173, and each worktree keeps its own state directory under `.scratch/dev/state` so Access, Inbox marks, and local credentials never collide, while instances sharing a core see the same terminals and Spaces. `Ctrl+C` cleans up only the current instance. Test newer core versions with `--isolated` or `--core`. Use `pnpm dev:desktop` on Apple Silicon macOS when editing `apps/desktop` (title bar, menus, shortcuts, menu bar) or previewing Web surfaces inside Desktop: the app loads Web surfaces from this instance's Vite and connects to this instance's Host daemon over `daemon.sock` (restart after `sigo-native` edits; see the `verify-desktop` skill). When instance A types and takes control, instance B sees only the resize and cannot identify the other instance—matching the product boundary for direct `hc` CLI input.
+
+### Desktop sign-in during development
+
+| Command                                  | Desktop session                                                                                                |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:desktop --dev-core --no-login` | Start signed out with temporary Host daemon state and an in-memory Keychain.                                   |
+| `pnpm dev:desktop --dev-core --login`    | Sign in with a personal access token and link the dev Computer in the worktree's `.scratch/dev/login` profile. |
+| `pnpm dev:desktop --dev-core`            | Restore a saved session or test browser sign-in under **Account and devices** in **Settings**.                 |
+
+For `--login`, set the token and its Service in the worktree's gitignored `.env.local` or in the shell. This example selects production:
+
+```dotenv
+SIGO_SERVICE_ORIGIN=https://api.sigo.sh
+SIGO_TOKEN=<your production personal access token>
+```
+
+PAT sign-in defaults to staging when `SIGO_SERVICE_ORIGIN` is unset. Shell values override `.env.local`. Use the regular Desktop command to test signing in manually. Existing automation can keep using `--agent` with its original worktree profile.
 
 ## Verification
 
@@ -352,13 +363,11 @@ python3 docs/prototypes/dual-viewer/replay.py
 
 `pnpm check` is the everyday fast gate: it runs formatting, lint, type checking, Rust checks, and `pnpm test:unit` (verifying generated token outputs, building packages, checking D1 migration drift, and running the Vitest projects listed in `vitest.config.ts`). It excludes Playwright; during development, run the targeted `playwright test <spec>` for the area you changed. Run `pnpm check:full` locally when reproducing a full gate pass (serialized across worktrees with a shared lock and cached by git tree). Formatting is enforced by `oxfmt` (including import sorting and Tailwind/NativeWind class sorting)—run `pnpm format` to fix formatting issues. The initial full-repo formatting commit is listed in `.git-blame-ignore-revs`; configure `git config blame.ignoreRevsFile .git-blame-ignore-revs` locally to skip it in `git blame`. Linting uses type-aware `oxlint` where any warning fails the build (see `.oxlintrc.json` for rules and rationales; disable comments must include `-- <reason>`).
 
-`ci-ok` requires all planned CI jobs and matrix members to succeed. The compatibility tier remains the default for PRs and pushes to `main`. It runs static, TypeScript, Rust, Mobile bundle, unit, integration, browser, and Linux Gallery checks. Documentation-only changes run formatting and docs checks. The `verification-shadow` artifact records the dependency plan and how it compares with the observed jobs.
+`ci-ok` requires all planned CI jobs and matrix members to succeed. The required tier runs on PRs and pushes to `main`: static, TypeScript, Rust, Mobile bundle, unit, integration, and the `sigo` binary checks on Linux and macOS. Documentation-only changes run only `static` (formatting and docs checks).
 
-The full matrix adds fixture Web, Desktop, renderer GPU, and real-Core Web checks. Request it with the `ci:full` PR label or a manual CI dispatch. Nightly also runs the full matrix, bypasses Turbo task-result reads, and builds the workspace from a fresh checkout with task caching disabled. A failed nightly opens or updates a `ci-nightly` issue.
+The full tier adds browser tests, Linux Gallery, fixture Web E2E, real-Core E2E, and NSH Desktop E2E. Request it with the `ci:full` PR label or a manual CI dispatch. Nightly also runs the full tier, bypasses Turbo task-result reads, and builds the workspace from a fresh checkout with task caching disabled. A failed nightly opens or updates a `ci-nightly` issue. See [Quality Gates](./docs/agents/acceptance.md#quality-gates) for the exact job list.
 
-After representative full-matrix shadow runs cover the known regressions without change-related failures outside the plan, maintainers can set the repository variable `SIGO_CI_PLAN` to `incremental`. The dependency plan then selects jobs on ordinary PRs and pushes to `main`, including real-Core, GPU, or Desktop checks when relevant. The full-matrix entry points stay available.
-
-`pnpm check:full` and `pnpm test` default to local Unix-socket protocol fixtures. Setting `SIGO_TEST_HC` runs browser acceptance tests against a real isolated core. Per-frame sampling and latency budgets form the perf lane (`@perf`, `tooling/tests/perf-lane.ts`): CI runs the functional variant of those specs and skips the `@perf` variant, so run the perf lane locally or on dedicated hardware before landing rendering, switching, or input-latency changes (see [Acceptance Conventions](./docs/agents/acceptance.md#perf-lane)). Observing tests run two cores containing `t7` simultaneously and verify probe PID, PTY size, and keystrokes. Dual-browser takeover tests verify the exact bytes and dimensions received by the probe and test the direct `hc attach` boundary. Replaying the dual-viewer prototype and real CLI acceptance tests requires Python 3. Encrypted push acceptance tests run against a real isolated core and a local Expo stub covering receipts, repeat opens, restarts, and stale-request feedback.
+`pnpm check:full` and `pnpm test` default to local Unix-socket protocol fixtures. Setting `SIGO_TEST_HC` runs acceptance tests against a real isolated core. Per-frame sampling and latency budgets form the perf lane (`@perf`, `tooling/tests/perf-lane.ts`): CI runs the functional variant of those specs and skips the `@perf` variant, so run the perf lane locally or on dedicated hardware before landing rendering, switching, or input-latency changes (see [Acceptance Conventions](./docs/agents/acceptance.md#perf-lane)). Observing tests run two cores containing `t7` simultaneously and verify probe PID, PTY size, and keystrokes. Takeover tests verify the exact bytes and dimensions received by the probe and test the direct `hc attach` boundary. Replaying the dual-viewer prototype and real CLI acceptance tests requires Python 3. Encrypted push acceptance tests run against a real isolated core and a local Expo stub covering receipts, repeat opens, restarts, and stale-request feedback.
 
 - [Glossary](./GLOSSARY.md) and [Domain Model](./docs/domain-model.md)
 - [Independent Repository and Web Pairing (ADR-0001)](./docs/adr/0001-independent-repository-and-web-pairing.md) and [Terminal Experience (ADR-0004)](./docs/adr/0004-terminal-experience.md)

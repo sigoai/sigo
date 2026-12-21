@@ -645,7 +645,10 @@ impl WorkbenchSceneMachine {
     }
 
     /// Opens Terminal Peek starting in `Observing` with header ready immediately (`DP-064..071`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn open_peek(
         &mut self,
         terminal_id: String,

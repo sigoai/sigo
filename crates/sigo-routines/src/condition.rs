@@ -16,8 +16,6 @@ pub struct ConditionReading {
     pub value: Option<f64>,
     pub fingerprint: Option<String>,
     pub summary: String,
-    #[allow(dead_code)]
-    pub details: Option<serde_json::Value>,
     pub checked_at: i64,
 }
 
@@ -385,7 +383,6 @@ fn unavailable_reading(
         value: None,
         fingerprint: None,
         summary: format!("Repository {metric} unavailable ({reason}) in {repo_path}"),
-        details: Some(serde_json::json!({ "unavailable": true, "reason": reason })),
         checked_at,
     }
 }
@@ -476,7 +473,6 @@ pub async fn read_local_repository_condition(
                             "{count} modified {} in {repo_path}",
                             if count == 1 { "file" } else { "files" }
                         ),
-                        details: None,
                         checked_at,
                     }
                 }
@@ -494,7 +490,6 @@ pub async fn read_local_repository_condition(
                         value: Some(count as f64),
                         fingerprint: Some(count.to_string()),
                         summary: format!("{count} commits behind upstream in {repo_path}"),
-                        details: None,
                         checked_at,
                     }
                 }
@@ -505,7 +500,6 @@ pub async fn read_local_repository_condition(
                         value: Some(0.0),
                         fingerprint: Some("0".to_owned()),
                         summary: format!("0 commits behind upstream in {repo_path}"),
-                        details: None,
                         checked_at,
                     }
                 }
@@ -526,7 +520,6 @@ pub async fn read_local_repository_condition(
                         value: None,
                         fingerprint: Some(branch.to_owned()),
                         summary: format!("Current branch is {branch}"),
-                        details: None,
                         checked_at,
                     }
                 }
@@ -540,7 +533,6 @@ pub async fn read_local_repository_condition(
             value: Some(0.0),
             fingerprint: Some("0".to_owned()),
             summary: format!("{metric} = 0"),
-            details: None,
             checked_at,
         },
     }
@@ -588,7 +580,6 @@ mod tests {
                 value: Some(12.0),
                 fingerprint: Some("12".to_owned()),
                 summary: "12".to_owned(),
-                details: None,
                 checked_at: 100,
             },
             100,
@@ -604,7 +595,6 @@ mod tests {
                 value: Some(10.0),
                 fingerprint: Some("10".to_owned()),
                 summary: "10".to_owned(),
-                details: None,
                 checked_at: 200,
             },
             200,
@@ -620,7 +610,6 @@ mod tests {
                 value: Some(9.0),
                 fingerprint: Some("9".to_owned()),
                 summary: "9".to_owned(),
-                details: None,
                 checked_at: 300,
             },
             300,
@@ -637,7 +626,6 @@ mod tests {
                 value: Some(8.0),
                 fingerprint: Some("8".to_owned()),
                 summary: "8".to_owned(),
-                details: None,
                 checked_at: 400,
             },
             400,

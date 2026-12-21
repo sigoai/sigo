@@ -164,12 +164,12 @@ export function ShareMemberRow({
           <DropdownMenuRadioItem
             value="member"
             disabled={memberQuotaBlocked}
-            className={memberQuotaBlocked ? "h-auto items-start py-1.5" : undefined}
+            className={memberQuotaBlocked ? "py-1.25" : undefined}
           >
-            <span className="flex flex-col gap-0.5">
+            <span className="flex flex-col">
               <span>Member</span>
               {memberQuotaBlocked && (
-                <span className="text-caption font-normal text-fg-subtle">
+                <span className="text-label text-fg-subtle">
                   {member.name} needs to upgrade to become a Member
                 </span>
               )}
@@ -178,10 +178,7 @@ export function ShareMemberRow({
           <DropdownMenuRadioItem value="guest">Guest</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-danger focus:text-danger"
-          onSelect={() => onRemove?.(member)}
-        >
+        <DropdownMenuItem variant="destructive" onSelect={() => onRemove?.(member)}>
           Remove…
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -285,10 +282,7 @@ export function SharePendingRow({
                 aria-label={`Invitation options for ${pending.email}`}
               >
                 <DropdownMenuItem onSelect={() => onResend?.(pending)}>Resend</DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-danger focus:text-danger"
-                  onSelect={() => onRevoke?.(pending)}
-                >
+                <DropdownMenuItem variant="destructive" onSelect={() => onRevoke?.(pending)}>
                   Revoke
                 </DropdownMenuItem>
               </DropdownMenuContent>

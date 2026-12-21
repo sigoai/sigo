@@ -11,7 +11,7 @@ Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decisio
 ## Structure
 
 - **Window (`apps/desktop/App.tsx`)**: `<Window id="main" titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }} defaultSize={{ width: 1280, height: 900 }} defaultPosition="center" minSize={{ width: 640, height: 420 }} restoreBounds>` with `Application.setQuitMode("platform")` and `Application.on("reopen", ...)`. Never mutates `closable` during native full-screen (`longbridge/nsh#6743`).
-- **44px fused TitleBar (`apps/desktop/src/shell/DeskTitleBar.tsx`)**: centers macOS traffic lights (`x=18, y=15`) in the 44px `bg-surface-ground` top bar, marks blank regions `windowDrag: true` and interactive controls `windowDrag: false`, drops leading padding to `12px` in full-screen so the sidebar toggle aligns with Search (`x=18`, `DP-050`), and exposes the collapsed Space letter tile + name slot when the sidebar is collapsed.
+- **44px fused TitleBar (`apps/desktop/src/shell/DeskTitleBar.tsx`)**: centers macOS traffic lights (`x=18, y=15`) in the 44px `bg-surface-ground` top bar, marks blank regions `windowDrag: true` and interactive controls `windowDrag: false`, uses separate NSH title bar regions so native window-control insets leave the tabs aligned with the workbench, and aligns the sidebar toggle with Search in full-screen (`DP-050`), and exposes the collapsed Space letter tile + name slot when the sidebar is collapsed.
 - **264px flat drawer Sidebar (`apps/desktop/src/shell/DeskSidebarDrawer.tsx`)**: flat solid `bg-surface-ground` rail (no border, radius, shadow, or vibrancy per Decision 0058), `LayoutAnimation` width transition (`264px <-> 0px`, instant under `reduceMotion()`), right-anchored `264px` inner track preventing text reflow, and mounted child sections while collapsed so shortcuts and live streams stay active.
 - **Persistent Main Stage (`apps/desktop/src/shell/DeskMainStage.tsx`)**: switches between Workbench (`SplitTree`), `DeskStateEmptyWorkView`, `DeskStateCoreLostView`, and resident `WebSurfaceView` (`sigo.webview`) by toggling visibility and pointer-events without unmounting (zero `sigo.pane` rebuilds).
 - **Narrow-window rules (`apps/desktop/src/shell/narrow-window.ts`, Decision 0159)**: `>= 1080px` docks both rails while stage width `>= 480px`; `820..1079px` degrades Files rail to overlay first; `< 820px` auto-collapses sidebar with manual overlay reveal and auto-restore on widening.
@@ -36,6 +36,8 @@ Implements [DeskShell.dc.html](../../../docs/design/DeskShell.dc.html), [Decisio
 - `workspaces`: off / solo / shared
 
 `fullScreen` tracks native macOS window mode (`onModeChange`) and aligns the sidebar toggle with Search (`DP-050`). `sidebarCollapsed` collapses outer drawer width to `0px`, keeps children mounted, and reveals the Space letter tile + name in `DeskTitleBar`. Section-level states (`bots`, `workspaces`, `tabCreateOpen`, `focus`, `claudeView`, `requestMode`) are hosted in their respective Stage 4 slots.
+
+The title bar has one Create button, after the tabs. The menu's `Terminal` action creates a shell tab immediately. `New terminal...` opens the dialog for choosing the destination, program, and placement.
 
 ## Props mapping
 

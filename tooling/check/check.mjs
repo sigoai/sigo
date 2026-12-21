@@ -1,4 +1,5 @@
-// Public quality-gate orchestration for `pnpm check:full` and shared lock/record helpers.
+// Public quality-gate orchestration for `pnpm check:full` (the `pnpm check` steps, then Playwright)
+// and shared lock/record helpers.
 // Records are keyed by working-tree hash under `<git common dir>/sigo-check/` so worktrees share state:
 // - <tree>.json: full quality gate (`pnpm check:full`, including Playwright)
 // - quick-<tree>.json: quick gate (`pnpm check`, excluding Playwright)
@@ -20,9 +21,7 @@ import { fileURLToPath } from "node:url";
 import { commonDir, dirtyPaths, headTree, listPaths, workingTree } from "./git.mjs";
 import { acquirePidLock } from "./pid-lock.mjs";
 import { summarizePlaywright } from "./playwright-summary.mjs";
-
-/** Underlying full quality-gate script invoked under the shared lock. */
-export const CHECK_SCRIPT = "check:full:run";
+import { runQuickCheck } from "./quick-check.mjs";
 
 export function recordPath(cwd, tree) {
   return join(commonDir(cwd), "sigo-check", `${tree}.json`);
@@ -112,22 +111,32 @@ function logWaiting(holder) {
   process.stderr.write(`… Another quality check is running (pid ${holder}); waiting in queue\n`);
 }
 
+/** Playwright stages after the quick gate; output streams live because these runs are long. */
+function playwrightStatus(cwd, { report, galleryReport }) {
+  const stages = [
+    { script: "build:e2e" },
+    { script: "test:e2e", env: { PLAYWRIGHT_JSON_OUTPUT_FILE: report } },
+    { script: "test:gallery", env: { PLAYWRIGHT_JSON_OUTPUT_FILE: galleryReport } },
+  ];
+  for (const { script, env } of stages) {
+    const { status } = spawnSync("pnpm", ["run", "--silent", script], {
+      cwd,
+      stdio: "inherit",
+      env: { ...process.env, SIGO_CHECK_PLAYWRIGHT_REPORT: "1", ...env },
+    });
+    if (status !== 0) return status ?? 1;
+  }
+  return 0;
+}
+
 function defaultRun(cwd) {
+  const quick = runQuickCheck(cwd, { held: true });
+  if (quick !== 0) return { status: quick };
   const dir = mkdtempSync(join(tmpdir(), "sigo-check-"));
   const report = join(dir, "playwright.json");
   const galleryReport = join(dir, "gallery.json");
   try {
-    const { status } = spawnSync("pnpm", ["run", "--silent", CHECK_SCRIPT], {
-      cwd,
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        SIGO_CHECK_LOCK_HELD: "1",
-        SIGO_CHECK_PLAYWRIGHT_REPORT: "1",
-        PLAYWRIGHT_JSON_OUTPUT_FILE: report,
-        SIGO_CHECK_GALLERY_REPORT: galleryReport,
-      },
-    });
+    const status = playwrightStatus(cwd, { report, galleryReport });
     if (!existsSync(report)) {
       if (status === 0)
         process.stderr.write("Full check passed, but no Playwright report was generated.\n");

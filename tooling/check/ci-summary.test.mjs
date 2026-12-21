@@ -39,10 +39,9 @@ test("resolveJobBudget matches exact names and longest-prefix matrix/reusable jo
   expect(resolveJobBudget("e2e-custom-job")).toBeNull();
 });
 
-test("summarizeCiJobs excludes ci-ok, verification-shadow, skipped, and incomplete jobs", () => {
+test("summarizeCiJobs excludes ci-ok, skipped, and incomplete jobs", () => {
   const jobs = [
     makeJob("ci-ok", 10),
-    makeJob("verification-shadow", 15),
     makeJob("renderer-gpu", 0, { conclusion: "skipped" }),
     makeJob("clean-build", 0, { status: "in_progress", completed_at: null }),
     makeJob("rust", 265),
@@ -53,7 +52,7 @@ test("summarizeCiJobs excludes ci-ok, verification-shadow, skipped, and incomple
 
   const summary = summarizeCiJobs(jobs, DEFAULT_CI_JOB_BUDGETS);
 
-  expect(summary.excludedCount).toBe(4);
+  expect(summary.excludedCount).toBe(3);
   expect(summary.jobs.map((item) => item.name)).toEqual([
     "e2e-real-core (2)",
     "e2e (1)",

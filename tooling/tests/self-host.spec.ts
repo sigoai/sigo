@@ -387,7 +387,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     .getByRole("link", { name: /^Settings/ })
     .click();
   await page.locator('[data-slot="settings-account-card"]').click();
-  const toggle = page.getByRole("switch", { name: "New-device approval" });
+  const toggle = page.getByRole("switch", { name: "Ask before a new device connects" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
 

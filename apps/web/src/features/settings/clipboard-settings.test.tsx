@@ -22,7 +22,7 @@ test("enabling copy on select from legacy settings preserves exit key and persis
   const control = screen.getByRole("switch", { name: "Copy on select" });
   expect(control).not.toBeChecked();
   expect(control).toHaveAccessibleDescription(
-    "Selecting text in a terminal copies it. Applies to this browser only.",
+    "Selecting text in a terminal copies it, in this browser only",
   );
 
   await user.tab();
@@ -84,6 +84,6 @@ test("save failure explains why and preserves switch state and focus", async () 
 
   expect(control).not.toBeChecked();
   expect(control).toHaveFocus();
-  expect(screen.getByRole("alert")).toHaveTextContent("Could not write local settings");
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save copy on select");
   expect(localStorage.getItem(key)).toBe(raw);
 });

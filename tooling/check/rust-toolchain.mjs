@@ -1,9 +1,6 @@
 // Rust tool inventory shared by `pnpm rust:check` and the `pnpm harness status` rust probe (ADR-0080).
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-
-export const WASM_TARGET = "wasm32-unknown-unknown";
 
 const channel = /^channel = "([^"]+)"$/m.exec(
   readFileSync(fileURLToPath(new URL("../../rust-toolchain.toml", import.meta.url)), "utf8"),
@@ -17,7 +14,6 @@ const REMEDIES = {
   cargo: `rustup toolchain install ${RUST_VERSION}`,
   rustfmt: `rustup component add rustfmt --toolchain ${RUST_VERSION}`,
   clippy: `rustup component add clippy --toolchain ${RUST_VERSION}`,
-  [WASM_TARGET]: `rustup target add ${WASM_TARGET} --toolchain ${RUST_VERSION}`,
   "cargo-nextest": "cargo binstall cargo-nextest",
   "cargo-deny": "cargo binstall cargo-deny",
   "cargo-machete": "cargo binstall cargo-machete",
@@ -38,18 +34,13 @@ const VERSION_ARGS = {
  * Checks the named tools with `run(command, args)`, which resolves to `{ stdout }` and rejects when the command fails.
  * Returns one `{ name, available, remedy }` per name, in order.
  */
-export function inspectRustTools(names, { run, fileExists = existsSync }) {
+export function inspectRustTools(names, { run }) {
   return Promise.all(
     names.map(async (name) => {
       let available;
       try {
-        if (name === WASM_TARGET) {
-          const { stdout } = await run("rustc", ["--print", "sysroot"]);
-          available = fileExists(join(stdout.trim(), "lib", "rustlib", WASM_TARGET));
-        } else {
-          await run("cargo", VERSION_ARGS[name]);
-          available = true;
-        }
+        await run("cargo", VERSION_ARGS[name]);
+        available = true;
       } catch {
         available = false;
       }

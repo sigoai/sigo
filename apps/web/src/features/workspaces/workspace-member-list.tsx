@@ -320,12 +320,12 @@ export function MemberRow({
                   <DropdownMenuRadioItem
                     value="member"
                     disabled={memberQuotaBlocked}
-                    className={memberQuotaBlocked ? "h-auto items-start py-1.5" : undefined}
+                    className={memberQuotaBlocked ? "py-1.25" : undefined}
                   >
-                    <span className="flex flex-col gap-0.5">
+                    <span className="flex flex-col">
                       <span>Member</span>
                       {memberQuotaBlocked && (
-                        <span className="text-caption font-normal text-fg-subtle">
+                        <span className="text-label text-fg-subtle">
                           {member.name} needs to upgrade to become a Member
                         </span>
                       )}
@@ -368,10 +368,7 @@ export function MemberRow({
                   <DropdownMenuSeparator />
                 </>
               )}
-              <DropdownMenuItem
-                className="text-danger focus:text-danger"
-                onSelect={() => onRemove()}
-              >
+              <DropdownMenuItem variant="destructive" onSelect={() => onRemove()}>
                 Remove from Workspace…
               </DropdownMenuItem>
             </DropdownMenuContent>

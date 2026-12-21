@@ -192,7 +192,6 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
   const webTs = resolve(root, "apps/web/src/features/workbench/pane-status.ts");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
   const mobileUi = resolve(root, "apps/mobile/src/ui/primitives/status-badge/StatusBadge.tsx");
-  const fontWarmup = resolve(root, "apps/web/src/features/workbench/font-warmup.ts");
   const webTest = resolve(root, "apps/web/src/features/workbench/terminal-clipboard.test.ts");
   const mobileTest = resolve(root, "apps/mobile/src/inbox/inbox-view.test.ts");
   const mobileGenerated = resolve(root, "apps/mobile/src/platform/theme/palette.generated.ts");
@@ -202,8 +201,8 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
   for (const file of [web, webUi, webTs, mobile, mobileUi]) {
     assert.equal(uiCopyScope(root, file), true, file);
   }
-  // Scope excludes exempted font-warmup, tests, generated theme files, and non-UI packages.
-  for (const file of [fontWarmup, webTest, mobileTest, mobileGenerated, outside]) {
+  // Scope excludes tests, generated theme files, and non-UI packages.
+  for (const file of [webTest, mobileTest, mobileGenerated, outside]) {
     assert.equal(uiCopyScope(root, file), false, file);
   }
 
@@ -235,8 +234,7 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
     assert.ok(uiCopyViolation(root, mobileUi, text), `mobile ui should reject: ${text}`);
   }
 
-  // Exempted font-warmup and test files are allowed to contain CJK strings.
-  assert.equal(uiCopyViolation(root, fontWarmup, "等你回复 · 刚刚 终端"), null);
+  // Test files and non-UI packages are allowed to contain CJK strings.
   assert.equal(uiCopyViolation(root, webTest, "中文剪贴板测试"), null);
   assert.equal(uiCopyViolation(root, mobileTest, "刚刚"), null);
   assert.equal(uiCopyViolation(root, outside, "有新提醒，打开应用查看。"), null);
@@ -271,11 +269,11 @@ test("sigo/ui-copy enforces English-only UI copy across Web and Mobile (SIGO-337
     "Should report once each for JSXText, JSXAttribute, Literal, TemplateElement",
   );
 
-  // Exempted file produces no visitors and no reports.
+  // Out-of-scope file produces no visitors and no reports.
   const exemptReported = [];
   const exemptListeners = plugin.rules["ui-copy"].create({
     cwd: root,
-    filename: fontWarmup,
+    filename: webTest,
     report: (issue) => exemptReported.push(issue),
   });
   assert.deepEqual(Object.keys(exemptListeners), []);

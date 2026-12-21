@@ -14,11 +14,9 @@ prost = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 sigo-environment-client = { workspace = true }
 sigo-protocol = { workspace = true }
-sigo-types = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }
-tracing = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

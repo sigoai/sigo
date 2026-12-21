@@ -372,7 +372,10 @@ impl EnvironmentProjectionHub {
 
     /// Applies an explicit `ListDirectory(refresh: true)` result to the projection hub so any
     /// `Syncing` (`Stale`) indicator clears immediately upon recovery.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub fn apply_manual_refresh(
         &self,
         streams: &TerminalStreams,

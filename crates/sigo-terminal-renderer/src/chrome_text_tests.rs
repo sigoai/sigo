@@ -22,6 +22,7 @@ impl UiPlatform for FakePlatform {
             left: 1,
             top: 9,
             color: false,
+            foreground: None,
             data: vec![255; 100],
         })
     }

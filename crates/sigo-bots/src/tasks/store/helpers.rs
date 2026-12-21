@@ -412,7 +412,10 @@ pub(crate) fn patch_delegated_in_activity_items_tx(
     Ok(None)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub(crate) fn append_item_tx(
     conn: &Connection,
     bot_id: &str,

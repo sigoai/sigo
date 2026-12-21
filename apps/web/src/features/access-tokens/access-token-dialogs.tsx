@@ -150,7 +150,7 @@ export function CreateTokenDialog({
               className="h-7.5 px-3 text-body"
             />
             <span id={`${ids}-name-hint`} className="text-label text-fg-subtle">
-              What will use this token? Up to 64 characters.
+              What will use this token? Up to 64 characters
             </span>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -190,13 +190,14 @@ export function CreateTokenDialog({
               </span>
             ) : (
               <span className="text-label text-fg-subtle">
-                Expires on {expiresOnLabel(expiration.days, now)}.
+                Expires on {expiresOnLabel(expiration.days, now)}
               </span>
             )}
           </div>
           <p
             role="note"
-            className="m-0 flex gap-2 rounded-card bg-fill-faint px-3 py-2.5 text-label text-fg-muted"
+            // Bleeds by its own padding so the lock and text sit on the fields' edge (decision 0165).
+            className="m-0 -mx-3 flex gap-2 rounded-card bg-fill-faint px-3 py-2.5 text-label text-fg-muted"
           >
             {LOCK_ICON}
             <span>
@@ -210,7 +211,7 @@ export function CreateTokenDialog({
               <span>
                 {failure === "limit"
                   ? `You already have ${PERSONAL_ACCESS_TOKEN_LIMIT} active tokens, the most an account can have. Revoke one you no longer use, then try again.`
-                  : "Could not create the token. Check your network, then check the list before trying again."}
+                  : "Couldn't create the token. Check your network, then check the list before trying again."}
               </span>
             </p>
           )}
@@ -360,7 +361,7 @@ export function RevokeTokenDialog({
         {failed && (
           <p role="alert" className="m-0 flex gap-2 text-label text-danger">
             {ERROR_ICON}
-            <span>Could not revoke the token. Check your network and try again.</span>
+            <span>Couldn't revoke the token. Check your network, then try again.</span>
           </p>
         )}
         <AlertDialogFooter className="mt-1 [&>button]:h-6.5 [&>button]:flex-none [&>button]:text-label [&>button]:leading-none">

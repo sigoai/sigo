@@ -27,7 +27,8 @@ pub mod glyph_flags {
 }
 
 /// A single glyph instance: rectangle (device pixels x, y, w, h; may extend beyond the cell), atlas slot (x | y << 16, w | h << 16), color
-/// (text color for coverage glyphs where alpha is a coverage multiplier; only alpha is used for color glyphs), and flags.
+/// (foreground RGB and coverage multiplier), and flags. The high 16 bits of the flags store the
+/// texel offset of the mixed-color foreground weights, or zero when there are none.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct GlyphInstance {
@@ -216,6 +217,7 @@ fn place_single(
                     left: 0,
                     top: 0,
                     color: false,
+                    foreground: None,
                     data,
                 })
             })
@@ -312,7 +314,7 @@ pub fn place_cell(
 }
 
 /// Trim fully transparent columns on the right edge of the bitmap (keeping at least one column).
-fn trim_right(bitmap: Bitmap) -> Bitmap {
+fn trim_right(mut bitmap: Bitmap) -> Bitmap {
     let channels = if bitmap.color { 4 } else { 1 };
     let (width, height) = (usize::from(bitmap.width), usize::from(bitmap.height));
     let stride = width * channels;
@@ -324,15 +326,28 @@ fn trim_right(bitmap: Bitmap) -> Bitmap {
     if used == width {
         return bitmap;
     }
-    let mut data = Vec::with_capacity(used * channels * height);
-    for row in bitmap.data.chunks_exact(stride) {
-        data.extend_from_slice(&row[..used * channels]);
+    bitmap.data = trim_rows(&bitmap.data, stride, used * channels);
+    if let Some(foreground) = &mut bitmap.foreground {
+        *foreground = trim_rows(foreground, width, used);
     }
-    Bitmap {
-        width: used as u16,
-        data,
-        ..bitmap
-    }
+    bitmap.width = used as u16;
+    bitmap
+}
+
+fn trim_rows(data: &[u8], stride: usize, used: usize) -> Vec<u8> {
+    data.chunks_exact(stride)
+        .flat_map(|row| row[..used].iter().copied())
+        .collect()
+}
+
+pub(crate) fn atlas_flags(entry: &Entry) -> u32 {
+    let color = if entry.color { glyph_flags::COLOR } else { 0 };
+    let foreground_offset = if entry.has_foreground {
+        entry.slot.width
+    } else {
+        0
+    };
+    color | (u32::from(foreground_offset) << 16)
 }
 
 fn lookup(
@@ -360,7 +375,7 @@ fn instance(entry: &Entry, x: i32, y: i32, paint: Paint) -> GlyphInstance {
             u32::from(slot.width) | u32::from(slot.height) << 16,
         ],
         color: pack(paint.text, paint.coverage),
-        flags: if entry.color { glyph_flags::COLOR } else { 0 },
+        flags: atlas_flags(entry),
     }
 }
 
@@ -405,6 +420,7 @@ fn flush(
                             left: i16::try_from(raster.left).ok()?,
                             top: i16::try_from(raster.top).ok()?,
                             color: raster.color,
+                            foreground: None,
                             data: raster.data,
                         })
                     });

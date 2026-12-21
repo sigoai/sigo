@@ -121,12 +121,12 @@ body{margin:0}
           <span style="{{repoTyping}}">{{repoInput}}</span>
         </div>
         <sc-if value="{{suggestOpen}}" hint-placeholder-val="{{ false }}">
-          <div role="listbox" aria-label="Repository suggestions" style="display: flex; flex-direction: column; padding: 4px; border-radius: var(--radius-inner); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+          <div role="listbox" aria-label="Repository suggestions" style="display: flex; flex-direction: column; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
             <sc-for list="{{suggestions}}" as="s" hint-placeholder-count="3">
               <div role="option" aria-selected="{{s.selected}}" style="{{s.style}}">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="4.5" cy="3.75" r="1.75"></circle><circle cx="4.5" cy="12.25" r="1.75"></circle><circle cx="11.5" cy="5.75" r="1.75"></circle><path d="M4.5 5.5v5M11.5 7.5c0 2.5-3 2.5-7 3.25"></path></svg>
-                <span style="flex: 1; font-family: var(--font-mono); font-size: 12px">{{s.name}}</span>
-                <span style="font-size: 11.5px; color: var(--fg-subtle)">{{s.meta}}</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin: 0 1px; color: var(--fg-muted)"><circle cx="4.5" cy="3.75" r="1.75"></circle><circle cx="4.5" cy="12.25" r="1.75"></circle><circle cx="11.5" cy="5.75" r="1.75"></circle><path d="M4.5 5.5v5M11.5 7.5c0 2.5-3 2.5-7 3.25"></path></svg>
+                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{s.name}}</span>
+                <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{s.meta}}</span>
               </div>
             </sc-for>
           </div>
@@ -165,7 +165,8 @@ class Component extends DCLogic {
     const field = 'border: 0; box-sizing: border-box; background: transparent; font: inherit; outline: none;';
     const repos = blank ? [] : [{ name: 'github.com/acme/pay', isDefault: true }].concat(suggestOpen ? [] : [{ name: 'github.com/acme/ledger', isDefault: false }])
       .map((r) => ({ ...r, removeLabel: 'Remove ' + r.name }));
-    const option = (on) => 'height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';';
+    // Menu row (decision 0166); the first suggestion is the keyboard cursor
+    const option = (on) => 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400; background: ' + (on ? 'var(--fill-strong)' : 'transparent') + ';';
     const suggestions = [
       ['github.com/acme/ledger', 'Used by Instant payouts'],
       ['github.com/acme/ledger-sdk', 'Used by Fraud rules engine'],

@@ -198,6 +198,7 @@ export function TaskDisplayMenu({
                     value={value}
                     aria-label={label}
                     onSelect={() => onOrderingChange(value)}
+                    className="py-1.25"
                   >
                     <span className="flex flex-col">
                       <span>{label}</span>
@@ -228,6 +229,7 @@ export function TaskDisplayMenu({
                       value={value}
                       aria-label={label}
                       onSelect={() => onSubTasksChange(value)}
+                      className="py-1.25"
                     >
                       <span className="flex flex-col">
                         <span>{label}</span>

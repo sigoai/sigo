@@ -88,7 +88,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // Local-only users never see Pro/Trial badge or unsolicited upgrade CTAs.
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
 
-      // Open Settings -> Plan and usage: shows local-free-forever reassurance with zero unsolicited cloud banner.
+      // Plan options are available when the user opens Plan and usage.
       await page.goto(localEnv.settingsHref("plan"), { waitUntil: "domcontentloaded" });
       const nav = page.getByRole("navigation", { name: "Settings" });
       await expect(nav.getByRole("link", { name: "Plan and usage" })).toHaveAttribute(
@@ -96,7 +96,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "page",
       );
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
-      await expect(planPanel).toContainText("Local environments are free forever");
+      await expect(planPanel).toHaveAttribute("data-plan-state", "free");
+      await expect(planPanel.getByRole("button", { name: "Compare plans" })).toBeVisible();
     } finally {
       await localEnv?.dispose();
       await core.stop();
@@ -694,9 +695,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         .click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
       await expect(planPanel).toHaveAttribute("data-plan-state", "pro");
-      await expect(planPanel).toContainText("Local environments are free forever");
-      await expect(planPanel).toContainText("Cloud computer today");
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.4 hours");
+      const cloudTime = planPanel.getByRole("meter", { name: "Cloud computer time" });
+      await expect(cloudTime).toHaveAttribute("aria-valuetext", "0.4 h of 1 h");
       await expect(planPanel).not.toContainText(/free trial|this month|buy more hours/i);
 
       async function recordUsageSeconds(totalSeconds: number, prefix: string) {
@@ -720,7 +720,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // 4. Record additional 1476s (total 2916s = 81% of 3600s Pro daily quota) so 80% warning triggers cleanly!
       await recordUsageSeconds(1476, "settle-pro-81pct");
       await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(planPanel.locator('[data-slot="plan-used-hours"]')).toHaveText("0.8 hours");
+      await expect(cloudTime).toHaveAttribute("aria-valuetext", "0.8 h of 1 h");
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--pro.png") });
       }
@@ -839,7 +839,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "data-plan-state",
         "max",
       );
-      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 hours");
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 h");
       await expect(
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Max");

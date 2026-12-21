@@ -20,6 +20,7 @@ impl Rasterizer for Solid {
             left: 0,
             top: 0,
             color: false,
+            foreground: None,
             data: vec![255; usize::from(width) * usize::from(height)],
         })
     }

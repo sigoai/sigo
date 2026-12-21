@@ -284,7 +284,10 @@ pub enum ApprovalPollOutcome {
 
 /// Opens a Noise NK `MuxSession` over `carrier_opener`, retrying once when the responder returns a
 /// freshly signed `ChannelKeyRefresh` certificate.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn open_noise_with_refresh(
     carrier_opener: &dyn RelayCarrierOpener,
     relay_origin: &ServiceOrigin,
@@ -340,7 +343,10 @@ pub async fn open_noise_with_refresh(
 
 /// Connects to `target` over Relay v2 + Noise NK, refreshing stale channel certificates and
 /// enrolling via `BootstrapGrantProvider` when the remote computer does not yet trust `identity`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub async fn connect_and_enroll(
     carrier_opener: &dyn RelayCarrierOpener,
     grant_provider: &dyn BootstrapGrantProvider,
@@ -425,7 +431,10 @@ pub async fn connect_and_enroll(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn enroll_device(
     carrier_opener: &dyn RelayCarrierOpener,
     grant_provider: &dyn BootstrapGrantProvider,

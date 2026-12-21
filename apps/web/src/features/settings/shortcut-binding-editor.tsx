@@ -25,8 +25,9 @@ import {
 } from "./settings-field.tsx";
 import { useShortcutBindingEditor } from "./use-shortcut-binding-editor.ts";
 
-// DeskKeyboardSettings binding editor (decision 0143): Recording use, Recording mode and Scope; the Combination
+// DeskKeyboardSettings binding editor (decisions 0143 and 0165): Recording use, Recording mode and Scope; the Combination
 // field whose helper is the recorder's status or error; then "Other options", Cancel and the one primary Save.
+// It opens from a click on the row's key, so the recorder starts focused and waiting for a combination.
 
 /** A recorded key inside a row or the recorder (DeskKeyboardSettings `.keys kbd`). */
 export const SHORTCUT_KEY_CLASS = "bg-fill-strong px-1.75 font-normal text-fg";
@@ -80,7 +81,7 @@ export function ShortcutBindingEditor({
   const help = editorHelp({ draft, saving, duplicate, programConfirmation, message, conflicts });
   const recorded = draft.trigger && shortcutTriggerLabel(draft.trigger, apple);
   const recorderText =
-    recorded || (draft.recording ? "Waiting for a combination..." : "Record combination");
+    recorded || (draft.recording ? "Waiting for a combination…" : "Record combination");
 
   return (
     <section
@@ -175,6 +176,8 @@ export function ShortcutBindingEditor({
           aria-describedby={settingsFieldHelpId(recorderId)}
           aria-pressed={draft.recording}
           aria-invalid={help.error || undefined}
+          // Clicking a key opened this editor to change that key, so recording starts here.
+          autoFocus
           data-shortcut-recorder={draft.recording ? "" : undefined}
           className={cn(
             SETTINGS_FIELD_WELL_CLASS,
@@ -310,19 +313,18 @@ function editorHelp({
   ReturnType<typeof useShortcutBindingEditor>,
   "draft" | "saving" | "duplicate" | "programConfirmation" | "message" | "conflicts"
 >): { text: string; error?: boolean } {
-  if (saving) return { text: "Saving keyboard settings." };
+  if (saving) return { text: "Saving keyboard settings…" };
   if (draft.error) return { text: draft.error, error: true };
   if (draft.message) return { text: draft.message };
   if (draft.recording)
-    return { text: "Press a combination. Tab leaves the recorder; Escape cancels." };
-  if (duplicate)
-    return { text: "This combination overlaps with an existing key on this action.", error: true };
-  if (programConfirmation) return { text: "Confirm overriding program input before saving." };
+    return { text: "Press a combination. Tab leaves the recorder, Escape cancels" };
+  if (duplicate) return { text: "This combination already belongs to this action", error: true };
+  if (programConfirmation) return { text: "Confirm overriding program input before saving" };
   if (message) return { text: message, error: true };
-  if (conflicts.length > 0) return { text: "Resolve the conflict below before saving." };
+  if (conflicts.length > 0) return { text: "Resolve the conflict below before saving" };
   if (draft.trigger)
     return {
-      text: `Recorded by ${draft.mode === "character" ? "character" : "physical position"}.`,
+      text: `Recorded by ${draft.mode === "character" ? "character" : "physical position"}`,
     };
-  return { text: "Select the field, then press a combination." };
+  return { text: "Select the field, then press a combination" };
 }

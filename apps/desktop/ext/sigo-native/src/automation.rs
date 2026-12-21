@@ -199,7 +199,10 @@ struct AutomationDeps {
 }
 
 /// Starts the automation Unix-socket listener if `SIGO_AUTOMATION_SOCKET` is set.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
@@ -249,7 +252,10 @@ pub fn start_from_env(
 
 /// Starts the automation JSON-RPC server on `socket_path` using the owned Tokio runtime.
 #[cfg(unix)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
@@ -319,7 +325,10 @@ pub fn start_on_socket(
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,

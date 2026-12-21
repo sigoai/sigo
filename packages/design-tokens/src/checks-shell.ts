@@ -92,8 +92,9 @@ export function checkDanglingTokens(
 /** Tailwind utility prefixes that take color values; directional variants like `border-t` are included. */
 const COLOR_UTILITY = String.raw`text|bg|border(?:-[xytblrse])?|ring(?:-offset)?|outline|fill|stroke|divide|placeholder|decoration|caret|from|via|to|shadow`;
 
+// An arbitrary value (`border-t-[0.5px]`) is never a token reference, so a suffix followed by `[` is not a match.
 const UTILITY_CLASS = new RegExp(
-  String.raw`(?<![\w$.\-/])(${COLOR_UTILITY})-([a-z0-9][a-z0-9-]*)(?![\w-])(?!\s*[:(])`,
+  String.raw`(?<![\w$.\-/])(${COLOR_UTILITY})-([a-z0-9][a-z0-9-]*)(?![\w[-])(?!\s*[:(])`,
   "g",
 );
 

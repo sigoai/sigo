@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "shared by several test targets; each target uses a different subset"
+)]
 
 use std::path::Path;
 use std::sync::Arc;

@@ -34,11 +34,7 @@ body{margin:0}
   <!-- Sidebar: a flat, full-height rail flush with the window edges, Linear-style (decision 0058). No card, radius, shadow, divider or material; the window ground shows through and the pane cards separate it from the main area. -->
   <sc-if value="{{sidebarOpen}}" hint-placeholder-val="{{ true }}">
   <aside style="flex: none; width: 264px; height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; background: transparent; overflow: hidden">
-    <div style="height: 44px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px">
-      <button type="button" aria-label="New terminal" title="New terminal" style="{{iconBtn}}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-      </button>
-    </div>
+    <div aria-hidden="true" style="height: 44px; flex: none"></div>
     <div style="flex: none; padding: 0 10px 10px">
       <button type="button" aria-label="Jump to terminal or Space" aria-keyshortcuts="Meta+K" style="width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: var(--fill-regular); color: var(--fg-subtle); font: inherit; font-size: 13px; text-align: left">
         <span style="width: 18px; flex: none; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg></span>
@@ -341,6 +337,10 @@ body{margin:0}
               <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
                 <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">⌘T</span>
               </sc-if>
+            </button>
+            <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
+              <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
+              New terminal...
             </button>
             <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
               <span style="position: relative; display: grid; place-items: center">

@@ -24,6 +24,7 @@ export {
   SettingsChoiceCard,
   SettingsChoiceGroup,
   SettingsGroup,
+  SettingsPage,
   SettingsRow,
   SettingsSection,
 } from "./settings.tsx";

@@ -462,36 +462,30 @@ impl LivePreviewBroker {
         let cookie_secret = random_base64url(32)?;
         let secret_digest = sha256_bytes(cookie_secret.expose_secret().as_bytes());
 
-        let max_age_sec = {
-            let mut st = self.state.lock_unpoisoned();
-            let session_ttl_ms = st.session_ttl_ms;
-            let normalized_initial = if record.target.initial_path.starts_with('/') {
-                record.target.initial_path.clone()
-            } else {
-                format!("/{}", record.target.initial_path)
-            };
-            st.sessions.insert(
-                session_id.clone(),
-                PreviewSessionRecord {
-                    secret_digest,
-                    target: record.target,
-                    device_id: record.device_id,
-                    expires_at: now.saturating_add(session_ttl_ms),
-                },
-            );
-            let redirect_target = format!("/preview/app/{session_id}{normalized_initial}");
-            return Some(RedeemedPreviewSession {
-                session_id,
-                cookie_secret,
-                redirect_target,
-                max_age_sec: (session_ttl_ms / 1_000).max(1) as u64,
-            });
+        let mut st = self.state.lock_unpoisoned();
+        let session_ttl_ms = st.session_ttl_ms;
+        let normalized_initial = if record.target.initial_path.starts_with('/') {
+            record.target.initial_path.clone()
+        } else {
+            format!("/{}", record.target.initial_path)
         };
-        #[allow(unreachable_code)]
-        {
-            let _ = max_age_sec;
-            None
-        }
+        st.sessions.insert(
+            session_id.clone(),
+            PreviewSessionRecord {
+                secret_digest,
+                target: record.target,
+                device_id: record.device_id,
+                expires_at: now.saturating_add(session_ttl_ms),
+            },
+        );
+        let redirect_target = format!("/preview/app/{session_id}{normalized_initial}");
+        drop(st);
+        Some(RedeemedPreviewSession {
+            session_id,
+            cookie_secret,
+            redirect_target,
+            max_age_sec: (session_ttl_ms / 1_000).max(1) as u64,
+        })
     }
 
     fn authorize(

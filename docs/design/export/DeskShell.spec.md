@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:010b8525721eaa0f`
+- Source hash: `sha256:a9a78ff063178174`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -136,8 +136,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - svg
 - if `{{sidebarOpen}}`
   - aside
-    - button aria-label=“New terminal” type=“button” title=“New terminal”
-      - svg
     - button aria-label=“Jump to terminal or Space” type=“button”
       - svg
       - “Search”
@@ -298,6 +296,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{isDesktop}}` “⌘T”
         - button role=“menuitem” type=“button”
           - svg
+          - “New terminal...”
+        - button role=“menuitem” type=“button”
+          - svg
           - if `{{scratchRunning}}`
             - span aria-label=“Foreground process active”
           - “New Scratch Terminal”
@@ -368,7 +369,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “New terminal”
 - “Jump to terminal or Space”
 - “Search”
 - “⌘K”
@@ -403,6 +403,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Create”
 - “Terminal”
 - “⌘T”
+- “New terminal...”
 - “Foreground process active”
 - “New Scratch Terminal”
 - “Start an agent”

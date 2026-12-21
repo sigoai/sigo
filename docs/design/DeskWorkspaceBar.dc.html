@@ -74,11 +74,11 @@ body{margin:0}
   <!-- Menus anchored to the top bar render outside the card (it clips overflow) and sit above it (decision 0076) -->
   <!-- Workspace switcher menu (decision 0069): Workspaces with color tile, lock on private Workspaces and key; a check marks the open one; All Workspaces merges every Workspace into one list with keys on rows -->
   <sc-if value="{{switcherOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Workspaces" style="pointer-events: auto; position: absolute; top: 48px; left: 276px; width: 264px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
+    <div role="menu" aria-label="Workspaces" style="pointer-events: auto; position: absolute; top: 48px; left: 276px; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
       <sc-for list="{{workspaceMenu}}" as="b" hint-placeholder-count="3">
         <button type="button" role="menuitemradio" aria-checked="{{b.checked}}" aria-label="{{b.label}}" style="{{b.style}}">
           <sc-if value="{{b.isAll}}" hint-placeholder-val="{{ false }}">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><rect x="2" y="2" width="5" height="5" rx="1.2"></rect><rect x="9" y="2" width="5" height="5" rx="1.2"></rect><rect x="2" y="9" width="5" height="5" rx="1.2"></rect><rect x="9" y="9" width="5" height="5" rx="1.2"></rect></svg>
+            <span aria-hidden="true" style="{{menuIco}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="display: block"><rect x="2" y="2" width="5" height="5" rx="1.2"></rect><rect x="9" y="2" width="5" height="5" rx="1.2"></rect><rect x="2" y="9" width="5" height="5" rx="1.2"></rect><rect x="9" y="9" width="5" height="5" rx="1.2"></rect></svg></span>
           </sc-if>
           <sc-if value="{{b.isWorkspace}}" hint-placeholder-val="{{ true }}">
             <span aria-hidden="true" style="{{b.tile}}"></span>
@@ -87,51 +87,51 @@ body{margin:0}
           <sc-if value="{{b.private}}" hint-placeholder-val="{{ false }}">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
           </sc-if>
-          <span style="flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">{{b.key}}</span>
-          <span style="width: 14px; flex: none; display: grid; place-items: center">
+          <span style="flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle)">{{b.key}}</span>
+          <span style="width: 16px; flex: none; display: grid; place-items: center">
             <sc-if value="{{b.isChecked}}" hint-placeholder-val="{{ false }}">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent)"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg>
             </sc-if>
           </span>
         </button>
       </sc-for>
       <!-- Recently deleted (ADR-0045, glossary Deleted Workspace): only the Workspaces you own that you deleted in the last 7 days, so Members never see this group; it is absent when there are none. Rows are not selectable: the tile is faded, the row shows the time left to restore and a Restore button. Restoring puts the Workspace back in the list above for every member -->
       <sc-if value="{{showDeleted}}" hint-placeholder-val="{{ false }}">
-        <div role="separator" style="height: 1px; margin: 6px 4px; background: var(--line-overlay)"></div>
+        <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         <div role="group" aria-labelledby="recently-deleted-heading">
-          <div id="recently-deleted-heading" style="padding: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">Recently deleted</div>
+          <div id="recently-deleted-heading" style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Recently deleted</div>
           <sc-for list="{{deletedMenu}}" as="d" hint-placeholder-count="2">
-            <div aria-label="{{d.label}}" style="height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; border-radius: var(--radius-inner)">
+            <div aria-label="{{d.label}}" style="display: flex; align-items: center; gap: 8px; padding: 5px 4px 5px 8px; border-radius: var(--radius-inner)">
               <span aria-hidden="true" style="{{d.tile}}"></span>
-              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 15px">
-                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{d.name}}</span>
-                <span style="font-size: 11px; color: {{d.leftColor}}">{{d.left}}</span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                <span style="font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{d.name}}</span>
+                <span style="font-size: 12px; line-height: 16px; color: {{d.leftColor}}">{{d.left}}</span>
               </span>
               <button type="button" aria-label="{{d.restoreLabel}}" style="{{restoreBtn}}">Restore</button>
             </div>
           </sc-for>
         </div>
       </sc-if>
-      <div role="separator" style="height: 1px; margin: 6px 4px; background: var(--line-overlay)"></div>
-      <button type="button" role="menuitem" style="{{menuItem}}">New Workspace…</button>
-      <button type="button" role="menuitem" style="{{menuItem}}">Workspace settings</button>
+      <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
+      <button type="button" role="menuitem" style="{{menuItem}}"><span aria-hidden="true" style="{{menuIco}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M5 12h14M12 5v14"></path></svg></span><span>New Workspace…</span></button>
+      <button type="button" role="menuitem" style="{{menuItem}}"><span aria-hidden="true" style="{{menuIco}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M20 7h-9M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg></span><span>Workspace settings</span></button>
     </div>
   </sc-if>
 
   <!-- Members menu (ADR-0033): Workspace members with their Workspace role, then Invite people and Workspace settings; only Owners change roles -->
   <sc-if value="{{membersOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; right: 190px; width: 264px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
-      <div style="padding: 6px 8px 4px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">{{membersHeading}}</div>
+    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; right: 190px; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+      <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{membersHeading}}</div>
       <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
-        <div role="menuitem" style="height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: var(--radius-inner)">
+        <div role="menuitem" style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px">
           <span aria-hidden="true" style="{{m.menuStyle}}">{{m.letter}}</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.name}}</span>
-          <span style="font-size: 12px; color: var(--fg-subtle)">{{m.role}}</span>
+          <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{m.role}}</span>
         </div>
       </sc-for>
-      <div role="separator" style="height: 1px; margin: 6px 4px; background: var(--line-overlay)"></div>
-      <button type="button" role="menuitem" style="{{menuItem}}">Invite people…</button>
-      <button type="button" role="menuitem" style="{{menuItem}}">Workspace settings</button>
+      <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
+      <button type="button" role="menuitem" style="{{menuItem}}"><span aria-hidden="true" style="{{menuIco}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M19 8v6M22 11h-6"></path><circle cx="9" cy="7" r="4"></circle></svg></span><span>Invite people…</span></button>
+      <button type="button" role="menuitem" style="{{menuItem}}"><span aria-hidden="true" style="{{menuIco}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: block"><path d="M20 7h-9M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg></span><span>Workspace settings</span></button>
     </div>
   </sc-if>
 </div>
@@ -162,12 +162,13 @@ class Component extends DCLogic {
         label: d.name + ', deleted, ' + d.left, restoreLabel: 'Restore ' + d.name,
         tile: 'width: 12px; height: 12px; flex: none; margin: 0 2px; box-sizing: border-box; border-radius: var(--radius-tile); opacity: .45; background: var(--fg-on-tile-' + d.tone + ');' }));
     const membersOpen = menu === 'members';
-    const menuRow = (on) => 'width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); color: inherit; font: inherit; text-align: left; background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';';
+    // Menu row (decision 0166): 28px, 13/18 regular; the open Workspace is marked by the check only
+    const menuRow = 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;';
     const workspaceMenu = [
       { name: 'Payments', key: 'PAY', tone: 1, priv: false }, { name: 'Platform', key: 'PLT', tone: 3, priv: false },
       { name: 'Personal', key: 'ZIO', tone: 2, priv: true }, { name: 'All Workspaces', key: '', tone: 0, priv: false }
     ].map((b) => { const on = b.key === workspace.key;
-      return { name: b.name, key: b.key, private: b.priv, isAll: !b.tone, isWorkspace: !!b.tone, checked: String(on), isChecked: on, style: menuRow(on),
+      return { name: b.name, key: b.key, private: b.priv, isAll: !b.tone, isWorkspace: !!b.tone, checked: String(on), isChecked: on, style: menuRow,
         label: b.name + (b.priv ? ', private' : '') + (b.key ? ', ' + b.key : ''),
         tile: 'width: 12px; height: 12px; flex: none; margin: 0 2px; box-sizing: border-box; border-radius: var(--radius-tile); ' + 'background: var(--fg-on-tile-' + b.tone + ');' }; });
 
@@ -177,7 +178,7 @@ class Component extends DCLogic {
     const members = (solo ? [['zio-314 (you)', 'Z', 'Owner']] : guest ? [['Mei', 'M', 'Owner'], ['Leen', 'L', 'Member'], ['zio-314 (you)', 'Z', 'Guest']] : [['zio-314 (you)', 'Z', 'Owner'], ['Mei', 'M', 'Member'], ['Leen', 'L', 'Member']])
       .map(([name, letter, role], i) => ({ name, letter, role,
         stackStyle: avatar(22) + ' box-shadow: 0 0 0 2px var(--surface-ground);' + (i ? ' margin-left: -6px;' : ''),
-        menuStyle: avatar(22) }));
+        menuStyle: avatar(16) + ' font-size: 9px;' }));
     const capsule = 'height: 30px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
 
     const tabs = ['tasks', 'projects', 'documents', 'designs'];
@@ -197,7 +198,8 @@ class Component extends DCLogic {
       members, membersOpen, membersExpanded: String(membersOpen), membersLabel: 'Members: ' + members.length, membersHeading: members.length + (members.length === 1 ? ' member' : ' members'),
       stackBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius-capsule); background: ' + (membersOpen ? 'var(--fill-selected)' : 'transparent') + '; font: inherit;',
       ghostBtn: capsule + ' padding: 0 12px 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',
-      menuItem: 'width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left;',
+      menuItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;',
+      menuIco: 'width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
       primaryBtn: capsule + ' padding: 0 14px 0 12px; background: var(--accent); color: var(--fg-on-accent); font-weight: 600;'
     };
   }

@@ -51,11 +51,13 @@ block2 = { workspace = true }
 dispatch2 = { workspace = true }
 libc = { workspace = true }
 nsh-platform-macos = { workspace = true }
+read-fonts = { workspace = true }
 objc2-core-foundation = { workspace = true, features = [
   "std",
   "CFArray",
   "CFAttributedString",
   "CFCGTypes",
+  "CFNumber",
   "CFString",
 ] }
 objc2-core-graphics = { workspace = true, features = [
@@ -69,7 +71,9 @@ objc2-core-text = { workspace = true, features = [
   "std",
   "objc2-core-graphics",
   "CTFont",
+  "CTFontTraits",
   "CTLine",
+  "CTRun",
   "CTStringAttributes",
 ] }
 objc2-quartz-core = { workspace = true, features = [

@@ -158,8 +158,8 @@ test("workspace identifiers are blocked outside Workspace code and its registere
   for (const [path, name] of [
     ["contexts/workspaces/src/contract.ts", "WorkspaceMembership"],
     ["apps/web/src/features/workspaces/workspaces-view.tsx", "WorkspacesView"],
-    ["apps/web/src/features/inbox/workspace-inbox-items.tsx", "useAccountWorkspaceInbox"],
-    ["apps/web/src/features/workbench/workbench-page.tsx", "WorkspacesView"],
+    ["apps/mobile/src/inbox/account-inbox-feed.ts", "useAccountWorkspaceInbox"],
+    ["apps/web/src/routes/index.tsx", "WorkspacesView"],
     ["apps/mobile/src/home-tabs.tsx", "workspaceInbox"],
     ["contexts/notifications/src/contract.ts", "WorkspaceInvitationEmail"],
     // Tests, fixtures, and tooling (pnpm / cargo / Multica workspaces) are out of identifier scope.

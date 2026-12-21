@@ -1,25 +1,34 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { use } from "react";
 
-import { Alert, AlertDescription, Button, SettingsSection, Skeleton } from "../../ui/index.ts";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  Skeleton,
+} from "../../ui/index.ts";
 import { signOut } from "../account/account-api.ts";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { leaveApp } from "../account/page-location.ts";
-import { serviceHome } from "../account/service-choice.ts";
+import { isOfficial, serviceHome } from "../account/service-choice.ts";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
-import { DeviceList, NewDeviceNotices } from "../devices/device-views.tsx";
+import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
-import { EnvironmentContext } from "../environment/environment-context.ts";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
-// "Account and devices" section of the Web settings dialog: combines account name and sign-out here along with this computer's devices and approval toggle.
-// Shares data with desktop (account service + environment Access); actions mutate only the environment and account without going through another client.
+// "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0164 and 0165): Account,
+// then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
+// environment Access); actions mutate only the environment and account without going through another client. Web has
+// no "My computers" list here: the account row links to it.
 
-function AccountSection({ service }: { service: URL }) {
+function AccountBody({ service }: { service: URL }) {
   const account = useQuery(accountSessionQuery(service));
   const leave = useMutation({
     mutationFn: () => signOut(service),
@@ -28,16 +37,21 @@ function AccountSection({ service }: { service: URL }) {
   if (account.isPending) return <Skeleton className="h-10 w-full" />;
   if (account.isError)
     return (
-      <div className="flex flex-col items-start gap-2">
-        <Alert variant="destructive">
-          <AlertDescription>
-            Could not load account. Check your network and try again.
-          </AlertDescription>
-        </Alert>
-        <Button type="button" variant="secondary" onClick={() => void account.refetch()}>
-          Retry
-        </Button>
-      </div>
+      <SettingsGroup role="alert">
+        <SettingsRow
+          label={<span className="text-danger">Couldn't load your account</span>}
+          description="Check your network, then try again"
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={() => void account.refetch()}
+          >
+            Try again
+          </Button>
+        </SettingsRow>
+      </SettingsGroup>
     );
   const session = account.data;
   if (!session)
@@ -50,12 +64,15 @@ function AccountSection({ service }: { service: URL }) {
       </Alert>
     );
   return (
-    <section aria-label="Account" className="flex flex-col gap-2">
+    <>
       <AccountCard
         name={session.user.name}
-        detail={`${session.user.email} · terminals and conversations end-to-end encrypted`}
+        detail={`${session.user.email} · ${isOfficial(service) ? "official server" : service.host} · end-to-end encrypted`}
       >
-        <a href={serviceHome(service)} className="text-label text-fg-muted hover:text-fg">
+        <a
+          href={serviceHome(service)}
+          className="text-label font-medium text-fg-muted hover:text-fg"
+        >
           My computers
         </a>
         <Button
@@ -70,14 +87,15 @@ function AccountSection({ service }: { service: URL }) {
       </AccountCard>
       {leave.isError && (
         <Alert variant="destructive">
-          <AlertDescription>Failed to sign out. Please try again.</AlertDescription>
+          <AlertDescription>Couldn't sign out. Try again</AlertDescription>
         </Alert>
       )}
-    </section>
+    </>
   );
 }
 
-function ComputerSection() {
+/** Devices of a computer opened through the relay, managed as a Trusted device. */
+function RelayDevices() {
   const { environment, authorize, logout } = useEnvironment("devices");
   const navigate = useNavigate();
   const { confirm, revoke, approve, deny, policy } = useDeviceActions();
@@ -86,9 +104,10 @@ function ComputerSection() {
   if (environment.isPending) return <Skeleton className="h-15.5 w-full" />;
   if (result?.kind === "devices")
     return (
-      <div className="flex flex-col gap-3">
+      <SettingsSection title="Devices that can access this computer">
         {notices.data && (
           <ApprovalRequests
+            className={NOTICES_BLEED_CLASS}
             requests={notices.data.approvals}
             now={notices.dataUpdatedAt}
             pending={approve.isPending || deny.isPending}
@@ -99,6 +118,7 @@ function ComputerSection() {
         )}
         {notices.data && (
           <NewDeviceNotices
+            className={NOTICES_BLEED_CLASS}
             devices={notices.data.devices}
             pending={confirm.isPending || revoke.isPending}
             failed={confirm.isError || revoke.isError}
@@ -123,7 +143,7 @@ function ComputerSection() {
           type="button"
           variant="secondary"
           size="small"
-          className="self-start"
+          className="mt-3.5 self-start"
           loading={logout.isPending}
           // After signing out, the workbench shows the signed-out reconnect state; close settings.
           onClick={() => {
@@ -135,8 +155,22 @@ function ComputerSection() {
         >
           Sign out of this computer
         </Button>
-      </div>
+      </SettingsSection>
     );
+  if (logout.isPending || logout.isSuccess) return null;
+  return (
+    <SettingsSection title="This computer">
+      <RelayComputerState environment={environment} authorize={authorize} />
+    </SettingsSection>
+  );
+}
+
+/** What stands between this browser and the computer's devices: approval, refusal, an error, or signed out. */
+function RelayComputerState({
+  environment,
+  authorize,
+}: Pick<ReturnType<typeof useEnvironment>, "environment" | "authorize">) {
+  const result = environment.data;
   if (result?.kind === "approval")
     return (
       <Alert>
@@ -158,22 +192,25 @@ function ComputerSection() {
     );
   if (environment.isError)
     return (
-      <div className="flex flex-col items-start gap-2">
-        <Alert variant="destructive">
-          <AlertDescription>
-            Could not reach this computer. Check that its service and core are running, then try
-            again.
-          </AlertDescription>
-        </Alert>
-        <Button type="button" variant="secondary" onClick={() => void environment.refetch()}>
-          Retry
-        </Button>
-      </div>
+      <SettingsGroup role="alert">
+        <SettingsRow
+          label={<span className="text-danger">Couldn't reach this computer</span>}
+          description="Check that its service and core are running, then try again"
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={() => void environment.refetch()}
+          >
+            Try again
+          </Button>
+        </SettingsRow>
+      </SettingsGroup>
     );
-  if (logout.isPending || logout.isSuccess) return null;
   return (
     <div className="flex flex-col items-start gap-2">
-      <h2 className="m-0 text-title font-semibold">Signed out of this computer</h2>
+      <h3 className="m-0 text-title font-semibold">Signed out of this computer</h3>
       <Button
         type="button"
         variant="primary"
@@ -187,23 +224,17 @@ function ComputerSection() {
 }
 
 /**
- * "This computer" section: a local workbench opens the local computer (Local owner), linking it to an Account here (SIGO-163) and managing
- * allowed devices and "Add phone" like desktop (SIGO-166). A computer opened via Relay manages its devices as a Trusted device.
+ * A browser can open account settings on its own or manage devices for the current computer.
  */
-function ThisComputer() {
-  const local = use(EnvironmentContext)?.client.target.via === "local";
-  if (!local) return <ComputerSection />;
-  return <DesktopDevices />;
-}
-
-/** "Account and devices" section of the Web settings dialog: Account, devices, and approval toggle. */
 export function WebSettingsAccount({ service }: { service: URL }) {
+  const environment = useOptionalEnvironmentContext();
   return (
     <>
-      <AccountSection service={service} />
-      <SettingsSection title="This computer">
-        <ThisComputer />
+      <SettingsSection title="Account">
+        <AccountBody service={service} />
       </SettingsSection>
+      {environment?.client.target.via === "local" && <DesktopDevices />}
+      {environment?.client.target.via === "relay" && <RelayDevices />}
     </>
   );
 }

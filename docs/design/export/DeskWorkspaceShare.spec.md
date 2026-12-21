@@ -3,7 +3,7 @@
 # Desktop · Workspace · Share popover (DeskWorkspaceShare)
 
 - Source: [DeskWorkspaceShare.dc.html](../DeskWorkspaceShare.dc.html)
-- Source hash: `sha256:cdbfc98d499a87d9`
+- Source hash: `sha256:d9acd635f34d4ad3`
 - Page title: Desktop · Workspace · Share popover
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -180,9 +180,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “Expires”
           - each `{{expires}}` as `e`
             - button role=“menuitemradio” aria-checked=“{{e.checked}}” type=“button”
-              - “{{e.name}}”
               - if `{{e.isChecked}}`
                 - svg
+              - “{{e.name}}”
           - div role=“separator”
           - button role=“menuitem” type=“button” “Reset link…”
     - div role=“separator”

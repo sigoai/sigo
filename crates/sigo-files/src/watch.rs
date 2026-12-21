@@ -438,7 +438,10 @@ impl LocalFilesWatcher {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_coalescer_loop(
     inner: Arc<WatcherInner>,
     root_handle: String,
@@ -540,7 +543,10 @@ async fn run_coalescer_loop(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 fn ingest_raw_event(
     root_path: &Path,
     ignored_dirs: &HashSet<String>,
@@ -718,20 +724,16 @@ mod tests {
 
     #[tokio::test]
     async fn watcher_ref_counts_and_stops_when_last_client_drops() {
-        let dir = PathBuf::from("/tmp").join(format!("sigo-watch-ut-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let real_dir = std::fs::canonicalize(&dir).unwrap();
+        let root = PathBuf::from("/fake-root");
         let resolved = ResolvedLocalRoot {
-            root_path: real_dir.clone(),
+            root_path: root.clone(),
             name: "ut".to_owned(),
             kind: FilesRootKind::Directory,
             branch: None,
         };
 
-        let watcher = LocalFilesWatcher::with_backend(
-            sigo_platform::fs_watch::SystemFsWatcher,
-            TaskTracker::new(),
-        );
+        let backend = FakeFsWatcher::default();
+        let watcher = LocalFilesWatcher::with_backend(backend.clone(), TaskTracker::new());
         assert_eq!(watcher.active_root_count(), 0);
         let (_tx, mut cancel) = watch::channel(false);
 
@@ -744,10 +746,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(watcher.active_root_count(), 1);
-        assert_eq!(watcher.listener_count(&real_dir), 2);
+        assert_eq!(watcher.listener_count(&root), 2);
+        assert_eq!(backend.active_scopes().len(), 1);
 
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        std::fs::write(real_dir.join("hello.txt"), "world\n").unwrap();
+        assert!(backend.emit(
+            &root,
+            FsEvent::Changed {
+                path: root.join("hello.txt"),
+                change: FsChange::Create,
+            },
+        ));
 
         let ev1 = tokio::time::timeout(Duration::from_secs(5), sub1.recv())
             .await
@@ -761,13 +769,11 @@ mod tests {
         assert!(ev2.files.iter().any(|f| f.path == "hello.txt"));
 
         drop(sub1);
-        assert_eq!(watcher.listener_count(&real_dir), 1);
+        assert_eq!(watcher.listener_count(&root), 1);
         assert_eq!(watcher.active_root_count(), 1);
 
         drop(sub2);
-        assert_eq!(watcher.listener_count(&real_dir), 0);
+        assert_eq!(watcher.listener_count(&root), 0);
         assert_eq!(watcher.active_root_count(), 0);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

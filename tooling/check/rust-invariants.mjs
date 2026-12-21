@@ -1,6 +1,6 @@
 // Static source rules for the native Rust crates, run first by `pnpm rust:check` (ADR-0079, ADR-0080, ADR-0082).
 // Usage: node tooling/check/rust-invariants.mjs [workspace root]
-// It reads source text and `cargo metadata --no-deps` only. Add a rule by appending to RULES.
+// It reads source text and one `cargo metadata` call only. Add a rule by appending to RULES.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -838,54 +838,59 @@ function checkNoClientMachineStdThread({ crates, path, read }) {
   return violations;
 }
 
-/** Collects declared dependency package names from a crate's `Cargo.toml`. */
-function collectManifestDependencies(manifestSource, { includeDev = false } = {}) {
-  const deps = [];
-  const seen = new Set();
+const DEPENDENCY_SECTION_BY_KIND = {
+  normal: /^(?:target\..+\.)?dependencies(?:\.(.+))?$/,
+  dev: /^(?:target\..+\.)?dev-dependencies(?:\.(.+))?$/,
+  build: /^(?:target\..+\.)?build-dependencies(?:\.(.+))?$/,
+};
+
+/** Line of the first `[<kind> dependencies]` entry or subtable naming `key`, for error locations; 1 when absent. */
+function dependencyLine(manifestSource, key, kind) {
+  const sectionPattern = DEPENDENCY_SECTION_BY_KIND[kind ?? "normal"];
   for (const statement of tomlStatements(manifestSource)) {
-    const { section } = statement;
-    const isDev = /(?:^|\.)dev-dependencies(?:\.|$)/.test(section);
-    if (isDev && !includeDev) continue;
-    if (DEPENDENCY_TABLE.test(section)) {
-      const dot = statement.key.indexOf(".");
-      const keyName = unquoteTomlKey(dot === -1 ? statement.key : statement.key.slice(0, dot));
-      let pkgName = keyName;
-      if (dot === -1) {
-        const inline = parseInlineTable(statement.value);
-        const renamed = inline?.get("package");
-        if (renamed) pkgName = unquoteTomlKey(renamed);
-      } else if (statement.key.slice(dot + 1).trim() === "package") {
-        pkgName = unquoteTomlKey(statement.value);
-      }
-      const dedupeKey = `${section}\0${pkgName}`;
-      if (!seen.has(dedupeKey)) {
-        seen.add(dedupeKey);
-        deps.push({ name: pkgName, line: statement.line, section });
-      }
-      continue;
-    }
-    const subtable = DEPENDENCY_SUBTABLE.exec(section);
-    if (subtable) {
-      const keyName = unquoteTomlKey(subtable[1]);
-      const pkgName = statement.key === "package" ? unquoteTomlKey(statement.value) : keyName;
-      const dedupeKey = `${section}\0${pkgName}`;
-      if (!seen.has(dedupeKey)) {
-        seen.add(dedupeKey);
-        deps.push({ name: pkgName, line: statement.line, section });
-      }
-    }
+    const match = sectionPattern.exec(statement.section);
+    if (!match) continue;
+    const name = match[1] ?? statement.key.split(".")[0];
+    if (unquoteTomlKey(name) === key) return statement.line;
+  }
+  return 1;
+}
+
+/**
+ * Declared dependencies of a workspace crate from `cargo metadata` (renames and target tables resolved by Cargo).
+ * Returns [] when metadata is unavailable; that failure is reported once by `checkCargoMetadata`.
+ */
+function crateDependencies({ crate, metadata, path, read }, { includeDev }) {
+  if (!metadata) return [];
+  const manifestRel = path(join(crate, "Cargo.toml"));
+  const normalize = (file) => relative(metadata.workspace_root, file).split(sep).join("/");
+  const pkg = metadata.packages.find(
+    (candidate) => normalize(candidate.manifest_path) === manifestRel,
+  );
+  if (!pkg) return [];
+  const source = read(join(crate, "Cargo.toml"));
+  const seen = new Set();
+  const deps = [];
+  for (const dep of pkg.dependencies) {
+    if (dep.kind === "dev" && !includeDev) continue;
+    const key = dep.rename ?? dep.name;
+    const line = dependencyLine(source, key, dep.kind);
+    const dedupeKey = `${dep.name}\0${line}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    deps.push({ name: dep.name, line });
   }
   return deps;
 }
 
 /** Enforces that `nsh*` crates appear only in `apps/desktop/ext/sigo-native` (ADR-0087 section 10). */
-function checkNshQuarantine({ crates, path, read }) {
+function checkNshQuarantine({ crates, metadata, path, read }) {
   const violations = [];
   for (const crate of crates) {
     if (path(crate) === "apps/desktop/ext/sigo-native") continue;
-    const manifestPath = join(crate, "Cargo.toml");
-    const manifestRel = path(manifestPath);
-    for (const dep of collectManifestDependencies(read(manifestPath), { includeDev: true })) {
+    const manifestRel = path(join(crate, "Cargo.toml"));
+    const deps = crateDependencies({ crate, metadata, path, read }, { includeDev: true });
+    for (const dep of deps) {
       if (NSH_CRATE_NAME.test(dep.name)) {
         violations.push(
           `${manifestRel}:${dep.line}: nsh crate '${dep.name}' may only appear in apps/desktop/ext/sigo-native's dependency tree (ADR-0087 section 10)`,
@@ -897,7 +902,7 @@ function checkNshQuarantine({ crates, path, read }) {
 }
 
 /** Enforces that `sigo-*-machine` crates remain sans-IO (ADR-0087 sections 9 & 10). */
-function checkMachineCratesSansIo({ crates, path, read }) {
+function checkMachineCratesSansIo({ crates, metadata, path, read }) {
   const violations = [];
   const forbiddenIoPatterns = [
     {
@@ -913,9 +918,9 @@ function checkMachineCratesSansIo({ crates, path, read }) {
   for (const crate of crates) {
     const name = basename(crate);
     if (!MACHINE_CRATE_NAME.test(name)) continue;
-    const manifestPath = join(crate, "Cargo.toml");
-    const manifestRel = path(manifestPath);
-    for (const dep of collectManifestDependencies(read(manifestPath), { includeDev: false })) {
+    const manifestRel = path(join(crate, "Cargo.toml"));
+    const deps = crateDependencies({ crate, metadata, path, read }, { includeDev: false });
+    for (const dep of deps) {
       if (FORBIDDEN_MACHINE_DEPS.has(dep.name) || NSH_CRATE_NAME.test(dep.name)) {
         violations.push(
           `${manifestRel}:${dep.line}: machine crate '${name}' must stay sans-IO and cannot depend on '${dep.name}' (ADR-0087 section 10)`,
@@ -968,17 +973,17 @@ function importedProtocolIdentifiers(prodText) {
 }
 
 /** Finds public API items that leak `sigo_protocol` types (ADR-0087 sections 9 & 10). */
-function checkNoProtocolLeakage({ crates, path, read }) {
+function checkNoProtocolLeakage({ crates, metadata, path, read }) {
   const violations = [];
   for (const crate of crates) {
     const relCrate = path(crate);
     const name = basename(crate);
     if (relCrate === "apps/desktop/ext/sigo-native") {
-      const manifestPath = join(crate, "Cargo.toml");
-      for (const dep of collectManifestDependencies(read(manifestPath), { includeDev: false })) {
+      const manifestRel = path(join(crate, "Cargo.toml"));
+      for (const dep of crateDependencies({ crate, metadata, path, read }, { includeDev: false })) {
         if (dep.name === "sigo-protocol") {
           violations.push(
-            `${path(manifestPath)}:${dep.line}: sigo-native must not depend on sigo-protocol; generated protocol types stay inside client crates (ADR-0087 section 10)`,
+            `${manifestRel}:${dep.line}: sigo-native must not depend on sigo-protocol; generated protocol types stay inside client crates (ADR-0087 section 10)`,
           );
         }
       }
@@ -1119,26 +1124,37 @@ export function validateResolvedDependencyInvariants({ metadata, root }) {
   return violations;
 }
 
-/** Runs resolved dependency graph invariants when `Cargo.lock` exists in the workspace root. */
-function checkResolvedDependencies({ root }) {
-  if (!existsSync(join(root, "Cargo.lock"))) return [];
-  let metadata;
+/** Runs resolved dependency graph invariants; metadata carries `resolve` only when `Cargo.lock` exists. */
+function checkResolvedDependencies({ metadata, root }) {
+  return metadata ? validateResolvedDependencyInvariants({ metadata, root }) : [];
+}
+
+/**
+ * Resolves the locked workspace graph, allowing Cargo to fetch dependencies on a fresh checkout.
+ * Fixtures without a lockfile only need declared dependencies and can run offline.
+ * @returns {{metadata: object} | {error: string}}
+ */
+function loadCargoMetadata(root) {
+  const args = [
+    "metadata",
+    ...(existsSync(join(root, "Cargo.lock")) ? ["--locked"] : ["--no-deps", "--offline"]),
+    "--format-version",
+    "1",
+  ];
   try {
-    metadata = JSON.parse(
-      execFileSync("cargo", ["metadata", "--offline", "--format-version", "1"], {
-        cwd: root,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
+    const output = execFileSync("cargo", args, {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { metadata: JSON.parse(output) };
   } catch (error) {
     const detail = error.stderr?.trim() || error.message;
-    return [
-      `Cargo.toml:1: cargo metadata --offline failed while checking resolved dependency invariants: ${detail}`,
-    ];
+    return {
+      error: `Cargo.toml:1: cargo ${args.join(" ")} failed while checking Cargo dependency rules: ${detail}`,
+    };
   }
-  return validateResolvedDependencyInvariants({ metadata, root });
 }
 
 /** Strict 5-layer Cargo crate hierarchy for native `crates/*` and `apps/desktop/ext/*` members (ADR-0082 section 1, ADR-0087 section 3). */
@@ -1345,25 +1361,13 @@ function checkFacadeEncapsulation({ crates, path, read }) {
   return violations;
 }
 
-/** Enforces the 5-layer Cargo workspace DAG via `cargo metadata --no-deps` (ADR-0082 section 5). */
-function checkCargoDag({ root, path }) {
-  let metadata;
-  try {
-    metadata = JSON.parse(
-      execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], {
-        cwd: root,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
-  } catch (error) {
-    const detail = error.stderr?.trim() || error.message;
-    return [`Cargo.toml:1: cargo metadata --no-deps failed while checking Cargo DAG: ${detail}`];
-  }
-
+/** Enforces the 5-layer Cargo workspace DAG over workspace members (ADR-0082 section 5). */
+function checkCargoDag({ metadata, path }) {
+  if (!metadata) return [];
   const normalize = (file) => relative(metadata.workspace_root, file).split(sep).join("/");
+  const members = new Set(metadata.workspace_members);
   const nativePackages = metadata.packages.filter((pkg) => {
+    if (!members.has(pkg.id)) return false;
     const manifest = normalize(pkg.manifest_path);
     return manifest.startsWith("crates/") || manifest.startsWith("apps/desktop/ext/");
   });
@@ -1423,9 +1427,11 @@ function runCli() {
   if (crates.length === 0) throw new Error(`No crates found in ${join(root, "crates")}`);
 
   const cache = new Map();
+  const cargo = loadCargoMetadata(root);
   const workspace = {
     root,
     crates,
+    metadata: cargo.metadata ?? null,
     path: (file) => relative(root, file).split(sep).join("/"),
     read: (file) => {
       let source = cache.get(file);
@@ -1436,7 +1442,10 @@ function runCli() {
       return source;
     },
   };
-  const violations = RULES.flatMap((rule) => rule(workspace));
+  const violations = [
+    ...(cargo.error ? [cargo.error] : []),
+    ...RULES.flatMap((rule) => rule(workspace)),
+  ];
   if (violations.length > 0) {
     console.error(
       `Rust source rules failed (ADR-0079, ADR-0080, ADR-0082):\n${violations.join("\n")}`,

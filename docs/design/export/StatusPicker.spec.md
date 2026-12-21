@@ -3,7 +3,7 @@
 # Component · StatusPicker status picker (StatusPicker)
 
 - Source: [StatusPicker.dc.html](../StatusPicker.dc.html)
-- Source hash: `sha256:f66ab528621a4655`
+- Source hash: `sha256:1b60f9fd3ec1c5b9`
 - Page title: Component · StatusPicker status picker
 - Group: Shared components
 - Preview size: 400 × 720
@@ -49,7 +49,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
 
 ## Structure
 

@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:d0f6bfeae0296512`
+- Source hash: `sha256:170d239ea0eb1ce8`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -63,7 +63,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--label-blue`, `--label-red`, `--label-yellow`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-red`, `--label-yellow`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -103,6 +103,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“menuitem” aria-checked=“{{a.selected}}”
           - “{{a.label}}”
           - kbd “{{a.kbd}}”
+      - div role=“separator”
       - “Search actions”
   - each `{{hintsLeft}}` as `h` “{{h}}”
   - each `{{hintsRight}}` as `h` “{{h}}”

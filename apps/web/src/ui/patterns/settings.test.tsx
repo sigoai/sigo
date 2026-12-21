@@ -6,11 +6,37 @@ import {
   SettingsChoiceCard,
   SettingsChoiceGroup,
   SettingsGroup,
+  SettingsPage,
   SettingsRow,
   SettingsSection,
 } from "./settings.tsx";
 
 describe("Settings patterns", () => {
+  it("draws an open list inside SettingsPage and the inset card everywhere else (decision 0164)", () => {
+    const rows = (
+      <SettingsSection title="General">
+        <SettingsGroup data-testid="group">
+          <SettingsRow label="First" />
+          <SettingsRow label="Second" />
+        </SettingsGroup>
+      </SettingsSection>
+    );
+    const { rerender } = render(<SettingsPage>{rows}</SettingsPage>);
+    const open = screen.getByTestId("group");
+    expect(open).not.toHaveClass("bg-surface-group");
+    expect(screen.getByText("Second").closest("[data-slot=settings-row]")).toHaveClass(
+      "min-h-13",
+      "border-t-[0.5px]",
+    );
+    expect(screen.getByRole("heading", { name: "General" })).toHaveClass("text-body-lg");
+
+    rerender(rows);
+    expect(screen.getByTestId("group")).toHaveClass("bg-surface-group", "rounded-card");
+    expect(screen.getByText("Second").closest("[data-slot=settings-row]")).toHaveClass(
+      "min-h-row-comfy",
+    );
+  });
+
   it("renders a section as a named region containing its group and rows", () => {
     render(
       <SettingsSection title="Connection" description="Applies to this browser.">

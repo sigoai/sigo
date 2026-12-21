@@ -4,21 +4,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "./dropdown-menu.tsx";
 import { COMPOSER_PLUS_CLASS, COMPOSER_SLOT_CLASS } from "./lib/composer-look.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
-
-/**
- * The `+` menu wears the look of the composer's own `@` and `/` menus, not the app's dropdown (decision 0151): 224 wide
- * on `radius-card` with a hairline, 32px rows, a 15px icon in fg-muted and 14px words in fg, the pointed row in
- * `fill-selected`.
- */
-const PLUS_MENU_CLASS = "w-56 rounded-card border-0 p-1 shadow-overlay ring-[0.5px] ring-line-hair";
-const PLUS_ITEM_CLASS =
-  "h-8 gap-2 rounded-row px-2 py-0 font-normal text-fg focus:bg-fill-selected focus:text-fg";
-const PLUS_ICON_CLASS = "size-3.75 text-fg-muted";
 
 /** The `+` at the start of the composer row: attach an image, or reference a file; each item is left out when its callback is missing. */
 function ComposerPlusMenu({
@@ -45,22 +36,22 @@ function ComposerPlusMenu({
         sideOffset={2}
         alignOffset={4}
         onCloseAutoFocus={onCloseAutoFocus}
-        className={PLUS_MENU_CLASS}
+        className="w-56"
       >
         {onAttachImage && (
-          <DropdownMenuItem onSelect={onAttachImage} className={PLUS_ITEM_CLASS}>
-            <ImagePlus aria-hidden="true" strokeWidth={1.5} className={PLUS_ICON_CLASS} />
+          <DropdownMenuItem onSelect={onAttachImage}>
+            <ImagePlus aria-hidden="true" strokeWidth={1.5} />
             Attach image…
           </DropdownMenuItem>
         )}
         {onMentionFile && (
-          <DropdownMenuItem onSelect={onMentionFile} className={PLUS_ITEM_CLASS}>
-            <AtSign aria-hidden="true" strokeWidth={1.5} className={PLUS_ICON_CLASS} />
-            <span className="flex-1">Reference a file</span>
+          <DropdownMenuItem onSelect={onMentionFile}>
+            <AtSign aria-hidden="true" strokeWidth={1.5} />
+            Reference a file
             {/* Typing @ in the draft does the same */}
-            <span aria-hidden="true" className="font-mono text-caption text-fg-subtle">
+            <DropdownMenuShortcut aria-hidden="true" className="font-mono">
               @
-            </span>
+            </DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

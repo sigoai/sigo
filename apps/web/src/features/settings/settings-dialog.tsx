@@ -2,7 +2,15 @@ import { shouldShowPlanBadge } from "@sigo/cloud-environments/headless";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useRef } from "react";
 
-import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  SettingsPage,
+} from "../../ui/index.ts";
 import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx";
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
@@ -66,7 +74,7 @@ function useSettingsAccountCard(): { signedIn: boolean; name: string; planBadge?
     const name = user.name.trim() || user.email || "Account";
     return { signedIn: true, name, ...(planBadge && { planBadge }) };
   }
-  return { signedIn: false, name: "Not Signed In" };
+  return { signedIn: false, name: "Not signed in" };
 }
 
 /**
@@ -287,15 +295,19 @@ function OpenSettingsDialog({
             event.preventDefault();
         }}
         aria-describedby={undefined}
+        // A lighter scrim, so Settings reads as a panel over the work rather than a takeover (decision 0164).
+        overlayClassName="bg-fill-scrim/55"
         className={cn(
-          // Boards DeskAppearance / DeskDevices (decisions 0039 / 0055 / 0056): surface-card content pane with surface-card-dim left rail; inherits DialogContent's elevation-modal + 0.5px line-hair ring.
-          "flex gap-0 overflow-hidden border-0 bg-surface-card p-0",
+          // DeskSettingsGeneral (decision 0164): 880 x 620, nav and content on one surface-pane; inherits DialogContent's elevation-modal + 0.5px line-hair ring.
+          "flex gap-0 overflow-hidden border-0 bg-surface-pane p-0",
           "max-sm:top-0 max-sm:flex-col max-sm:rounded-none",
-          "sm:h-170 sm:max-h-[calc(100dvh-4rem)] sm:max-w-240 sm:rounded-panel",
+          "sm:h-155 sm:max-h-[calc(100dvh-4rem)] sm:max-w-220 sm:rounded-panel",
         )}
       >
-        <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
-          <DialogTitle className="px-4.5 text-body-lg font-semibold">Settings</DialogTitle>
+        <aside className="flex flex-none flex-col gap-3 max-sm:pt-4 sm:w-50 sm:border-r sm:border-line-hair sm:pt-4.5 sm:pb-4">
+          <DialogTitle className="px-4.5 text-body font-semibold text-fg-muted">
+            Settings
+          </DialogTitle>
           <DeskSettingsNav
             section={section}
             sections={sections}
@@ -306,9 +318,9 @@ function OpenSettingsDialog({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header
             data-slot="settings-header"
-            className="flex flex-none items-center gap-3 pt-3 pr-3 pb-1 pl-8 max-sm:pl-4"
+            className="flex flex-none items-center gap-3 pt-5 pr-3.5 pb-1 pl-8 max-sm:pl-4"
           >
-            <h2 className="m-0 flex-1 text-body-lg font-bold">
+            <h2 className="m-0 flex-1 text-xl leading-6.5 font-semibold tracking-[-0.01em]">
               {SETTINGS_SECTION_LABELS[section]}
             </h2>
             <DialogClose asChild>
@@ -325,12 +337,9 @@ function OpenSettingsDialog({
             </DialogClose>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div
-              data-layout="settings"
-              className="mx-auto flex max-w-180 flex-col gap-6 px-8 pt-4 pb-8 max-sm:px-4"
-            >
+            <SettingsPage>
               <SectionBody section={section} />
-            </div>
+            </SettingsPage>
           </div>
         </div>
       </DialogContent>

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { AGENT_MODE_DEFAULT_SERVICE } from "@sigo/accounts/contract";
 import {
   loadAccountLink,
   loadEnvironmentId,
@@ -8,27 +9,45 @@ import {
   unlinkEnvironmentWithToken,
 } from "@sigo/environment/server";
 
-import { readEnvLocal } from "./dev-environment.ts";
+import { devStateDirectory, readEnvLocal } from "./dev-environment.ts";
 
 // `node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/worktree-unlink.ts <worktree-root>` (SIGO-539):
-// run by `worktree-manager.sh remove` before a worktree is deleted, so the computer that `pnpm dev:desktop --agent`
-// linked from it is released from the account's Environment quota. It never fails the removal: every outcome is a
+// run by `worktree-manager.sh remove` before a worktree is deleted, so Computers linked by Desktop dev sign-in
+// are released from the account's Environment quota. It never fails the removal: every outcome is a
 // notice or a warning on stderr and the exit code is 0. The token is read from `.env.local` or the shell and never printed.
 
 const MANUAL = "Remove it manually in Settings -> My computers.";
 const NEVER_LINKED = "Skipped computer unlink: this worktree never linked a computer.";
 
-/** Unlink the computer of the worktree at `root`; returns the line to print. */
+/** Unlink the Computers of the worktree at `root`; returns the notices to print. */
 export async function unlinkWorktreeComputer(
   root: string,
   env: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const stateDirectory = join(root, ".scratch/dev/state");
   // Loading the identity would create a new one; a worktree without state never linked a computer.
-  if (!existsSync(join(stateDirectory, "environment.sqlite"))) return NEVER_LINKED;
-  const token = readEnvLocal(root, env)["SIGO_TOKEN"]?.trim();
+  const stateDirectories = (["default", "login"] as const)
+    .map((profile) => ({ profile, directory: devStateDirectory(root, profile) }))
+    .filter(({ directory }) => existsSync(join(directory, "environment.sqlite")));
+  if (stateDirectories.length === 0) return NEVER_LINKED;
+  const localEnv = readEnvLocal(root, env);
+  const token = localEnv["SIGO_TOKEN"]?.trim();
   if (!token) return "Skipped computer unlink: no SIGO_TOKEN in .env.local or the shell.";
 
+  const notices: string[] = [];
+  for (const { directory, profile } of stateDirectories) {
+    const service =
+      localEnv["SIGO_SERVICE_ORIGIN"]?.trim() ||
+      (profile === "login" ? AGENT_MODE_DEFAULT_SERVICE : undefined);
+    notices.push(await unlinkComputer(directory, token, service));
+  }
+  return notices.join("\n");
+}
+
+async function unlinkComputer(
+  stateDirectory: string,
+  token: string,
+  configuredService: string | undefined,
+): Promise<string> {
   let computer = "this worktree's computer";
   try {
     const link = loadAccountLink(stateDirectory);
@@ -36,7 +55,14 @@ export async function unlinkWorktreeComputer(
     const service = link.service;
     computer = `computer ${loadEnvironmentId(stateDirectory)} on ${service}`;
     const warn = (reason: string) => `Warning: could not unlink ${computer} (${reason}). ${MANUAL}`;
-    const outcome = await unlinkEnvironmentWithToken({ token, stateDirectory });
+    if (configuredService && URL.parse(configuredService)?.origin !== service) {
+      return warn("the linked Service differs from SIGO_SERVICE_ORIGIN");
+    }
+    const outcome = await unlinkEnvironmentWithToken({
+      token,
+      stateDirectory,
+      expectedServiceOrigin: service,
+    });
     switch (outcome.kind) {
       case "unlinked":
         return `Unlinked ${computer}.`;

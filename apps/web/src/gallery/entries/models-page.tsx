@@ -5,7 +5,7 @@ import {
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskModels (ADR-0070, decisions 0132 and 0143, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`, `loading`, `error`).
+// DeskModels (ADR-0070, decisions 0132, 0143 and 0165, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`, `loading`, `error`).
 
 const noop = () => undefined;
 
@@ -13,19 +13,19 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
   return [
     {
       environmentId: "env_local",
-      displayName: "This computer · leendeMacBook-Pro",
+      name: "leendeMacBook-Pro",
+      tag: "This computer",
+      isCloud: false,
       online: true,
-      bareMessage: "Nothing connected yet. Coding plans appear here once their agent is installed.",
+      bareMessage: "Nothing connected yet. Coding plans show up here once their agent is installed",
       rows: [
         {
           id: "plan:codex",
           kind: "coding_plan",
           markId: "openai",
           name: "Codex",
-          kindLabel: "Coding plan",
-          statusLabel: "Ready · signed in as ChatGPT Plus",
-          tone: "done",
-          meta: "Used by Juno",
+          detail: "Coding plan",
+          usedBy: "Used by Juno",
           codingPlan: "codex",
         },
         {
@@ -33,86 +33,79 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
           kind: "coding_plan",
           markId: "anthropic",
           name: "Claude Code",
-          kindLabel: "Coding plan",
-          statusLabel: "Sign in required",
-          tone: "attention",
-          meta: "",
+          detail: "Coding plan",
+          usedBy: "",
+          problem: {
+            tone: "attention",
+            state: "Signed out",
+            short: "Signed out",
+            impact: "no Bot uses it yet",
+            loud: false,
+          },
           action: { kind: "sign_in", label: "Sign in" },
           codingPlan: "claude-code",
         },
-        attention
-          ? {
-              id: "cred:anthropic",
-              kind: "api_key",
-              markId: "anthropic",
-              name: "Anthropic",
-              kindLabel: "API key",
-              statusLabel: "Key rejected 5 min ago · ••••4f2a",
+        {
+          id: "cred:anthropic",
+          kind: "api_key",
+          markId: "anthropic",
+          name: "Anthropic",
+          detail: "API key · ••••4f2a",
+          usedBy: "Used by Iris, Atlas",
+          ...(attention && {
+            problem: {
               tone: "danger",
-              meta: "Used by Iris, Atlas",
-              action: { kind: "replace_key", label: "Replace key" },
-              credentialId: "cred_anth",
-              providerId: "anthropic",
-            }
-          : {
-              id: "cred:anthropic",
-              kind: "api_key",
-              markId: "anthropic",
-              name: "Anthropic",
-              kindLabel: "API key",
-              statusLabel: "Working · ••••4f2a · checked 2 min ago",
-              tone: "done",
-              meta: "Used by Iris, Atlas",
-              credentialId: "cred_anth",
-              providerId: "anthropic",
+              state: "Key rejected 5 min ago",
+              short: "Key rejected",
+              impact: "Iris and Atlas can't answer",
+              loud: true,
             },
-        attention
-          ? {
-              id: "cred:openrouter",
-              kind: "api_key",
-              markId: "openrouter",
-              name: "OpenRouter",
-              kindLabel: "API key",
-              statusLabel: "Out of credit · ••••91d0",
+            action: { kind: "replace_key", label: "Replace key" },
+          }),
+          credentialId: "cred_anth",
+          providerId: "anthropic",
+        },
+        {
+          id: "cred:openrouter",
+          kind: "api_key",
+          markId: "openrouter",
+          name: "OpenRouter",
+          detail: attention ? "API key · ••••91d0" : "API key · ••••91d0 · $12.40 left",
+          usedBy: "Used by Nova",
+          ...(attention && {
+            problem: {
               tone: "attention",
-              meta: "Used by Nova",
-              action: {
-                kind: "add_credit",
-                label: "Add credit",
-                url: "https://openrouter.ai/settings/credits",
-              },
-              credentialId: "cred_or",
-              providerId: "openrouter",
-            }
-          : {
-              id: "cred:openrouter",
-              kind: "api_key",
-              markId: "openrouter",
-              name: "OpenRouter",
-              kindLabel: "API key",
-              statusLabel: "Working · ••••91d0 · $12.40 left",
-              tone: "done",
-              meta: "Used by Nova",
-              credentialId: "cred_or",
-              providerId: "openrouter",
+              state: "Out of credit",
+              short: "Out of credit",
+              impact: "Nova can't answer",
+              loud: true,
             },
+            action: {
+              kind: "add_credit",
+              label: "Add credit",
+              url: "https://openrouter.ai/settings/credits",
+            },
+          }),
+          credentialId: "cred_or",
+          providerId: "openrouter",
+        },
       ],
     },
     {
       environmentId: "env_cloud",
-      displayName: "Cloud computer",
+      name: "Cloud computer",
+      tag: "",
+      isCloud: true,
       online: true,
-      bareMessage: "Nothing connected yet. Bots on the cloud computer need their own key here.",
+      bareMessage: "Nothing connected yet. Bots on the cloud computer need a key added here",
       rows: [
         {
           id: "cred:deepseek",
           kind: "api_key",
           markId: "deepseek",
           name: "DeepSeek",
-          kindLabel: "API key",
-          statusLabel: "Working · ••••7c31 · ¥86.20 left",
-          tone: "done",
-          meta: "Used by Scout",
+          detail: "API key · ••••7c31 · ¥86.20 left",
+          usedBy: "Used by Scout",
           credentialId: "cred_ds",
           providerId: "deepseek",
         },
@@ -120,9 +113,11 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
     },
     {
       environmentId: "env_offline",
-      displayName: "ziyideMacBook-Pro · offline",
+      name: "ziyideMacBook-Pro",
+      tag: "Offline",
+      isCloud: false,
       online: false,
-      bareMessage: "Offline. Its providers show when it reconnects.",
+      bareMessage: "Its providers show up when it's back online",
       rows: [],
     },
   ];
@@ -189,7 +184,7 @@ function ModelsPageGallery() {
           <ModelsSettingsPageView
             isEmpty={false}
             computers={[]}
-            errorMessage="Couldn't load models for this computer."
+            errorMessage="Couldn't load models for this computer"
             onRetry={noop}
             onOpenAddProvider={noop}
             onQuickPick={noop}

@@ -52,6 +52,7 @@ export interface TabBarProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   /** Scratch terminal state for showing the running indicator in the Create menu. */
   readonly scratch?: Accessor<ScratchSnapshot>;
+  readonly onOpenNewTerminal?: () => void;
   /** Optional explicit strip width override (used by fixtures and tests). */
   readonly stripWidthOverride?: Accessor<number>;
   /** Optional action overrides (used by fixtures and tests). */
@@ -288,6 +289,7 @@ export function TabBar(props: TabBarProps) {
     const entries = buildCreateMenuEntries({
       availability: agentAvailability.snapshot(),
       scratchRunning: scratchRunning(),
+      ...(props.onOpenNewTerminal ? { onOpenNewTerminal: props.onOpenNewTerminal } : {}),
       onCreateTerminal: () => {
         if (props.actions?.onCreateTerminal) {
           props.actions.onCreateTerminal();

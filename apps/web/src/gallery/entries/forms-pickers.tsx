@@ -5,7 +5,6 @@ import {
   DatePickerFooter,
   DatePickerShortcuts,
   DateRangePicker,
-  FlatSelectContent,
   FlatSelectTrigger,
   Select,
   SelectContent,
@@ -122,10 +121,10 @@ function FlatSelectOpenGallery() {
           <FlatSelectTrigger variant="bordered" size="sm" aria-label="Computer">
             <SelectValue />
           </FlatSelectTrigger>
-          <FlatSelectContent>
+          <SelectContent>
             <SelectItem value="mac">MacBook Pro</SelectItem>
             <SelectItem value="mini">Mac mini</SelectItem>
-          </FlatSelectContent>
+          </SelectContent>
         </Select>
       </GalleryBox>
     </GalleryState>
@@ -201,7 +200,7 @@ export const formPickerEntries = {
   },
   "date-picker-open": { covers: [DatePicker], render: DatePickerOpenGallery },
   "flat-select-open": {
-    covers: [FlatSelectContent, FlatSelectTrigger],
+    covers: [FlatSelectTrigger],
     render: FlatSelectOpenGallery,
   },
   select: {

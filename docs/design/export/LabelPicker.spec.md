@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:e80488edb34f1948`
+- Source hash: `sha256:d92dd1b4016ac387`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560
@@ -71,7 +71,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-selected`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
 
 ## Structure
 
@@ -112,8 +112,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - div role=“option”
           - svg
           - if `{{action.hasDot}}`
-          - “{{action.verb}}”
-          - “"{{query}}"”
+          - “{{action.verb}} "{{query}}"”
           - if `{{action.hasTrail}}` “{{action.trail}}”
         - if `{{isFull}}`
           - p “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
@@ -139,7 +138,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Clear search”
 - “Labels”
 - “One per Task”
-- “"{{query}}"”
+- “{{action.verb}} "{{query}}"”
 - “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
 - “No labels yet”
 - “Type a name to create one, or start with a Type group. A Task can have one of these.”

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import {
   Button,
+  cn,
   SettingsGroup,
   SettingsRow,
   SettingsSection,
@@ -22,8 +23,9 @@ import {
   type ComputerServiceState,
 } from "./computer-service.ts";
 
-// Presentation of "This computer" (DeskComputerService, decisions 0143 and 0152): one status row with its one action,
-// then a quiet row for the last failed start or for each degraded module.
+// Presentation of "This computer" (DeskComputerService, decisions 0152, 0164 and 0165): one status row with its one action,
+// then a quiet row for the last failed start or for each degraded module, then any rows the host adds (Start at login).
+// The title is the Computer's state in a few words, after a dot; copy never names the service behind it (GLOSSARY: Host daemon).
 
 export type ComputerServiceAction = "start" | "stop" | "update-desktop";
 
@@ -33,8 +35,8 @@ export interface ComputerServiceViewProps {
   readonly managed: boolean;
   readonly serving: boolean;
   readonly degraded?: readonly DaemonDegradedModule[];
-  /** Replaces the running copy, e.g. when the CLI runs the service. */
-  readonly running?: { readonly title: string; readonly detail: string };
+  /** Replaces the running second line, e.g. when the CLI keeps this computer online. */
+  readonly running?: { readonly detail: string };
   readonly busy?: boolean;
   /** The last action did not succeed. */
   readonly failed?: boolean;
@@ -42,14 +44,17 @@ export interface ComputerServiceViewProps {
   readonly updateLabel?: string | undefined;
   readonly onAction: (action: ComputerServiceAction) => void;
   readonly onCopy: (text: string) => Promise<boolean>;
+  /** Rows after the status and its explanation, such as Start at login. */
+  readonly children?: ReactNode;
 }
 
+const TRY_AGAIN = "Your other devices can't reach it. Go online to try again";
+
 const UNAVAILABLE_DETAIL: Readonly<Record<DaemonUnavailableReason, string>> = {
-  not_running: "Try again to restore access from your other devices.",
-  refused: "Try again to restore access from your other devices.",
-  unsafe_socket:
-    "Desktop did not connect because the service's socket is not private to your user account.",
-  failed: "The service is running but did not answer. Try again to reconnect.",
+  not_running: TRY_AGAIN,
+  refused: TRY_AGAIN,
+  unsafe_socket: "Desktop didn't connect because Sigo's socket isn't private to your user account",
+  failed: "Sigo is running here but didn't answer. Go online to reconnect",
 };
 
 interface StatusCopy {
@@ -61,57 +66,52 @@ function statusCopy(props: ComputerServiceViewProps): StatusCopy {
   const { state, managed, degraded = [], running, updateLabel } = props;
   switch (state.kind) {
     case "running":
-      return {
-        title: running?.title ?? "Computer service is running",
-        detail:
-          running?.detail ??
-          (degraded.length > 0
-            ? "Some features need attention. Everything else keeps working."
-            : "Sigo stays running on this computer after you quit the app."),
-      };
+      return degraded.length > 0
+        ? {
+            title: "Online, with problems",
+            detail: "Some features need attention. Everything else keeps working",
+          }
+        : {
+            title: "Online",
+            detail: running?.detail ?? "Your other devices can reach it, even after you quit Sigo",
+          };
     case "starting":
-      return {
-        title: "Starting computer service",
-        detail: "Other devices can connect once the service is ready.",
-      };
+      return { title: "Going online", detail: "Your other devices can connect once it's ready" };
     case "updating":
-      return {
-        title: "Updating this computer",
-        detail: "Installing the computer service that matches this version of Desktop.",
-      };
+      return { title: "Updating", detail: "Bringing it up to date with this Desktop" };
     case "offline":
-      return {
-        title: "Computer offline",
-        detail: "Other devices cannot connect until you go online.",
-      };
+      return { title: "Offline", detail: "Your other devices can't reach it until you go online" };
     case "removed":
       return {
-        title: "Computer service removed",
-        detail: "The background service and its system registration were removed.",
+        title: "Removed",
+        detail: "It no longer runs in the background. Go online to set it up again",
       };
     case "attention":
-      return {
-        title: "Computer service needs attention",
-        detail: state.failure
-          ? "Sigo could not start on this computer. Go online to try again."
-          : UNAVAILABLE_DETAIL[state.reason ?? "not_running"],
-      };
+      return state.failure
+        ? {
+            title: "Can't start",
+            detail: "Sigo couldn't start on this computer. Go online to try again",
+          }
+        : {
+            title: "Can't go online",
+            detail: UNAVAILABLE_DETAIL[state.reason ?? "not_running"],
+          };
     case "update-desktop":
       return {
         title: "Desktop needs an update",
-        detail: `The computer service${state.version ? ` is version ${state.version} and` : ""} needs a newer Desktop. ${
-          updateLabel ? "Update Desktop to connect." : "Install the latest Desktop to connect."
+        detail: `This computer runs ${state.version ? `Sigo ${state.version}` : "a newer Sigo"}, which needs a newer Desktop${
+          updateLabel ? "" : ". Install the latest Desktop to connect"
         }`,
       };
     case "update-computer": {
-      const problem = `The computer service${state.version ? ` is version ${state.version} and` : ""} is too old for this Desktop.`;
+      const problem = `This computer runs ${state.version ? `Sigo ${state.version}` : "an older Sigo"}, which is too old for this Desktop`;
       return {
-        title: "This computer needs an update",
+        title: "Needs an update",
         detail: managed ? (
           problem
         ) : (
           <>
-            {problem} Run <Code>sigo update</Code> in a terminal, then try again.
+            {problem}. Update it with <Code>sigo update</Code> in a terminal, then try again
           </>
         ),
       };
@@ -155,8 +155,26 @@ const ATTENTION: ReadonlySet<ComputerServiceState["kind"]> = new Set([
   "update-computer",
 ]);
 
+/** Green when online, attention when something needs you, hollow while off or in progress (decision 0165). */
+function StateDot({ state, degraded }: { state: ComputerServiceState; degraded: boolean }) {
+  if (state.kind === "running" || ATTENTION.has(state.kind))
+    return (
+      <StatusDot
+        variant="dot"
+        status={state.kind === "running" && !degraded ? "done" : "attention"}
+      />
+    );
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="status-dot"
+      className="size-1.5 flex-none rounded-capsule ring-1 ring-fg-subtle ring-inset"
+    />
+  );
+}
+
 export function ComputerServiceView(props: ComputerServiceViewProps) {
-  const { state, degraded = [], busy = false, failed = false, onAction, onCopy } = props;
+  const { state, degraded = [], busy = false, failed = false, onAction, onCopy, children } = props;
   const { title, detail } = statusCopy(props);
   const action = statusAction(props);
   return (
@@ -165,15 +183,19 @@ export function ComputerServiceView(props: ComputerServiceViewProps) {
         <SettingsRow
           role="status"
           label={
-            ATTENTION.has(state.kind) ? (
-              <span className="text-status-attention">{title}</span>
-            ) : (
-              title
-            )
+            <span
+              className={cn(
+                "flex items-center gap-2",
+                ATTENTION.has(state.kind) && "text-status-attention",
+              )}
+            >
+              <StateDot state={state} degraded={degraded.length > 0} />
+              {title}
+            </span>
           }
           description={
             failed ? (
-              <span className="text-danger">Could not make that change. Please try again.</span>
+              <span className="text-danger">Couldn't make that change. Try again</span>
             ) : (
               detail
             )
@@ -201,6 +223,7 @@ export function ComputerServiceView(props: ComputerServiceViewProps) {
             ))}
           </div>
         )}
+        {children}
       </SettingsGroup>
     </SettingsSection>
   );
@@ -279,8 +302,6 @@ function DegradedModuleRow({
       role="listitem"
       aria-label={name}
       data-module={item.module}
-      // Rows of this nested list all follow the status row, so the first one needs its divider too.
-      className="mx-3 border-t border-line-hair px-0"
       label={
         <span className="flex items-center gap-2">
           <StatusDot variant="dot" status="attention" />

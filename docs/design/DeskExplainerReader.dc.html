@@ -41,7 +41,15 @@ body { margin: 0 }
 .xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
 .xs-spin { flex: none; display: block }
 .xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-menu { padding: 6px }
+/* Menu row (decision 0166): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
+.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
+.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
+.xs-menu .xs-item.on { background: var(--fill-strong) }
+.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
+.xs-menu .xs-item.danger > svg { color: inherit }
+.xs-menu .xs-small { line-height: 16px }
+.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
+.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
 .xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
 .xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
 .xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
@@ -187,12 +195,12 @@ body { margin: 0 }
     <div class="xs-pop xs-menu" role="menu" aria-label="Explainer actions" style="top: 46px; right: 8px; width: 248px">
       <button type="button" class="xs-item on" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M4.8 6.3 6.8 8l-2 1.7M8.5 10h2.5"></path></svg>Open its conversation</button>
       <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"></path></svg>Copy link</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2 13.5 13.5"></path></svg>Find in page<span class="xs-grow"></span><span class="xs-subtle">⌘F</span></button>
+      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2 13.5 13.5"></path></svg>Find in page<span class="xs-grow"></span><span class="xs-small xs-subtle">⌘F</span></button>
       <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="5" height="10" rx="1.2"></rect><rect x="9" y="3" width="5" height="10" rx="1.2"></rect></svg>Compare versions</button>
       <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>Source note</button>
       <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"></path><path d="M2.7 5.1 8 8.1l5.3-3M8 8.1v6"></path></svg>Add to Project…</button>
       <div class="xs-rule" role="separator"></div>
-      <button type="button" class="xs-item danger" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.3 4.5l.6 8.5h6.2l.6-8.5"></path></svg>Delete…</button>
+      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.3 4.5l.6 8.5h6.2l.6-8.5"></path></svg>Delete…</button>
     </div>
   </sc-if>
 

@@ -621,7 +621,8 @@ impl WebSurfaceController {
                 guard.snapshot.visible = false;
             }
             guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
-            (next_active, self.publish_locked(&mut guard))
+            let snap = self.publish_locked(&mut guard);
+            (next_active, snap)
         };
 
         self.push_outgoing(BridgeOutgoing::CloseWebTab {
@@ -723,7 +724,8 @@ impl WebSurfaceController {
             guard.snapshot.peek_tab_id.clear();
             guard.snapshot.peek_route.clear();
             guard.snapshot.peek_title.clear();
-            (peek_id, self.publish_locked(&mut guard))
+            let snap = self.publish_locked(&mut guard);
+            (peek_id, snap)
         };
 
         if !peek_id.is_empty() {

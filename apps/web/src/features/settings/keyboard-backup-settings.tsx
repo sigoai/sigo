@@ -1,6 +1,7 @@
 import {
   parseKeyboardPreferencesBackup,
   terminalExitLabel,
+  webKeyboardHost,
   type KeyboardPreferences,
 } from "@sigo/keymap";
 import { useState } from "react";
@@ -34,34 +35,58 @@ import {
 } from "./terminal-keyboard-preferences.ts";
 
 const storageWarnings = {
-  malformed: "Saved keyboard settings are corrupted; using default bindings.",
-  version: "Saved keyboard settings use an unsupported version; using default bindings.",
-  scope: "Saved keyboard settings do not match this platform or host; using default bindings.",
-  size: "Saved keyboard settings exceed the size limit; using default bindings.",
-  unavailable: "Could not read local keyboard settings; using default bindings.",
+  malformed: "Saved keyboard settings are corrupted, so the default shortcuts are in use",
+  version:
+    "Saved keyboard settings use an unsupported version, so the default shortcuts are in use",
+  scope: "Saved keyboard settings don't match this platform, so the default shortcuts are in use",
+  size: "Saved keyboard settings are too large, so the default shortcuts are in use",
+  unavailable: "Couldn't read local keyboard settings, so the default shortcuts are in use",
 };
 
-/** Advanced > "Backup and restore" row (DeskKeyboardSettings): Export, Import... and Restore defaults..., which confirms. */
+type Feedback = {
+  readonly text: string;
+  readonly error?: boolean;
+  readonly row: "backup" | "restore";
+};
+
+function FeedbackLine({ feedback }: { feedback: Feedback }) {
+  return (
+    <span
+      role={feedback.error ? "alert" : "status"}
+      className={feedback.error ? "block text-danger" : "block"}
+    >
+      {feedback.text}
+    </span>
+  );
+}
+
+/**
+ * Advanced > "Back up shortcuts" (Export, Import…) and "Restore defaults" (Restore…, which confirms) as two rows
+ * (DeskKeyboardSettings, decision 0165).
+ */
 export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["host"] }) {
   const status = useShortcutPreferenceStatus(host);
   const warning = status === "ready" || status === "missing" ? undefined : storageWarnings[status];
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+  const [feedback, setFeedback] = useState<Feedback>();
   const coordinated = canCoordinateKeyboardPreferences();
+  const mac = webKeyboardHost(navigator.userAgent).platform === "macos";
 
   function exportBackup() {
     const { current, stored } = readKeyboardPreferencesSnapshot(host);
     if (stored.status === "unavailable" || stored.status === "invalid") {
       setFeedback({
-        text: "Could not export saved keyboard configuration. Resolve the storage error first.",
+        text: "Couldn't export saved keyboard settings. Fix the storage error first",
         error: true,
+        row: "backup",
       });
       return;
     }
     const backup = JSON.stringify(createKeyboardPreferencesBackup(current));
     if (parseKeyboardPreferencesBackup(backup).status !== "ready") {
       setFeedback({
-        text: "Current configuration cannot produce an importable backup.",
+        text: "These settings can't make a file that imports again",
         error: true,
+        row: "backup",
       });
       return;
     }
@@ -70,56 +95,72 @@ export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["ho
       `sigo-keyboard-${host}-${current.platform}.json`,
       "application/json;charset=utf-8",
     );
-    setFeedback({ text: "Started downloading keyboard configuration." });
+    setFeedback({ text: "Started downloading keyboard settings", row: "backup" });
   }
 
+  const backupNote = Boolean(warning) || feedback?.row === "backup";
   return (
-    <SettingsRow
-      label="Backup and restore"
-      description={
-        <>
-          {warning && <span className="block text-danger">{warning}</span>}
-          {!coordinated && (
-            <span className="block">
-              The current host cannot coordinate saves across multiple windows, so Import and
-              Restore defaults are off.{" "}
-              {host === "web"
-                ? "You can still export, save single settings, and calibrate the exit key."
-                : "You can still export and save single settings."}
-            </span>
-          )}
-          {feedback && (
-            <span
-              role={feedback.error ? "alert" : "status"}
-              className={feedback.error ? "block text-danger" : "block"}
-            >
-              {feedback.text}
-            </span>
-          )}
-          {!warning && coordinated && !feedback && "Keyboard settings for this device and host"}
-        </>
-      }
-    >
-      <Button type="button" variant="secondary" size="small" onClick={exportBackup}>
-        Export
-      </Button>
-      <KeyboardImportDialog
-        host={host}
-        onOpen={() => setFeedback(undefined)}
-        onApplied={() => setFeedback({ text: "Imported keyboard configuration applied." })}
-      />
-      <KeyboardRestoreDialog
-        host={host}
-        onOpen={() => setFeedback(undefined)}
-        onRestored={() =>
-          setFeedback({ text: "Default keyboard settings restored for this device." })
+    <>
+      <SettingsRow
+        label="Back up shortcuts"
+        description={
+          <>
+            {warning && <span className="block text-danger">{warning}</span>}
+            {!coordinated && (
+              <span className="block">
+                This {host === "web" ? "browser" : "app"} can't coordinate saves across windows, so
+                Import and Restore defaults are off.{" "}
+                {host === "web"
+                  ? "You can still export, save single settings, and calibrate the exit key"
+                  : "You can still export and save single settings"}
+              </span>
+            )}
+            {feedback?.row === "backup" && <FeedbackLine feedback={feedback} />}
+            {!backupNote &&
+              coordinated &&
+              "Save them to a file, or load a file from another computer"}
+          </>
         }
-      />
-    </SettingsRow>
+      >
+        <Button type="button" variant="secondary" size="small" onClick={exportBackup}>
+          Export
+        </Button>
+        <KeyboardImportDialog
+          host={host}
+          onOpen={() => setFeedback(undefined)}
+          onApplied={() =>
+            setFeedback({ text: "Imported keyboard settings applied", row: "backup" })
+          }
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Restore defaults"
+        description={
+          feedback?.row === "restore" ? (
+            <FeedbackLine feedback={feedback} />
+          ) : mac ? (
+            "Shortcuts, copy on select, and the Option keys go back to how they shipped"
+          ) : (
+            "Shortcuts and copy on select go back to how they shipped"
+          )
+        }
+      >
+        <KeyboardRestoreDialog
+          host={host}
+          onOpen={() => setFeedback(undefined)}
+          onRestored={() =>
+            setFeedback({
+              text: "Default keyboard settings restored for this device",
+              row: "restore",
+            })
+          }
+        />
+      </SettingsRow>
+    </>
   );
 }
 
-/** "Restore defaults..." confirms in an alert dialog with a destructive "Restore defaults" (decision 0143). */
+/** "Restore…" confirms in an alert dialog with a destructive "Restore defaults" (decisions 0143, 0165). */
 function KeyboardRestoreDialog({
   host,
   onOpen,
@@ -167,10 +208,10 @@ function KeyboardRestoreDialog({
           type="button"
           variant="secondary"
           size="small"
-          className="bg-surface-group text-danger hover:bg-surface-group"
+          className="text-danger"
           disabled={!canCoordinateKeyboardPreferences()}
         >
-          Restore defaults...
+          Restore…
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent data-workbench-settings="" className={COMPACT_CONFIRM_CLASS.content}>
@@ -180,8 +221,8 @@ function KeyboardRestoreDialog({
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
             {current?.platform === "macos"
-              ? "Default shortcuts come back for this device and host, copy on select turns off, and the Option key goes back to native."
-              : "Default shortcuts come back for this device and host, and copy on select turns off."}{" "}
+              ? "Default shortcuts come back for this device and computer, copy on select turns off, and both Option keys go back to typing characters."
+              : "Default shortcuts come back for this device and computer, and copy on select turns off."}{" "}
             {exit}
           </AlertDialogDescription>
         </AlertDialogHeader>

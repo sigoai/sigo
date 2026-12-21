@@ -1,12 +1,10 @@
 import type { ByokProviderId, CliSubscriptionKind } from "@sigo/model-access/contract";
 import {
   MODELS_PAGE_QUICK_PICKS,
-  READINESS_DOT_CLASSES,
   type AddProviderMarkId,
   type ModelsPageQuickPick,
-  type ReadinessTone,
 } from "@sigo/model-access/headless";
-import { ChevronRight, Plus } from "lucide-react";
+import { Cloud, Plus } from "lucide-react";
 
 import {
   Button,
@@ -16,11 +14,10 @@ import {
   SettingsSection,
   Spinner,
 } from "../../ui/index.ts";
+import { LaptopIcon } from "../account/account-chrome.tsx";
 import { ProviderMarkIcon } from "../bots/add-provider/provider-marks.tsx";
-import {
-  BOT_SETTINGS_FIX_ACTION_CLASS,
-  BOT_SETTINGS_TEXT_ACTION_CLASS,
-} from "../bots/bot-settings-section.tsx";
+import { BOT_SETTINGS_TEXT_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
+import { AttentionRow, ProviderRow } from "./models-settings-view-rows.tsx";
 
 export interface ModelsProviderRowAction {
   readonly kind: "sign_in" | "replace_key" | "add_credit";
@@ -28,15 +25,29 @@ export interface ModelsProviderRowAction {
   readonly url?: string | undefined;
 }
 
+/** What is wrong with a provider and who it affects (decision 0165). */
+export interface ModelsProviderProblem {
+  readonly tone: "danger" | "attention";
+  /** Full state for Needs attention: `Key rejected 5 min ago`. */
+  readonly state: string;
+  /** Short state the inventory row keeps: `Key rejected`. */
+  readonly short: string;
+  /** Who it affects: `Iris and Atlas can't answer`, or `no Bot uses it yet`. */
+  readonly impact: string;
+  /** Loud problems lead the page under Needs attention; a signed-out provider no Bot uses is not a warning. */
+  readonly loud: boolean;
+}
+
 export interface ModelsProviderRowView {
   readonly id: string;
   readonly kind: "coding_plan" | "api_key";
   readonly markId: AddProviderMarkId;
   readonly name: string;
-  readonly kindLabel: "Coding plan" | "API key";
-  readonly statusLabel: string;
-  readonly tone: ReadinessTone;
-  readonly meta: string;
+  /** Second-line detail when nothing is wrong: `Coding plan`, `API key · ••••4f2a · $12.40 left`. */
+  readonly detail: string;
+  /** `Used by Iris, Atlas`, or empty when no Bot uses it. */
+  readonly usedBy: string;
+  readonly problem?: ModelsProviderProblem | undefined;
   readonly action?: ModelsProviderRowAction | undefined;
   readonly credentialId?: string | undefined;
   readonly providerId?: ByokProviderId | undefined;
@@ -45,7 +56,10 @@ export interface ModelsProviderRowView {
 
 export interface ModelsComputerSectionView {
   readonly environmentId: string;
-  readonly displayName: string;
+  readonly name: string;
+  /** Gray tag after the name: `This computer` or `Offline`, or empty. */
+  readonly tag: string;
+  readonly isCloud: boolean;
   readonly online: boolean;
   readonly rows: readonly ModelsProviderRowView[];
   readonly bareMessage: string;
@@ -67,98 +81,7 @@ export interface ModelsSettingsPageViewProps {
   ) => void;
 }
 
-/** Row geometry of `SettingsRow` (decision 0143): 44px, content and divider 12px in from both edges. */
-const ROW_CLASS =
-  "flex min-h-row-comfy items-center gap-3 px-3 py-2 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
-
-function statusTextClass(tone: ReadinessTone): string {
-  if (tone === "danger") return "text-danger";
-  if (tone === "attention") return "text-status-attention";
-  return "text-fg-muted";
-}
-
-/** Bare mark, name, then "kind · status" on one line and who uses it (DeskModels row). */
-function ProviderRowContent({ row }: { row: ModelsProviderRowView }) {
-  return (
-    <>
-      <ProviderMarkIcon markId={row.markId} className="size-3.75 text-fg" />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-body text-fg">{row.name}</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-label whitespace-nowrap text-fg-muted">
-          <span
-            aria-hidden="true"
-            className={cn("size-1.75 flex-none rounded-capsule", READINESS_DOT_CLASSES[row.tone])}
-          />
-          <span className="truncate">
-            {row.kindLabel} · <span className={statusTextClass(row.tone)}>{row.statusLabel}</span>
-          </span>
-        </span>
-      </span>
-      {row.meta && (
-        <span className="flex-none text-label whitespace-nowrap text-fg-muted">{row.meta}</span>
-      )}
-    </>
-  );
-}
-
-function ProviderRow({
-  environmentId,
-  row,
-  onSelectRow,
-  onRowAction,
-}: {
-  environmentId: string;
-  row: ModelsProviderRowView;
-  onSelectRow: ModelsSettingsPageViewProps["onSelectRow"];
-  onRowAction: ModelsSettingsPageViewProps["onRowAction"];
-}) {
-  const rowAction = row.action;
-  return (
-    <div
-      data-slot="models-provider-row"
-      data-provider-kind={row.kind}
-      data-provider-id={row.providerId ?? row.codingPlan ?? row.id}
-      className={ROW_CLASS}
-    >
-      {row.kind === "api_key" && row.credentialId !== undefined ? (
-        <button
-          type="button"
-          data-slot="models-provider-row-trigger"
-          onClick={() => onSelectRow(environmentId, row)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-inner border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          <ProviderRowContent row={row} />
-        </button>
-      ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <ProviderRowContent row={row} />
-        </div>
-      )}
-      {rowAction &&
-        (rowAction.kind === "add_credit" && rowAction.url ? (
-          <a
-            href={rowAction.url}
-            target="_blank"
-            rel="noreferrer"
-            data-slot="models-provider-row-action"
-            className={BOT_SETTINGS_FIX_ACTION_CLASS}
-          >
-            {rowAction.label}
-          </a>
-        ) : (
-          <button
-            type="button"
-            data-slot="models-provider-row-action"
-            onClick={() => onRowAction(environmentId, row, rowAction)}
-            className={BOT_SETTINGS_FIX_ACTION_CLASS}
-          >
-            {rowAction.label}
-          </button>
-        ))}
-      <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
-    </div>
-  );
-}
+type RowHandlers = Pick<ModelsSettingsPageViewProps, "onSelectRow" | "onRowAction">;
 
 function ModelsEmptyState({
   onOpenAddProvider,
@@ -197,11 +120,12 @@ function ModelsEmptyState({
         type="button"
         variant="accent"
         size="small"
+        aria-haspopup="dialog"
         data-slot="models-empty-add-provider"
         onClick={() => onOpenAddProvider()}
         className="mt-2 px-3 font-semibold"
       >
-        Add provider
+        Add provider…
       </Button>
     </SettingsGroup>
   );
@@ -212,31 +136,34 @@ function ComputerSection({
   onOpenAddProvider,
   onSelectRow,
   onRowAction,
-}: Pick<ModelsSettingsPageViewProps, "onOpenAddProvider" | "onSelectRow" | "onRowAction"> & {
-  computer: ModelsComputerSectionView;
-}) {
+}: RowHandlers &
+  Pick<ModelsSettingsPageViewProps, "onOpenAddProvider"> & {
+    computer: ModelsComputerSectionView;
+  }) {
   return (
     <SettingsSection
-      aria-label={computer.displayName}
+      aria-label={computer.name}
       data-slot="models-computer-section"
       data-environment-id={computer.environmentId}
       data-online={computer.online ? "true" : "false"}
       title={
         <span className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.75 flex-none rounded-capsule",
-              computer.online ? "bg-status-done" : "border border-fg-subtle",
-            )}
-          />
-          {computer.displayName}
+          {computer.isCloud ? (
+            <Cloud aria-hidden="true" className="size-3.75 flex-none text-fg-muted" />
+          ) : (
+            <LaptopIcon size={15} className="flex-none text-fg-muted" />
+          )}
+          {computer.name}
+          {computer.tag && (
+            <span className="text-label font-normal text-fg-subtle">{computer.tag}</span>
+          )}
         </span>
       }
       actions={
         computer.online && (
           <button
             type="button"
+            aria-haspopup="dialog"
             data-slot="models-computer-add"
             onClick={() => onOpenAddProvider(computer.environmentId)}
             className={cn(BOT_SETTINGS_TEXT_ACTION_CLASS, "gap-1")}
@@ -247,29 +174,34 @@ function ComputerSection({
         )
       }
     >
-      <SettingsGroup>
-        {computer.rows.length > 0 ? (
-          computer.rows.map((row) => (
-            <ProviderRow
-              key={row.id}
-              environmentId={computer.environmentId}
-              row={row}
-              onSelectRow={onSelectRow}
-              onRowAction={onRowAction}
+      {!computer.online ? (
+        <p className="-mt-1 mb-0 text-label text-fg-subtle">{computer.bareMessage}</p>
+      ) : (
+        <SettingsGroup>
+          {computer.rows.length > 0 ? (
+            computer.rows.map((row) => (
+              <ProviderRow
+                key={row.id}
+                environmentId={computer.environmentId}
+                row={row}
+                onSelectRow={onSelectRow}
+                onRowAction={onRowAction}
+              />
+            ))
+          ) : (
+            <SettingsRow
+              label={<span className="text-label text-fg-muted">{computer.bareMessage}</span>}
             />
-          ))
-        ) : (
-          <p className="m-0 flex min-h-row-comfy items-center px-3 py-2 text-label text-fg-muted">
-            {computer.bareMessage}
-          </p>
-        )}
-      </SettingsGroup>
+          )}
+        </SettingsGroup>
+      )}
     </SettingsSection>
   );
 }
 
 /**
- * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132 and 0143).
+ * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132, 0164 and 0165): a Needs
+ * attention group first when a provider stops a Bot from answering, then every computer's providers as compact rows.
  * Shared between the live Settings dialog and the Component Gallery.
  */
 export function ModelsSettingsPageView({
@@ -285,19 +217,38 @@ export function ModelsSettingsPageView({
 }: ModelsSettingsPageViewProps) {
   const failed = !loading && errorMessage !== undefined;
   const listed = !loading && !failed && !isEmpty;
+  const attention = listed
+    ? computers.flatMap((computer) =>
+        computer.rows.filter((row) => row.problem?.loud).map((row) => ({ computer, row })),
+      )
+    : [];
   return (
-    <div data-slot="models-settings-page" className="flex flex-col gap-6 text-body text-fg">
-      <p className="m-0 px-3 text-fg-muted">
-        Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their
-        computer.
+    <div data-slot="models-settings-page" className="flex flex-col gap-9 text-body text-fg">
+      <p className="m-0 -mb-4 text-fg-muted">
+        Keys and sign-ins stay on the computer you add them on
       </p>
+
+      {attention.length > 0 && (
+        <SettingsSection title="Needs attention" data-slot="models-needs-attention">
+          <SettingsGroup>
+            {attention.map(({ computer, row }) => (
+              <AttentionRow
+                key={`${computer.environmentId}:${row.id}`}
+                computer={computer}
+                row={row}
+                onRowAction={onRowAction}
+              />
+            ))}
+          </SettingsGroup>
+        </SettingsSection>
+      )}
 
       {loading && (
         <SettingsGroup role="status">
-          <div className={ROW_CLASS}>
-            <Spinner className="size-3.5 text-fg-subtle" />
-            <span className="text-label text-fg-muted">Checking connected models…</span>
-          </div>
+          <SettingsRow
+            leading={<Spinner className="size-3.5 text-fg-subtle" />}
+            label={<span className="text-label text-fg-muted">Checking connected models…</span>}
+          />
         </SettingsGroup>
       )}
 
@@ -305,7 +256,7 @@ export function ModelsSettingsPageView({
         <SettingsGroup role="alert">
           <SettingsRow
             label={<span className="text-danger">{errorMessage}</span>}
-            description="Check that it is online, then try again."
+            description="Check that it's online, then try again"
           >
             {onRetry && (
               <Button type="button" variant="secondary" size="small" onClick={onRetry}>
@@ -330,12 +281,6 @@ export function ModelsSettingsPageView({
             onRowAction={onRowAction}
           />
         ))}
-
-      {listed && (
-        <p className="-mt-4 mb-0 px-3 text-label text-fg-subtle">
-          Each Bot picks its model in its own settings. Routines use their Bot’s model.
-        </p>
-      )}
     </div>
   );
 }

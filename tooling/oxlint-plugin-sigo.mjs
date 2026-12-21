@@ -27,7 +27,6 @@ import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
-import { webWorkbenchBoundaryRule } from "./web-workbench-boundary-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -59,9 +58,8 @@ const disableReasonRule = {
 /**
  * Visual-literal regression gate (SIGO-91; SIGO-84 review merged shell-hex-color). Single scope table,
  * excluding component library `ui/` and tests:
- * - web: ts/tsx under `apps/web/src`. Legacy px values in `apps/web/src/styles.css` (header, table,
- *   legacy workbench styles) are cleaned up when rebuilding the Main workbench from design boards;
- *   CSS is also not linted by oxlint.
+ * - web: ts/tsx under `apps/web/src`. Stylesheets such as `apps/web/src/styles.css` are not linted
+ *   by oxlint, so their px values are outside this rule.
  * - mobile: ts/tsx under `apps/mobile/src`, also excluding generated `platform/theme/`. NativeWind
  *   layout arbitrary values like `h-[52px]` in mobile shell code are outside this rule.
  * Checks colors and typography only (plus px on web); icon props like `size={18}` are not flagged.
@@ -168,14 +166,12 @@ const shellVisualLiteralRule = {
 
 /**
  * Contract phase (ADR-0029 / SIGO-337): forbid CJK characters in non-test Web and Mobile UI
- * source files (including `ui/**`), while exempting font warmup and legitimate CJK/IME utility
- * modules. Comments and RegExp literals are never checked here (comments are checked by
- * `sigo/english-comments`).
+ * source files (including `ui/**`). Comments and RegExp literals are never checked here
+ * (comments are checked by `sigo/english-comments`).
  */
 const UI_COPY_SCOPE = /^apps\/(?:web|mobile|desktop)\/src\/.*\.tsx?$/;
 const UI_COPY_EXCLUDED =
   /(?:\.test\.|\.spec\.|\/test\/|\/testing\/|\.generated\.|^apps\/mobile\/src\/platform\/theme\/)/;
-const UI_COPY_EXEMPT_FILES = new Set(["apps/web/src/features/workbench/font-warmup.ts"]);
 const cjkCharacter = /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/;
 
 /** Return a violation message when a comment contains CJK characters or full-width punctuation, or null when allowed. */
@@ -209,8 +205,7 @@ const englishCommentsRule = {
 export function uiCopyScope(cwd, filename) {
   const path = relative(cwd, filename).split(sep).join("/");
   if (!UI_COPY_SCOPE.test(path)) return false;
-  if (UI_COPY_EXCLUDED.test(path)) return false;
-  return !UI_COPY_EXEMPT_FILES.has(path);
+  return !UI_COPY_EXCLUDED.test(path);
 }
 
 /** Return a violation message when UI copy contains CJK characters, or null when allowed. */
@@ -265,7 +260,6 @@ export default {
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
-    "web-workbench-boundary": webWorkbenchBoundaryRule,
     ...designDecisionRules,
   },
 };

@@ -19,7 +19,7 @@ import {
 import { useStore } from "@sigo/state/react";
 import { createContext, use } from "react";
 
-import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import {
   activeTaskParentCommands,
   isTaskParentCommand,
@@ -241,7 +241,7 @@ const SETTINGS_PRESENTED_COMMANDS: CommandRegistry<SettingsCommandContext> =
 
 /** Presented keyboard actions for Settings -> Shortcuts. */
 export function useActionPresentation(): PresentedAction[] {
-  const { host, localEnvironmentId } = useEnvironmentContext();
+  const environment = useOptionalEnvironmentContext();
   const targets = useShortcutTargets();
   const configuration = useShortcutConfiguration();
   const taskParentCommands = useStore(activeTaskParentCommands, ({ commands }) => commands);
@@ -252,12 +252,12 @@ export function useActionPresentation(): PresentedAction[] {
     platform: platform === "other" ? "linux" : platform,
     handler: (id) => targets.get(id),
     terminalInput: { focused: terminalFocused, exitCalibrated: Boolean(terminalExit) },
-    localComputer: localEnvironmentId !== undefined,
+    localComputer: environment?.localEnvironmentId !== undefined,
     ...(taskParentCommands && { taskParentCommands }),
   };
   return presentCommands(SETTINGS_PRESENTED_COMMANDS, context, {
     configuration,
-    host,
+    host: environment?.host ?? false,
     terminalExit,
   });
 }

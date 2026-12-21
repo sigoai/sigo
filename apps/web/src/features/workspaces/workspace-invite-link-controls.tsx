@@ -177,9 +177,7 @@ export function InviteLinkOptionsMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label="Invite link options" className="w-50">
-        <DropdownMenuLabel className="px-2 pt-1 pb-0.5 text-label font-semibold text-fg-subtle">
-          Expires
-        </DropdownMenuLabel>
+        <DropdownMenuLabel>Expires</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={expires}
           onValueChange={(next) => {

@@ -318,6 +318,155 @@ export function AddPhoneContent(props: AddPhoneContentProps) {
     );
   };
 
+  const retryButton = () => (
+    <Button
+      testID="desk-add-phone-retry"
+      variant="secondary"
+      size="sm"
+      label="Try again"
+      accessibilityLabel="Try generating pairing code again"
+      onPress={() => void startPairing()}
+    />
+  );
+
+  const pinActions = () => !props.inline && (phase() === "connected" || phase() === "error");
+
+  const actions = () =>
+    phase() === "error" && !props.inline ? (
+      <View class="flex-row justify-end">{retryButton()}</View>
+    ) : phase() === "connected" ? (
+      <View class="mt-auto flex-row justify-end gap-2">
+        <Button
+          testID="desk-add-phone-add-another"
+          variant="secondary"
+          size="md"
+          label="Add another"
+          accessibilityLabel="Add another phone"
+          onPress={() => void startPairing()}
+        />
+        <Button
+          testID="desk-add-phone-done"
+          variant="primary"
+          size="md"
+          label="Done"
+          accessibilityLabel="Done adding phone"
+          onPress={() => props.onClose()}
+        />
+      </View>
+    ) : (
+      <View class="flex-row items-center gap-2">
+        <Icon name="loader-2" size="sm" tone="muted" />
+        <Text testID="desk-add-phone-waiting" class="text-(--text-body) text-fg-muted select-none">
+          Waiting for phone scan...
+        </Text>
+      </View>
+    );
+
+  const body = () => (
+    <View
+      class={
+        compact() ? "flex-col gap-7 px-6 pt-[18px] pb-6" : "flex-row gap-7 px-6 pt-[18px] pb-6"
+      }
+    >
+      <View
+        class={`w-[212px] shrink-0 flex-col items-center gap-2.5 ${compact() ? "self-center" : ""}`}
+      >
+        {() => {
+          const current = phase();
+          if (current === "connected") {
+            return (
+              <View
+                testID="desk-add-phone-connected"
+                class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 px-3"
+              >
+                <Icon name="check-circle-2" size="lg" tone="done" />
+                <Text class="text-(--text-body-lg) font-semibold text-fg select-none">
+                  {`${connectedName} connected`}
+                </Text>
+              </View>
+            );
+          }
+          if (current === "error") {
+            return (
+              <View
+                testID="desk-add-phone-error"
+                class="w-[212px] h-[212px] rounded-(--radius-card) bg-fill-regular flex-col items-center justify-center gap-3 p-4"
+              >
+                <Icon name="alert-circle" size="lg" tone="attention" />
+                <Text class="text-(--text-label) text-fg-muted select-none">{errorMessage()}</Text>
+                {props.inline ? retryButton() : null}
+              </View>
+            );
+          }
+          return (
+            <View class="flex-col items-center gap-2.5">
+              <QrMatrix value={token() || "sigo-add-phone-pending"} />
+              <Text
+                testID="desk-add-phone-expiry"
+                class="text-(--text-label) text-fg-subtle select-none"
+              >
+                {current === "loading"
+                  ? "Generating code..."
+                  : `Refreshes in ${expiresAt() > 0 ? formatCountdown(expiresAt()) : "4:52"} · single use`}
+              </Text>
+            </View>
+          );
+        }}
+      </View>
+
+      <View class={`min-w-0 flex-col gap-[18px] ${compact() ? "" : "flex-1"}`}>
+        <View class="flex-col gap-3.5">
+          <View class="flex-row gap-3">
+            <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
+              <Text class="text-(--text-label) font-semibold text-fg select-none">1</Text>
+            </View>
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) font-semibold text-fg select-none">
+                Scan with your phone camera
+              </Text>
+              <Text class="text-(--text-body) text-fg-muted select-none">
+                If Sigo is not installed, the App Store or Google Play opens first; setup continues
+                automatically after install.
+              </Text>
+            </View>
+          </View>
+
+          <View class="flex-row gap-3">
+            <View class="w-[22px] h-[22px] shrink-0 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
+              <Text class="text-(--text-label) font-semibold text-fg select-none">2</Text>
+            </View>
+            <View class="flex-1 flex-col gap-0.5">
+              <Text class="text-(--text-body) font-semibold text-fg select-none">
+                Phone signs in to your account automatically
+              </Text>
+              <Text class="text-(--text-body) text-fg-muted select-none">
+                No password needed on the phone. This computer and your other computers on the
+                account will appear.
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View
+          testID="desk-add-phone-account-card"
+          class="flex-row items-center gap-2.5 px-3.5 py-2.5 rounded-(--radius-card) bg-fill-regular"
+        >
+          <View class="w-6 h-6 shrink-0 rounded-(--radius-capsule) bg-fill-strong items-center justify-center">
+            <Text class="text-(--text-caption) font-semibold text-fg select-none">
+              {() => accountInitial(accountName())}
+            </Text>
+          </View>
+          <View class="flex-1 flex-col">
+            <Text class="text-(--text-body) font-medium text-fg select-none">{accountName}</Text>
+            <Text class="text-(--text-label) text-fg-subtle select-none">{providerLabel}</Text>
+          </View>
+        </View>
+
+        {() => (pinActions() ? null : actions())}
+      </View>
+    </View>
+  );
+
   return (
     <View
       testID={props.inline ? "desk-add-phone-inline" : "desk-add-phone-content"}

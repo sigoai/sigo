@@ -58,7 +58,13 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     let texel = min(vec2<u32>(floor(max(in.local, vec2<f32>(0.0)))), size - vec2<u32>(1u));
     let origin = vec2<u32>(in.slot.x & 0xffffu, in.slot.x >> 16u);
     if (in.flags & COLOR) != 0u {
-        return textureLoad(color_atlas, origin + texel, 0) * in.color.a;
+        let fixed = textureLoad(color_atlas, origin + texel, 0);
+        let foreground_offset = in.flags >> 16u;
+        if foreground_offset != 0u {
+            let weight = textureLoad(color_atlas, origin + texel + vec2<u32>(foreground_offset, 0u), 0).r;
+            return vec4<f32>(fixed.rgb + in.color.rgb * weight, fixed.a) * in.color.a;
+        }
+        return fixed * in.color.a;
     }
     let alpha = textureLoad(coverage_atlas, origin + texel, 0).r * in.color.a;
     return vec4<f32>(in.color.rgb * alpha, alpha);

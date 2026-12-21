@@ -4,11 +4,12 @@ import { describe, expect, test } from "vitest";
 import { UnreadTitle } from "./unread-title.tsx";
 
 describe("UnreadTitle", () => {
-  test("unread renders bold primary text with screen-reader Unread label", () => {
+  test("unread renders medium-weight primary text with screen-reader Unread label", () => {
     const { container } = render(<UnreadTitle unread>Fix sign-in</UnreadTitle>);
     const title = screen.getByText("Fix sign-in");
 
-    expect(title).toHaveClass("font-semibold", "text-fg");
+    expect(title).toHaveClass("font-medium", "text-fg");
+    expect(title).not.toHaveClass("font-semibold");
     expect(title).not.toHaveClass("text-fg-muted");
     expect(title).toHaveTextContent(/^Fix sign-in$/);
     const hint = screen.getByText("Unread");

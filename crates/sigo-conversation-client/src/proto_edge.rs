@@ -798,7 +798,10 @@ fn map_tool_status(raw: i32) -> ToolStatus {
 }
 
 fn map_unavailable_reason(raw: i32) -> UnavailableReason {
-    #[allow(deprecated)]
+    #[expect(
+        deprecated,
+        reason = "retired wire values still arrive from older cores and must map (P4)"
+    )]
     match ProtoUnavailableReason::try_from(raw).unwrap_or(ProtoUnavailableReason::Unspecified) {
         ProtoUnavailableReason::NotAgentTerminal => UnavailableReason::NotAgentTerminal,
         ProtoUnavailableReason::UnsupportedAgent => UnavailableReason::UnsupportedAgent,

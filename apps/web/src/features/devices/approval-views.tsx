@@ -6,14 +6,15 @@ import {
   Alert,
   AlertDescription,
   Button,
+  cn,
   SettingsGroup,
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
-import { DeviceIcon, KIND_LABELS, NOTICE_ROW_CLASS } from "./device-views.tsx";
+import { DeviceIcon, KIND_LABELS, NOTICE_CLASS } from "./device-views.tsx";
 
-// "New-device approval": request banners and toggle on a Trusted device (showRequest branch and bottom
-// switch of DeskDevices), plus the pending-approval screen on the new device (Web counterpart of IOSStateApproval).
+// "Ask before a new device connects": request notices and the toggle on a Trusted device (showRequest branch and
+// bottom switch of DeskDevices), plus the pending-approval screen on the new device (Web counterpart of IOSStateApproval).
 
 function minutesLeft(expiresAt: number, now: number) {
   return Math.max(1, Math.ceil((expiresAt - now) / 60_000));
@@ -27,6 +28,7 @@ export function ApprovalRequests({
   failed,
   onApprove,
   onDeny,
+  className,
 }: {
   requests: readonly PendingApproval[];
   now: number;
@@ -34,14 +36,15 @@ export function ApprovalRequests({
   failed: boolean;
   onApprove: (deviceId: string) => void;
   onDeny: (deviceId: string) => void;
+  className?: string | undefined;
 }) {
   if (requests.length === 0 && !failed) return null;
   return (
-    <SettingsGroup>
+    <div className={cn("flex flex-col gap-2", className)}>
       {failed && (
         <Alert variant="destructive">
           <AlertDescription>
-            Action did not complete. The request may have expired—please try again.
+            That didn't go through. The request may have expired, so try again
           </AlertDescription>
         </Alert>
       )}
@@ -55,11 +58,11 @@ export function ApprovalRequests({
           onDeny={onDeny}
         />
       ))}
-    </SettingsGroup>
+    </div>
   );
 }
 
-/** Single "X requests access" row (DeskDevices showRequest): bare device icon in `status-attention`, monospace verification code. */
+/** Single "X requests access" notice (DeskDevices showRequest): bare device icon in `status-attention`, monospace verification code. */
 export function ApprovalBanner({
   request,
   now,
@@ -76,7 +79,7 @@ export function ApprovalBanner({
   const name = request.name ?? "Unnamed device";
   const kind = request.kind ? KIND_LABELS[request.kind].toLowerCase() : "device";
   return (
-    <div role="status" className={NOTICE_ROW_CLASS}>
+    <div role="status" className={NOTICE_CLASS}>
       <span className="flex flex-none text-status-attention">
         <DeviceIcon kind={request.kind} />
       </span>
@@ -110,7 +113,7 @@ export function ApprovalBanner({
   );
 }
 
-/** Toggle row for new-device approval: the second line says what the current value does (decision 0143). */
+/** "Ask before a new device connects": the second line says what the current value does (decisions 0143, 0165). */
 export function ApprovalPolicyRow({
   policy,
   pending,
@@ -123,12 +126,12 @@ export function ApprovalPolicyRow({
   const id = useId();
   return (
     <SettingsRow
-      label="New-device approval"
+      label="Ask before a new device connects"
       htmlFor={id}
       description={
         policy === "approve"
-          ? "New devices must match a short code here before they connect."
-          : "Devices signed in to your account connect directly."
+          ? "A new device shows a code. It connects after you approve it here"
+          : "Off: any device signed in to your account connects right away"
       }
     >
       <Switch
@@ -142,7 +145,7 @@ export function ApprovalPolicyRow({
   );
 }
 
-/** New-device approval switch: only mutable from a trusted device or the local environment CLI. */
+/** The approval switch in its own group under the device rows: only mutable from a trusted device or the local environment CLI. */
 export function ApprovalPolicySwitch({
   policy,
   pending,
@@ -155,10 +158,10 @@ export function ApprovalPolicySwitch({
   onChange: (policy: AccessPolicy) => void;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="mt-3.5 flex flex-col gap-2">
       {failed && (
         <Alert variant="destructive">
-          <AlertDescription>Failed to update setting. Please try again.</AlertDescription>
+          <AlertDescription>Couldn't change the setting. Try again</AlertDescription>
         </Alert>
       )}
       <SettingsGroup>

@@ -373,7 +373,7 @@ test("壳引用：var(--x) 指向不存在的 token 时报错，非 token 命名
 test("壳引用：token 类、字号、阴影、非颜色工具类、拼接前缀与 CSS 属性都不报", () => {
   const content = [
     'className="text-fg hover:bg-fg-muted/50 text-body border-t-0 shadow-lift shadow-none',
-    "text-center border-transparent bg-black ring-inset outline-offset-2 divide-y text-balance",
+    "text-center border-transparent bg-black ring-inset outline-offset-2 divide-y text-balance border-t-[0.5px]",
     `bg-tile-\${n} !text-fg"`,
     "style: border-bottom: 1px; text-align: left; text-underline-offset: 1px; calc(var(--spacing)*4) var(--duration-fast) var(--color-fg) var(--spacing-row)",
   ].join(" ");

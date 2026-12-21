@@ -12,18 +12,25 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::ptr;
+use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use objc2_core_foundation::{
-    CFAttributedString, CFMutableAttributedString, CFRange, CFRetained, CFString, CFType, CGFloat,
-    CGPoint, CGRect, CGSize,
+    CFArray, CFAttributedString, CFData, CFDictionary, CFMutableAttributedString, CFRange,
+    CFRetained, CFString, CFType, CGFloat, kCFBooleanTrue,
 };
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo};
-use objc2_core_text::{CTFont, CTLine, kCTFontAttributeName};
+use objc2_core_text::{
+    CTFont, CTFontSymbolicTraits, CTFontTableOptions, CTLine, CTRun, kCTFontAttributeName,
+    kCTForegroundColorFromContextAttributeName,
+};
+use read_fonts::{
+    tables::sbix::{HeaderFlags, Sbix},
+    types::{GlyphId, Tag},
+};
 use sigo_terminal_renderer::atlas::{Bitmap, GlyphStyle, Rasterizer};
 use sigo_terminal_renderer::preedit::terminal_char_width;
 
@@ -678,34 +685,116 @@ impl Rasterizer for PaneGlyphRasterizer {
     }
 }
 
-/// Returns `true` when `text` should be rasterized as a color emoji bitmap (RGBA) rather than
-/// grayscale coverage. Respects `U+FE0E` (text presentation) and `U+FE0F` (emoji presentation).
-#[must_use]
-pub(crate) fn is_color_emoji(text: &str) -> bool {
-    if text.contains('\u{FE0E}') {
-        return false;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GlyphPaint {
+    Coverage,
+    Color,
+    Probe,
+}
+
+struct BitmapStrikes {
+    data: CFRetained<CFData>,
+    glyph_count: u16,
+}
+
+impl BitmapStrikes {
+    fn from_font(font: &CTFont) -> Option<Self> {
+        // SAFETY: The font is a live CoreText object and both calls return immutable data.
+        let (glyph_count, data) = unsafe {
+            (
+                u16::try_from(font.glyph_count()).ok()?,
+                font.table(u32::from_be_bytes(*b"sbix"), CTFontTableOptions::NoOptions)?,
+            )
+        };
+        Some(Self { data, glyph_count })
     }
-    if text.contains('\u{FE0F}') || text.contains('\u{200D}') || text.contains('\u{20E3}') {
-        return true;
+
+    fn has_fixed_bitmap(&self, glyph: u16) -> bool {
+        // SAFETY: CoreText returns immutable table data retained by this object.
+        let bytes = unsafe { self.data.as_bytes_unchecked() };
+        let Ok(table) = Sbix::read(bytes.into(), self.glyph_count) else {
+            return false;
+        };
+        !table.strike_offsets().is_empty()
+            && !table.flags().contains(HeaderFlags::DRAW_OUTLINES)
+            && table.strikes().iter().all(|strike| {
+                strike
+                    .and_then(|strike| strike.glyph_data(GlyphId::new(u32::from(glyph))))
+                    .is_ok_and(|data| {
+                        data.is_some_and(|bitmap| {
+                            !bitmap.data().is_empty()
+                                && [Tag::new(b"png "), Tag::new(b"jpg "), Tag::new(b"tiff")]
+                                    .contains(&bitmap.graphic_type())
+                        })
+                    })
+            })
     }
-    text.chars().any(|ch| {
-        let code = ch as u32;
-        code >= 0x1F000
-            || (0x2600..=0x27BF).contains(&code)
-            || matches!(code, 0x231A..=0x231B | 0x23E9..=0x23F3 | 0x23F8..=0x23FA | 0x2B50 | 0x2B55)
-    })
 }
 
 /// CoreText + CoreGraphics rasterizer owned by one worker thread (caches `CTFont` per pixel size).
 #[derive(Default)]
 pub(crate) struct CoreTextWorker {
     fonts: HashMap<u32, (CFRetained<CTFont>, CFRetained<CTFont>)>,
+    bitmap_strikes: HashMap<String, Option<BitmapStrikes>>,
 }
 
 // SAFETY: `CoreTextWorker` is created and used exclusively on a single worker thread.
 unsafe impl Send for CoreTextWorker {}
 
 impl CoreTextWorker {
+    fn paint_for_line(&mut self, line: &CTLine) -> Option<GlyphPaint> {
+        // SAFETY: CoreText documents that the immutable array contains CTRun objects.
+        let runs: CFRetained<CFArray<CTRun>> =
+            unsafe { CFRetained::cast_unchecked(line.glyph_runs()) };
+        let mut paint = GlyphPaint::Coverage;
+        // SAFETY: The array and its runs remain immutable while the line is alive.
+        for run in unsafe { runs.iter_unchecked() } {
+            // SAFETY: CoreText supplies an immutable attribute dictionary with CFString keys.
+            let attributes: CFRetained<CFDictionary<CFString, CFType>> =
+                unsafe { CFRetained::cast_unchecked(run.attributes()) };
+            // SAFETY: The dictionary is immutable and the font attribute key is a CoreText constant.
+            let font = unsafe { attributes.get_unchecked(kCTFontAttributeName) }?
+                .downcast_ref::<CTFont>()?;
+            // SAFETY: The font and run are both retained by CoreText for this line.
+            let traits = unsafe { font.symbolic_traits() };
+            if !traits.contains(CTFontSymbolicTraits::TraitColorGlyphs) {
+                continue;
+            }
+            // A single actual bitmap glyph can be drawn without probing. Mixed runs or
+            // formats with foreground-dependent layers must be checked by drawing.
+            // SAFETY: The live run provides its glyph count.
+            if runs.len() != 1 || unsafe { run.glyph_count() } != 1 {
+                return Some(GlyphPaint::Probe);
+            }
+            let mut glyph = 0;
+            // SAFETY: The range selects the one glyph and the destination is sized for it.
+            unsafe {
+                run.glyphs(
+                    CFRange {
+                        location: 0,
+                        length: 1,
+                    },
+                    NonNull::from(&mut glyph),
+                );
+            }
+            // SAFETY: The live font returns its retained PostScript name.
+            let name = unsafe { font.post_script_name() }.to_string();
+            let strikes = self
+                .bitmap_strikes
+                .entry(name)
+                .or_insert_with(|| BitmapStrikes::from_font(font));
+            paint = if strikes
+                .as_ref()
+                .is_some_and(|strikes| strikes.has_fixed_bitmap(glyph))
+            {
+                GlyphPaint::Color
+            } else {
+                GlyphPaint::Probe
+            };
+        }
+        Some(paint)
+    }
+
     fn font_for(&mut self, size_bits: u32, bold: bool) -> &CTFont {
         let pair = self.fonts.entry(size_bits).or_insert_with(|| {
             let size = CGFloat::from(f32::from_bits(size_bits).max(4.0));
@@ -733,7 +822,6 @@ impl CoreTextWorker {
         if w == 0 || h == 0 || text.is_empty() {
             return None;
         }
-        let color = is_color_emoji(text);
         let font = self.font_for(size_bits, style.bold());
 
         let attr = CFMutableAttributedString::new(None, 0)?;
@@ -756,92 +844,137 @@ impl CoreTextWorker {
             return None;
         }
         let font_value: &CFType = font;
-        // SAFETY: `kCTFontAttributeName` is CoreText's immutable font attribute key, and
-        // `font_value` is a valid `CTFont` retained for the duration of this call.
+        let range = CFRange {
+            location: 0,
+            length: utf16_len,
+        };
+        // SAFETY: The range covers the fresh attributed string. Both keys are CoreText
+        // constants, and the attribute values are live CF objects.
         unsafe {
             CFMutableAttributedString::set_attribute(
                 Some(&attr),
-                CFRange {
-                    location: 0,
-                    length: utf16_len,
-                },
+                range,
                 Some(kCTFontAttributeName),
                 Some(font_value),
+            );
+            CFMutableAttributedString::set_attribute(
+                Some(&attr),
+                range,
+                Some(kCTForegroundColorFromContextAttributeName),
+                kCFBooleanTrue.map(|value| -> &CFType { value }),
             );
         }
         // SAFETY: `cf_attr_ref` is a valid `CFAttributedString`.
         let line = unsafe { CTLine::with_attributed_string(cf_attr_ref) };
-
-        let (space, bitmap_info, bytes_per_row, mut data) = if color {
-            (
-                CGColorSpace::new_device_rgb()?,
-                CGImageAlphaInfo::PremultipliedLast.0,
-                w.checked_mul(4)?,
-                vec![0_u8; w.checked_mul(h)?.checked_mul(4)?],
-            )
-        } else {
-            (
-                CGColorSpace::new_device_gray()?,
-                CGImageAlphaInfo::None.0,
-                w,
-                vec![255_u8; w.checked_mul(h)?],
-            )
-        };
-
-        // SAFETY: `data` has exact size `bytes_per_row * h` and outlives `ctx` because `ctx` is
-        // dropped before `data` is inspected or moved.
-        let ctx = unsafe {
-            CGBitmapContextCreate(
-                data.as_mut_ptr().cast::<c_void>(),
-                w,
-                h,
-                8,
-                bytes_per_row,
-                Some(&space),
-                bitmap_info,
-            )
-        }?;
-
-        let full_rect = CGRect {
-            origin: CGPoint { x: 0.0, y: 0.0 },
-            size: CGSize {
-                width: w as CGFloat,
-                height: h as CGFloat,
-            },
-        };
-        if color {
-            CGContext::clear_rect(Some(&ctx), full_rect);
-        } else {
-            // CoreText draws default black ink: fill white background, draw black, invert to coverage.
-            CGContext::set_gray_fill_color(Some(&ctx), 1.0, 1.0);
-            CGContext::fill_rect(Some(&ctx), full_rect);
-            CGContext::set_gray_fill_color(Some(&ctx), 0.0, 1.0);
-        }
-        CGContext::set_should_antialias(Some(&ctx), true);
-        CGContext::set_text_position(Some(&ctx), 0.0, CGFloat::from(h as f32 - baseline_px));
-        // SAFETY: `line` and `ctx` are valid CoreText/CoreGraphics objects on the current thread.
-        unsafe {
-            line.draw(&ctx);
-        }
-        drop(ctx);
-
-        if !color {
-            for byte in &mut data {
-                *byte = 255 - *byte;
+        let paint = self.paint_for_line(&line).unwrap_or(GlyphPaint::Probe);
+        let (color, data, foreground) = match paint {
+            GlyphPaint::Coverage => (
+                false,
+                draw_glyph(&line, w, h, baseline_px, false, 0.0)?,
+                None,
+            ),
+            GlyphPaint::Color => (true, draw_glyph(&line, w, h, baseline_px, true, 0.0)?, None),
+            GlyphPaint::Probe => {
+                let black = draw_glyph(&line, w, h, baseline_px, true, 0.0)?;
+                let white = draw_glyph(&line, w, h, baseline_px, true, 1.0)?;
+                let foreground: Vec<u8> = black
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(white.as_chunks::<4>().0)
+                    .map(|(&[r, g, b, a], &[wr, wg, wb, _])| {
+                        // With grayscale antialiasing, black shows the fixed contribution.
+                        // Against white, each channel also carries the foreground weight.
+                        wr.saturating_sub(r)
+                            .min(wg.saturating_sub(g))
+                            .min(wb.saturating_sub(b))
+                            .min(a.saturating_sub(r.max(g).max(b)))
+                    })
+                    .collect();
+                if foreground.iter().all(|&weight| weight == 0) {
+                    (true, black, None)
+                } else if black.as_chunks::<4>().0.iter().zip(&foreground).all(
+                    |(&[r, g, b, a], &weight)| {
+                        r == 0 && g == 0 && b == 0 && a.abs_diff(weight) <= 1
+                    },
+                ) {
+                    (false, foreground, None)
+                } else {
+                    (true, black, Some(foreground))
+                }
             }
-        }
-        if data.iter().all(|&byte| byte == 0) {
-            return None;
-        }
-        Some(Bitmap {
+        };
+        data.iter().any(|&byte| byte != 0).then_some(Bitmap {
             width,
             height,
             left: 0,
             top: 0,
             color,
             data,
+            foreground,
         })
     }
+}
+
+fn draw_glyph(
+    line: &CTLine,
+    w: usize,
+    h: usize,
+    baseline_px: f32,
+    color: bool,
+    foreground: CGFloat,
+) -> Option<Vec<u8>> {
+    let (space, bitmap_info, bytes_per_row, mut data) = if color {
+        (
+            CGColorSpace::new_device_rgb()?,
+            CGImageAlphaInfo::PremultipliedLast.0,
+            w.checked_mul(4)?,
+            vec![0_u8; w.checked_mul(h)?.checked_mul(4)?],
+        )
+    } else {
+        (
+            CGColorSpace::new_device_gray()?,
+            CGImageAlphaInfo::None.0,
+            w,
+            vec![255_u8; w.checked_mul(h)?],
+        )
+    };
+
+    // SAFETY: `data` has exact size `bytes_per_row * h` and outlives `ctx` because `ctx` is
+    // dropped before `data` is inspected or moved.
+    let ctx = unsafe {
+        CGBitmapContextCreate(
+            data.as_mut_ptr().cast::<c_void>(),
+            w,
+            h,
+            8,
+            bytes_per_row,
+            Some(&space),
+            bitmap_info,
+        )
+    }?;
+
+    if color {
+        CGContext::set_rgb_fill_color(Some(&ctx), foreground, foreground, foreground, 1.0);
+        CGContext::set_should_smooth_fonts(Some(&ctx), false);
+    } else {
+        // The grayscale buffer starts white. Draw in black and invert to coverage.
+        CGContext::set_gray_fill_color(Some(&ctx), 0.0, 1.0);
+    }
+    CGContext::set_should_antialias(Some(&ctx), true);
+    CGContext::set_text_position(Some(&ctx), 0.0, CGFloat::from(h as f32 - baseline_px));
+    // SAFETY: `line` and `ctx` are valid CoreText/CoreGraphics objects on the current thread.
+    unsafe {
+        line.draw(&ctx);
+    }
+    drop(ctx);
+
+    if !color {
+        for byte in &mut data {
+            *byte = 255 - *byte;
+        }
+    }
+    Some(data)
 }
 
 impl WorkerRasterizer for CoreTextWorker {
@@ -898,13 +1031,9 @@ mod tests {
                 height: req.height,
                 left: 0,
                 top: 0,
-                color: is_color_emoji(&req.text),
-                data: vec![
-                    255;
-                    usize::from(req.width)
-                        * usize::from(req.height)
-                        * if is_color_emoji(&req.text) { 4 } else { 1 }
-                ],
+                color: false,
+                data: vec![255; usize::from(req.width) * usize::from(req.height)],
+                foreground: None,
             })
         }
     }
@@ -1186,6 +1315,49 @@ mod tests {
     }
 
     #[test]
+    fn coretext_worker_returns_coverage_for_the_git_dirty_marker() {
+        let marker = CoreTextWorker::default()
+            .rasterize_glyph("✗", GlyphStyle(0), 24, 34, 26.0_f32.to_bits(), 24.0)
+            .expect("the Git dirty marker should rasterize");
+        assert!(!marker.color, "the marker must inherit the ANSI foreground");
+        assert_eq!(marker.data.len(), 24 * 34);
+        assert!(marker.data.iter().any(|&alpha| alpha > 128));
+    }
+
+    #[test]
+    fn coretext_worker_honors_presentation_and_preserves_mixed_foregrounds() {
+        let mut worker = CoreTextWorker::default();
+        let mut rasterize = |text| {
+            worker
+                .rasterize_glyph(text, GlyphStyle(0), 64, 48, 26.0_f32.to_bits(), 30.0)
+                .expect("the CoreText cluster should rasterize")
+        };
+        assert!(!rasterize("❤\u{FE0E}").color);
+        for text in ["❤\u{FE0F}", "👩‍💻"] {
+            let emoji = rasterize(text);
+            assert!(emoji.color);
+            assert!(emoji.foreground.is_none());
+        }
+
+        let mixed = rasterize("🚀\u{0301}");
+        assert!(mixed.color);
+        assert!(
+            mixed
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|[r, g, b, _]| r != g || g != b),
+            "the rocket must keep its intrinsic color"
+        );
+        let foreground = mixed
+            .foreground
+            .expect("the accent must inherit the foreground");
+        assert_eq!(foreground.len(), 64 * 48);
+        assert!(foreground.into_iter().any(|weight| weight > 32));
+    }
+
+    #[test]
     fn coretext_worker_rasterizes_cjk_and_color_emoji_and_skips_blank_space() {
         let mut worker = CoreTextWorker::default();
         let size_bits = 26.0_f32.to_bits();
@@ -1216,9 +1388,5 @@ mod tests {
                 .rasterize_glyph(" ", GlyphStyle(0), 24, 34, size_bits, 24.0)
                 .is_none()
         );
-        assert!(!is_color_emoji("中"));
-        assert!(is_color_emoji("🚀"));
-        assert!(is_color_emoji("❤️"));
-        assert!(!is_color_emoji("❤\u{FE0E}"));
     }
 }

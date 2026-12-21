@@ -72,7 +72,8 @@ export function useShortcutBindingEditor({
     mode:
       existing?.kind === "bind" && existing.trigger.kind === "physical" ? "physical" : "character",
     scope: existing?.scope ?? scopes[0] ?? "terminal",
-    recording: false,
+    // The editor opens from a click on the row's key, which asks to record a new one (decision 0165).
+    recording: true,
     trigger: undefined,
     confirmProgram: false,
   });
@@ -185,7 +186,7 @@ export function useShortcutBindingEditor({
     ) {
       event.preventDefault();
       event.stopPropagation();
-      resetDraft({ recording: false, message: "Recording canceled." });
+      resetDraft({ recording: false, message: "Recording canceled" });
       return;
     }
     if (!event.nativeEvent.isTrusted || !event.cancelable) return;

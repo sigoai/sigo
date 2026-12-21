@@ -232,7 +232,10 @@ define_class!(
 impl SigoDividerView {
     fn resize_cursor(&self) -> Retained<NSCursor> {
         // The newer directional cursor APIs require macOS 15.
-        #[allow(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "macOS 14 target predates the replacement cursor APIs"
+        )]
         if self.ivars().state.borrow().vertical_split {
             NSCursor::resizeUpDownCursor()
         } else {

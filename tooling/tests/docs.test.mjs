@@ -6,6 +6,8 @@ import { cwd } from "node:process";
 
 import { test } from "vitest";
 
+import { checkDocsReferences } from "../check/docs-references.mjs";
+
 const root = cwd();
 
 // Only inspect tracked files still present in the working tree. Unstaged deletions remain in the
@@ -145,6 +147,11 @@ test("链接检查跳过代码、外链和锚点，识别行号后缀", () => {
     "[行号](AGENTS.md:3) [坏](missing.md)",
   ].join("\n");
   assert.deepEqual(brokenLinks("README.md", sample), ["README.md → missing.md"]);
+});
+
+// Runs here so documentation-only CI (the `static` job) also enforces it.
+test("paths and pnpm scripts cited in agent-facing docs resolve (tooling/check/docs-references.mjs)", () => {
+  assert.deepEqual(checkDocsReferences(), []);
 });
 
 test("ADR 文件名为 NNNN-slug.md 且编号不重复", () => {

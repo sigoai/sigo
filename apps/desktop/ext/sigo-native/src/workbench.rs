@@ -50,28 +50,25 @@ pub struct PaneRenderMetrics {
     pub render_thread_spawn_count: AtomicU64,
 }
 
+#[cfg(target_os = "macos")]
 impl PaneRenderMetrics {
     /// Records one completed frame presentation.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn record_present(&self, elapsed_us: u32) {
         self.render_count.fetch_add(1, Ordering::Relaxed);
         self.last_present_us.store(elapsed_us, Ordering::Relaxed);
     }
 
     /// Marks the render thread running or exited.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set_thread_alive(&self, alive: bool) {
         self.render_thread_alive.store(alive, Ordering::Release);
     }
 
     /// Records one `sigo.pane` component attachment for this `pane_id`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn record_mount(&self) {
         self.mount_count.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Records one render thread spawn for this `pane_id`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn record_thread_spawn(&self) {
         self.render_thread_spawn_count
             .fetch_add(1, Ordering::AcqRel);
@@ -1364,7 +1361,10 @@ impl WorkbenchManager {
 
     /// Mounts a terminal pane with explicit `auto_take` control (`false` for `Observing` Peek
     /// mounts, `true` for interactive workbench panes).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter struct waits for a second use"
+    )]
     pub async fn mount_pane_with_options(
         &self,
         pane_id: String,

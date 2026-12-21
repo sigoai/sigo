@@ -1013,7 +1013,10 @@ async fn run_attach_loop(
 }
 
 #[cfg(unix)]
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameter struct waits for a second use"
+)]
 async fn run_single_connection(
     state_dir: &Path,
     target: &mut AttachTarget,

@@ -111,7 +111,7 @@ body{margin:0}
                       <sc-if value="{{m.menuShown}}" hint-placeholder-val="{{ false }}">
                         <div role="menu" aria-label="Actions for {{m.name}}" style="{{menuStyle}} right: 0; top: 44px; width: 200px;">
                           <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}}">Make Owner…</button>
-                          <div role="separator" style="height: .5px; margin: 4px 6px; background: var(--line-overlay-divider)"></div>
+                          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
                           <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}} color: var(--danger);">Remove from Workspace…</button>
                         </div>
                       </sc-if>
@@ -221,11 +221,11 @@ body{margin:0}
                 <sc-if value="{{addOpen}}" hint-placeholder-val="{{ false }}">
                   <div role="menu" aria-label="Add Bot to Payments" style="{{menuStyle}} right: 0; top: 34px; width: 256px;">
                     <sc-for list="{{addable}}" as="a" hint-placeholder-count="1">
-                      <button type="button" role="menuitem" style="width: 100%; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left">
-                        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.dots}}" style="{{a.fill}}"></path></svg>
+                      <button type="button" role="menuitem" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.dots}}" style="{{a.fill}}"></path></svg>
                         <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                          <span style="font-weight: 500">{{a.name}}</span>
-                          <span style="font-size: 11px; line-height: 14px; color: var(--fg-subtle)">{{a.where}}</span>
+                          <span style="font-size: 13px; line-height: 18px; font-weight: 400">{{a.name}}</span>
+                          <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{a.where}}</span>
                         </span>
                       </button>
                     </sc-for>
@@ -451,8 +451,9 @@ class Component extends DCLogic {
       moreBtn: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',
       primaryBtn: capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
       dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
-      menuStyle: 'position: absolute; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); z-index: 3;',
-      menuItem: 'width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left;',
+      // Menu panel and row (decision 0166)
+      menuStyle: 'position: absolute; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); z-index: 3;',
+      menuItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap;',
       dialog: 'position: absolute; left: 50%; top: 200px; width: 440px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);'
     };
   }

@@ -257,7 +257,6 @@ export function DesktopShell(props: DesktopShellProps) {
     onToggleRightRail: handleToggleRightRail,
     onOpenSettings: openSettings,
     onOpenSearch: handleOpenSearch,
-    onNewTerminal: handleOpenNewTerminal,
   };
 
   const activeSpaceId = computed(
@@ -290,6 +289,7 @@ export function DesktopShell(props: DesktopShellProps) {
     tabBar: props.tabBar,
     layout: props.layout,
     scratch: props.scratch,
+    onOpenNewTerminal: handleOpenNewTerminal,
   });
 
   const resolvedSidebarSlots = resolveSidebarSlots({

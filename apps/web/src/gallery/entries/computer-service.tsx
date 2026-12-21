@@ -4,10 +4,11 @@ import {
   ComputerServiceView,
   type ComputerServiceViewProps,
 } from "../../features/settings/computer-service-view.tsx";
+import { SettingsPage } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskComputerService (ADR-0083, decisions 0143 and 0152): Settings > General > This computer, one block per board state.
+// DeskComputerService (ADR-0083, decisions 0143, 0152 and 0164): Settings > General > This computer, one block per board state.
 
 const failure: DaemonStartupFailure = {
   version: "0.4.0",
@@ -67,7 +68,7 @@ function ComputerServiceGallery() {
     <div className="flex flex-col gap-6">
       {Object.entries({ ...STATES, ...VARIANTS }).map(([name, shown]) => (
         <GalleryState key={name} title={`This computer: ${name}`} code={`state=${name}`}>
-          <div className="w-154 max-w-full bg-surface-card pt-3">
+          <SettingsPage className="bg-surface-pane">
             <ComputerServiceView
               managed
               serving={false}
@@ -75,7 +76,7 @@ function ComputerServiceGallery() {
               onCopy={async () => true}
               {...shown}
             />
-          </div>
+          </SettingsPage>
         </GalleryState>
       ))}
     </div>

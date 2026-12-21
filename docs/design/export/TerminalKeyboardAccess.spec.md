@@ -3,7 +3,7 @@
 # Web · Terminal keyboard entry and exit (TerminalKeyboardAccess)
 
 - Source: [TerminalKeyboardAccess.dc.html](../TerminalKeyboardAccess.dc.html)
-- Source hash: `sha256:de95c1053edee517`
+- Source hash: `sha256:e7082e831a54b293`
 - Page title: Terminal keyboard entry and exit
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -57,7 +57,7 @@ State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/de
 
 ## Token
 
-`--accent`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -75,6 +75,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button role=“menuitem” type=“button” “Zoom pane”
       - button role=“menuitem” type=“button” “Font size”
       - button role=“menuitem” type=“button” “Close pane (keep running)”
+      - div role=“separator”
       - button role=“menuitem” type=“button” “End terminal”
 - if `{{settingsOpen}}`
   - section role=“dialog” aria-label=“Settings”

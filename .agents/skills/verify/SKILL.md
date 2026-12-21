@@ -15,17 +15,17 @@ For each affected acceptance criterion, identify: triggering action, expected ou
 
 ## 2. Select Platforms
 
-| Behavioral Impact                                         | Skill to Load & Run                                                       |
-| --------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Pure docs/config with no runtime behavior impact          | Run static/command checks only; mark product platforms `N/A`              |
-| Browser pages, account access, Host daemon browser flows  | [verify-web](../verify-web/SKILL.md)                                      |
-| Shared mobile flows                                       | [verify-mobile](../verify-mobile/SKILL.md) (cover both iOS & Android)     |
-| iOS-only or Android-only changes                          | `verify-mobile` with the matching platform reference doc                  |
-| Electron windows, menus, tray, shortcuts, local discovery | [verify-desktop](../verify-desktop/SKILL.md)                              |
-| Shared terminal protocol, input, or PTY sizing changes    | Verify every affected client against a real isolated core                 |
-| Visual changes to pages, components, or design tokens     | Run platform verification plus [design-review](../design-review/SKILL.md) |
+| Behavioral Impact                                                           | Skill to Load & Run                                                       |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Pure docs/config with no runtime behavior impact                            | Run static/command checks only; mark product platforms `N/A`              |
+| Browser pages, account access, Web surfaces, settings                       | [verify-web](../verify-web/SKILL.md)                                      |
+| Shared mobile flows                                                         | [verify-mobile](../verify-mobile/SKILL.md) (cover both iOS & Android)     |
+| iOS-only or Android-only changes                                            | `verify-mobile` with the matching platform reference doc                  |
+| NSH Desktop windows, menus, menu bar, shortcuts, terminals, local discovery | [verify-desktop](../verify-desktop/SKILL.md)                              |
+| Shared terminal protocol, input, or PTY sizing changes                      | Verify every affected client against a real isolated core                 |
+| Visual changes to pages, components, or design tokens                       | Run platform verification plus [design-review](../design-review/SKILL.md) |
 
-Desktop reuses the Web renderer, but passing in a browser never proves native Electron shell behavior. Report iOS and Android results separately.
+Desktop is a native NSH app that embeds the `apps/web` build only for Web surfaces (`sigo-app://web/`); passing in a browser never proves native Desktop behavior, and terminals exist only on Desktop and Mobile. Report iOS and Android results separately.
 
 Use [e2e](../e2e/SKILL.md) for repeatable automated regression tests, [dogfood](../dogfood/SKILL.md) for exploratory testing, and [deploy](../deploy/SKILL.md) for live deployment verification.
 

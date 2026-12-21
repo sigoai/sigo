@@ -6,10 +6,15 @@ import * as React from "react";
 
 import {
   OVERLAY_ANIMATION_CLASS,
+  OVERLAY_CHECK_ICON_CLASS,
+  OVERLAY_FOOTER_CLASS,
   OVERLAY_INDICATOR_ITEM_CLASS,
+  OVERLAY_INDICATOR_SLOT_CLASS,
   OVERLAY_ITEM_CLASS,
   OVERLAY_LABEL_CLASS,
   OVERLAY_SEPARATOR_CLASS,
+  OVERLAY_SHORTCUT_CLASS,
+  OVERLAY_SUB_CHEVRON_CLASS,
   OVERLAY_SUB_TRIGGER_CLASS,
   overlayContentVariants,
 } from "./lib/overlay-shell.ts";
@@ -66,15 +71,11 @@ function ContextMenuSubTrigger({
     <ContextMenuPrimitive.SubTrigger
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
-      className={cn(
-        OVERLAY_SUB_TRIGGER_CLASS,
-        "data-[inset]:pl-8 [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
+      className={cn(OVERLAY_SUB_TRIGGER_CLASS, className)}
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto" />
+      <ChevronRightIcon className={OVERLAY_SUB_CHEVRON_CLASS} />
     </ContextMenuPrimitive.SubTrigger>
   );
 }
@@ -89,7 +90,7 @@ function ContextMenuSubContent({
       className={cn(
         overlayContentVariants(),
         OVERLAY_ANIMATION_CLASS,
-        "min-w-[8rem] origin-(--radix-context-menu-content-transform-origin) overflow-hidden",
+        "min-w-50 origin-(--radix-context-menu-content-transform-origin) overflow-hidden",
         className,
       )}
       {...props}
@@ -109,7 +110,7 @@ function ContextMenuContent({
         className={cn(
           overlayContentVariants(),
           OVERLAY_ANIMATION_CLASS,
-          "max-h-(--radix-context-menu-content-available-height) min-w-[8rem] origin-(--radix-context-menu-content-transform-origin) overflow-x-hidden overflow-y-auto",
+          "max-h-(--radix-context-menu-content-available-height) min-w-50 origin-(--radix-context-menu-content-transform-origin) overflow-x-hidden overflow-y-auto",
           className,
         )}
         {...props}
@@ -132,11 +133,7 @@ function ContextMenuItem({
       data-slot="context-menu-item"
       data-inset={inset}
       data-variant={variant}
-      className={cn(
-        OVERLAY_ITEM_CLASS,
-        "data-[inset]:pl-8 data-[variant=destructive]:text-danger data-[variant=destructive]:focus:bg-danger/10 data-[variant=destructive]:focus:text-danger [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-danger!",
-        className,
-      )}
+      className={cn(OVERLAY_ITEM_CLASS, className)}
       {...props}
     />
   );
@@ -155,9 +152,9 @@ function ContextMenuCheckboxItem({
       {...(checked !== undefined && { checked })}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span className={OVERLAY_INDICATOR_SLOT_CLASS}>
         <ContextMenuPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
+          <CheckIcon className={OVERLAY_CHECK_ICON_CLASS} />
         </ContextMenuPrimitive.ItemIndicator>
       </span>
       {children}
@@ -176,7 +173,7 @@ function ContextMenuRadioItem({
       className={cn(OVERLAY_INDICATOR_ITEM_CLASS, className)}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span className={OVERLAY_INDICATOR_SLOT_CLASS}>
         <ContextMenuPrimitive.ItemIndicator>
           <CircleIcon className="size-2 fill-current" />
         </ContextMenuPrimitive.ItemIndicator>
@@ -197,7 +194,7 @@ function ContextMenuLabel({
     <ContextMenuPrimitive.Label
       data-slot="context-menu-label"
       data-inset={inset}
-      className={cn(OVERLAY_LABEL_CLASS, "text-body font-medium text-fg", className)}
+      className={cn(OVERLAY_LABEL_CLASS, className)}
       {...props}
     />
   );
@@ -216,11 +213,17 @@ function ContextMenuSeparator({
   );
 }
 
+function ContextMenuFooter({ className, ...props }: React.ComponentProps<"p">) {
+  return (
+    <p data-slot="context-menu-footer" className={cn(OVERLAY_FOOTER_CLASS, className)} {...props} />
+  );
+}
+
 function ContextMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="context-menu-shortcut"
-      className={cn("ml-auto text-label tracking-widest text-fg-muted", className)}
+      className={cn(OVERLAY_SHORTCUT_CLASS, className)}
       {...props}
     />
   );
@@ -235,6 +238,7 @@ export {
   ContextMenuRadioItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuFooter,
   ContextMenuShortcut,
   ContextMenuGroup,
   ContextMenuPortal,

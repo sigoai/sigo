@@ -330,7 +330,8 @@ impl TerminalInteractionController {
                 }
                 crate::appkit::pane::clipboard::NativePasteboardContent::ImagePng(bytes) => {
                     ClipboardPayload::Image {
-                        image_type: detect_image_type(&bytes).unwrap_or(TerminalImageType::Png),
+                        image_type: sigo_terminal_client::detect_image_type(&bytes)
+                            .unwrap_or(TerminalImageType::Png),
                         bytes,
                     }
                 }

@@ -87,8 +87,8 @@ body{margin:0}
               <div style="position: absolute; z-index: 6; top: 32px; left: 0; width: 300px"><dc-import name="StatusPicker" theme="{{theme}}" state="filter" placed="true" hint-size="300px,604px"></dc-import></div>
             </sc-if>
             <sc-if value="{{f.labelsOpen}}" hint-placeholder-val="{{ false }}">
-              <div role="dialog" aria-label="Filter by label" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 320px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
-                <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -.5px 0 var(--line-overlay-divider)">
+              <div role="dialog" aria-label="Filter by label" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 320px; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px">
+                <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
                   <div role="combobox" aria-expanded="true" aria-controls="label-filter-options" aria-activedescendant="{{filterActive}}" aria-autocomplete="list" aria-label="Filter by label" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
                     <span>{{filterQuery}}</span>
                     <span aria-hidden="true" style="width: 1.5px; height: 18px; flex: none; background: var(--accent)"></span>
@@ -104,14 +104,14 @@ body{margin:0}
                 <div style="position: relative; overflow: hidden; {{filterViewport}}">
                   <div id="label-filter-options" role="listbox" aria-multiselectable="true" aria-label="Labels" style="{{filterListStyle}}">
                     <sc-for list="{{filterRows}}" as="r" hint-placeholder-count="9">
-                      <sc-if value="{{r.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{r.name}}</div></sc-if>
+                      <sc-if value="{{r.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{r.name}}</div></sc-if>
                       <sc-if value="{{r.isRow}}" hint-placeholder-val="{{ true }}">
                         <div id="{{r.id}}" role="option" aria-checked="{{r.checked}}" aria-label="{{r.aria}}" style="{{r.style}}">
                           <span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.isOn}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span>
                           <sc-if value="{{r.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{r.dot}}"></span></sc-if>
                           <span style="{{r.nameStyle}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
                           <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="color: var(--accent)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
-                          <sc-if value="{{r.hasHolder}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: var(--fg-muted)">{{r.holder}}</span></sc-if>
+                          <sc-if value="{{r.hasHolder}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.holder}}</span></sc-if>
                           <span style="flex: none; min-width: 16px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span>
                         </div>
                       </sc-if>
@@ -382,23 +382,24 @@ body{margin:0}
                   </sc-if>
                   <!-- Card menu (decision 0155): Move to… lists the targets of the current grouping; drag, keyboard, this menu, and the bulk bar run the same Move command -->
                   <sc-if value="{{r.menuOpen}}" hint-placeholder-val="{{ false }}">
-                    <div role="menu" aria-label="{{r.num}}" style="position: absolute; z-index: 6; top: 30px; left: 56px; width: 224px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+                    <div role="menu" aria-label="{{r.num}}" style="position: absolute; z-index: 6; top: 30px; left: 56px; width: 224px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px">
                       <sc-for list="{{cardMenu}}" as="m" hint-placeholder-count="8">
-                        <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay)"></div></sc-if>
+                        <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                         <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
-                          <div role="menuitem" aria-haspopup="{{m.popup}}" aria-expanded="{{m.expanded}}" aria-keyshortcuts="{{m.keys}}" style="{{m.style}}"><span style="flex: 1">{{m.label}}</span><kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd><sc-if value="{{m.hasSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if></div>
+                          <div role="menuitem" aria-haspopup="{{m.popup}}" aria-expanded="{{m.expanded}}" aria-keyshortcuts="{{m.keys}}" style="{{m.style}}"><span style="flex: 1">{{m.label}}</span><kbd style="flex: none; font-family: var(--font-sans); font-size: 12px; color: var(--fg-subtle)">{{m.key}}</kbd><sc-if value="{{m.hasSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if></div>
                         </sc-if>
                       </sc-for>
-                      <div role="menu" aria-label="Move to" style="position: absolute; top: 137px; left: calc(100% - 4px); width: 236px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
-                        <div style="padding: 8px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Status</div>
+                      <div role="menu" aria-label="Move to" style="position: absolute; top: 120px; left: calc(100% - 4px); width: 236px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay)">
+                        <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Status</div>
                         <sc-for list="{{moveTargets}}" as="m" hint-placeholder-count="10">
-                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px 6px; background: var(--line-overlay)"></div></sc-if>
+                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                           <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                             <div role="menuitem" aria-disabled="{{m.disabled}}" aria-keyshortcuts="{{m.keys}}" style="{{m.style}}">
                               <sc-if value="{{m.hasGlyph}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{m.s.ring}}" stroke-width="1.5" stroke-dasharray="{{m.s.dash}}"></circle><path d="{{m.s.pie}}" style="{{m.s.pieStyle}}"></path><path d="{{m.s.mark}}" fill="none" style="{{m.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+                              <sc-if value="{{m.hasArrow}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{m.arrow}}"></path></svg></sc-if>
                               <span style="flex: 1">{{m.label}}</span>
-                              <span style="font-size: 12px; color: var(--fg-subtle)">{{m.hint}}</span>
-                              <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{m.key}}</kbd>
+                              <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{m.hint}}</span>
+                              <kbd style="flex: none; font-family: var(--font-sans); font-size: 12px; color: var(--fg-subtle)">{{m.key}}</kbd>
                             </div>
                           </sc-if>
                         </sc-for>
@@ -455,16 +456,16 @@ body{margin:0}
               </button>
               <!-- Sub-tasks (decision 0145): Hidden leaves sub-tasks out of rows, cards, and counts only; search, the Command palette, the Task page, and progress ignore it. Grouping (decision 0147) lists Label and each label group by name -->
               <sc-if value="{{d.isOpen}}" hint-placeholder-val="{{ false }}">
-              <div role="menu" aria-label="{{d.label}}" style="position: absolute; z-index: 5; {{d.menuPlace}} width: {{d.menuWidth}}; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+              <div role="menu" aria-label="{{d.label}}" style="position: absolute; z-index: 5; {{d.menuPlace}} width: {{d.menuWidth}}; padding: 4px; box-sizing: border-box; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px">
                 <sc-for list="{{d.menu}}" as="m" hint-placeholder-count="3">
-                  <sc-if value="{{m.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{m.label}}</div></sc-if>
+                  <sc-if value="{{m.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{m.label}}</div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
                   <button type="button" role="menuitemradio" aria-checked="{{m.on}}" style="{{m.style}}">
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
                       <span style="{{m.labelStyle}}">{{m.label}}</span>
                       <sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if>
                     </span>
-                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                   </button>
                   </sc-if>
                 </sc-for>
@@ -1030,16 +1031,18 @@ class Component extends DCLogic {
       }
     });
     // Card menu: Move to… lists the targets of the current grouping (Status here), and in Manual the top and bottom of the column
-    const menuRow = (on) => 'height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row);' + (on ? ' background: var(--fill-selected);' : '');
+    // Menu row (decision 0166): 28px, 13/18 regular; the open or highlighted row is fill-strong only. Delete is not a danger row: a deleted Task can be restored for 30 days (decision 0124)
+    const menuRow = (on) => 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;' + (on ? ' background: var(--fill-strong);' : '');
     const cardMenu = [['Status', 'S'], ['Priority', 'P'], ['Owner', 'A'], ['Labels', 'L'], null, ['Move to…', '', true], null, ['Copy link', ''], ['Delete', '⌘⌫']].map((m) => m
       ? { isItem: true, isSep: false, label: m[0], key: m[1], keys: m[1] === '⌘⌫' ? 'Meta+Backspace' : m[1], hasSub: m[0] !== 'Copy link' && m[0] !== 'Delete', popup: m[0] === 'Copy link' || m[0] === 'Delete' ? 'false' : 'menu',
-          expanded: String(!!m[2]), style: menuRow(!!m[2]) + (m[0] === 'Delete' ? ' color: var(--danger);' : '') }
+          expanded: String(!!m[2]), style: menuRow(!!m[2]) }
       : { isItem: false, isSep: true, label: '', key: '', keys: '', hasSub: false, popup: 'false', expanded: 'false', style: '' });
-    const moveTargets = [...STATUSES.map(([st, name]) => ({ isItem: true, isSep: false, hasGlyph: true, s: S[st][1], label: name, hint: st === 'next' ? 'Current' : '', key: '', keys: '', disabled: String(st === 'next'),
-        style: menuRow(false) + (st === 'next' ? ' color: var(--fg-subtle);' : '') })),
+    const moveTargets = [...STATUSES.map(([st, name]) => ({ isItem: true, isSep: false, hasGlyph: true, s: S[st][1], label: name, hint: st === 'next' ? 'Current' : '', key: '', keys: '', disabled: String(st === 'next'), hasArrow: false, arrow: '',
+        style: menuRow(false) + (st === 'next' ? ' color: var(--fg-disabled);' : '') })),
       { isItem: false, isSep: true },
-      ...[['Move to top', '⌥⇧↑', 'Alt+Shift+ArrowUp'], ['Move to bottom', '⌥⇧↓', 'Alt+Shift+ArrowDown']].map(([label, key, keys]) => ({ isItem: true, isSep: false, hasGlyph: false, s: S.planned[1], label, hint: '', key, keys, disabled: 'false', style: menuRow(false) }))]
-      .map((m) => m.isSep ? { ...m, isItem: false, hasGlyph: false, s: S.planned[1], label: '', hint: '', key: '', keys: '', disabled: 'false', style: '' } : m);
+      // Every row of a menu has an icon: the top and bottom rows get arrows to match the status glyphs
+      ...[['Move to top', '⌥⇧↑', 'Alt+Shift+ArrowUp', 'M4 3h8M8 13V6M5 9l3-3 3 3'], ['Move to bottom', '⌥⇧↓', 'Alt+Shift+ArrowDown', 'M4 13h8M8 3v7M5 7l3 3 3-3']].map(([label, key, keys, arrow]) => ({ isItem: true, isSep: false, hasGlyph: false, hasArrow: true, arrow, s: S.planned[1], label, hint: '', key, keys, disabled: 'false', style: menuRow(false) }))]
+      .map((m) => m.isSep ? { ...m, isItem: false, hasGlyph: false, hasArrow: false, arrow: '', s: S.planned[1], label: '', hint: '', key: '', keys: '', disabled: 'false', style: '' } : m);
 
     const seg = (on) => 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
     const iconSeg = (on) => 'width: 28px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); ' + (on ? 'background: var(--fill-segment-on); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);');
@@ -1073,8 +1076,8 @@ class Component extends DCLogic {
       return { id: optionId(name), holder, hasHolder: !!holder, isTitle: false, isRow: true, isOn, checked: String(isOn), pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, count, hasDot: !o.isGroup, dot: o.isGroup ? '' : dotStyle(name, 8),
         aria: (o.isGroup ? 'Any ' + name + ' label' : spoken(name) || 'No labels') + (holder ? ', in ' + holder : '') + ', ' + count + ' open Tasks',
         mark: 'flex: none; ' + checkBox(isOn) + (o.within && picked.includes(o.within) ? ' opacity: .45;' : ''),
-        nameStyle: (o.match ? 'flex: none;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.isGroup ? ' font-weight: 600;' : '') + (ARCHIVED.includes(name) ? ' color: var(--fg-subtle);' : ''),
-        style: 'min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row);' + (o.isGroup || name === '' ? ' margin-top: ' + (o.isGroup ? 6 : 0) + 'px;' : '') + (lit === name ? ' background: var(--fill-selected);' : '') }; };
+        nameStyle: (o.match ? 'flex: none;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (ARCHIVED.includes(name) ? ' color: var(--fg-subtle);' : ''),
+        style: 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-weight: 400;' + (o.isGroup || name === '' ? ' margin-top: ' + (o.isGroup ? 6 : 0) + 'px;' : '') + (lit === name ? ' background: var(--fill-strong);' : '') }; };
     const labelOption = (name, o) => option(name, tally((names) => names.includes(name)), o);
     const grouped = Object.values(GROUPS).flat();
     const filterRows = filterQuery
@@ -1088,8 +1091,9 @@ class Component extends DCLogic {
     const barMenu = state === 'switcher' ? 'workspaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
-    const item = (label, isOn, hint) => ({ isItem: true, isTitle: false, label, hint: hint ?? '', hasHint: !!hint, isOn, on: String(isOn), labelStyle: hint ? 'font-weight: 500;' : '',
-      style: 'width: 100%; min-height: ' + (hint ? 44 : 32) + 'px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); color: inherit; font: inherit; text-align: left; background: ' + (isOn ? 'var(--fill-hover)' : 'transparent') + ';' });
+    // Menu row (decision 0166): 28px, or two lines when a hint sits under the name; selected is the check only
+    const item = (label, isOn, hint) => ({ isItem: true, isTitle: false, label, hint: hint ?? '', hasHint: !!hint, isOn, on: String(isOn), labelStyle: '',
+      style: 'width: 100%; box-sizing: border-box; ' + (hint ? 'padding: 5px 8px;' : 'height: 28px; padding: 0 8px;') + ' display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;' });
     const heading = (label) => ({ ...item(label, false), isItem: false, isTitle: true });
     const menu = (label, value, options, menuWidth, menuPlace) => ({ label, value, isMenu: true, isSwitch: false, isOpen: !!options, expanded: String(!!options), menu: options ?? [], menuWidth: menuWidth ?? '200px', menuPlace: menuPlace ?? 'top: 30px; right: 0;',
       on: 'false', switchStyle: 'width: 30px; height: 18px; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off);',

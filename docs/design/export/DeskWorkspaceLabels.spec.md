@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Labels (DeskWorkspaceLabels)
 
 - Source: [DeskWorkspaceLabels.dc.html](../DeskWorkspaceLabels.dc.html)
-- Source hash: `sha256:7eac8757e49cc53f`
+- Source hash: `sha256:93c6e52e6def47fc`
 - Page title: Desktop · Workspace settings · Labels
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -134,7 +134,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-selected`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-popover`
 
 ## Structure
 
@@ -217,9 +217,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - div role=“separator”
                 - if `{{m.isItem}}`
                   - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+                    - if `{{m.hasLead}}`
+                      - if `{{m.isOn}}`
+                        - svg
                     - “{{m.label}}”
                     - if `{{m.hasHint}}` “{{m.hint}}”
-                    - if `{{m.isOn}}`
+                    - if `{{m.onTrail}}`
                       - svg
                     - if `{{m.isSub}}`
                       - svg
@@ -270,9 +273,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                         - div role=“separator”
                       - if `{{m.isItem}}`
                         - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+                          - if `{{m.hasLead}}`
+                            - if `{{m.isOn}}`
+                              - svg
                           - “{{m.label}}”
                           - if `{{m.hasHint}}` “{{m.hint}}”
-                          - if `{{m.isOn}}`
+                          - if `{{m.onTrail}}`
                             - svg
                           - if `{{m.isSub}}`
                             - svg
@@ -283,9 +289,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                         - div role=“separator”
                       - if `{{m.isItem}}`
                         - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+                          - if `{{m.hasLead}}`
+                            - if `{{m.isOn}}`
+                              - svg
                           - “{{m.label}}”
                           - if `{{m.hasHint}}` “{{m.hint}}”
-                          - if `{{m.isOn}}`
+                          - if `{{m.onTrail}}`
                             - svg
                           - if `{{m.isSub}}`
                             - svg

@@ -91,12 +91,17 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
 });
 
 test("DeskShell keeps sidebar and titlebar persistent across Main Stage switches and collapses without whole-tree rebuild", async () => {
-  const app = await open("./DeskShell.fixture.tsx");
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 
   expect(app.shows("id:desktop-shell-root")).toBe(true);
   expect(app.shows("id:desk-titlebar")).toBe(true);
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.shows("id:desk-titlebar-new-terminal")).toBe(false);
+  expect(app.shows("id:workbench-create-menu-button")).toBe(true);
   expect(app.shows("Workbench mounts: 1")).toBe(true);
+  expect(app.layout("id:workbench-tabbar-root")?.x).toBe(
+    app.layout("id:desktop-workbench-stage-host")?.x,
+  );
 
   const baselineMounts = app.workCounts().mountItems;
 
@@ -116,6 +121,9 @@ test("DeskShell keeps sidebar and titlebar persistent across Main Stage switches
   await app.press("id:workbench-sidebar-toggle");
   expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.layout("id:workbench-tabbar-root")?.x).toBe(
+    app.layout("id:desktop-workbench-stage-host")?.x,
+  );
   const afterExpand = app.workCounts();
   expect(afterExpand.mountItems - beforeExpand.mountItems).toBeLessThan(baselineMounts / 2);
 

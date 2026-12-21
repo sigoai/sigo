@@ -389,7 +389,11 @@ fn fail_pending_requests(
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "session actor owns the full message loop; splitting it scatters the state machine"
+)]
 async fn run_session_actor(
     target: ConversationTarget,
     transport: Arc<dyn ConversationTransportPort>,

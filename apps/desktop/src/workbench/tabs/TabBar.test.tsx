@@ -53,6 +53,7 @@ test("computeTabDropIndex computes same-Space reorder destination and ignores no
 });
 
 test("buildCreateMenuEntries greys out missing agents as Not installed and marks running Scratch", () => {
+  const selected: string[] = [];
   const entries = buildCreateMenuEntries({
     availability: {
       claude: "available",
@@ -61,7 +62,12 @@ test("buildCreateMenuEntries greys out missing agents as Not installed and marks
       antigravity: "missing",
     },
     scratchRunning: true,
-    onCreateTerminal: () => {},
+    onCreateTerminal: () => {
+      selected.push("terminal");
+    },
+    onOpenNewTerminal: () => {
+      selected.push("dialog");
+    },
     onToggleScratch: () => {},
     onCreateAgent: () => {},
     onCreateSpace: () => {},
@@ -79,6 +85,10 @@ test("buildCreateMenuEntries greys out missing agents as Not installed and marks
   );
 
   expect(byId.get("create-terminal")?.shortcut).toBe("mod+t");
+  expect(byId.get("open-new-terminal-dialog")?.label).toBe("New terminal...");
+  byId.get("open-new-terminal-dialog")?.onSelect?.();
+  byId.get("create-terminal")?.onSelect?.();
+  expect(selected).toEqual(["dialog", "terminal"]);
   expect(byId.get("create-scratch")?.checked).toBe(true);
   expect(byId.get("create-agent-claude")?.disabled).toBe(false);
   expect(byId.get("create-agent-codex")?.disabled).toBe(true);

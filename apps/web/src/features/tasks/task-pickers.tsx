@@ -7,7 +7,7 @@ import {
   type TaskPriority,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import { Calendar as CalendarIcon, Check, X } from "lucide-react";
+import { Calendar as CalendarIcon, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -110,11 +110,10 @@ export function TaskPriorityPicker({
             <DropdownMenuItem
               key={priority}
               onSelect={() => onChange(priority)}
-              className="flex items-center gap-2"
+              selected={selected}
             >
               <TaskPriorityIcon priority={priority} size="sm" withRole={false} />
               <span className="flex-1">{TASK_PRIORITY_LABELS[priority]}</span>
-              {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
             </DropdownMenuItem>
           );
         })}
@@ -186,10 +185,9 @@ export function TaskOwnerPicker({
         aria-label={labelKind === "Lead" ? "Assign Project lead" : "Assign Task owner"}
         className="w-56"
       >
-        <DropdownMenuItem onSelect={() => onChange(null)} className="flex items-center gap-2">
+        <DropdownMenuItem onSelect={() => onChange(null)} selected={value === null}>
           <TaskOwnerAvatar name={null} size="xs" withRole={false} />
-          <span className="flex-1 text-fg-muted">Unassigned</span>
-          {value === null && <Check aria-hidden="true" className="size-3.5 text-accent" />}
+          <span className="flex-1">Unassigned</span>
         </DropdownMenuItem>
         {eligibleOwners.map((member) => {
           const selected = member.accountId === value;
@@ -197,14 +195,13 @@ export function TaskOwnerPicker({
             <DropdownMenuItem
               key={member.accountId}
               onSelect={() => onChange(member.accountId)}
-              className="flex items-center gap-2"
+              selected={selected}
             >
               <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
               <span className="flex-1 truncate">
                 {member.name}
                 {member.you ? " (you)" : ""}
               </span>
-              {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
             </DropdownMenuItem>
           );
         })}
