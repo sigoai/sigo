@@ -8,6 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { runWithCommittedLock } from "./nsh-lock.mjs";
+
 const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = dirname(dirname(APP_DIR));
 // The exact NSH version, read from the single source `nsh.json` `"nsh"` (`=X.Y.Z`). The workspace
@@ -62,15 +64,18 @@ function repoTscPath() {
   return existsSync(localTsc) ? localTsc : undefined;
 }
 
+// Every NSH command runs on the committed Desktop Cargo.lock (ADR-0096 section 1).
 function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   const bin = resolveNshBin(env);
-  const result = spawnSync(bin, args, {
-    cwd,
-    env,
-    stdio: "inherit",
+  return runWithCommittedLock({ appDir: cwd, ci: Boolean(env.CI) }, () => {
+    const result = spawnSync(bin, args, {
+      cwd,
+      env,
+      stdio: "inherit",
+    });
+    if (result.error) throw result.error;
+    return result.status ?? 1;
   });
-  if (result.error) throw result.error;
-  return result.status ?? 1;
 }
 
 function stageAutomationApp(stageDir) {
@@ -163,7 +168,7 @@ function main(argv) {
   const [command, ...rest] = argv;
   if (!command) {
     console.error(
-      "Usage: node apps/desktop/scripts/nsh-cli.mjs <version|run|check|build|test|package|package-automation> [args...]",
+      "Usage: node apps/desktop/scripts/nsh-cli.mjs <version|run|check|build|test|package|package-automation|in <app-dir>> [args...]",
     );
     return 2;
   }
@@ -211,6 +216,15 @@ function main(argv) {
       if (status !== 0) return status;
       bundleWebDistIntoApp(join(outDir, "Sigo.app"));
       return 0;
+    }
+    case "in": {
+      // A staged copy of the app (package-nsh-mac.sh): `in <app-dir> <nsh args...>`.
+      const [appDir, ...args] = rest;
+      if (!appDir || args.length === 0) {
+        console.error("Usage: node apps/desktop/scripts/nsh-cli.mjs in <app-dir> <nsh args...>");
+        return 2;
+      }
+      return runNsh(args, { cwd: resolve(appDir) });
     }
     default:
       return runNsh([command, ...rest]);
