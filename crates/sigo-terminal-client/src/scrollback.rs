@@ -2,6 +2,8 @@
 
 use sigo_vt::{ScrollViewport, ScrollbarMetrics, Terminal};
 
+use crate::numeric::{lossy_f64, narrow_f32, saturating_isize, saturating_u32, saturating_u64};
+
 /// Result of handling a wheel or trackpad scroll gesture on a terminal pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WheelScrollAction {
@@ -151,11 +153,12 @@ impl ScrollbackState {
 
         if alt_screen {
             self.pixel_accum += delta_y_px;
-            let steps = (self.pixel_accum / row_h).trunc() as isize;
+            let whole_steps = (self.pixel_accum / row_h).trunc();
+            let steps = saturating_isize(whole_steps);
             if steps == 0 {
                 return WheelScrollAction::NoOp;
             }
-            self.pixel_accum -= (steps as f32) * row_h;
+            self.pixel_accum -= whole_steps * row_h;
             let keys = encode_alt_screen_wheel_keys(steps, cursor_keys_app, kitty_flags);
             return WheelScrollAction::SendKeys(keys);
         }
@@ -172,12 +175,13 @@ impl ScrollbackState {
         // Convert current position to continuous pixels scrolled UP from bottom.
         let current_rows_from_bottom = max_scrollback.saturating_sub(self.metrics.offset);
         let current_px_from_bottom =
-            (current_rows_from_bottom as f64) * f64::from(row_h) + f64::from(self.sub_row_px);
-        let max_px = (max_scrollback as f64) * f64::from(row_h);
+            lossy_f64(current_rows_from_bottom) * f64::from(row_h) + f64::from(self.sub_row_px);
+        let max_px = lossy_f64(max_scrollback) * f64::from(row_h);
         let next_px = (current_px_from_bottom + f64::from(delta_y_px)).clamp(0.0, max_px);
 
-        let whole_rows_from_bottom = (next_px / f64::from(row_h)).floor() as u64;
-        let mut frac_px = (next_px - (whole_rows_from_bottom as f64) * f64::from(row_h)) as f32;
+        let whole_rows_from_bottom = saturating_u64((next_px / f64::from(row_h)).floor());
+        let mut frac_px =
+            narrow_f32(next_px - lossy_f64(whole_rows_from_bottom) * f64::from(row_h));
         if whole_rows_from_bottom >= max_scrollback || frac_px < 0.25 {
             frac_px = 0.0;
         } else if frac_px >= row_h * 0.999 {
@@ -205,7 +209,7 @@ impl ScrollbackState {
 
         WheelScrollAction::LocalScroll {
             offset_rows_from_bottom: max_scrollback.saturating_sub(self.metrics.offset),
-            sub_row_px_hundredths: (self.sub_row_px * 100.0).round() as u32,
+            sub_row_px_hundredths: saturating_u32((self.sub_row_px * 100.0).round()),
             at_bottom,
         }
     }
@@ -243,9 +247,10 @@ impl ScrollbackState {
         let scrolled = !self.metrics.is_at_bottom() || self.sub_row_px > 0.0;
         let track_top = 4.0_f32;
         let track_height = (viewport_height_css - 8.0).max(16.0);
-        let ratio = (len as f32 / total as f32).clamp(0.05, 1.0);
+        let ratio = narrow_f32(lossy_f64(len) / lossy_f64(total)).clamp(0.05, 1.0);
         let thumb_height = (track_height * ratio).max(24.0).min(track_height);
-        let progress = (self.metrics.offset as f32 / max_offset as f32).clamp(0.0, 1.0);
+        let progress =
+            narrow_f32(lossy_f64(self.metrics.offset) / lossy_f64(max_offset)).clamp(0.0, 1.0);
         let thumb_top = track_top + progress * (track_height - thumb_height);
         let left = (viewport_width_css - 10.0).max(0.0);
         Some(ScrollbarGeometry {

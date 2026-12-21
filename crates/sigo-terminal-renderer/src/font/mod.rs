@@ -19,6 +19,8 @@ use swash::scale::image::Content;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform};
 
+use crate::numeric::f32_from_i32;
+
 const BUILTIN: [(&[u8], u8); 4] = [
     (include_bytes!("../../fonts/JetBrainsMono-Regular.ttf"), 0),
     (
@@ -126,7 +128,8 @@ impl Face {
         let index = 0;
         let units_per_em = rustybuzz::Face::from_slice(&bytes, index)
             .ok_or_else(|| FontError("invalid TrueType / OpenType font".into()))?
-            .units_per_em() as f32;
+            .units_per_em();
+        let units_per_em = f32_from_i32(units_per_em);
         swash::FontRef::from_index(&bytes, index as usize)
             .ok_or_else(|| FontError("swash failed to parse font".into()))?;
         Ok(Self {
@@ -321,7 +324,7 @@ impl FontStack {
             bold: style & Style::BOLD != 0 && face.style & Style::BOLD == 0,
             italic: style & Style::ITALIC != 0 && face.style & Style::ITALIC == 0,
         };
-        Some((FaceId(index as u16), synthesis))
+        Some((FaceId(u16::try_from(index).ok()?), synthesis))
     }
 
     /// Determines how to draw this grapheme cluster (first char `c`, full text `text`). Cached by (first char, style); multi-code-point clusters are not cached.
@@ -460,8 +463,8 @@ impl FontStack {
             .map(|(info, position)| ShapedGlyph {
                 cell: u16::try_from(info.cluster).unwrap_or(u16::MAX),
                 glyph: u16::try_from(info.glyph_id).unwrap_or(0),
-                x: position.x_offset as f32 * scale,
-                y: -(position.y_offset as f32) * scale,
+                x: f32_from_i32(position.x_offset) * scale,
+                y: -f32_from_i32(position.y_offset) * scale,
             })
             .collect();
         self.buffer = Some(output.clear());
@@ -504,10 +507,10 @@ impl FontStack {
             out.push(ShapedGlyph {
                 cell: u16::try_from(info.cluster).unwrap_or(u16::MAX),
                 glyph: u16::try_from(info.glyph_id).unwrap_or(0),
-                x: pen + position.x_offset as f32 * scale,
-                y: -(position.y_offset as f32) * scale,
+                x: pen + f32_from_i32(position.x_offset) * scale,
+                y: -f32_from_i32(position.y_offset) * scale,
             });
-            pen += position.x_advance as f32 * scale;
+            pen += f32_from_i32(position.x_advance) * scale;
         }
         self.buffer = Some(output.clear());
         pen
@@ -591,7 +594,7 @@ pub fn premultiply(rgba: &mut [u8]) {
     for pixel in rgba.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         for channel in &mut pixel[..3] {
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            *channel = u8::try_from((u16::from(*channel) * alpha + 127) / 255).unwrap_or(u8::MAX);
         }
     }
 }

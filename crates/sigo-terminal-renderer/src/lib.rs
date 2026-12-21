@@ -18,6 +18,7 @@ mod gpu_glyphs;
 pub use gpu_glyphs::GlyphPages;
 pub mod gpu_kitty;
 pub mod grid;
+mod numeric;
 pub mod overlay;
 pub mod packed;
 pub mod preedit;

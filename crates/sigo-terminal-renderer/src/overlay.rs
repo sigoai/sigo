@@ -32,6 +32,7 @@
 
 use crate::color::{Paint, Rgb, Theme};
 use crate::grid::{Cell, Color, Grid, TextKey};
+use crate::numeric::saturating_u8;
 use crate::scene::{Instance, Metrics, flags, pack};
 
 /// Selection span (viewport coordinates, inclusive; start precedes end). For `rectangle`, endpoints are top-left and bottom-right corners (SIGO-192).
@@ -176,7 +177,8 @@ pub const FIXED_LAYER_INSTANCES: usize = 3;
 
 /// Composites gray with `alpha` over `under`, rounded to 8-bit (layer-by-layer Canvas compositing).
 fn over_gray(under: Rgb, alpha: f32) -> Rgb {
-    let mix = |value: u8| (f32::from(value) * (1.0 - alpha) + BAR_GRAY * alpha).round() as u8;
+    let mix =
+        |value: u8| saturating_u8((f32::from(value) * (1.0 - alpha) + BAR_GRAY * alpha).round());
     Rgb(mix(under.0), mix(under.1), mix(under.2))
 }
 
@@ -249,8 +251,8 @@ impl<'a> Records<'a> {
 }
 
 fn width_of(value: u32) -> Result<u8, OverlayError> {
-    match value {
-        0..=2 => Ok(value as u8),
+    match u8::try_from(value) {
+        Ok(width @ 0..=2) => Ok(width),
         _ => Err(error(format!("未知格子宽度 {value}"))),
     }
 }

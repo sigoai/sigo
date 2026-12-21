@@ -14,6 +14,10 @@ use rustc_hash::FxHashMap as HashMap;
 use swash::zeno::{self, Cap, Fill, Join, Mask, Stroke, Transform};
 
 use crate::atlas::{AtlasFull, Page, Slot};
+use crate::numeric::{
+    f32_from_i32, f32_from_i64, f32_from_u32, f32_from_usize, saturating_i32, saturating_i64,
+    saturating_u8, saturating_u32,
+};
 
 /// Straight-alpha RGBA color (0-255 per channel).
 pub type Rgba = [u8; 4];
@@ -114,17 +118,21 @@ fn coverage(
 /// Box sizes approximating a gaussian of `sigma` with three successive box blurs.
 fn box_sizes(sigma: f32) -> [usize; 3] {
     let ideal = (12.0 * sigma * sigma / 3.0 + 1.0).sqrt();
-    let mut lower = ideal.floor() as i64;
+    let mut lower = saturating_i64(ideal.floor());
     if lower % 2 == 0 {
         lower -= 1;
     }
     let lower = lower.max(1);
     let upper = lower + 2;
-    let lower_f = lower as f32;
-    let count = ((12.0 * sigma * sigma - 3.0 * lower_f * lower_f - 12.0 * lower_f - 9.0)
-        / (-4.0 * lower_f - 4.0))
-        .round() as i64;
-    let size = |index: i64| (if index < count { lower } else { upper }).max(1) as usize;
+    let lower_f = f32_from_i64(lower);
+    let count = saturating_i64(
+        ((12.0 * sigma * sigma - 3.0 * lower_f * lower_f - 12.0 * lower_f - 9.0)
+            / (-4.0 * lower_f - 4.0))
+            .round(),
+    );
+    let size = |index: i64| {
+        usize::try_from((if index < count { lower } else { upper }).max(1)).unwrap_or(1)
+    };
     [size(0), size(1), size(2)]
 }
 
@@ -144,7 +152,7 @@ fn box_pass(values: &mut [f32], width: usize, height: usize, size: usize, horizo
         }
     };
     let mut line_values = vec![0f32; length];
-    let scale = 1.0 / size as f32;
+    let scale = 1.0 / f32_from_usize(size);
     for line in 0..lines {
         for (at, value) in line_values.iter_mut().enumerate() {
             *value = values[index(line, at)];
@@ -214,8 +222,9 @@ fn gradient_at(stops: &[(f32, Rgba)], t: f32) -> Rgba {
             } else {
                 1.0
             };
-            let mix =
-                |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * k).round() as u8;
+            let mix = |x: u8, y: u8| {
+                saturating_u8((f32::from(x) + (f32::from(y) - f32::from(x)) * k).round())
+            };
             return [
                 mix(a[0], b[0]),
                 mix(a[1], b[1]),
@@ -244,8 +253,8 @@ fn composite(
                 continue;
             }
             let point = [
-                ((x as f32 + 0.5) - dx) / scale,
-                ((y as f32 + 0.5) - dy) / scale,
+                ((f32_from_u32(x) + 0.5) - dx) / scale,
+                ((f32_from_u32(y) + 0.5) - dy) / scale,
             ];
             let color = premultiply(paint_at(paint, tint, point));
             let pixel = &mut target[at * 4..at * 4 + 4];
@@ -253,9 +262,8 @@ fn composite(
             for channel in 0..4 {
                 let source = color[channel] * cover;
                 let dest = f32::from(pixel[channel]) / 255.0;
-                pixel[channel] = ((source + dest * (1.0 - source_alpha)) * 255.0)
-                    .round()
-                    .clamp(0.0, 255.0) as u8;
+                pixel[channel] =
+                    saturating_u8(((source + dest * (1.0 - source_alpha)) * 255.0).round());
             }
         }
     }
@@ -266,14 +274,14 @@ pub fn rasterize_icon(icon: &VectorIcon, size: u32, tint: Rgba) -> Option<Sprite
     if size == 0 || size > u32::from(u16::MAX) {
         return None;
     }
-    let mapping = fit(icon.view_box, size as f32);
+    let mapping = fit(icon.view_box, f32_from_u32(size));
     let (scale, dx, dy) = mapping;
     let mut target = vec![0u8; (size * size * 4) as usize];
     for layer in &icon.layers {
         let sigma = layer.blur * scale;
         // Blurred layers spread ink from outside the box back into it: rasterize with a margin, blur, then crop.
         let margin = if sigma > 0.0 {
-            (sigma * 3.0).ceil() as u32
+            saturating_u32((sigma * 3.0).ceil())
         } else {
             0
         };
@@ -283,8 +291,8 @@ pub fn rasterize_icon(icon: &VectorIcon, size: u32, tint: Rgba) -> Option<Sprite
             0.0,
             0.0,
             scale,
-            dx + margin as f32,
-            dy + margin as f32,
+            dx + f32_from_u32(margin),
+            dy + f32_from_u32(margin),
         );
         let clip = layer.clip.as_deref().map(|clip| {
             coverage(
@@ -491,8 +499,8 @@ fn sprite_instance(placed: Placed, x: f32, y: f32, clip: [f32; 4]) -> ChromeInst
     let slot = placed.slot;
     ChromeInstance {
         rect: [
-            (x.round() as i32 + placed.left) as f32,
-            (y.round() as i32 + placed.top) as f32,
+            f32_from_i32(saturating_i32(x.round()) + placed.left),
+            f32_from_i32(saturating_i32(y.round()) + placed.top),
             f32::from(slot.width),
             f32::from(slot.height),
         ],

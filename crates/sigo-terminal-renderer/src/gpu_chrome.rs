@@ -14,6 +14,7 @@ use crate::chrome_text::{TextRun, UiPlatform, UiText};
 use crate::glyphs::GlyphInstance;
 use crate::gpu::surface_glyph_uniforms;
 use crate::gpu_glyphs::{GlyphDraw, GlyphPages, GlyphPass, GlyphPipeline, Layer};
+use crate::numeric::{draw_index, f32_from_u32};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -157,7 +158,7 @@ pub fn segments(
             next += 1;
         }
         if next > start {
-            let range = start as u32..next as u32;
+            let range = draw_index(start)..draw_index(next);
             match out.last_mut() {
                 Some(Segment::Chrome(last)) if last.end == range.start => last.end = range.end,
                 _ => out.push(Segment::Chrome(range)),
@@ -183,7 +184,14 @@ impl ChromeDraw {
         if width == 0 || height == 0 || self.segments.is_empty() {
             return;
         }
-        pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+        pass.set_viewport(
+            0.0,
+            0.0,
+            f32_from_u32(width),
+            f32_from_u32(height),
+            0.0,
+            1.0,
+        );
         pass.set_scissor_rect(0, 0, width, height);
         for segment in &self.segments {
             match segment {
@@ -244,7 +252,7 @@ impl TextLayer {
             let mut ranges = Vec::with_capacity(ops.len());
             let mut full = false;
             for op in ops {
-                let start = self.glyphs.len() as u32;
+                let start = draw_index(self.glyphs.len());
                 if let ChromeOp::Text {
                     text: run,
                     size,
@@ -274,7 +282,7 @@ impl TextLayer {
                         full = true;
                     }
                 }
-                ranges.push(start..self.glyphs.len() as u32);
+                ranges.push(start..draw_index(self.glyphs.len()));
             }
             if !full || attempt == 1 {
                 return ranges;
@@ -469,7 +477,10 @@ impl ChromeLayer {
         }
         self.text.upload(device, queue, viewport);
         let uniforms = ChromeUniforms {
-            viewport: [viewport.0.max(1) as f32, viewport.1.max(1) as f32],
+            viewport: [
+                f32_from_u32(viewport.0.max(1)),
+                f32_from_u32(viewport.1.max(1)),
+            ],
             pad: [0.0; 2],
         };
         if self.last_uniforms != Some(uniforms) {
