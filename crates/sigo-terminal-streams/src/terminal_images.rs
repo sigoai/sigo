@@ -425,9 +425,9 @@ impl MountImages {
             && chunk.total == existing.total
             && chunk.epoch == existing.epoch
             && kind_matches;
-        let next_received = chunk
-            .offset
-            .checked_add(chunk.data.len() as u32)
+        let next_received = u32::try_from(chunk.data.len())
+            .ok()
+            .and_then(|len| chunk.offset.checked_add(len))
             .filter(|next| continues_transfer && *next <= chunk.total);
         let Some(received) = next_received else {
             if let Some(bad) = self.transfers.remove(&chunk.paste_id) {
@@ -527,8 +527,10 @@ impl MountImages {
         let paste_id = chunk.paste_id;
         let epoch = chunk.epoch;
         let total = chunk.total;
-        let received = chunk.data.len() as u32;
-        if received > total {
+        let Some(received) = u32::try_from(chunk.data.len())
+            .ok()
+            .filter(|received| *received <= total)
+        else {
             let is_file = matches!(chunk.kind, LandingKind::FileUpload { .. });
             if is_file {
                 self.callbacks
@@ -537,7 +539,7 @@ impl MountImages {
                 self.callbacks.reply_paste(paste_id, PasteResult::Failed);
             }
             return;
-        }
+        };
         let (is_file_upload, image_type, upload_name, file_name) = match &chunk.kind {
             LandingKind::Image { image_type, .. } => (
                 false,
@@ -726,7 +728,8 @@ async fn run_transfer_worker(
                     }
                 }
 
-                let received = offset + data.len() as u32;
+                // Chunks reach the worker only after `offset + len <= total` was checked.
+                let received = offset.saturating_add(u32::try_from(data.len()).unwrap_or(u32::MAX));
                 if is_file_upload && received > 0 {
                     callbacks.reply_file(paste_id, FileUploadStatus::Progress { received });
                 }

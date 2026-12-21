@@ -6,6 +6,7 @@ pub mod control;
 pub mod file_drop;
 pub mod links;
 pub mod mouse;
+mod numeric;
 mod pane;
 pub mod paste;
 pub mod presence;

@@ -15,9 +15,9 @@ use sigo_types::time::{Clock, SystemClock};
 use crate::connection_pool::{core_handoff_from_fd, handoff_metadata, handoff_session_options};
 use crate::control::TerminalControlGroup;
 use crate::events::CoreStreamEvent;
-use crate::handoff::{HandoffCore, HandoffEnvelope, HandoffSizeEvent, HandoffStream};
+use crate::handoff::{HandoffCore, HandoffEnvelope, HandoffGrids, HandoffSizeEvent, HandoffStream};
 use crate::manager::TerminalStreams;
-use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent};
+use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot};
 use crate::stream::{SharedTerminalStream, synthetic_terminal};
 use herdr_client::session::CoreTerminalChannel;
 #[cfg(unix)]
@@ -38,9 +38,17 @@ impl TerminalStreams {
 
         // Group handoff streams by core_id so all channels on a core are pre-registered atomically
         // BEFORE `run_driver` drains `unparsed_inbound`.
-        let mut streams_by_core: HashMap<&str, Vec<&HandoffStream>> = HashMap::new();
+        let mut streams_by_core: HashMap<&str, Vec<(&HandoffStream, HandoffGrids)>> =
+            HashMap::new();
         for s in &envelope.streams {
-            streams_by_core.entry(&s.core_id).or_default().push(s);
+            // A stream with an out-of-range grid is not adopted, like one whose core fd is gone.
+            let Ok(grids) = s.grids() else {
+                continue;
+            };
+            streams_by_core
+                .entry(&s.core_id)
+                .or_default()
+                .push((s, grids));
         }
 
         let mut adopted_count = 0usize;
@@ -57,9 +65,9 @@ impl TerminalStreams {
                 .unwrap_or_default();
             let specs: Vec<AdoptedAttachSpec> = core_streams
                 .iter()
-                .map(|hs| AdoptedAttachSpec {
+                .map(|(hs, grids)| AdoptedAttachSpec {
                     channel: hs.observe_channel,
-                    terminal: synthetic_terminal(hs),
+                    terminal: synthetic_terminal(hs, grids.grid),
                     resize_notifications: hs.resize_notifications,
                     size_control: hs.size_control,
                     automatic_input: hs.automatic_input,
@@ -83,26 +91,13 @@ impl TerminalStreams {
                 )
                 .await;
 
-            for (hs, channel) in core_streams.into_iter().zip(channels) {
+            for ((hs, grids), channel) in core_streams.into_iter().zip(channels) {
                 let snapshot = ResumeRingSnapshot {
                     start_offset: hs.start_offset,
                     end_offset: hs.end_offset,
                     bytes: hs.ring_bytes.clone(),
-                    size_events: hs
-                        .size_events
-                        .iter()
-                        .map(|ev| SizeEvent {
-                            offset: ev.offset,
-                            grid: TerminalGrid {
-                                cols: ev.cols as u16,
-                                rows: ev.rows as u16,
-                            },
-                        })
-                        .collect(),
-                    last_evicted_grid: hs.has_last_evicted_grid.then_some(TerminalGrid {
-                        cols: hs.last_evicted_cols as u16,
-                        rows: hs.last_evicted_rows as u16,
-                    }),
+                    size_events: grids.size_events,
+                    last_evicted_grid: grids.last_evicted_grid,
                 };
                 let ring = ResumeRing::from_snapshot(RESUME_RING_CAPACITY, snapshot);
                 let reference = TerminalReference {
@@ -127,8 +122,8 @@ impl TerminalStreams {
                     ring,
                     hs.pty_pid.ne(&0).then_some(hs.pty_pid),
                     hs.pty_created_ms,
-                    hs.cols as u16,
-                    hs.rows as u16,
+                    grids.grid.cols,
+                    grids.grid.rows,
                 );
                 self.schedule_detach_grace(Arc::clone(&shared));
                 self.inner

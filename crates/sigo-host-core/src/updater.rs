@@ -589,12 +589,13 @@ pub fn rehearse_store_migrations_on_copy(
         })?;
     }
 
-    let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+    let elapsed = started.elapsed();
+    let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
     if duration_ms > options.progress_threshold_ms
         && !reported_progress
         && let Some(cb) = options.on_progress.as_deref_mut()
     {
-        let secs = (duration_ms as f64) / 1000.0;
+        let secs = elapsed.as_secs_f64();
         cb(&format!(
             "Completed store migration rehearsal in {secs:.1}s."
         ));
@@ -1533,7 +1534,12 @@ async fn probe_daemon_hello(
         .hello("0.0.0", vec!["status".to_owned()], timeout)
         .await?;
     client.close();
-    let pid = hello.daemon.as_ref().map_or(0, |d| d.pid as u32);
+    // A pid outside `u32` is not a real process id, so it reads as unknown (0).
+    let pid = hello
+        .daemon
+        .as_ref()
+        .and_then(|d| u32::try_from(d.pid).ok())
+        .unwrap_or(0);
     let version = hello
         .daemon
         .as_ref()

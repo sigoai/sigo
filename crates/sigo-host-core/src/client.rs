@@ -62,8 +62,6 @@ use tokio::net::UnixStream;
 
 use crate::paths::{SocketPermissionError, inspect_native_socket};
 
-const DEFAULT_RPC_DEADLINE_MS: u64 = 1_500;
-
 /// Errors returned when contacting the local Host daemon over its Unix socket.
 #[derive(Debug, Error)]
 pub enum LocalClientError {
@@ -130,9 +128,14 @@ pub enum OwnerAddDeviceStatus {
     Revoked,
 }
 
+/// RPC deadline in milliseconds, saturating at `u64::MAX` (about 584 million years).
+fn deadline_ms(timeout: Duration) -> u64 {
+    u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)
+}
+
 fn deadline(timeout: Duration) -> RpcCallOptions {
     RpcCallOptions {
-        deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+        deadline_ms: deadline_ms(timeout),
         ..Default::default()
     }
 }
@@ -182,7 +185,7 @@ impl LocalDaemonClient {
             features,
         };
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -197,7 +200,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<GetCallerContextResponse, LocalClientError> {
         let options = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         ConversationsServiceClient::new(self.rpc.clone())
@@ -216,7 +219,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<AnswerResponse, LocalClientError> {
         let options = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -243,7 +246,7 @@ impl LocalDaemonClient {
         LocalClientError,
     > {
         let options = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -255,9 +258,7 @@ impl LocalDaemonClient {
     /// Queries `EnvironmentService/Status` (returns cached status from daemon).
     pub async fn status(&self, timeout: Duration) -> Result<StatusResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().max(1).min(u128::from(
-                DEFAULT_RPC_DEADLINE_MS.max(timeout.as_millis() as u64),
-            )) as u64,
+            deadline_ms: deadline_ms(timeout).max(1),
             ..Default::default()
         };
         self.rpc
@@ -276,7 +277,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<DiagnosticsResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -292,7 +293,7 @@ impl LocalDaemonClient {
     /// Executes `EnvironmentService/Ping` (typed liveness check).
     pub async fn ping(&self, timeout: Duration) -> Result<PingResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         EnvironmentServiceClient::new(self.rpc.clone())
@@ -308,7 +309,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<SendInputResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         TerminalServiceClient::new(self.rpc.clone())
@@ -324,7 +325,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ExecProgramResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         TerminalServiceClient::new(self.rpc.clone())
@@ -339,7 +340,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListAgentsResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         AgentServiceClient::new(self.rpc.clone())
@@ -355,7 +356,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ServerResponseStream<WaitAgentResponse>, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         AgentServiceClient::new(self.rpc.clone())
@@ -371,7 +372,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ReplyAgentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         AgentServiceClient::new(self.rpc.clone())
@@ -387,7 +388,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<StopAgentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         AgentServiceClient::new(self.rpc.clone())
@@ -403,7 +404,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<PrepareRestartResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         let req = PrepareRestartRequest {
@@ -422,7 +423,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<MutateEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         EnvironmentServiceClient::new(self.rpc.clone())
@@ -437,7 +438,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<RefreshLinkResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         EnvironmentServiceClient::new(self.rpc.clone())
@@ -453,7 +454,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<GetCatalogResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkbenchServiceClient::new(self.rpc.clone())
@@ -469,7 +470,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ReadScreenResponse, RpcError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkbenchServiceClient::new(self.rpc.clone())
@@ -486,7 +487,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<Vec<u8>, RpcError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc.unary_bytes(method, request, opts).await
@@ -501,7 +502,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<RpcCallStream, RpcError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc.server_stream_bytes(method, request, opts).await
@@ -514,7 +515,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<CatalogResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -530,7 +531,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<SelectWorkspaceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -546,7 +547,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListTasksResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -562,7 +563,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<GetTaskResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -578,7 +579,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListDocumentsResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -594,7 +595,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<GetDocumentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -610,7 +611,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListProjectsResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -626,7 +627,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<GetProjectResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -642,7 +643,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<MutateResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -658,7 +659,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ForgetResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         WorkspaceReplicaServiceClient::new(self.rpc.clone())
@@ -805,7 +806,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListOwnerDevicesResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -825,7 +826,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<SetOwnerPolicyResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -866,7 +867,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ApproveOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -886,7 +887,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<DenyOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -908,7 +909,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ConfirmOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -930,7 +931,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<RevokeOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -952,7 +953,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<RestoreOwnerDeviceResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         self.rpc
@@ -974,7 +975,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ConnectPeerEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -990,7 +991,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListRemoteDevicesResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1006,7 +1007,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<CallRemoteWorkbenchResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1022,7 +1023,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ListRemoteAgentsResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1038,7 +1039,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ServerResponseStream<WaitRemoteAgentResponse>, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1054,7 +1055,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ReplyRemoteAgentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1070,7 +1071,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<StopRemoteAgentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1086,7 +1087,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<SendRemoteTerminalInputResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1102,7 +1103,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<ExecRemoteTerminalProgramResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1118,7 +1119,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<UpdatePeerEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            deadline_ms: deadline_ms(timeout),
             ..Default::default()
         };
         PeerEnvironmentServiceClient::new(self.rpc.clone())
@@ -1265,5 +1266,18 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
             })
         }
         other => LocalClientError::Rpc(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use std::time::Duration;
+
+    use super::deadline_ms;
+
+    #[test]
+    fn deadline_ms_saturates_instead_of_wrapping() {
+        assert_eq!(deadline_ms(Duration::from_millis(1_500)), 1_500);
+        assert_eq!(deadline_ms(Duration::MAX), u64::MAX);
     }
 }

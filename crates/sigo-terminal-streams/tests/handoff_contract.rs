@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::PathBuf;
 
+use sigo_records::records::TerminalGrid;
 use sigo_terminal_streams::{
-    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffCredit, HandoffEnvelope, HandoffSizeEvent,
-    HandoffStream, take_handoff_file, write_handoff_file,
+    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffCredit, HandoffEnvelope, HandoffGridError,
+    HandoffSizeEvent, HandoffStream, SizeEvent, take_handoff_file, write_handoff_file,
 };
 
 fn temp_dir(prefix: &str) -> PathBuf {
@@ -89,4 +90,83 @@ fn handoff_file_roundtrip_is_owner_only_and_deleted_on_take() {
     assert_eq!(loaded, envelope);
     assert!(!path.exists());
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn sized_stream(cols: u32, rows: u32) -> HandoffStream {
+    HandoffStream {
+        cols,
+        rows,
+        size_events: vec![HandoffSizeEvent {
+            offset: 100,
+            cols: 120,
+            rows: 40,
+        }],
+        has_last_evicted_grid: true,
+        last_evicted_cols: 100,
+        last_evicted_rows: 30,
+        ..HandoffStream::default()
+    }
+}
+
+#[test]
+fn handoff_stream_grids_parse_u16_dimensions() {
+    let grids = sized_stream(80, 24).grids().unwrap();
+    assert_eq!(grids.grid, TerminalGrid { cols: 80, rows: 24 });
+    assert_eq!(
+        grids.size_events,
+        vec![SizeEvent {
+            offset: 100,
+            grid: TerminalGrid {
+                cols: 120,
+                rows: 40
+            },
+        }]
+    );
+    assert_eq!(
+        grids.last_evicted_grid,
+        Some(TerminalGrid {
+            cols: 100,
+            rows: 30
+        })
+    );
+
+    let mut without_evicted = sized_stream(80, 24);
+    without_evicted.has_last_evicted_grid = false;
+    without_evicted.last_evicted_cols = u32::MAX;
+    assert_eq!(without_evicted.grids().unwrap().last_evicted_grid, None);
+}
+
+#[test]
+fn handoff_stream_grids_reject_dimensions_beyond_u16() {
+    assert_eq!(
+        sized_stream(65_536, 24).grids(),
+        Err(HandoffGridError {
+            cols: 65_536,
+            rows: 24
+        })
+    );
+
+    let mut oversized_event = sized_stream(80, 24);
+    oversized_event.size_events = vec![HandoffSizeEvent {
+        offset: 100,
+        cols: 120,
+        rows: u32::MAX,
+    }];
+    assert_eq!(
+        oversized_event.grids(),
+        Err(HandoffGridError {
+            cols: 120,
+            rows: u32::MAX
+        })
+    );
+
+    let mut oversized_evicted = sized_stream(80, 24);
+    oversized_evicted.last_evicted_cols = 70_000;
+    assert_eq!(
+        oversized_evicted.grids(),
+        Err(HandoffGridError {
+            cols: 70_000,
+            rows: 30
+        })
+    );
 }

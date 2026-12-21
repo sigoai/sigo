@@ -272,14 +272,15 @@ impl ResumeRing {
         if cursor_offset < self.start_offset || cursor_offset >= self.end_offset {
             return Ok(None);
         }
-        let rel_start = (cursor_offset - self.start_offset) as usize;
+        let rel_start = usize::try_from(cursor_offset - self.start_offset).unwrap_or(usize::MAX);
         let available = self.bytes.len().saturating_sub(rel_start);
         if available == 0 {
             return Ok(None);
         }
         let mut take = available.min(max_bytes).min(MAX_RING_READ_CHUNK);
         if let Some(next_size) = self.next_size_after(cursor_offset, false) {
-            let until_size = (next_size.offset - cursor_offset) as usize;
+            let until_size =
+                usize::try_from(next_size.offset - cursor_offset).unwrap_or(usize::MAX);
             if until_size > 0 && until_size < take {
                 take = until_size;
             }
@@ -309,7 +310,7 @@ impl ResumeRing {
         if cursor_offset < self.start_offset || cursor_offset > self.end_offset {
             return None;
         }
-        let rel_start = (cursor_offset - self.start_offset) as usize;
+        let rel_start = usize::try_from(cursor_offset - self.start_offset).unwrap_or(usize::MAX);
         let take = (self.bytes.len().saturating_sub(rel_start)).min(max_bytes);
         let mut out = Vec::with_capacity(take);
         let (s1, s2) = self.bytes.as_slices();

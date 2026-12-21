@@ -44,10 +44,7 @@ pub(crate) fn spawn_mount_forwarder(
 ) -> tokio::task::JoinHandle<()> {
     tasks.spawn(async move {
         let now_ms = || {
-            channel_epoch
-                .elapsed()
-                .as_millis()
-                .min(u128::from(u64::MAX)) as u64
+            u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
         };
                             let mut cursor = start_offset;
                             let mut last_size_emitted = initial_size;
