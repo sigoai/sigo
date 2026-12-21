@@ -3312,6 +3312,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",

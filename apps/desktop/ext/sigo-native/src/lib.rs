@@ -23,6 +23,7 @@ pub mod confirm_dialog;
 pub mod daemon_supervisor;
 pub mod deep_link;
 pub mod files;
+pub mod files_root;
 pub mod handoff;
 pub mod inbox;
 pub mod keychain;
@@ -94,7 +95,7 @@ pub use crate::projection::{
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
-    GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
+    GuardedPasteOutcome, OpenAsPaneOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
 };
 pub use crate::shortcuts::{
     DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
@@ -203,13 +204,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
-        computer.start(&runtime, layout.clone());
         let shortcuts = ShortcutsController::from_env();
-        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
-        inbox.start_auto_attach(&runtime);
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
-        handoff.start_auto_watch(&runtime);
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -218,6 +213,20 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts.clone(),
         );
         web_surface.start_watchers(&runtime);
+        let scratch = ScratchController::new(
+            workbench.clone(),
+            layout.clone(),
+            shortcuts.clone(),
+            web_surface.clone(),
+            runtime.spawner(),
+        );
+        scratch::install_global_capture(scratch.clone());
+        scratch.start_watchers(&runtime, &computer);
+        computer.start(&runtime, layout.clone(), scratch.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        inbox.start_auto_attach(&runtime);
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_auto_watch(&runtime);
         let projection = ShellProjectionController::new(
             store.clone(),
             account.clone(),
@@ -227,12 +236,13 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
-        let files = FilesController::new(
+        let mut files = FilesController::new(
             runtime.spawner(),
             runtime.handle(),
             computers.clone(),
             workbench.clone(),
         );
+        files.attach_layout(layout.clone());
         {
             let files_for_peek = files.clone();
             workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
@@ -1757,16 +1767,8 @@ impl SigoShortcuts {
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let scratch = active.scratch.clone();
-        let toggled = active
-            .runtime
-            .run_tracked(async move { scratch.toggle().await })
-            .await;
-        let updated = match toggled {
-            Ok(Ok(_)) => active.shortcuts.snapshot(),
-            Ok(Err(_)) | Err(_) => active.shortcuts.toggle_scratch(),
-        };
-        Ok(updated)
+        let _ = active.scratch.toggle();
+        Ok(active.shortcuts.snapshot())
     }
 
     /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
@@ -2234,15 +2236,22 @@ impl SigoScratch {
         }
     }
 
-    /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
+    /// Toggles Scratch open/closed immediately (returns `opening` or `ready`; never awaits Host).
     pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let scratch = active.scratch.clone();
-        let updated = active
-            .runtime
-            .run_tracked(async move { scratch.toggle().await })
-            .await??;
-        Ok(updated)
+        active.scratch.toggle()
+    }
+
+    /// Opens Scratch immediately for the current Files root (warm reopen never calls Host).
+    pub async fn open() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.open()
+    }
+
+    /// Hides Scratch immediately, keeping the shell alive and restoring focus.
+    pub fn close() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.close())
     }
 
     /// Toggles Scratch sheet zoom.
@@ -2250,6 +2259,12 @@ impl SigoScratch {
         let active = root()?;
         let updated = active.scratch.toggle_zoom();
         Ok(updated)
+    }
+
+    /// Sets the Scratch sheet zoomed state explicitly (`SIGO-1190` zoom shortcut seam).
+    pub fn set_zoomed(zoomed: bool) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_zoomed(zoomed))
     }
 
     /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
@@ -2264,6 +2279,58 @@ impl SigoScratch {
         let active = root()?;
         let updated = active.scratch.set_search_open(open)?;
         Ok(updated)
+    }
+
+    /// Retries a failed or core-lost Scratch request with a fresh generation.
+    pub fn retry() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.retry()
+    }
+
+    /// Opens Scratch for a chosen Workspace Space (`SIGO-1191` chooser binding).
+    pub fn open_for_space(space_id: String) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.open_for_space(&space_id)
+    }
+
+    /// Cancels the Workspace Space chooser (`needsSpace`) without moving focus.
+    pub fn cancel_space_picker() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.cancel_space_picker())
+    }
+
+    /// Dismisses a placement error without closing the Scratch sheet.
+    pub fn dismiss_error() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.dismiss_error())
+    }
+
+    /// Converts the current Scratch session into a layout pane (`Decision 0113`).
+    pub async fn open_as_pane() -> Result<OpenAsPaneOutcome, ShellError> {
+        let active = root()?;
+        let scratch = active.scratch.clone();
+        active
+            .runtime
+            .run_tracked(async move { scratch.open_as_pane().await })
+            .await?
+    }
+
+    /// Reports measured stage dimensions so the default 40% sheet geometry matches the stage.
+    pub fn set_stage_geometry(width: f64, height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_stage_geometry(width, height))
+    }
+
+    /// Commits a dragged sheet height in points (`SIGO-1190`).
+    pub fn set_sheet_height(height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_sheet_height(height))
+    }
+
+    /// Reports measured sheet outer dimensions for exact PTY grid sizing (`SIGO-1190`).
+    pub fn set_sheet_size(width: f64, height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_sheet_size(width, height))
     }
 }
 

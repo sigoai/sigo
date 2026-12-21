@@ -24,6 +24,7 @@ import {
   guardedPasteOutcomeSchema,
   paneImeSnapshotSchema,
   paneMetricsSchema,
+  openAsPaneOutcomeSchema,
   scratchSnapshotSchema,
   settingsWindowSnapshotSchema,
   shellSnapshotSchema,
@@ -42,6 +43,7 @@ import {
   type GuardedPasteOutcome,
   type PaneImeSnapshot,
   type PaneMetrics,
+  type OpenAsPaneOutcome,
   type ScratchSnapshot,
   type SettingsWindowSnapshot,
   type ShellSnapshot,
@@ -409,12 +411,58 @@ export class NativeDesktopClient {
     return scratchSnapshotSchema.parse(await this.call("scratch.toggle"));
   }
 
+  async scratchToggleNow(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.toggleNow"));
+  }
+
   async scratchOpen(): Promise<ScratchSnapshot> {
     return scratchSnapshotSchema.parse(await this.call("scratch.open"));
   }
 
+  async scratchOpenNow(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.openNow"));
+  }
+
   async scratchClose(): Promise<ScratchSnapshot> {
     return scratchSnapshotSchema.parse(await this.call("scratch.close"));
+  }
+
+  async scratchRetry(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.retry"));
+  }
+
+  async scratchOpenForSpace(spaceId: string): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.openForSpace", { spaceId }));
+  }
+
+  async scratchCancelSpacePicker(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.cancelSpacePicker"));
+  }
+
+  async scratchDismissError(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.dismissError"));
+  }
+
+  async scratchOpenAsPane(): Promise<OpenAsPaneOutcome> {
+    return openAsPaneOutcomeSchema.parse(await this.call("scratch.openAsPane"));
+  }
+
+  async scratchSetZoomed(zoomed: boolean): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setZoomed", { zoomed }));
+  }
+
+  async scratchSetStageGeometry(width: number, height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(
+      await this.call("scratch.setStageGeometry", { width, height }),
+    );
+  }
+
+  async scratchSetSheetHeight(height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setSheetHeight", { height }));
+  }
+
+  async scratchSetSheetSize(width: number, height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setSheetSize", { width, height }));
   }
 
   async scratchSetFocus(target: string): Promise<ScratchSnapshot> {

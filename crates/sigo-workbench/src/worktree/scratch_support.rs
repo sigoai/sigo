@@ -111,28 +111,15 @@ pub(super) async fn summon_resolved_scratch(
 }
 
 pub(super) async fn resolve_local_scratch_root(cwd: &str) -> Option<(String, String)> {
-    let real_cwd = fs::canonicalize(cwd).ok()?;
-    if !real_cwd.is_dir() {
-        return None;
-    }
-    let real_cwd_str = real_cwd.to_string_lossy().into_owned();
-    if let Ok(top) = run_hardened_git(
-        &["rev-parse", "--show-toplevel"],
-        &real_cwd_str,
-        GIT_READ_TIMEOUT,
-    )
-    .await
-        && top.ok
-    {
-        let trimmed = top.stdout.trim();
-        if !trimmed.is_empty() {
-            let root = canonicalize_path(trimmed).unwrap_or_else(|_| trimmed.to_owned());
-            let name = path_basename(&root);
-            return Some((root, name));
-        }
-    }
-    let name = path_basename(&real_cwd_str);
-    Some((real_cwd_str, name))
+    // Shared canonical Files root rule so Scratch and Files can never disagree.
+    let (_cancel_tx, mut cancel) = watch::channel(false);
+    let resolved = sigo_host_core::resolve_local_root_path(cwd, GIT_READ_TIMEOUT, &mut cancel)
+        .await
+        .ok()??;
+    Some((
+        resolved.root_path.to_string_lossy().into_owned(),
+        resolved.name,
+    ))
 }
 
 pub(super) async fn authorize_file_pane_target(session: &CoreSession, file_path: &str) -> bool {

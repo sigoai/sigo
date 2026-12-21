@@ -302,6 +302,7 @@ struct ShortcutsInner {
     data_dir: PathBuf,
     snapshot: ShortcutsSnapshot,
     space_visit_order: Vec<String>,
+    scratch_enabled: bool,
 }
 
 /// Thread-safe native controller managing shortcuts, persisted `0600` preferences, and menu state.
@@ -337,6 +338,7 @@ impl ShortcutsController {
                 data_dir,
                 snapshot,
                 space_visit_order: Vec::new(),
+                scratch_enabled: true,
             })),
             tx,
         }
@@ -485,12 +487,16 @@ impl ShortcutsController {
                 inner.snapshot.menu_target_space_id = payload.target_space_id.clone();
                 inner.snapshot.menu_target_pane_id = payload.target_pane_id.clone();
                 let next_gen = inner.snapshot.menu_generation;
+                let scratch_available = inner.scratch_enabled || inner.snapshot.scratch_open;
                 inner.snapshot.menu_items = payload
                     .menu_items
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
                         item.target_space_id = payload.target_space_id.clone();
+                        if item.id == "toggle-scratch" {
+                            item.enabled = item.enabled && scratch_available;
+                        }
                         item
                     })
                     .collect();
@@ -620,13 +626,20 @@ impl ShortcutsController {
 
     /// Synchronizes Scratch open state and native `"toggle-scratch"` menu generation (`DP-112`).
     pub fn set_scratch_open(&self, open: bool) -> ShortcutsSnapshot {
+        self.set_scratch_menu_state(open, true)
+    }
+
+    /// Synchronizes Scratch sheet visibility and runtime availability (offline/core-lost/no root
+    /// disable the native `"toggle-scratch"` item) for the macOS menu (`Decision 0113`).
+    pub fn set_scratch_menu_state(&self, open: bool, can_open: bool) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.scratch_open = open;
+            inner.scratch_enabled = can_open;
             inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
             let generation = inner.snapshot.menu_generation;
             for item in &mut inner.snapshot.menu_items {
                 if item.id == "toggle-scratch" {
-                    item.enabled = true;
+                    item.enabled = can_open || open;
                     item.generation = generation;
                 }
             }

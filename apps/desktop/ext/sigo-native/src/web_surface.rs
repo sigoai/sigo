@@ -120,6 +120,7 @@ struct PersistedAppearance {
 
 struct WebSurfaceInner {
     snapshot: WebSurfaceSnapshot,
+    focus_generation: u64,
     pending_outgoing: VecDeque<String>,
     data_dir: PathBuf,
     next_tab_seq: u64,
@@ -263,6 +264,7 @@ impl WebSurfaceController {
         Self {
             inner: Arc::new(Mutex::new(WebSurfaceInner {
                 snapshot: initial,
+                focus_generation: 0,
                 pending_outgoing: VecDeque::new(),
                 data_dir,
                 next_tab_seq: 1,
@@ -741,12 +743,58 @@ impl WebSurfaceController {
         snap
     }
 
+    /// Advances the native focus generation token and returns it. Any in-flight focus request
+    /// captured with an older token becomes a no-op (`SIGO-1189`).
+    pub fn begin_focus_generation(&self) -> u64 {
+        let Ok(mut guard) = self.inner.lock() else {
+            return 0;
+        };
+        guard.focus_generation = guard.focus_generation.saturating_add(1);
+        guard.focus_generation
+    }
+
+    fn is_focus_generation_current(&self, token: u64) -> bool {
+        token != 0
+            && self
+                .inner
+                .lock()
+                .map(|guard| guard.focus_generation == token)
+                .unwrap_or(false)
+    }
+
     /// Moves AppKit first responder into `sigo.webview` and notifies the SPA to restore caret.
     pub async fn focus_web(&self, restore_caret: bool) -> (bool, WebSurfaceSnapshot) {
+        let token = self.begin_focus_generation();
+        self.focus_web_with_token(restore_caret, token).await
+    }
+
+    /// Guarded `focus_web`: ignored unless `token` is still the current focus generation.
+    pub async fn focus_web_guarded(
+        &self,
+        token: u64,
+        restore_caret: bool,
+    ) -> (bool, WebSurfaceSnapshot) {
+        if !self.is_focus_generation_current(token) {
+            return (false, self.snapshot());
+        }
+        self.focus_web_with_token(restore_caret, token).await
+    }
+
+    async fn focus_web_with_token(
+        &self,
+        restore_caret: bool,
+        token: u64,
+    ) -> (bool, WebSurfaceSnapshot) {
+        if !self.is_focus_generation_current(token) {
+            return (false, self.snapshot());
+        }
         #[cfg(target_os = "macos")]
         let focused = crate::appkit::webview::focus_active_webview().await;
         #[cfg(not(target_os = "macos"))]
         let focused = false;
+        if !self.is_focus_generation_current(token) {
+            return (false, self.snapshot());
+        }
 
         let active_tab_id = {
             let snap = self.snapshot();
@@ -771,6 +819,30 @@ impl WebSurfaceController {
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
     pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
+        let token = self.begin_focus_generation();
+        self.focus_pane_with_token(pane_id, token).await
+    }
+
+    /// Guarded `focus_pane`: ignored unless `token` is still the current focus generation.
+    pub async fn focus_pane_guarded(
+        &self,
+        token: u64,
+        pane_id: Option<String>,
+    ) -> (bool, WebSurfaceSnapshot) {
+        if !self.is_focus_generation_current(token) {
+            return (false, self.snapshot());
+        }
+        self.focus_pane_with_token(pane_id, token).await
+    }
+
+    async fn focus_pane_with_token(
+        &self,
+        pane_id: Option<String>,
+        token: u64,
+    ) -> (bool, WebSurfaceSnapshot) {
+        if !self.is_focus_generation_current(token) {
+            return (false, self.snapshot());
+        }
         #[cfg(target_os = "macos")]
         let focused = {
             let target_pane = pane_id
@@ -783,6 +855,9 @@ impl WebSurfaceController {
             let _ = pane_id;
             false
         };
+        if !self.is_focus_generation_current(token) {
+            return (focused, self.snapshot());
+        }
 
         let snap = self.update_snapshot(|s| {
             s.last_focus_target = "pane".into();

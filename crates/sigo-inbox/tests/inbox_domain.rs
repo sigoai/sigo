@@ -163,3 +163,40 @@ fn effective_agent_state_label_reflects_seen_group_and_error() {
         "Idle"
     );
 }
+
+#[test]
+fn scratch_terminal_is_excluded_from_inbox_rows() {
+    let projected = project_inbox(
+        "env-1",
+        &[CoreTerminals {
+            core_id: "core-1".to_owned(),
+            core_name: None,
+            terminals: vec![
+                sample_core_terminal(
+                    "scratch-shell",
+                    "live",
+                    "working",
+                    1,
+                    serde_json::json!({ "sigo.scratch": "/repo" }),
+                ),
+                sample_core_terminal("agent-term", "live", "working", 1, serde_json::json!({})),
+            ],
+            placed: None,
+            machine: None,
+        }],
+    );
+    assert!(
+        projected
+            .inbox
+            .entries
+            .iter()
+            .all(|e| e.reference.address.as_str() != "scratch-shell")
+    );
+    assert!(
+        projected
+            .inbox
+            .entries
+            .iter()
+            .any(|e| e.reference.address.as_str() == "agent-term")
+    );
+}

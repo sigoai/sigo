@@ -188,6 +188,9 @@ define_class!(
         #[unsafe(method(paste:))]
         fn paste_action(&self, _sender: Option<&AnyObject>) {
             self.with_pane(|pane| {
+                if crate::scratch::capture_paste(Some(pane.pane_id())) {
+                    return;
+                }
                 if let Ok((_, wb)) = crate::workbench_handles() {
                     let _ = wb.paste_into_pane(pane);
                 }
@@ -407,6 +410,23 @@ impl SigoPaneInputView {
     fn handle_command_shortcut(&self, key_code: u16, mods: KeyMods) -> bool {
         let only_cmd = mods == KeyMods::SUPER;
         let cmd_shift = mods == KeyMods::SUPER.union(KeyMods::SHIFT);
+        let source = self
+            .ivars()
+            .pane
+            .borrow()
+            .as_ref()
+            .map(|pane| pane.pane_id().to_owned());
+        if crate::scratch::capture_should_claim(source.as_deref()) {
+            let terminal_command = (only_cmd && matches!(key_code, 8 | 9 | 3 | 15 | 27 | 29))
+                || (cmd_shift && key_code == 24)
+                || (only_cmd && key_code == 24);
+            if terminal_command {
+                if key_code == 9 && only_cmd {
+                    let _ = crate::scratch::capture_paste(source.as_deref());
+                }
+                return true;
+            }
+        }
         match key_code {
             // `Cmd+C`: copy selection when active (`NT-02`, `DP-092`, `DP-093`).
             8 if only_cmd => {

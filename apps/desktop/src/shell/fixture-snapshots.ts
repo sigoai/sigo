@@ -1,6 +1,7 @@
 import type {
   ComputerSnapshot,
   LayoutShellSnapshot,
+  ScratchSnapshot,
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
@@ -333,5 +334,48 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
     revision: 1,
+  };
+}
+
+export function makeFixtureScratchSnapshot(
+  overrides: Partial<ScratchSnapshot> = {},
+): ScratchSnapshot {
+  return {
+    open: false,
+    phase: "hidden",
+    paneId: "p1",
+    terminalId: "t1",
+    root: "~/repos/sigo",
+    name: "sigo",
+    heading: "Scratch · sigo",
+    zoomed: false,
+    focusTarget: "main-pane",
+    pasteMenuEnabled: true,
+    searchCommandEnabled: true,
+    searchOpen: false,
+    observing: false,
+    pasteGeneration: 0,
+    generation: 0,
+    error: "",
+    recoveryAction: "",
+    rootSource: "terminal",
+    spaceId: "sp-1",
+    foregroundBusy: false,
+    canOpen: true,
+    disabledReason: "",
+    needsSpace: false,
+    openAsPaneBusy: false,
+    heightRatio: 0.4,
+    heightPx: 342,
+    stageWidthPx: 1164,
+    stageHeightPx: 850,
+    sheetWidthPx: 1164,
+    sheetHeightPx: 342,
+    cols: 96,
+    rows: 15,
+    pendingInputBytes: 0,
+    hasLiveSession: true,
+    revision: 1,
+    ...overrides,
   };
 }

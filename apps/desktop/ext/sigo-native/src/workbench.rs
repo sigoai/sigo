@@ -171,6 +171,8 @@ pub struct ConnectedCoreHandle {
     pub core_id: String,
     pub state_dir: PathBuf,
     pub machine_target: bool,
+    /// Monotonic connection epoch; increments whenever a new TerminalSession is installed.
+    pub epoch: u64,
 }
 
 type FilePeekListener = Arc<dyn Fn(&crate::terminal_interactions::FilePeekState) + Send + Sync>;
@@ -188,6 +190,7 @@ struct WorkbenchInner {
     local_online: AtomicBool,
     local_protocol_mismatch: RwLock<Option<(bool, Option<String>)>>,
     connected_core_tx: watch::Sender<Option<ConnectedCoreHandle>>,
+    connection_epoch: AtomicU64,
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
     file_peek_listener: RwLock<Option<FilePeekListener>>,
@@ -220,6 +223,7 @@ impl WorkbenchManager {
                 local_online: AtomicBool::new(true),
                 local_protocol_mismatch: RwLock::new(None),
                 connected_core_tx,
+                connection_epoch: AtomicU64::new(0),
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
                 file_peek_listener: RwLock::new(None),
@@ -423,12 +427,18 @@ impl WorkbenchManager {
             .ok_or_else(|| {
                 ShellError::Workbench(String::from("Target is offline. Reconnect and try again."))
             })?;
+        let epoch = self
+            .inner
+            .connection_epoch
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1);
         Ok((
             ConnectedCoreHandle {
                 env,
                 core_id: target.id.clone(),
                 state_dir: self.state_dir(),
                 machine_target: machine_id.is_some(),
+                epoch,
             },
             ActiveCatalog::from_target(catalog.environment_id, target),
         ))
@@ -624,7 +634,9 @@ impl WorkbenchManager {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(mapped) = order
                 .iter()
-                .filter(|id| id.as_str() != "__sigo_peek__")
+                .filter(|id| {
+                    id.as_str() != "__sigo_peek__" && !crate::scratch::is_scratch_pane_id(id)
+                })
                 .nth(idx)
             {
                 return mapped.clone();
@@ -1372,6 +1384,11 @@ impl WorkbenchManager {
                     core_id: target.id.clone(),
                     state_dir: state_dir.clone(),
                     machine_target: target.socket_path.is_empty(),
+                    epoch: self
+                        .inner
+                        .connection_epoch
+                        .fetch_add(1, Ordering::AcqRel)
+                        .saturating_add(1),
                 }));
         }
 
@@ -1686,6 +1703,21 @@ impl WorkbenchManager {
         rows: u16,
     ) -> Result<(), ShellError> {
         self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, true, true, true)
+            .await?;
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    /// Mounts a Scratch overlay pane hidden (`visible = false`) until its generation commit succeeds,
+    /// so stale summons never flash the sheet (`SIGO-1189`).
+    pub async fn mount_scratch_pane_hidden(
+        &self,
+        pane_id: String,
+        terminal_id: String,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), ShellError> {
+        self.mount_pane_with_options(pane_id, Some(terminal_id), cols, rows, false, false, true)
             .await?;
         let _ = self.sync_store_snapshot();
         Ok(())

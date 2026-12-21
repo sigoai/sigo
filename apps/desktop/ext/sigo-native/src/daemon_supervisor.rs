@@ -423,9 +423,14 @@ impl ComputerController {
 
     /// Starts tracked background tasks watching account sign-in/out, daemon holder liveness,
     /// startup health recovery, and event-driven `EnvironmentStreamService` projection.
-    pub fn start(&self, runtime: &ShellRuntime, layout: LayoutController) {
+    pub fn start(
+        &self,
+        runtime: &ShellRuntime,
+        layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
+    ) {
         self.spawn_account_watcher(runtime);
-        self.spawn_supervisor_loop(runtime, layout);
+        self.spawn_supervisor_loop(runtime, layout, scratch);
     }
 
     #[must_use]
@@ -1164,7 +1169,12 @@ impl ComputerController {
         });
     }
 
-    fn spawn_supervisor_loop(&self, runtime: &ShellRuntime, layout: LayoutController) {
+    fn spawn_supervisor_loop(
+        &self,
+        runtime: &ShellRuntime,
+        layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
+    ) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         let spawner = runtime.spawner();
@@ -1241,6 +1251,7 @@ impl ComputerController {
                                 &stream_tracker,
                                 shutdown.clone(),
                                 layout.clone(),
+                                scratch.clone(),
                                 spawner.clone(),
                             );
                             stream_task = Some((env.clone(), task));
@@ -1307,6 +1318,7 @@ impl ComputerController {
         tracker: &tokio_util::task::TaskTracker,
         shutdown: tokio_util::sync::CancellationToken,
         layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
         spawner: RuntimeSpawner,
     ) -> tokio::task::JoinHandle<()> {
         let controller = self.clone();
@@ -1342,6 +1354,7 @@ impl ComputerController {
                                 cursor = Some(c.clone());
                             }
                             layout.observe_shell_completion(&env, &event, &spawner);
+                            scratch.observe_environment_event(&env, &event);
                             env.ingest_stream_event(&event).await;
                             let core_snap = env.core_health_snapshot().await;
                             if !controller

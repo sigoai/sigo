@@ -49,6 +49,50 @@ thread_local! {
     /// between `sigo.webview` and `sigo.pane` (`makeFirstResponder`).
     static LIVE_PANE_RESPONDERS: RefCell<BTreeMap<String, Retained<SigoPaneImeView>>> =
         const { RefCell::new(BTreeMap::new()) };
+    /// Hidden capture responder that receives keys/IME/paste while Scratch is `opening`
+    /// (`SIGO-1189` input isolation).
+    static SCRATCH_CAPTURE_VIEW: RefCell<Option<Retained<SigoPaneImeView>>> =
+        const { RefCell::new(None) };
+}
+
+/// Moves AppKit first responder to the Scratch capture responder so keys, paste, and IME commits
+/// aimed at a not-yet-ready Scratch never reach the previously focused pane or Web editor.
+pub(crate) async fn focus_scratch_capture() -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let result = SCRATCH_CAPTURE_VIEW.with(|slot| {
+            if slot.borrow().is_none() {
+                let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else {
+                    return false;
+                };
+                let view = SigoPaneImeView::new(
+                    mtm,
+                    Arc::new(crate::appkit::pane::render_thread::PaneRenderShared::new()),
+                );
+                let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
+                let window = app.keyWindow().or_else(|| app.mainWindow());
+                let Some(window) = window else {
+                    return false;
+                };
+                let Some(content) = window.contentView() else {
+                    return false;
+                };
+                content.addSubview(&view);
+                *slot.borrow_mut() = Some(view);
+            }
+            let view = slot.borrow().clone();
+            let Some(view) = view else {
+                return false;
+            };
+            let Some(window) = view.window() else {
+                return false;
+            };
+            let responder: &nsh_platform_macos::objc2_app_kit::NSResponder = &view;
+            window.makeFirstResponder(Some(responder))
+        });
+        let _ = tx.send(result);
+    });
+    rx.await.unwrap_or(false)
 }
 
 fn holds_split_composition(pane_id: &str) -> bool {

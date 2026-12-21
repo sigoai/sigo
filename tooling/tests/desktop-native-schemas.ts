@@ -309,6 +309,7 @@ export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
 
 export const scratchSnapshotSchema = z.object({
   open: z.boolean(),
+  phase: z.string(),
   paneId: z.string(),
   terminalId: z.string(),
   root: z.string(),
@@ -321,10 +322,42 @@ export const scratchSnapshotSchema = z.object({
   searchOpen: z.boolean(),
   observing: z.boolean(),
   pasteGeneration: z.number(),
+  generation: z.number(),
+  error: z.string(),
+  recoveryAction: z.string(),
+  rootSource: z.string(),
+  spaceId: z.string(),
+  foregroundBusy: z.boolean(),
+  canOpen: z.boolean(),
+  disabledReason: z.string(),
+  needsSpace: z.boolean(),
+  openAsPaneBusy: z.boolean(),
+  heightRatio: z.number(),
+  heightPx: z.number(),
+  stageWidthPx: z.number(),
+  stageHeightPx: z.number(),
+  sheetWidthPx: z.number(),
+  sheetHeightPx: z.number(),
+  cols: z.number(),
+  rows: z.number(),
+  pendingInputBytes: z.number(),
+  hasLiveSession: z.boolean(),
   revision: z.number(),
 });
 
 export type ScratchSnapshot = z.infer<typeof scratchSnapshotSchema>;
+
+export const openAsPaneOutcomeSchema = z.object({
+  ok: z.boolean(),
+  spaceId: z.string(),
+  tabId: z.string(),
+  paneId: z.string(),
+  terminalId: z.string(),
+  error: z.string(),
+  recoveryAction: z.string(),
+});
+
+export type OpenAsPaneOutcome = z.infer<typeof openAsPaneOutcomeSchema>;
 
 export const guardedPasteOutcomeSchema = z.object({
   target: z.string(),

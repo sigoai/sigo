@@ -1,8 +1,8 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import { type ScratchSnapshot, type ShellSnapshot, SigoLayout, SigoScratch } from "sigo-native";
+import { type ScratchSnapshot, type ShellSnapshot, SigoScratch } from "sigo-native";
 
 import { TerminalSearchBar } from "../../terminal/index.ts";
-import { Icon, IconButton } from "../../ui/index.ts";
+import { Button, Icon, IconButton } from "../../ui/index.ts";
 import { TerminalPaneView } from "../TerminalPaneView.tsx";
 
 export interface ScratchSheetProps {
@@ -14,11 +14,23 @@ export interface ScratchSheetProps {
   readonly onOpenAsPane?: () => void;
 }
 
+function statusCopy(current: ScratchSnapshot): string {
+  switch (current.phase) {
+    case "opening":
+      return "Opening Scratch terminal...";
+    case "core_lost":
+      return current.error || "The computer disconnected. Reconnect to continue.";
+    case "error":
+      return current.error || "Could not open the Scratch terminal.";
+    default:
+      return current.error;
+  }
+}
+
 /**
  * Floating Scratch terminal sheet (`ScratchTerminal.dc.html`, Decision 0113, `DP-091`, `DP-112`,
- * `DU-012`). Slides up over the bottom of the pane grid (40% default, full pane grid when zoomed)
- * without resizing or unmounting any underlying main layout pane. Takes control immediately on
- * summon with no Observing strip, and supports embedded terminal search and zoom.
+ * `DU-012`, `SIGO-1189`). Renders the visible preparing/recovery states over the content area
+ * without resizing or unmounting any underlying main layout pane.
  */
 export function ScratchSheet(props: ScratchSheetProps) {
   const scratchPane = computed(() => {
@@ -31,16 +43,7 @@ export function ScratchSheet(props: ScratchSheetProps) {
       props.onOpenAsPane();
       return;
     }
-    const terminalId = props.scratch().terminalId;
-    if (terminalId.length === 0) return;
-    void SigoLayout.dispatch(
-      JSON.stringify({
-        type: "splitPane",
-        terminal: terminalId,
-        direction: "right",
-        title: props.scratch().heading || "Scratch",
-      }),
-    ).catch(() => {
+    void SigoScratch.openAsPane().catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -51,7 +54,19 @@ export function ScratchSheet(props: ScratchSheetProps) {
     const zoomed = props.scratch().zoomed;
     return zoomed
       ? `absolute ${leftEdge} right-[4px] top-[42px] bottom-[4px]`
-      : `absolute ${leftEdge} right-[4px] bottom-[4px] h-[342px]`;
+      : `absolute ${leftEdge} right-[4px] bottom-[4px]`;
+  });
+
+  const sheetHeightStyle = computed(() => {
+    const current = props.scratch();
+    if (current.zoomed) return {};
+    return { height: current.sheetHeightPx > 0 ? current.sheetHeightPx : 342 };
+  });
+
+  const sheetLabel = computed(() => {
+    const current = props.scratch();
+    if (current.name && !current.heading) return `Scratch · ${current.name}`;
+    return current.heading || "Scratch";
   });
 
   return (
@@ -65,14 +80,33 @@ export function ScratchSheet(props: ScratchSheetProps) {
         if (!current.open) {
           return null;
         }
-        const dimmed = props.coreLost?.() ?? false;
+        const dimmed = (props.coreLost?.() ?? false) || current.phase === "core_lost";
         const zoomLabel = current.zoomed ? "Restore Scratch" : "Zoom Scratch";
+        const status = statusCopy(current);
+        const statusAction =
+          current.phase === "opening"
+            ? null
+            : current.phase === "error"
+              ? "Retry"
+              : current.phase === "core_lost"
+                ? "Reconnect"
+                : current.error && current.recoveryAction === "retry_open_as_pane"
+                  ? "Retry"
+                  : null;
+        const handleStatusAction = () => {
+          if (current.phase === "ready") {
+            void SigoScratch.openAsPane().catch(() => {});
+          } else {
+            void SigoScratch.retry();
+          }
+        };
         return (
           <View
             testID="scratch-sheet"
             role="dialog"
-            accessibilityLabel={current.root ? `Scratch · ${current.root}` : "Scratch"}
+            accessibilityLabel={sheetLabel()}
             class={`${positionClass()} flex-col bg-surface-modal border border-line-overlay rounded-(--radius-card) corner-squircle overflow-hidden`}
+            style={sheetHeightStyle()}
           >
             <View
               class={dimmed ? "relative flex-1 flex-col opacity-45" : "relative flex-1 flex-col"}
@@ -99,11 +133,14 @@ export function ScratchSheet(props: ScratchSheetProps) {
                     testID="scratch-sheet-heading"
                     class="text-(--text-body) font-semibold text-fg select-none"
                   >
-                    {current.heading || "Scratch"}
+                    Scratch
                   </Text>
-                  {current.root.length > 0 && !current.heading.includes(current.root) ? (
-                    <Text class="text-(--text-body) text-fg-muted select-none">
-                      {`· ${current.root}`}
+                  {current.name.length > 0 ? (
+                    <Text
+                      testID="scratch-sheet-root"
+                      class="text-(--text-body) text-fg-muted select-none"
+                    >
+                      {`· ${current.name}`}
                     </Text>
                   ) : null}
                 </View>
@@ -117,12 +154,12 @@ export function ScratchSheet(props: ScratchSheetProps) {
                   accessibilityLabel="Open as pane"
                   class="h-[28px] flex-row items-center gap-2 px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
                   onFocus={() => {
-                    void SigoScratch.setFocus("scratch-header");
+                    void SigoScratch.setFocus("scratch-header").catch(() => {});
                   }}
                   onPress={handleOpenAsPane}
                 >
                   <Text class="text-(--text-body-sm) font-medium text-fg">Open as pane</Text>
-                  <Text class="text-(--text-caption) text-fg-subtle">Cmd+Enter</Text>
+                  <Text class="text-(--text-caption) text-fg-subtle">⌘↵</Text>
                 </View>
 
                 <IconButton
@@ -132,8 +169,8 @@ export function ScratchSheet(props: ScratchSheetProps) {
                   accessibilityLabel={zoomLabel}
                   testID="scratch-sheet-zoom"
                   onPress={() => {
-                    void SigoScratch.setFocus("scratch-header");
-                    void SigoScratch.toggleZoom();
+                    void SigoScratch.setFocus("scratch-header").catch(() => {});
+                    void SigoScratch.toggleZoom().catch(() => {});
                   }}
                 />
 
@@ -144,27 +181,69 @@ export function ScratchSheet(props: ScratchSheetProps) {
                   accessibilityLabel="Hide Scratch"
                   testID="scratch-sheet-close"
                   onPress={() => {
-                    void SigoScratch.setFocus("scratch-header");
-                    void SigoScratch.toggle();
+                    void SigoScratch.close();
                   }}
                 />
               </View>
 
-              {/* Embedded terminal body + search bar */}
+              {/* Content area: terminal when ready, preparing/recovery feedback otherwise. */}
               <View
                 testID="scratch-sheet-body"
                 class="relative flex-1 bg-surface-card"
                 onPress={() => {
-                  void SigoScratch.setFocus("scratch-input");
+                  if (current.phase === "ready") {
+                    void SigoScratch.setFocus("scratch-input").catch(() => {});
+                  }
                 }}
               >
-                <TerminalPaneView paneId={current.paneId} snapshot={props.snapshot} />
-                <TerminalSearchBar
-                  pane={scratchPane}
-                  onFocusTerminal={() => {
-                    void SigoScratch.setSearchOpen(false);
-                  }}
-                />
+                {current.phase === "ready" ? (
+                  <>
+                    <TerminalPaneView paneId={current.paneId} snapshot={props.snapshot} />
+                    <TerminalSearchBar
+                      pane={scratchPane}
+                      onFocusTerminal={() => {
+                        void SigoScratch.setSearchOpen(false).catch(() => {});
+                      }}
+                    />
+                    {current.error.length > 0 ? (
+                      <View
+                        testID="scratch-sheet-notice"
+                        role="alert"
+                        class="absolute left-3 right-3 bottom-3 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-modal border border-line-overlay px-3 py-2"
+                      >
+                        <Text class="flex-1 text-(--text-body-sm) text-fg-muted">
+                          {current.error}
+                        </Text>
+                        {current.recoveryAction === "retry_open_as_pane" ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            label="Retry"
+                            testID="scratch-sheet-retry"
+                            onPress={handleStatusAction}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </>
+                ) : (
+                  <View
+                    testID="scratch-sheet-status"
+                    role={current.phase === "error" ? "alert" : "status"}
+                    class="absolute inset-0 items-center justify-center gap-2 px-4"
+                  >
+                    <Text class="text-(--text-body-sm) text-fg-muted">{status}</Text>
+                    {statusAction ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label={statusAction}
+                        testID="scratch-sheet-status-action"
+                        onPress={handleStatusAction}
+                      />
+                    ) : null}
+                  </View>
+                )}
               </View>
             </View>
           </View>

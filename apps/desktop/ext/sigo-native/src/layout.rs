@@ -1033,6 +1033,18 @@ impl LayoutController {
         snap
     }
 
+    /// Returns the latest raw layout scene view used by the shared Files root resolver (`Decision 0113`).
+    #[must_use]
+    pub fn current_scene(&self) -> Option<LayoutSceneView> {
+        self.inner.scene_tx.borrow().clone()
+    }
+
+    /// Returns the measured stage size in points (`SIGO-1117`).
+    #[must_use]
+    pub fn stage_size(&self) -> StageSize {
+        self.current_stage_size()
+    }
+
     /// Keeps layout focus in sync when AppKit focuses a terminal through a pointer event.
     #[cfg(target_os = "macos")]
     pub(crate) fn focus_native_terminal(&self, pane_id: &str) {

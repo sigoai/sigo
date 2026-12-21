@@ -1076,6 +1076,11 @@ impl WorkbenchProjection {
                     let is_remote = core.machine.is_some();
                     let machine_name = core.machine.as_ref().map(|m| m.name.clone());
                     for term in &core.terminals {
+                        // Scratch terminals never appear in the Command palette terminal list
+                        // (Decision 0113); only explicit `Open as pane` turns them into normal panes.
+                        if term.scratch.is_some() {
+                            continue;
+                        }
                         let space_info = grouped.terminal_space_by_id.get(&term.terminal_id);
                         let agent_state = agent_state_for_terminal(
                             &record.inbox_entries,
@@ -2258,5 +2263,75 @@ mod bots_projection_tests {
         // Cloud bot is unaffected by local computer offline.
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);
+    }
+}
+
+#[cfg(test)]
+mod scratch_palette_projection_tests {
+    use super::*;
+    use sigo_environment_client::{
+        DirectoryFreshnessKind, EnvironmentDirectoryInfo, ProjectedCoreDirectoryInfo,
+        ProjectedTerminalInfo, ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo,
+    };
+
+    fn terminal(id: &str, scratch: Option<ProjectedTerminalScratchInfo>) -> ProjectedTerminalInfo {
+        ProjectedTerminalInfo {
+            terminal_id: id.into(),
+            name: Some(id.into()),
+            title: id.into(),
+            state: "live".into(),
+            cwd: Some("/repo".into()),
+            exit_code: None,
+            finished_at_ms: None,
+            program: Some(ProjectedTerminalProgramInfo {
+                key: "shell".into(),
+                name: "Shell".into(),
+                agent: false,
+            }),
+            chat_hook: false,
+            scratch,
+            shell_completion: None,
+        }
+    }
+
+    #[test]
+    fn palette_terminal_list_excludes_scratch_terminals() {
+        let proj = WorkbenchProjection::new();
+        proj.set_directory(
+            "env-local",
+            EnvironmentDirectoryInfo {
+                environment_id: "env-local".into(),
+                name: "Mac".into(),
+                freshness: DirectoryFreshnessKind::Fresh,
+                core_status: None,
+                cores: vec![ProjectedCoreDirectoryInfo {
+                    core_id: "core-1".into(),
+                    name: "core-1".into(),
+                    machine: None,
+                    freshness: DirectoryFreshnessKind::Fresh,
+                    terminals: vec![
+                        terminal("normal-term", None),
+                        terminal(
+                            "scratch-term",
+                            Some(ProjectedTerminalScratchInfo {
+                                root: "/repo".into(),
+                                foreground_busy: Some(true),
+                            }),
+                        ),
+                    ],
+                }],
+            },
+        );
+        let index = proj.palette_index();
+        let ids: Vec<&str> = index
+            .terminals
+            .iter()
+            .map(|t| t.terminal_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["normal-term"]);
+        // Normal terminal stays visible in directory projections; Scratch is excluded only from palette.
+        let snapshot = format!("{index:?}");
+        assert!(snapshot.contains("normal-term"));
+        assert!(!snapshot.contains("scratch-term"));
     }
 }

@@ -9,6 +9,7 @@ import type {
 
 import { DesktopShell } from "../../DesktopShell.tsx";
 import {
+  makeFixtureScratchSnapshot,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -158,22 +159,19 @@ const availabilityGate = new Promise<void>((resolve) => {
   else resolve();
 });
 
-const scratchState = signal<ScratchSnapshot>({
-  open: false,
-  paneId: "",
-  terminalId: "scratch-live-1",
-  root: "/Users/dev/sigo",
-  name: "Scratch",
-  heading: "Scratch",
-  zoomed: false,
-  focusTarget: "terminal",
-  pasteMenuEnabled: false,
-  searchCommandEnabled: false,
-  searchOpen: false,
-  observing: false,
-  pasteGeneration: 0,
-  revision: 1,
-});
+const scratchState = signal<ScratchSnapshot>(
+  makeFixtureScratchSnapshot({
+    paneId: "",
+    terminalId: "scratch-live-1",
+    root: "/Users/dev/sigo",
+    name: "sigo",
+    heading: "Scratch · sigo",
+    focusTarget: "terminal",
+    pasteMenuEnabled: false,
+    searchCommandEnabled: false,
+    foregroundBusy: true,
+  }),
+);
 
 const stripWidthOverride = signal(720);
 const simulateRenameConflict = signal(false);

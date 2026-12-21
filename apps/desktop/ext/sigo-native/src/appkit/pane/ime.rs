@@ -369,6 +369,19 @@ define_class!(
         #[unsafe(method(insertText:replacementRange:))]
         unsafe fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
             let text = extract_ns_text(string);
+            if !text.is_empty() {
+                let source = self
+                    .ivars()
+                    .pane
+                    .borrow()
+                    .as_ref()
+                    .map(|pane| pane.pane_id().to_owned());
+                if crate::scratch::capture_text(source.as_deref(), &text) {
+                    let _ = self.ivars().session.borrow_mut().unmark_text();
+                    self.ivars().shared.set_preedit(None);
+                    return;
+                }
+            }
             let owns_composition = self.ivars().composition_owner.borrow_mut().take();
             let interpreting = self.ivars().session.borrow().current_key.is_some();
             let action = self.ivars().session.borrow_mut().insert_text(text);
@@ -638,6 +651,18 @@ impl SigoPaneImeView {
     }
 
     fn send_encoded_key(&self, ctx: ImeKeyContext, text: &str) {
+        let source = self
+            .ivars()
+            .pane
+            .borrow()
+            .as_ref()
+            .map(|pane| pane.pane_id().to_owned());
+        if crate::scratch::capture_should_claim(source.as_deref()) {
+            if let Some(captured) = capture_key_text(ctx.key_code) {
+                let _ = crate::scratch::capture_text(source.as_deref(), captured);
+            }
+            return;
+        }
         let (key, unshifted) = keys::from_macos_keycode(ctx.key_code);
         self.with_pane(|pane| {
             if !accepts_terminal_input(pane) {
@@ -663,6 +688,25 @@ impl SigoPaneImeView {
         if let Some(pane) = pane {
             f(&pane);
         }
+    }
+}
+
+/// Maps non-character keys routed through `doCommandBySelector:` to terminal bytes while Scratch
+/// captures input during `opening` (`SIGO-1189`).
+fn capture_key_text(key_code: u16) -> Option<&'static str> {
+    match key_code {
+        36 | 76 => Some("\r"),
+        51 => Some("\u{7f}"),
+        48 => Some("\t"),
+        123 => Some("\u{1b}[D"),
+        124 => Some("\u{1b}[C"),
+        125 => Some("\u{1b}[B"),
+        126 => Some("\u{1b}[A"),
+        115 => Some("\u{1b}[H"),
+        119 => Some("\u{1b}[F"),
+        116 => Some("\u{1b}[5~"),
+        121 => Some("\u{1b}[6~"),
+        _ => None,
     }
 }
 
