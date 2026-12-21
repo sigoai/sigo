@@ -14,7 +14,6 @@ test("older Desktop and browser CLI entries only offer recovery on the hosted Se
       for (const path of ["sign-in", "sign-in/github", "handoff"]) {
         const response = await service.fetch(
           `/v1/${client}/${path}?state=cli-12345-${"a".repeat(43)}&code_challenge=${"a".repeat(43)}`,
-          { redirect: "manual" },
         );
         expect(response.status).toBe(426);
         expect(response.headers.get("Location")).toBeNull();
