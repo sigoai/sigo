@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "macos")]
-use sigo_terminal_client::detect_image_type;
 use sigo_terminal_client::{
     DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PX, FileDropPlan, LinkTarget, OptionAsAlt,
     TerminalFontSettings, TerminalImageType, TerminalPane, is_allowed_external_url, plan_file_drop,
