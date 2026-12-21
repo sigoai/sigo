@@ -14,20 +14,21 @@ Empty workbench Main Stage surface inside persistent `DeskShell` ([DeskStateEmpt
 
 ## Variants
 
+- `loading`: the workbench is connecting or its initial layout is loading.
 - `noTerminals`: local core is reachable with zero open terminals; offers primary `New terminal` action.
 - `noCore`: default `herdr-core` socket is not found; offers `Find again` and `Choose core in Settings`.
 
 ## States
 
-- `kind`: noTerminals / noCore
+- `kind`: loading / noTerminals / noCore
 
 Selects heading, guidance copy, and primary/secondary actions.
 
 ## Props mapping
 
-| Board  | Code                               | Notes                                                       |
-| ------ | ---------------------------------- | ----------------------------------------------------------- |
-| `kind` | `DeskStateEmptyWorkViewProps.kind` | Derived from `computerSnapshot().corePhase === "not_found"` |
+| Board  | Code                               | Notes                                                               |
+| ------ | ---------------------------------- | ------------------------------------------------------------------- |
+| `kind` | `DeskStateEmptyWorkViewProps.kind` | Derived from core health, connection, and initial layout readiness. |
 
 ## Tokens
 

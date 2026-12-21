@@ -653,6 +653,7 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
             message.clone(),
         ),
         EnvironmentClientError::SocketMissing
+        | EnvironmentClientError::SocketRefused
         | EnvironmentClientError::NotConnected
         | EnvironmentClientError::Closed
         | EnvironmentClientError::Transport(_)

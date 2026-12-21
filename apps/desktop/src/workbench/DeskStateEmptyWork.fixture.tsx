@@ -22,14 +22,18 @@ export const FIXTURE_BOARD = "DeskStateEmptyWork";
 export const FIXTURE_WINDOW_ID = "fixture";
 export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
-export const FIXTURE_STATES = [{ kind: "noTerminals" }, { kind: "noCore" }] as const;
+export const FIXTURE_STATES = [
+  { kind: "loading" },
+  { kind: "noTerminals" },
+  { kind: "noCore" },
+] as const;
 
 async function readFixtureKind(): Promise<EmptyWorkKind> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
     if (!raw) return "noTerminals";
     const parsed = JSON.parse(raw) as { kind?: unknown };
-    return parsed.kind === "noCore" ? "noCore" : "noTerminals";
+    return parsed.kind === "noCore" || parsed.kind === "loading" ? parsed.kind : "noTerminals";
   } catch {
     // Fall back to default state when fixture storage is absent or malformed.
     return "noTerminals";
@@ -49,7 +53,7 @@ const shellSnap = signal<ShellSnapshot>({
   lastExternalUrl: "",
   runtimeReady: true,
   automationActive: false,
-  connectionState: initialKind === "noCore" ? "disconnected" : "connected",
+  connectionState: initialKind === "noTerminals" ? "connected" : "disconnected",
   environmentId: "local",
   daemonPid: 0,
   terminalFontFamily: "JetBrains Mono",
@@ -70,7 +74,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
   activeSpaceName: "",
   activeTabId: "",
   activePaneId: "",
-  connectionState: initialKind === "noCore" ? "disconnected" : "connected",
+  connectionState: initialKind === "noTerminals" ? "connected" : "disconnected",
   directoryFreshness: "fresh",
   viewerPresence: "",
   reducedMotion: true,
@@ -116,7 +120,7 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 });
 
 const computerSnap = signal<ComputerSnapshot>({
-  servicePhase: initialKind === "noCore" ? "offline" : "running",
+  servicePhase: { loading: "starting", noCore: "offline", noTerminals: "running" }[initialKind],
   startupRecovery: false,
   canUpdateComputer: false,
   incompatibleDaemonVersion: "",

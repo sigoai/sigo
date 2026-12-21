@@ -7892,6 +7892,18 @@
     {
       "board": "DeskStateEmptyWork",
       "state": {
+        "kind": "loading"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateEmptyWorkView.tsx#DeskStateEmptyWorkView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/workbench/DeskStateEmptyWork.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateEmptyWork",
+      "state": {
         "kind": "noTerminals"
       },
       "platform": "desktop",
