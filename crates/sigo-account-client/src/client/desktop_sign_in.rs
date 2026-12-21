@@ -180,14 +180,19 @@ impl AccountClient {
             Ok(response) => response,
             Err(error) => {
                 let failure = match &error {
-                    ServiceError::Http(error)
-                        if error
-                            .status()
-                            .is_some_and(|status| matches!(status.as_u16(), 404 | 426 | 501)) =>
+                    ServiceError::Status { code, .. }
+                        if code.as_deref() == Some("service_update_required") =>
                     {
                         SignInFailure::ServiceUpdateRequired
                     }
-                    ServiceError::Http(_) => SignInFailure::ServiceUnreachable,
+                    ServiceError::Status { code, .. }
+                        if code.as_deref() == Some("desktop_update_required") =>
+                    {
+                        SignInFailure::DesktopUpdateRequired
+                    }
+                    ServiceError::Http(error) if error.status().is_none() => {
+                        SignInFailure::ServiceUnreachable
+                    }
                     _ => SignInFailure::SignInFailed,
                 };
                 state.lifecycle = AccountLifecycle::Failed {

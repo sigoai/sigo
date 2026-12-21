@@ -880,6 +880,9 @@ importers:
       '@better-auth/expo':
         specifier: 1.7.27
         version: 1.7.27(9fc24e9c913cd74c587b18ca46be678b)
+      '@sigo/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay

@@ -73,6 +73,7 @@ pub enum SignInFailure {
     BrowserUnavailable,
     RequestExpired,
     ServiceUpdateRequired,
+    DesktopUpdateRequired,
 }
 
 /// Coarse lifecycle phase projected to UI view models.

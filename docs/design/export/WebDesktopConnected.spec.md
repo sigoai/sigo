@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=success / webFailed / oauthFailed | web | implemented | 1 |
+| state=success / webFailed / oauthFailed | web | implemented | 2 |
 
 State screenshots (run `pnpm design:render WebDesktopConnected` into `docs/design/export/WebDesktopConnected/`, 2×, not committed):
 

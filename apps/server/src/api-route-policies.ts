@@ -72,6 +72,8 @@ export const API_ROUTE_POLICIES = {
         "GET /v1/{web,cli,desktop}/{sign-in,handoff}": PUBLIC,
         "POST /v1/desktop/sign-in-requests": PUBLIC,
         "GET /v1/desktop/sign-in-requests/:id{,/browser}": PUBLIC,
+        "GET /v1/desktop/sign-in-requests/:id/browser/:provider": PUBLIC,
+        "POST /v1/desktop/sign-in-requests/:id/browser": APP_SESSION_ONLY,
         "POST /v1/desktop/sign-in-requests/:id/{claim,confirm,cancel}": PUBLIC,
         "POST /v1/desktop/sign-in-requests/:id/approve": SESSION_ONLY,
         "POST /v1/cli/sign-in-requests": PUBLIC,

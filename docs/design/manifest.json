@@ -1311,6 +1311,12 @@
           "what": "The HTTPS request uses provider selection followed by an explicit account confirmation",
           "reason": "ADR-0094 requires approval before Desktop can retrieve a session, including after browser OAuth.",
           "ticket": "SIGO-1145"
+        },
+        {
+          "state": { "mode": "desktop|desktopContinue", "lastUsed": "none" },
+          "what": "The Service-only page shows the configured providers, the target Computer, and the account name and email in a self-contained card",
+          "reason": "This deployment serves browser approval directly from the Service, without the hosted Web shell, provider history, or server switch controls.",
+          "ticket": "SIGO-1149"
         }
       ]
     },
@@ -7905,7 +7911,15 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": { "platform": "desktop", "account": "failed" },
+          "what": "A version mismatch names which side of Desktop sign-in needs an update",
+          "reason": "The recovery action depends on whether the selected Service or the Desktop app supports the required contract.",
+          "ticket": "SIGO-1149"
+        }
+      ]
     },
     {
       "board": "DeskDevices",
@@ -8963,6 +8977,12 @@
           "what": "The HTTPS request shows a waiting state until Service confirmation, then a completion message without an app-opening action or Account identity",
           "reason": "ADR-0094 makes Service confirmation authoritative and removes the dependency on an operating-system protocol handler.",
           "ticket": "SIGO-1145"
+        },
+        {
+          "state": { "state": "success|oauthFailed" },
+          "what": "The Service-only status is rendered in a self-contained card, and provider failure returns to provider selection",
+          "reason": "A self-hosted Service can present an authoritative outcome and recovery action without a hosted Web shell.",
+          "ticket": "SIGO-1149"
         }
       ]
     },

@@ -12,6 +12,7 @@ import {
   type DesktopSignInState,
 } from "../contract.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
+import { desktopSignInBrowser } from "./desktop-sign-in-browser.ts";
 import { encodeBase64Url } from "./encoding.ts";
 import { readBearer, readJsonBody, WebCors } from "./http.ts";
 import { consumeRateLimit } from "./rate-limit.ts";
@@ -41,7 +42,6 @@ export async function pruneDesktopSignInRequests(db: AccountsDatabase): Promise<
 
 async function start(db: AccountsDatabase, config: AccountServiceConfig, request: Request) {
   if (request.method !== "POST") return json({ code: "method_not_allowed" }, 405);
-  if (!config.webOrigin) return json({ code: "desktop_sign_in_unavailable" }, 501);
   const value = await readJsonBody(request, 2_048);
   if (
     value &&
@@ -118,6 +118,16 @@ async function finish(db: AccountsDatabase, key: ReturnType<typeof sql>, action:
   return row ? json({ state: stateAt(row) }) : json({ code: "not_found" }, 404);
 }
 
+async function approve(db: AccountsDatabase, key: ReturnType<typeof sql>, accountId: string) {
+  const approved = await db.get<{ state: "approved" }>(sql`
+    UPDATE desktop_sign_in_requests SET state = 'approved', account_id = ${accountId}
+    WHERE ${key} AND state = 'waiting' AND expires_at > ${Date.now()}
+      AND EXISTS (SELECT 1 FROM accounts WHERE accounts.id = ${accountId} AND deleting = 0)
+    RETURNING state
+  `);
+  return Boolean(approved);
+}
+
 async function dispatch(
   db: AccountsDatabase,
   config: AccountServiceConfig,
@@ -126,11 +136,12 @@ async function dispatch(
   rest: string,
 ) {
   if (!rest) return start(db, config, request);
-  const [reference, action, extra] = rest.split("/");
+  const [reference, action, extra, trailing] = rest.split("/");
   const id = desktopSignInRequestIdSchema.safeParse(reference);
-  if (!id.success || extra !== undefined) return json({ code: "not_found" }, 404);
+  if (!id.success || (extra !== undefined && action !== "browser") || trailing !== undefined)
+    return json({ code: "not_found" }, 404);
   const key = sql`id = ${id.data} AND service_origin = ${config.serviceOrigin}`;
-  if (request.method === "GET" && action === "browser" && config.webOrigin) {
+  if (request.method === "GET" && action === "browser" && extra === undefined && config.webOrigin) {
     const target = new URL("/desktop/connected", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
     target.searchParams.set(DESKTOP_SIGN_IN_REQUEST_PARAM, id.data);
@@ -139,7 +150,10 @@ async function dispatch(
       headers: { ...PRIVATE_HEADERS, Location: target.href },
     });
   }
-  if (request.method === "GET" && action === undefined) {
+  if (
+    (request.method === "GET" && action === undefined) ||
+    (action === "browser" && !config.webOrigin)
+  ) {
     const row = await db.get<{
       state: DesktopSignInState;
       expires_at: number;
@@ -147,9 +161,24 @@ async function dispatch(
     }>(sql`
       SELECT state, expires_at, computer FROM desktop_sign_in_requests WHERE ${key}
     `);
-    return row
-      ? json({ state: stateAt(row), ...(row.computer && { computer: row.computer }) })
-      : json({ code: "not_found" }, 404);
+    if (!row) return json({ code: "not_found" }, 404);
+    const state = stateAt(row);
+    if (action === "browser") {
+      return desktopSignInBrowser(
+        db,
+        config,
+        auth,
+        request,
+        {
+          path: `${DESKTOP_SIGN_IN_REQUESTS_PATH}/${id.data}/browser`,
+          state,
+          computer: row.computer,
+        },
+        extra,
+        (accountId) => approve(db, key, accountId),
+      );
+    }
+    return json({ state, ...(row.computer && { computer: row.computer }) });
   }
   if (request.method !== "POST") return json({ code: "not_found" }, 404);
   if (action === "approve") {
@@ -163,13 +192,9 @@ async function dispatch(
     if (!approval.success) return json({ code: "invalid_request" }, 400);
     if (approval.data.accountId !== account.accountId)
       return json({ code: "account_changed" }, 409);
-    const approved = await db.get<{ state: "approved" }>(sql`
-      UPDATE desktop_sign_in_requests SET state = 'approved', account_id = ${account.accountId}
-      WHERE ${key} AND state = 'waiting' AND expires_at > ${Date.now()}
-        AND EXISTS (SELECT 1 FROM accounts WHERE accounts.id = ${account.accountId} AND deleting = 0)
-      RETURNING state
-    `);
-    return approved ? json(approved) : json({ code: "request_unavailable" }, 409);
+    return (await approve(db, key, account.accountId))
+      ? json({ state: "approved" })
+      : json({ code: "request_unavailable" }, 409);
   }
   if (action !== "claim" && action !== "confirm" && action !== "cancel")
     return json({ code: "not_found" }, 404);

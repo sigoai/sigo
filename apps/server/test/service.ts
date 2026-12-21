@@ -64,6 +64,8 @@ export interface ServiceFaults {
 }
 
 export interface ServiceOptions extends ServiceFaults {
+  /** Run the built combined Service and Relay Worker used by self-hosted deployments. */
+  selfHosted?: boolean;
   /** Public API origin; Seam 1 uses a synthetic https origin, while browser tests pass the real listen address. */
   origin?: string;
   /** Public Relay origin advertised in discovery; defaults to a synthetic origin, or the Relay listen address with `relayPort`. */
@@ -171,7 +173,7 @@ export async function waitForWorkerOrigin(worker: Miniflare, signal: AbortSignal
  * (only executed on the node:sqlite branch; Workers deployment is unaffected).
  */
 function builtWorkerOptions(
-  app: "server" | "relay" | "explainer-public",
+  app: "server" | "relay" | "explainer-public" | "self-host",
   name: string,
   bundle = "index.js",
 ) {
@@ -224,8 +226,12 @@ function relayListenOrigin(options: ServiceOptions) {
 
 export async function startService(options: ServiceOptions = {}): Promise<TestService> {
   const origin = new URL(options.origin ?? "https://service.test");
-  const relayOrigin = relayListenOrigin(options);
-  if (relayOrigin.hostname === origin.hostname && options.relayPort === undefined)
+  const relayOrigin = options.selfHosted ? origin : relayListenOrigin(options);
+  if (
+    !options.selfHosted &&
+    relayOrigin.hostname === origin.hostname &&
+    options.relayPort === undefined
+  )
     throw new Error("Without relayPort the Relay origin needs its own hostname for routing.");
   const webOrigin = options.webOrigin === null ? "" : (options.webOrigin ?? "https://web.test");
   const d1Databases = { DB: options.persistRoot ? "sigo" : randomUUID() };
@@ -271,6 +277,21 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       }),
       ...outboundOptions,
     };
+    if (options.selfHosted) {
+      const { SIGO_RELAY_ORIGIN: _relayOrigin, ...bindings } = server.bindings;
+      return {
+        ...sharedOptions,
+        workers: [
+          {
+            ...builtWorkerOptions("self-host", SERVER),
+            d1Databases,
+            r2Buckets,
+            bindings,
+            ...outboundOptions,
+          },
+        ],
+      };
+    }
     const relayBundle = builtWorkerOptions("relay", RELAY);
     const relay = {
       ...relayBundle,
@@ -391,7 +412,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   }
 
   function startupSignal() {
-    return AbortSignal.any([lifetime.signal, AbortSignal.timeout(STARTUP_TIMEOUT_MS)]);
+    const startupTimeout = options.selfHosted ? 45_000 : STARTUP_TIMEOUT_MS;
+    return AbortSignal.any([lifetime.signal, AbortSignal.timeout(startupTimeout)]);
   }
 
   async function startWorker(migrate = false) {
