@@ -25,7 +25,7 @@ use sigo_host_core::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
 
 /// Converts Host daemon peer credentials into the Inbox caller DTO.
-pub fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
+pub(crate) fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
     CallerPeer {
         uid: peer.uid,
         pid: peer.pid,
@@ -39,13 +39,13 @@ pub fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
 
 /// Host daemon narrow terminal-core port over `TerminalStreamManager`.
 #[derive(Clone)]
-pub struct DaemonTerminalCorePort {
+pub(crate) struct DaemonTerminalCorePort {
     streams: TerminalStreamManager,
     tasks: TaskTracker,
 }
 
 impl DaemonTerminalCorePort {
-    pub fn new(streams: TerminalStreamManager, tasks: TaskTracker) -> Self {
+    pub(crate) fn new(streams: TerminalStreamManager, tasks: TaskTracker) -> Self {
         Self { streams, tasks }
     }
 }
@@ -178,7 +178,7 @@ impl TerminalCorePort for DaemonTerminalCorePort {
     }
 }
 
-pub fn inbox_core_port(
+pub(crate) fn inbox_core_port(
     streams: &TerminalStreamManager,
     tasks: TaskTracker,
 ) -> Arc<dyn TerminalCorePort> {
@@ -223,7 +223,7 @@ impl ApprovalScopePort for DaemonApprovalScopePort {
 }
 
 /// Identity port converting opaque Local-owner peer tokens into Inbox caller credentials.
-pub struct DaemonCallerIdentityPort;
+pub(crate) struct DaemonCallerIdentityPort;
 
 impl CallerIdentityPort for DaemonCallerIdentityPort {
     fn identify(&self, peer: Arc<dyn Any + Send + Sync>) -> Option<CallerPeer> {
@@ -238,12 +238,12 @@ fn session_device_id(session_id: &str) -> Option<DeviceId> {
 }
 
 /// Workbench access-authority port backed by `AccessManager` and the caller `session_id`.
-pub struct DaemonInboxAccessPort {
+pub(crate) struct DaemonInboxAccessPort {
     access: AccessManager,
 }
 
 impl DaemonInboxAccessPort {
-    pub fn new(access: AccessManager) -> Self {
+    pub(crate) fn new(access: AccessManager) -> Self {
         Self { access }
     }
 }
@@ -298,12 +298,12 @@ impl InboxAccessPort for DaemonInboxAccessPort {
 }
 
 /// Notifications reply hook port backed by `NotificationsManager`.
-pub struct DaemonNotificationsPort {
+pub(crate) struct DaemonNotificationsPort {
     notifications: NotificationsManager,
 }
 
 impl DaemonNotificationsPort {
-    pub fn new(notifications: NotificationsManager) -> Self {
+    pub(crate) fn new(notifications: NotificationsManager) -> Self {
         Self { notifications }
     }
 }
@@ -319,12 +319,12 @@ impl InboxNotificationsPort for DaemonNotificationsPort {
 }
 
 /// Screen-classification port backed by the shared Conversations Chat adapter registry.
-pub struct DaemonScreenPermissionPort {
+pub(crate) struct DaemonScreenPermissionPort {
     adapters: Arc<sigo_conversations::ChatAdapterRegistry>,
 }
 
 impl DaemonScreenPermissionPort {
-    pub fn new(adapters: Arc<sigo_conversations::ChatAdapterRegistry>) -> Self {
+    pub(crate) fn new(adapters: Arc<sigo_conversations::ChatAdapterRegistry>) -> Self {
         Self { adapters }
     }
 }
@@ -360,7 +360,7 @@ impl ScreenPermissionPort for DaemonScreenPermissionPort {
 }
 
 /// Host-daemon owned Inbox stack wired with narrow ports.
-pub struct InboxStack {
+pub(crate) struct InboxStack {
     pub agents: AgentProjectionManager,
     pub marks: InboxMarksStore,
     pub operation_approvals: OperationApprovals,
@@ -373,7 +373,7 @@ pub struct InboxStack {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub fn build_inbox_stack(
+pub(crate) fn build_inbox_stack(
     environment_id: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
@@ -432,7 +432,7 @@ pub fn build_inbox_stack(
 }
 
 /// Builds an `AgentRpcService` from daemon-owned Inbox handles.
-pub fn agent_rpc_service(
+pub(crate) fn agent_rpc_service(
     stack_agents: AgentProjectionManager,
     operation_approvals: OperationApprovals,
     allow_remote_writes: bool,
@@ -450,7 +450,7 @@ pub fn agent_rpc_service(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub fn wire_inbox_default(
+pub(crate) fn wire_inbox_default(
     environment_id: String,
     state_dir: &Path,
     streams: &TerminalStreamManager,
@@ -489,7 +489,7 @@ pub fn wire_inbox_default(
 }
 
 /// Classifies a local Unix caller against live core facts using a one-shot Inbox core port.
-pub async fn classify_caller(
+pub(crate) async fn classify_caller(
     peer: &PeerCredentials,
     streams: &TerminalStreamManager,
     environment_id: &str,

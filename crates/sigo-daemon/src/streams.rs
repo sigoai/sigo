@@ -253,13 +253,16 @@ impl TerminalStreamManager {
 }
 
 /// Daemon approval port adapter for the Layer 3 generated `TerminalService` implementation.
-pub struct DaemonTerminalApprovalPort {
+pub(crate) struct DaemonTerminalApprovalPort {
     approvals: sigo_inbox::OperationApprovals,
     allow_remote_writes: bool,
 }
 
 impl DaemonTerminalApprovalPort {
-    pub fn new(approvals: sigo_inbox::OperationApprovals, allow_remote_writes: bool) -> Self {
+    pub(crate) fn new(
+        approvals: sigo_inbox::OperationApprovals,
+        allow_remote_writes: bool,
+    ) -> Self {
         Self {
             approvals,
             allow_remote_writes,

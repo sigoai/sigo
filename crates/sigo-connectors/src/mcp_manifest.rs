@@ -17,7 +17,7 @@ use crate::vault::VaultError;
 /// Raw tool definition returned by a remote MCP server's `tools/list` JSON-RPC call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct McpLiveTool {
+pub(crate) struct McpLiveTool {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
@@ -28,7 +28,7 @@ pub struct McpLiveTool {
 }
 
 /// Deterministic canonical JSON serializer (recursively sorted object keys) for stable SHA-256 hashing.
-pub fn canonical_json(value: &Value) -> String {
+pub(crate) fn canonical_json(value: &Value) -> String {
     match value {
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
             serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
@@ -57,7 +57,7 @@ pub fn canonical_json(value: &Value) -> String {
 
 /// Classifies a remote MCP tool conservatively: read-only hints map to `read`; everything else
 /// defaults to `external_send`.
-pub fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
+pub(crate) fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
     if tool.read_only_hint == Some(true) && tool.destructive_hint != Some(true) {
         "read"
     } else {
@@ -66,12 +66,12 @@ pub fn classify_mcp_tool_effect(tool: &McpLiveTool) -> &'static str {
 }
 
 /// Computes SHA-256 lowercase hex digest of a single MCP tool's canonical input schema.
-pub fn hash_mcp_tool_schema(input_schema: &Value) -> String {
+pub(crate) fn hash_mcp_tool_schema(input_schema: &Value) -> String {
     sha256_hex(canonical_json(input_schema).as_bytes())
 }
 
 /// Computes SHA-256 lowercase hex digest over a sorted list of `(name, description, schema_hash)` tuples.
-pub fn hash_mcp_manifest_tools(tools: &[(&str, &str, &str)]) -> String {
+pub(crate) fn hash_mcp_manifest_tools(tools: &[(&str, &str, &str)]) -> String {
     let mut sorted: Vec<(&str, &str, &str)> = tools.to_vec();
     sorted.sort_by(|a, b| a.0.cmp(b.0));
     let items: Vec<Value> = sorted
@@ -87,7 +87,7 @@ pub fn hash_mcp_manifest_tools(tools: &[(&str, &str, &str)]) -> String {
     sha256_hex(canonical_json(&Value::Array(items)).as_bytes())
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
     for b in digest {
@@ -138,10 +138,10 @@ fn neutralize_closing_tags(content: &str) -> String {
 
 /// Unpredictable marker that keeps untrusted content from closing its own data fence. Generate it
 /// before calling a remote tool, so a failure never hides a side effect that already happened.
-pub struct FenceNonce(String);
+pub(crate) struct FenceNonce(String);
 
 impl FenceNonce {
-    pub fn generate() -> Result<Self, VaultError> {
+    pub(crate) fn generate() -> Result<Self, VaultError> {
         Self::from_fill(|buf| SystemRandom::new().fill(buf))
     }
 
@@ -161,7 +161,7 @@ impl FenceNonce {
 
 /// Wraps untrusted external content in a randomized-nonce data fence matching
 /// `packages/bot-tooling/src/untrusted-content.ts`.
-pub fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &str) -> String {
+pub(crate) fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &str) -> String {
     let FenceNonce(nonce) = nonce;
     let clean_source = sanitize_source_attr(source);
     let escaped = neutralize_closing_tags(content).replace(&nonce, "[redacted-nonce]");
@@ -173,7 +173,7 @@ pub fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &str) ->
     )
 }
 
-pub fn format_untrusted_mcp_description(
+pub(crate) fn format_untrusted_mcp_description(
     server_name: &str,
     tool_name: &str,
     description: &str,
@@ -185,7 +185,7 @@ pub fn format_untrusted_mcp_description(
     ))
 }
 
-pub fn format_untrusted_mcp_output(
+pub(crate) fn format_untrusted_mcp_output(
     nonce: FenceNonce,
     server_name: &str,
     tool_name: &str,
@@ -199,7 +199,7 @@ pub fn format_untrusted_mcp_output(
 }
 
 /// Freezes owner-reviewed remote MCP tools into a `McpFrozenManifest` snapshot.
-pub fn freeze_mcp_manifest(
+pub(crate) fn freeze_mcp_manifest(
     connection_id: &str,
     server_url: &str,
     server_name: &str,
@@ -261,7 +261,7 @@ pub fn freeze_mcp_manifest(
 /// Compares a live `tools/list` snapshot against a frozen `McpFrozenManifest`.
 /// Any tool whose description or input schema changed (or that was removed/added) is
 /// automatically marked `drifted = true` and `enabled = false` until re-approved.
-pub fn diff_mcp_manifest(
+pub(crate) fn diff_mcp_manifest(
     frozen: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
     checked_at_ms: i64,
@@ -416,7 +416,7 @@ pub fn diff_mcp_manifest(
 }
 
 /// Re-freezes a drifted MCP manifest after owner review and explicit approval.
-pub fn reapprove_mcp_manifest(
+pub(crate) fn reapprove_mcp_manifest(
     existing: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
     approved_by: &str,

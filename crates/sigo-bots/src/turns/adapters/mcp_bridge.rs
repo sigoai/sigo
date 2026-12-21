@@ -36,16 +36,16 @@ const MAX_MCP_BODY_BYTES: usize = 1024 * 1024;
 
 /// Result returned by executing a declared tool through `CliMcpBridge`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpToolCallResult {
+pub(crate) struct McpToolCallResult {
     pub text: String,
     pub is_error: bool,
 }
 
 /// Boxed async future returned by `McpToolExecutor::execute`.
-pub type BoxMcpToolFuture<'a> = Pin<Box<dyn Future<Output = McpToolCallResult> + Send + 'a>>;
+pub(crate) type BoxMcpToolFuture<'a> = Pin<Box<dyn Future<Output = McpToolCallResult> + Send + 'a>>;
 
 /// Async executor wired by `TurnEngine` to handle MCP `tools/call` invocations from CLI subprocesses.
-pub trait McpToolExecutor: Send + Sync {
+pub(crate) trait McpToolExecutor: Send + Sync {
     fn execute<'a>(
         &'a self,
         call_id: &'a str,
@@ -75,7 +75,7 @@ impl McpToolExecutor for UnavailableToolExecutor {
 }
 
 /// Ephemeral loopback MCP HTTP bridge handle (auto-cleans temp `0600` config on `close` or `Drop`).
-pub struct CliMcpBridge {
+pub(crate) struct CliMcpBridge {
     pub url: String,
     pub token: SecretString,
     pub config_path: PathBuf,
@@ -92,7 +92,7 @@ struct BridgeState {
 }
 
 impl CliMcpBridge {
-    pub async fn start(
+    pub(crate) async fn start(
         tools: Vec<BrainToolSpec>,
         executor: Option<Arc<dyn McpToolExecutor>>,
     ) -> std::io::Result<Self> {
@@ -165,7 +165,7 @@ impl CliMcpBridge {
         })
     }
 
-    pub async fn close(mut self) {
+    pub(crate) async fn close(mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(true);
         }

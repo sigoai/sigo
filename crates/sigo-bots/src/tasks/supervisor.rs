@@ -45,7 +45,7 @@ const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Terminal fact or lost notification emitted by `RunSupervisor` to the Task coordinator.
 #[derive(Debug)]
-pub enum RunSupervisorEvent {
+pub(crate) enum RunSupervisorEvent {
     Fact {
         core_id: String,
         terminal: Box<Terminal>,
@@ -58,7 +58,7 @@ pub enum RunSupervisorEvent {
 
 /// Parameters for spawning a coding-agent run inside `herdr-core`.
 #[derive(Debug, Clone)]
-pub struct SpawnRunInput {
+pub(crate) struct SpawnRunInput {
     pub bot_id: String,
     pub task_id: String,
     pub task_number: u32,
@@ -72,7 +72,7 @@ pub struct SpawnRunInput {
 
 /// Metadata returned after spawning a coding-agent terminal inside `herdr-core`.
 #[derive(Debug, Clone)]
-pub struct SpawnRunResult {
+pub(crate) struct SpawnRunResult {
     pub core_id: String,
     pub terminal_address: String,
     pub worktree_path: Option<String>,
@@ -106,7 +106,7 @@ enum SupervisorCommand {
 }
 
 /// Long-lived single-owner `herdr-core` Run supervisor shared by `TaskCoordinator`.
-pub struct RunSupervisor {
+pub(crate) struct RunSupervisor {
     state_dir: PathBuf,
     worktrees: Arc<BotWorktreeRegistry>,
     shutdown_token: CancellationToken,
@@ -115,7 +115,7 @@ pub struct RunSupervisor {
 }
 
 impl RunSupervisor {
-    pub fn new_with_lifecycle(
+    pub(crate) fn new_with_lifecycle(
         state_dir: PathBuf,
         shutdown_token: CancellationToken,
         tracker: TaskTracker,
@@ -145,19 +145,24 @@ impl RunSupervisor {
         })
     }
 
-    pub fn retrack_worktree(&self, core_id: &str, address: &str, entry: ActiveWorktreeEntry) {
+    pub(crate) fn retrack_worktree(
+        &self,
+        core_id: &str,
+        address: &str,
+        entry: ActiveWorktreeEntry,
+    ) {
         self.worktrees
             .track(run_terminal_key(core_id, address), entry);
     }
 
     /// Shuts down all background core event monitors and closes cached `CoreSession`s.
-    pub fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         self.shutdown_token.cancel();
         let _ = self.commands.send(SupervisorCommand::Shutdown);
     }
 
     /// Connects to a reachable local `herdr-core` and ensures its event monitor is active.
-    pub async fn ensure_connected_local_core(
+    pub(crate) async fn ensure_connected_local_core(
         self: &Arc<Self>,
     ) -> Result<CoreSession, SpawnRunError> {
         let (reply_tx, reply_rx) = oneshot::channel();
@@ -171,7 +176,7 @@ impl RunSupervisor {
     }
 
     /// Finds an open session for `core_id`, reconnecting on demand if needed.
-    pub async fn find_core_session(self: &Arc<Self>, core_id: &str) -> Option<CoreSession> {
+    pub(crate) async fn find_core_session(self: &Arc<Self>, core_id: &str) -> Option<CoreSession> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.commands.send(SupervisorCommand::FindCoreSession {
             core_id: core_id.to_owned(),
@@ -181,7 +186,7 @@ impl RunSupervisor {
     }
 
     /// Spawns a coding-agent run inside local `herdr-core` with isolated worktree preparation.
-    pub async fn spawn_run(
+    pub(crate) async fn spawn_run(
         self: &Arc<Self>,
         input: SpawnRunInput,
     ) -> Result<SpawnRunResult, SpawnRunError> {
@@ -309,7 +314,11 @@ impl RunSupervisor {
     }
 
     /// Sends a single text line (with Enter) to a supervised terminal via `terminal.send`.
-    pub async fn send_run_input(self: &Arc<Self>, terminal: &BotTerminalRef, text: &str) -> bool {
+    pub(crate) async fn send_run_input(
+        self: &Arc<Self>,
+        terminal: &BotTerminalRef,
+        text: &str,
+    ) -> bool {
         let Some(session) = self.find_core_session(&terminal.core_id).await else {
             return false;
         };
@@ -329,7 +338,7 @@ impl RunSupervisor {
     }
 
     /// Presses answer keys one at a time (250 ms apart), then optionally types `text` + Enter.
-    pub async fn send_run_keys(
+    pub(crate) async fn send_run_keys(
         self: &Arc<Self>,
         terminal: &BotTerminalRef,
         keys: &[String],
@@ -342,7 +351,7 @@ impl RunSupervisor {
     }
 
     /// Reads the agent's own structured prompt from its conversation/hook for a blocked Run.
-    pub async fn read_run_asked(
+    pub(crate) async fn read_run_asked(
         self: &Arc<Self>,
         core_id: &str,
         address: &str,
@@ -361,7 +370,7 @@ impl RunSupervisor {
     }
 
     /// Kills a supervised terminal and cleans up any tracked isolated Git worktree.
-    pub async fn stop_run(self: &Arc<Self>, terminal: &BotTerminalRef) {
+    pub(crate) async fn stop_run(self: &Arc<Self>, terminal: &BotTerminalRef) {
         if let Some(session) = self.find_core_session(&terminal.core_id).await {
             let _ =
                 tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_kill(&terminal.address))
@@ -373,7 +382,7 @@ impl RunSupervisor {
     }
 
     /// Reads the last `lines` lines from a supervised terminal (fallback when OSC 7501 msg is empty).
-    pub async fn read_run_tail(
+    pub(crate) async fn read_run_tail(
         self: &Arc<Self>,
         core_id: &str,
         address: &str,
@@ -395,7 +404,7 @@ impl RunSupervisor {
 
     /// Performs an immediate `terminal.get` probe and feeds the authoritative fact through the
     /// serialized event channel.
-    pub async fn reconcile_terminal(self: &Arc<Self>, core_id: &str, address: &str) {
+    pub(crate) async fn reconcile_terminal(self: &Arc<Self>, core_id: &str, address: &str) {
         let Some(session) = self.find_core_session(core_id).await else {
             return;
         };
@@ -410,7 +419,7 @@ impl RunSupervisor {
 
     /// Reconciles a list of persisted active runs on Runtime startup by connecting to their cores,
     /// ensuring event subscriptions, and inspecting each terminal's live state.
-    pub async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(String, String)]) {
+    pub(crate) async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(String, String)]) {
         for (core_id, address) in runs {
             if let Some(session) = self.find_core_session(core_id).await {
                 match tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(address)).await {
@@ -434,7 +443,7 @@ impl RunSupervisor {
         }
     }
 
-    pub async fn cleanup_bot_worktrees(&self, bot_id: &str) {
+    pub(crate) async fn cleanup_bot_worktrees(&self, bot_id: &str) {
         self.worktrees.cleanup_bot(bot_id).await;
     }
 }
@@ -686,7 +695,7 @@ async fn run_core_event_loop(
 }
 
 /// Extracts normalized status info from a `herdr-core` `Terminal` fact.
-pub fn extract_terminal_status(
+pub(crate) fn extract_terminal_status(
     terminal: &Terminal,
 ) -> (Option<&AgentStatusState>, Option<&str>, u64) {
     let state = terminal.status.as_ref().map(|s| &s.state);
@@ -695,7 +704,7 @@ pub fn extract_terminal_status(
     (state, msg, status_ms)
 }
 
-pub fn is_terminal_finished(terminal: &Terminal) -> bool {
+pub(crate) fn is_terminal_finished(terminal: &Terminal) -> bool {
     terminal.state == TerminalState::Finished
 }
 
@@ -729,7 +738,7 @@ fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> Str
 /// 1. Explicit `HC_SOCKET` (+ optional `SIGO_CORE_SOCKETS` JSON array)
 /// 2. Saved selection in `<state_dir>/environment.sqlite` (`core_selection` table)
 /// 3. Standard local socket directories (`XDG_RUNTIME_DIR/herdr-core`, `XDG_STATE_HOME/herdr-core`, `~/.herdr`)
-pub fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
     if let Ok(primary) = std::env::var("HC_SOCKET")
         && !primary.trim().is_empty()
     {

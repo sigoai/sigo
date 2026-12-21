@@ -35,7 +35,7 @@ use sigo_host_core::{
 use sigo_inbox::InboxService;
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
-pub struct RestartRequest {
+pub(crate) struct RestartRequest {
     pub next_executable: Option<String>,
     pub reply: oneshot::Sender<Result<PrepareRestartResponse, RestartError>>,
 }
@@ -44,7 +44,7 @@ pub struct RestartRequest {
 /// Relay/loopback adapters. Domain services receive their own constructor-injected dependencies
 /// instead of this context.
 #[derive(Clone)]
-pub struct HostRuntime {
+pub(crate) struct HostRuntime {
     pub state_dir: PathBuf,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
@@ -55,14 +55,14 @@ pub struct HostRuntime {
 }
 
 impl HostRuntime {
-    pub fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
+    pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
         self.explainer_outbox.get().cloned()
     }
 }
 
 /// Handle that cancels and drains active local Unix client sessions after a planned restart
 /// handoff has flushed its `PrepareRestartResponse`.
-pub struct LocalClientsDrain {
+pub(crate) struct LocalClientsDrain {
     clients_token: CancellationToken,
     tracker: TaskTracker,
     socket_path: PathBuf,
@@ -71,12 +71,12 @@ pub struct LocalClientsDrain {
 
 impl LocalClientsDrain {
     /// Phase 1: closes tracker admission so no new session task can be admitted.
-    pub fn close_admission(&self) {
+    pub(crate) fn close_admission(&self) {
         self.tracker.close();
     }
 
     /// Phase 2/3: cancels every active Unix client session and waits for all session tasks to exit.
-    pub async fn drain(self) {
+    pub(crate) async fn drain(self) {
         self.clients_token.cancel();
         self.tracker.close();
         self.tracker.wait().await;
@@ -84,7 +84,7 @@ impl LocalClientsDrain {
 
     /// Regular shutdown variant: drains clients, then unlinks the stable socket (and generation
     /// socket when the atomic swap fallback was used).
-    pub async fn drain_and_unlink(self) {
+    pub(crate) async fn drain_and_unlink(self) {
         let socket_path = self.socket_path.clone();
         let generation_socket_path = self.generation_socket_path.clone();
         self.drain().await;
@@ -99,7 +99,7 @@ impl LocalClientsDrain {
 ///
 /// Supports either normal shutdown (unlinking the socket file) or planned restart handoff
 /// (`stop_and_take_listener()`, keeping the bound socket and returning the live listener fd).
-pub struct LocalRpcListener {
+pub(crate) struct LocalRpcListener {
     socket_path: PathBuf,
     generation_socket_path: Option<PathBuf>,
     accept_token: CancellationToken,
@@ -109,7 +109,7 @@ pub struct LocalRpcListener {
 }
 
 impl LocalRpcListener {
-    pub fn socket_path(&self) -> &Path {
+    pub(crate) fn socket_path(&self) -> &Path {
         &self.socket_path
     }
 
@@ -117,7 +117,7 @@ impl LocalRpcListener {
     /// `std::os::unix::net::UnixListener` for fd inheritance across planned restart AND a drain
     /// handle to close remaining old client sessions once the replacement daemon is listening.
     #[cfg(unix)]
-    pub async fn stop_and_take_listener(
+    pub(crate) async fn stop_and_take_listener(
         self,
     ) -> (
         Option<std::os::unix::net::UnixListener>,
@@ -142,7 +142,7 @@ impl LocalRpcListener {
 
 /// How the local RPC Unix listener should be acquired at daemon startup.
 #[derive(Debug, Clone)]
-pub enum ListenerStartMode {
+pub(crate) enum ListenerStartMode {
     /// Normal bind (replaces any stale socket file).
     Fresh,
     /// Adopt an inherited listening socket fd from a planned restart handoff.
@@ -153,7 +153,7 @@ pub enum ListenerStartMode {
     AtomicGenerationSwap,
 }
 
-pub fn start_local_rpc_listener_with_token(
+pub(crate) fn start_local_rpc_listener_with_token(
     router: Arc<DaemonRouter>,
     subsystem_token: CancellationToken,
     parent_tracker: &TaskTracker,
@@ -267,7 +267,7 @@ async fn handle_unix_connection(
 /// and raw revision 7 terminal records dispatcher over an already-authenticated `MuxSession` (used by
 /// both the local Unix socket listener and the loopback WebSocket mux gateway).
 #[cfg(test)]
-pub async fn serve_authenticated_mux_session(
+pub(crate) async fn serve_authenticated_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,
@@ -281,7 +281,7 @@ pub async fn serve_authenticated_mux_session(
 /// early-subscribe `InboxService/StreamInbox` push stream (even stream ID) immediately upon
 /// session establishment (ADR-0066, ADR-0072).
 #[cfg(test)]
-pub async fn serve_authenticated_mux_session_with_options(
+pub(crate) async fn serve_authenticated_mux_session_with_options(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,
@@ -310,7 +310,7 @@ pub async fn serve_authenticated_mux_session_with_options(
 
 /// Serves an authenticated local/loopback `MuxSession` inside an owned [`TaskTracker`] bound to
 /// `session_token` (`subsystem_token -> session_token -> rpc_call_token`).
-pub async fn serve_authenticated_mux_session_with_token(
+pub(crate) async fn serve_authenticated_mux_session_with_token(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,

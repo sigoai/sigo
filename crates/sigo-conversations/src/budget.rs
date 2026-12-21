@@ -5,11 +5,11 @@ use prost::Message as _;
 use sigo_protocol::conversations::v1::{ConversationEntry, conversation_entry};
 
 /// Max size of one channel message (1 MiB, aligned with Relay stream tunnel default).
-pub const MAX_CONVERSATIONS_MESSAGE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_CONVERSATIONS_MESSAGE_BYTES: usize = 1024 * 1024;
 /// Room kept for the frame envelope around `entries`.
 const ENVELOPE_BYTES: usize = 1024;
 /// Bytes the `entries` list of one frame may take.
-pub const FRAME_ENTRIES_BUDGET: usize = MAX_CONVERSATIONS_MESSAGE_BYTES - ENVELOPE_BYTES;
+pub(crate) const FRAME_ENTRIES_BUDGET: usize = MAX_CONVERSATIONS_MESSAGE_BYTES - ENVELOPE_BYTES;
 const TRUNCATED_MARKER: &str = "\n\n[Truncated: too long to show in Chat]";
 
 /// Conservative serialized byte cost of one entry (accounts for both protobuf wire size and
@@ -42,7 +42,7 @@ fn is_nested_entry(entry: &ConversationEntry) -> bool {
 }
 
 /// Shortens an entry's `text` field on a valid UTF-8 character boundary so it fits within `budget`.
-pub fn fit_entry(entry: &ConversationEntry, budget: usize) -> ConversationEntry {
+pub(crate) fn fit_entry(entry: &ConversationEntry, budget: usize) -> ConversationEntry {
     if entry_bytes(entry) <= budget {
         return entry.clone();
     }
@@ -80,7 +80,7 @@ pub fn fit_entry(entry: &ConversationEntry, budget: usize) -> ConversationEntry 
 
 /// Returns the newest entries (at most `count` non-nested entries) that fit in one frame together,
 /// preserving transcript order.
-pub fn latest_within_budget(
+pub(crate) fn latest_within_budget(
     entries: &[ConversationEntry],
     count: usize,
     budget: usize,
@@ -109,7 +109,7 @@ pub fn latest_within_budget(
 }
 
 /// Splits entries into consecutive chunks that each fit within `budget`, preserving order.
-pub fn chunk_within_budget(
+pub(crate) fn chunk_within_budget(
     entries: &[ConversationEntry],
     budget: usize,
 ) -> Vec<Vec<ConversationEntry>> {

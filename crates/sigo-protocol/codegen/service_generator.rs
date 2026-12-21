@@ -35,13 +35,13 @@ struct MethodOptions {
 }
 
 /// Checked `sigo.rpc.v1` options of every method, by full path such as `/pkg.Service/Method`.
-pub struct SigoServiceGenerator {
+pub(crate) struct SigoServiceGenerator {
     methods: HashMap<String, MethodOptions>,
 }
 
 impl SigoServiceGenerator {
     /// Reads the options of every service in `pool`. The error names each method that has no policy.
-    pub fn new(pool: &DescriptorPool) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(pool: &DescriptorPool) -> Result<Self, Box<dyn Error>> {
         let extension = |name: &str| -> Result<ExtensionDescriptor, Box<dyn Error>> {
             pool.get_extension_by_name(name)
                 .ok_or_else(|| format!("protobuf option `{name}` is not declared").into())

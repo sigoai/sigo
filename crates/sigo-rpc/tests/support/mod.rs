@@ -18,10 +18,10 @@ use sigo_rpc::{
     decode_response_frame, encode_open_header, generated,
 };
 
-pub const SERVICE: &str = "/sigo.test.v1.Test";
-pub const METHOD: &str = "/sigo.test.v1.Test/Call";
+pub(crate) const SERVICE: &str = "/sigo.test.v1.Test";
+pub(crate) const METHOD: &str = "/sigo.test.v1.Test/Call";
 
-pub struct TestCap;
+pub(crate) struct TestCap;
 
 impl RpcCapability for TestCap {
     fn revalidate(&self) -> Result<(), Trailer> {
@@ -29,7 +29,7 @@ impl RpcCapability for TestCap {
     }
 }
 
-pub struct TestAuthorizer;
+pub(crate) struct TestAuthorizer;
 
 impl RpcAuthorizer for TestAuthorizer {
     type Caller = &'static str;
@@ -83,20 +83,20 @@ type UnaryBytesHandler =
     Arc<dyn Fn(Vec<u8>, RpcContext) -> BoxFuture<'static, Result<Vec<u8>, Trailer>> + Send + Sync>;
 
 /// In-memory `ServiceDispatcher` used to exercise `RpcRouter` in `sigo-rpc` crate tests.
-pub struct TestService {
+pub(crate) struct TestService {
     service_name: &'static str,
     methods: HashMap<&'static str, Handler>,
 }
 
 impl TestService {
-    pub fn new(service_name: &'static str) -> Self {
+    pub(crate) fn new(service_name: &'static str) -> Self {
         Self {
             service_name,
             methods: HashMap::new(),
         }
     }
 
-    pub fn handle<F, Fut>(mut self, method: &'static str, handler: F) -> Self
+    pub(crate) fn handle<F, Fut>(mut self, method: &'static str, handler: F) -> Self
     where
         F: Fn(RpcRequestReader, RpcResponseWriter, RpcContext) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), Trailer>> + Send + 'static,
@@ -108,7 +108,7 @@ impl TestService {
         self
     }
 
-    pub fn handle_unary_bytes<F, Fut>(mut self, method: &'static str, handler: F) -> Self
+    pub(crate) fn handle_unary_bytes<F, Fut>(mut self, method: &'static str, handler: F) -> Self
     where
         F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
@@ -148,12 +148,12 @@ impl ServiceDispatcher<TestAuthorizer> for TestService {
     }
 }
 
-pub fn test_router(service: TestService) -> Arc<RpcRouter<TestAuthorizer>> {
+pub(crate) fn test_router(service: TestService) -> Arc<RpcRouter<TestAuthorizer>> {
     Arc::new(RpcRouter::new(TestAuthorizer).with_service(service))
 }
 
 /// Returns the client session and the server session.
-pub fn session_pair() -> (MuxSession, MuxSession) {
+pub(crate) fn session_pair() -> (MuxSession, MuxSession) {
     let (client, server) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     (
         MuxSession::open_local(client, SessionRole::Initiator, SessionOptions::default()),
@@ -163,7 +163,11 @@ pub fn session_pair() -> (MuxSession, MuxSession) {
 
 /// Sends one empty request on a raw stream. `RpcClient` enforces the deadline by itself, so it
 /// cannot show what the server sent.
-pub async fn open_raw_call(client: &MuxSession, deadline_ms: u64, trace_id: &str) -> MuxStream {
+pub(crate) async fn open_raw_call(
+    client: &MuxSession,
+    deadline_ms: u64,
+    trace_id: &str,
+) -> MuxStream {
     let metadata = encode_open_header(&OpenHeader {
         method: METHOD.into(),
         deadline_ms,
@@ -178,7 +182,7 @@ pub async fn open_raw_call(client: &MuxSession, deadline_ms: u64, trace_id: &str
 }
 
 /// Reads every response frame up to the server's half-close.
-pub async fn read_frames(stream: &MuxStream) -> Vec<ResponseFrame> {
+pub(crate) async fn read_frames(stream: &MuxStream) -> Vec<ResponseFrame> {
     let mut frames = Vec::new();
     while let Some(raw) = stream.recv().await.unwrap() {
         frames.push(decode_response_frame(&raw).unwrap());

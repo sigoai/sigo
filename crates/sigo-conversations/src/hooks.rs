@@ -15,11 +15,11 @@ const TIMEOUT_SEC: u64 = 10;
 
 /// Base launch flags Sigo always passes to Codex so its process owns its rollout files
 /// directly (`--no-daemon`) and does not show a blocking startup update prompt (ADR-0086).
-pub const CODEX_LAUNCH_BASE_ARGS: &[&str] =
+pub(crate) const CODEX_LAUNCH_BASE_ARGS: &[&str] =
     &["--no-daemon", "-c", "check_for_update_on_startup=false"];
 
 /// Validates a lowercase hyphenated UUID token (matching `TOKEN` regex in TS).
-pub fn is_valid_chat_token(token: &str) -> bool {
+pub(crate) fn is_valid_chat_token(token: &str) -> bool {
     let bytes = token.as_bytes();
     if bytes.len() != 36 {
         return false;
@@ -37,12 +37,12 @@ pub fn is_valid_chat_token(token: &str) -> bool {
 }
 
 /// Path where the Claude Code PermissionRequest hook for `token` writes its report.
-pub fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
+pub(crate) fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.permission.json")))
 }
 
 /// Path where the Codex PermissionRequest hook for `token` writes its report.
-pub fn codex_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
+pub(crate) fn codex_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("{token}.permission.json")))
 }
 
@@ -80,7 +80,7 @@ fn sort_json_value(value: &Value) -> Value {
 }
 
 /// Codex's `version_for_toml`: `sha256:` over compact JSON with every object's keys sorted.
-pub fn codex_config_fingerprint(value: &Value) -> String {
+pub(crate) fn codex_config_fingerprint(value: &Value) -> String {
     let canonical = serde_json::to_string(&sort_json_value(value)).unwrap_or_default();
     let digest = Sha256::digest(canonical.as_bytes());
     let mut hex = String::with_capacity(64);
@@ -92,7 +92,10 @@ pub fn codex_config_fingerprint(value: &Value) -> String {
 }
 
 /// Merges Sigo's `PermissionRequest` hook into Claude Code's `--settings` launch argument.
-pub fn claude_permission_settings(own_args: &[String], report_path: &Path) -> Option<Vec<String>> {
+pub(crate) fn claude_permission_settings(
+    own_args: &[String],
+    report_path: &Path,
+) -> Option<Vec<String>> {
     let report_str = report_path.to_str()?;
     if has_unsafe_hook_path_char(report_str) {
         return None;
@@ -141,7 +144,7 @@ pub fn claude_permission_settings(own_args: &[String], report_path: &Path) -> Op
 }
 
 /// Builds Codex `-c` overrides for the per-launch `PermissionRequest` hook plus trusted state.
-pub fn codex_chat_hook_args(perm_path: &Path) -> Option<Vec<String>> {
+pub(crate) fn codex_chat_hook_args(perm_path: &Path) -> Option<Vec<String>> {
     let perm_str = perm_path.to_str()?;
     if has_unsafe_hook_path_char(perm_str) {
         return None;

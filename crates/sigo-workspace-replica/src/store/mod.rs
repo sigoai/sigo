@@ -19,7 +19,7 @@ use sigo_types::time::{Clock, SystemClock};
 use crate::schema::REPLICA_SCHEMA_PLAN;
 use crate::types::{REPLICA_DATABASE_FILE, WorkspaceReplicaScope};
 
-pub use backend::StoreBackend;
+pub(crate) use backend::StoreBackend;
 
 /// Checks whether `workspace-replica.sqlite` already exists and has pending outbox services
 /// without creating the database or spawning a writer thread.

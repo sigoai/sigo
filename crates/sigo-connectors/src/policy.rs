@@ -5,7 +5,7 @@ use sigo_protocol::connectors::v1::{ConnectionGrant, ConnectionView};
 
 use crate::mcp_manifest::{canonical_json, sha256_hex};
 
-pub struct PolicyInput<'a> {
+pub(crate) struct PolicyInput<'a> {
     pub bot_id: &'a str,
     pub connection: &'a ConnectionView,
     pub grant: Option<&'a ConnectionGrant>,
@@ -17,7 +17,7 @@ pub struct PolicyInput<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PolicyDecision {
+pub(crate) enum PolicyDecision {
     Allow,
     Deny {
         code: &'static str,
@@ -30,13 +30,13 @@ pub enum PolicyDecision {
     },
 }
 
-pub fn compute_intent_hash(value: &Value) -> String {
+pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
 /// Evaluates environment `Connection` status, per-Bot `ConnectionGrant`, `EffectClass`, and turn
 /// taint before executing any connector tool.
-pub fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
+pub(crate) fn evaluate_connector_tool_access(input: &PolicyInput<'_>) -> PolicyDecision {
     if input.connection.status == "reauth_required" {
         return PolicyDecision::Deny {
             code: "connection_reauth_required",

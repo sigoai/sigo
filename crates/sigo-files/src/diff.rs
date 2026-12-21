@@ -24,20 +24,20 @@ use crate::local_source::ResolvedLocalRoot;
 use crate::paths::{is_inside_root, is_sensitive_file_path, validate_relative_path};
 
 /// Files over 512 KiB do not provide a diff (ADR-0038, Decision 0038, Decision 0081).
-pub const FILES_DIFF_MAX_BYTES: u64 = FILES_TEXT_MAX_BYTES;
+pub(crate) const FILES_DIFF_MAX_BYTES: u64 = FILES_TEXT_MAX_BYTES;
 /// Server-side deadline for computing a file diff (ADR-0038).
-pub const FILES_DIFF_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const FILES_DIFF_DEADLINE: Duration = Duration::from_secs(10);
 /// Hard cap on raw `git diff` stdout (2 MiB, matching TS `DIFF_MAX_BUFFER_BYTES`).
 const DIFF_MAX_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum structured hunks permitted in one diff response.
-pub const FILES_DIFF_MAX_HUNKS: usize = 10_000;
+pub(crate) const FILES_DIFF_MAX_HUNKS: usize = 10_000;
 /// Hard upper bound on structured diff payload size (4 MiB).
-pub const FILES_DIFF_MAX_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const FILES_DIFF_MAX_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
 /// Sniff window for binary/image classification.
 const SNIFF_BYTES: usize = 8 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ParsedUnifiedDiff {
+pub(crate) struct ParsedUnifiedDiff {
     pub hunks: Vec<FilesDiffHunk>,
     pub added: u64,
     pub removed: u64,
@@ -46,7 +46,7 @@ pub struct ParsedUnifiedDiff {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SynthesizedUntrackedDiff {
+pub(crate) struct SynthesizedUntrackedDiff {
     pub hunks: Vec<FilesDiffHunk>,
     pub added: u64,
     pub removed: u64,
@@ -91,7 +91,7 @@ fn parse_hunk_header(line: &str) -> Option<(u64, u64, u64, u64)> {
 }
 
 /// Parses raw unified diff output into structured `FilesDiffHunk` values with 1-based line numbers.
-pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
+pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
     if stdout.is_empty() {
         return ParsedUnifiedDiff {
             hunks: Vec::new(),
@@ -291,7 +291,7 @@ pub fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
 }
 
 /// Synthesizes one all-added diff hunk for an untracked text file.
-pub fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff {
+pub(crate) fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff {
     if text.is_empty() {
         return SynthesizedUntrackedDiff {
             hunks: Vec::new(),
@@ -516,7 +516,7 @@ async fn run_hardened_file_diff(
 }
 
 /// Computes a structured unified diff relative to HEAD for a local Git worktree file.
-pub async fn compute_local_file_diff(
+pub(crate) async fn compute_local_file_diff(
     root: &ResolvedLocalRoot,
     root_handle: &str,
     revision: u64,

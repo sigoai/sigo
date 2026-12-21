@@ -19,9 +19,9 @@ use super::guardrails::{
     QuestionDecisionOption, QuestionDecisionQuestion, RunAsked, is_valid_run_sequence_key,
 };
 
-pub const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";
-pub const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
-pub const RUN_KEY_PAUSE_MS: u64 = 250;
+pub(crate) const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";
+pub(crate) const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
+pub(crate) const RUN_KEY_PAUSE_MS: u64 = 250;
 
 const ASKED_NEAR_MS: i64 = 30_000;
 const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
@@ -32,13 +32,13 @@ const CODEX_NETWORK_PREFIX: &str = "network-access ";
 
 /// Launch hook arguments and terminal label attached to Claude Code or Codex Bot runs.
 #[derive(Debug, Clone)]
-pub struct RunChatHook {
+pub(crate) struct RunChatHook {
     pub args: Vec<String>,
     pub label_key: &'static str,
     pub label_value: String,
 }
 
-pub fn shell_quote(text: &str) -> String {
+pub(crate) fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
@@ -99,7 +99,7 @@ fn toml_string(text: &str) -> String {
 }
 
 /// Prepares Claude Code or Codex Chat hook CLI args + label under `<state_dir>/codex-chat`.
-pub fn prepare_run_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<RunChatHook> {
+pub(crate) fn prepare_run_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<RunChatHook> {
     let reports = state_dir.join("codex-chat");
     let token = Uuid::new_v4().to_string();
     let (args, label_key) = match agent_driver {
@@ -187,7 +187,7 @@ pub fn prepare_run_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<Run
 }
 
 /// Presses a Run's answer keys one at a time (250 ms apart), then optionally types `text` + Enter.
-pub async fn press_run_keys(
+pub(crate) async fn press_run_keys(
     session: &CoreSession,
     address: &str,
     keys: &[String],
@@ -240,7 +240,7 @@ pub async fn press_run_keys(
 }
 
 /// One-shot read of a blocked Run's prompt from its Claude Code or Codex conversation/hook.
-pub async fn read_run_asked(
+pub(crate) async fn read_run_asked(
     session: &CoreSession,
     state_dir: &Path,
     address: &str,
@@ -682,7 +682,7 @@ fn read_codex_pending_ask(rollout_path: &Path) -> Option<(String, RunAsked)> {
 
 /// Converts raw question-tool JSON (Claude `AskUserQuestion` or Codex `request_user_input`)
 /// into `(question_text, RunAsked)` matching `bot-run-asked.ts::runAsked`.
-pub fn build_run_asked_from_questions_json(
+pub(crate) fn build_run_asked_from_questions_json(
     raw_questions: &[Value],
     claude_style: bool,
 ) -> Option<(String, RunAsked)> {

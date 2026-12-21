@@ -82,7 +82,7 @@ type WorkerFactory = Arc<dyn Fn() -> Box<dyn WorkerRasterizer> + Send + Sync>;
 
 /// Device-pixel font metrics used to key off-thread CoreText rasterization and prewarming.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GlyphFontMetrics {
+pub(crate) struct GlyphFontMetrics {
     pub size_px: f32,
     pub baseline_px: f32,
     pub cell_w_px: u16,
@@ -91,7 +91,7 @@ pub struct GlyphFontMetrics {
 
 /// Snapshot of process-wide async glyph cache telemetry (exposed to test automation).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GlyphCacheStats {
+pub(crate) struct GlyphCacheStats {
     pub hits: u64,
     pub misses: u64,
     pub placeholder_frames_max: u32,
@@ -127,7 +127,7 @@ struct CacheInner {
 }
 
 /// Process-wide off-render-thread glyph rasterization cache with owned worker threads.
-pub struct AsyncGlyphCache {
+pub(crate) struct AsyncGlyphCache {
     inner: Arc<CacheInner>,
     workers: Mutex<Vec<JoinHandle<()>>>,
     prewarm_threads: Mutex<Vec<JoinHandle<()>>>,
@@ -138,7 +138,7 @@ static GLOBAL_CACHE: OnceLock<Arc<AsyncGlyphCache>> = OnceLock::new();
 impl AsyncGlyphCache {
     /// Returns the process-wide CoreText async glyph cache.
     #[must_use]
-    pub fn global() -> &'static Arc<Self> {
+    pub(crate) fn global() -> &'static Arc<Self> {
         GLOBAL_CACHE.get_or_init(|| {
             let workers = std::env::var("SIGO_GLYPH_WORKERS")
                 .ok()
@@ -153,7 +153,7 @@ impl AsyncGlyphCache {
     }
 
     /// Gracefully stops and joins all global urgent and prewarm glyph worker threads.
-    pub fn shutdown_global() {
+    pub(crate) fn shutdown_global() {
         if let Some(cache) = GLOBAL_CACHE.get() {
             cache.shutdown();
         }
@@ -203,7 +203,7 @@ impl AsyncGlyphCache {
     }
 
     /// Starts background pre-rasterization of the common CJK set for the given font metrics once.
-    pub fn ensure_prewarm(&self, metrics: GlyphFontMetrics) {
+    pub(crate) fn ensure_prewarm(&self, metrics: GlyphFontMetrics) {
         if std::env::var("SIGO_GLYPH_PREWARM").as_deref() == Ok("0") {
             return;
         }
@@ -257,7 +257,7 @@ impl AsyncGlyphCache {
     }
 
     /// Creates a per-pane [`PaneGlyphRasterizer`] front-end bound to this shared cache.
-    pub fn pane_rasterizer(
+    pub(crate) fn pane_rasterizer(
         self: &Arc<Self>,
         metrics: GlyphFontMetrics,
         glyphs_ready: Arc<AtomicBool>,
@@ -314,7 +314,7 @@ impl AsyncGlyphCache {
     /// Returns a snapshot of current glyph cache telemetry.
     #[cfg(any(test, feature = "automation"))]
     #[must_use]
-    pub fn stats(&self) -> GlyphCacheStats {
+    pub(crate) fn stats(&self) -> GlyphCacheStats {
         let mut snapshot = self
             .inner
             .stats
@@ -334,7 +334,7 @@ impl AsyncGlyphCache {
     }
 
     /// Stops and synchronously joins all urgent worker and background prewarm threads.
-    pub fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         self.inner.quit.store(true, Ordering::Release);
         {
             let _guard = self
@@ -547,7 +547,7 @@ fn prewarm_loop(
 ///
 /// Never runs CoreText inline; misses queue urgent work on [`AsyncGlyphCache`] and signal
 /// [`Rasterizer::last_was_placeholder`] so the atlas never caches a placeholder.
-pub struct PaneGlyphRasterizer {
+pub(crate) struct PaneGlyphRasterizer {
     cache: Arc<AsyncGlyphCache>,
     pane_id: u64,
     size_bits: u32,
@@ -562,7 +562,7 @@ pub struct PaneGlyphRasterizer {
 
 impl PaneGlyphRasterizer {
     /// Updates font metrics when DPR or font size changes.
-    pub fn update_metrics(&mut self, metrics: GlyphFontMetrics) {
+    pub(crate) fn update_metrics(&mut self, metrics: GlyphFontMetrics) {
         let new_size = metrics.size_px.to_bits();
         let new_base = metrics.baseline_px.to_bits();
         if (self.size_bits, self.baseline_bits) != (new_size, new_base) {
@@ -574,7 +574,7 @@ impl PaneGlyphRasterizer {
     }
 
     /// Marks the start of a new rendered frame for placeholder-frame accounting.
-    pub fn begin_frame(&mut self) {
+    pub(crate) fn begin_frame(&mut self) {
         self.frame = self.frame.saturating_add(1);
         self.had_placeholder_this_frame = false;
         self.last_placeholder = false;
@@ -583,7 +583,7 @@ impl PaneGlyphRasterizer {
     /// Returns `true` if any glyph missed during the current frame.
     #[cfg(test)]
     #[must_use]
-    pub fn had_placeholder_this_frame(&self) -> bool {
+    pub(crate) fn had_placeholder_this_frame(&self) -> bool {
         self.had_placeholder_this_frame
     }
 

@@ -21,18 +21,18 @@ fn read_environment_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSig
 
 /// Thin Relay webhook HTTP bridge reading environment link metadata on demand.
 #[derive(Clone)]
-pub struct RelayWebhookHttpClient {
+pub(crate) struct RelayWebhookHttpClient {
     state_dir: PathBuf,
 }
 
 impl RelayWebhookHttpClient {
-    pub fn new(state_dir: PathBuf) -> Self {
+    pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self { state_dir }
     }
 
     /// Resolves the default `hooks.<service>` origin from the linked Service origin (or
     /// `SIGO_SERVICE_ORIGIN` env fallback).
-    pub fn default_hooks_origin(&self) -> String {
+    pub(crate) fn default_hooks_origin(&self) -> String {
         let linked = read_environment_credentials(&self.state_dir)
             .map(|c| c.service_origin.as_str().to_owned());
         let env_origin = std::env::var("SIGO_SERVICE_ORIGIN")
@@ -43,7 +43,7 @@ impl RelayWebhookHttpClient {
     }
 
     /// Registers a sealed webhook route on the linked Service (`POST /v1/webhooks/routes`).
-    pub async fn register_route(
+    pub(crate) async fn register_route(
         &self,
         route_id: String,
         bot_id: String,
@@ -80,7 +80,7 @@ impl RelayWebhookHttpClient {
     }
 
     /// Lists pending sealed webhook deliveries from the linked Service HTTP fallback mailbox.
-    pub async fn list_pending_mailbox(&self) -> Vec<SealedWebhookDeliveryJson> {
+    pub(crate) async fn list_pending_mailbox(&self) -> Vec<SealedWebhookDeliveryJson> {
         let state_dir = self.state_dir.clone();
         let creds = tokio::task::spawn_blocking(move || read_environment_credentials(&state_dir))
             .await
@@ -100,7 +100,7 @@ impl RelayWebhookHttpClient {
     }
 
     /// Acknowledges a sealed webhook delivery via the signed HTTP fallback endpoint.
-    pub async fn ack_delivery(&self, delivery_id: &str) -> bool {
+    pub(crate) async fn ack_delivery(&self, delivery_id: &str) -> bool {
         let state_dir = self.state_dir.clone();
         let creds = tokio::task::spawn_blocking(move || read_environment_credentials(&state_dir))
             .await

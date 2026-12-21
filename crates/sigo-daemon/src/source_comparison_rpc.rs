@@ -128,13 +128,13 @@ const DEADLINE: Duration = Duration::from_secs(10);
 
 /// Generated `sigo.files.v1.SourceComparisonService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
-pub struct SourceComparison {
+pub(crate) struct SourceComparison {
     state: Arc<ExplainerDeps>,
     limit: Arc<Semaphore>,
 }
 
 impl SourceComparison {
-    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+    pub(crate) fn new(state: Arc<ExplainerDeps>) -> Self {
         Self {
             state,
             limit: Arc::new(Semaphore::new(2)),

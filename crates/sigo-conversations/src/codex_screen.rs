@@ -23,7 +23,7 @@ use crate::screen_common::{
 const CODEX_PROMPT_PREFIXES: &[char] = &['›', '❯', '>'];
 
 /// Inspects a Codex terminal screen snapshot and classifies its input readiness.
-pub fn detect_codex_screen(screen_text: &str) -> ScreenState {
+pub(crate) fn detect_codex_screen(screen_text: &str) -> ScreenState {
     let window = trailing_non_empty_window(screen_text, ACTIVE_WINDOW_LINES);
     if window.is_empty() {
         return ScreenState::NeedsTerminal {
@@ -152,7 +152,7 @@ fn is_codex_horizontal_border(line: &str) -> bool {
 /// Extracts real user-typed draft text from Codex's input line (including multiline drafts),
 /// returning `None` when the screen is not at a normal input prompt or holds only
 /// empty/placeholder/dim text (ADR-0086, SIGO-1037).
-pub fn read_codex_input_draft(screen_text: &str) -> Option<String> {
+pub(crate) fn read_codex_input_draft(screen_text: &str) -> Option<String> {
     if detect_codex_screen(screen_text) != ScreenState::Ready {
         return None;
     }

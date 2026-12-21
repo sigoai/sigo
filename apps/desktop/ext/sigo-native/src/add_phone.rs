@@ -139,7 +139,7 @@ pub(crate) struct PairingHost {
 }
 
 impl PairingHost {
-    pub async fn connect(
+    pub(crate) async fn connect(
         state_dir: &std::path::Path,
     ) -> Result<Self, sigo_host_core::LocalClientError> {
         let host = Self {
@@ -181,7 +181,7 @@ enum Intent {
 }
 
 impl PhonePairing {
-    pub fn new(account: AccountController, workbench: WorkbenchManager) -> Self {
+    pub(crate) fn new(account: AccountController, workbench: WorkbenchManager) -> Self {
         Self {
             state: Arc::new(Mutex::new(Active {
                 views: 0,
@@ -196,11 +196,11 @@ impl PhonePairing {
         }
     }
 
-    pub fn subscribe(&self) -> watch::Receiver<PhonePairingSnapshot> {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<PhonePairingSnapshot> {
         self.updates.subscribe()
     }
 
-    pub fn open(&self, runtime: &ShellRuntime) {
+    pub(crate) fn open(&self, runtime: &ShellRuntime) {
         let first = {
             let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
             active.views += 1;
@@ -211,7 +211,7 @@ impl PhonePairing {
         }
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
         active.views = active.views.saturating_sub(1);
         if active.views == 0 {
@@ -221,11 +221,11 @@ impl PhonePairing {
         }
     }
 
-    pub fn refresh(&self, runtime: &ShellRuntime) {
+    pub(crate) fn refresh(&self, runtime: &ShellRuntime) {
         self.start(runtime, Intent::Refresh);
     }
 
-    pub fn retry_status(&self) {
+    pub(crate) fn retry_status(&self) {
         let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
         if matches!(
             *self.updates.borrow(),
@@ -238,15 +238,20 @@ impl PhonePairing {
         }
     }
 
-    pub fn link(&self, runtime: &ShellRuntime) {
+    pub(crate) fn link(&self, runtime: &ShellRuntime) {
         self.start(runtime, Intent::Link);
     }
 
-    pub fn create(&self, runtime: &ShellRuntime) {
+    pub(crate) fn create(&self, runtime: &ShellRuntime) {
         self.start(runtime, Intent::Create);
     }
 
-    pub async fn approve(&self, device_id: String, code: String, expires_at_ms: i64) -> bool {
+    pub(crate) async fn approve(
+        &self,
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+    ) -> bool {
         let (scope, stop) = {
             let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
             let Some(scope) = active.ready.clone() else {

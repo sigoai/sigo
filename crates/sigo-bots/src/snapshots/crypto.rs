@@ -60,7 +60,7 @@ impl IntoDomainError for SnapshotCryptoError {
     }
 }
 
-pub const SNAPSHOT_KEY_FILE: &str = "snapshot-key.json";
+pub(crate) const SNAPSHOT_KEY_FILE: &str = "snapshot-key.json";
 const PAYLOAD_VERSION: u8 = 1;
 const IV_BYTES: usize = 12;
 const KEY_BYTES: usize = 32;
@@ -83,7 +83,7 @@ struct SnapshotKeyFile<'a> {
 }
 
 /// Returns `true` when `raw` is a valid 43-character base64url encoding of 32 bytes.
-pub fn is_valid_snapshot_key(raw: &str) -> bool {
+pub(crate) fn is_valid_snapshot_key(raw: &str) -> bool {
     if raw.len() != 43
         || !raw
             .bytes()
@@ -175,19 +175,23 @@ pub fn load_or_create_snapshot_key(
     Ok(generated)
 }
 
-pub fn bot_presence_snapshot_aad(environment_id: &str, snapshot_seq: i64) -> String {
+pub(crate) fn bot_presence_snapshot_aad(environment_id: &str, snapshot_seq: i64) -> String {
     format!("Sigo bot-presence v1\0{environment_id}\0{snapshot_seq}")
 }
 
-pub fn bot_read_snapshot_aad(environment_id: &str, bot_id: &str, snapshot_seq: i64) -> String {
+pub(crate) fn bot_read_snapshot_aad(
+    environment_id: &str,
+    bot_id: &str,
+    snapshot_seq: i64,
+) -> String {
     format!("Sigo bot-read-snapshot v1\0{environment_id}\0{bot_id}\0{snapshot_seq}")
 }
 
-pub fn bot_archive_page_aad(environment_id: &str, bot_id: &str, page_id: &str) -> String {
+pub(crate) fn bot_archive_page_aad(environment_id: &str, bot_id: &str, page_id: &str) -> String {
     format!("Sigo bot-archive-page v1\0{environment_id}\0{bot_id}\0{page_id}")
 }
 
-pub fn bot_migration_bundle_aad(
+pub(crate) fn bot_migration_bundle_aad(
     migration_id: &str,
     source_environment_id: &str,
     target_environment_id: &str,
@@ -198,12 +202,16 @@ pub fn bot_migration_bundle_aad(
     )
 }
 
-pub fn bot_migration_snapshot_aad(environment_id: &str, bot_id: &str, snapshot_seq: i64) -> String {
+pub(crate) fn bot_migration_snapshot_aad(
+    environment_id: &str,
+    bot_id: &str,
+    snapshot_seq: i64,
+) -> String {
     format!("Sigo bot-migration-snapshot v1\0{environment_id}\0{bot_id}\0{snapshot_seq}")
 }
 
 /// Lowercase 64-character hex SHA-256 digest of UTF-8 text (matches TS `sha256Hex`).
-pub fn sha256_hex_str(input: &str) -> String {
+pub(crate) fn sha256_hex_str(input: &str) -> String {
     let digest = Sha256::digest(input.as_bytes());
     let mut out = String::with_capacity(64);
     for b in digest {
@@ -213,7 +221,7 @@ pub fn sha256_hex_str(input: &str) -> String {
 }
 
 /// Encrypts a JSON-serializable payload with AES-256-GCM bound to `aad`.
-pub fn encrypt_e2e_json<T: Serialize>(
+pub(crate) fn encrypt_e2e_json<T: Serialize>(
     key_base64_url: &str,
     aad: &str,
     payload: &T,
@@ -256,7 +264,7 @@ pub fn encrypt_e2e_json<T: Serialize>(
 
 /// Decrypts and parses a JSON payload encrypted by `encrypt_e2e_json` (or TS `encryptE2eJson`).
 /// Fails closed on wrong key, modified ciphertext, unsupported version, or mismatched AAD.
-pub fn decrypt_e2e_json(
+pub(crate) fn decrypt_e2e_json(
     key_base64_url: &str,
     aad: &str,
     ciphertext: &str,

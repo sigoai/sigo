@@ -22,7 +22,7 @@ use crate::model::{
 
 /// Discovered read-only checkout skill loaded from `<checkoutRoot>/.agents/skills/<slug>/SKILL.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckoutSkillRecord {
+pub(crate) struct CheckoutSkillRecord {
     pub id: String,
     pub slug: String,
     pub name: String,
@@ -35,23 +35,23 @@ pub struct CheckoutSkillRecord {
 
 /// On-disk filesystem store backing synced skills, imports/exports, checkout discovery, and run mounts.
 #[derive(Debug, Clone)]
-pub struct SkillFileStore {
+pub(crate) struct SkillFileStore {
     skills_root: PathBuf,
 }
 
 impl SkillFileStore {
-    pub fn new(skills_root: PathBuf) -> Self {
+    pub(crate) fn new(skills_root: PathBuf) -> Self {
         Self { skills_root }
     }
 
-    pub fn skill_directory(&self, slug: &str) -> Result<PathBuf, SkillError> {
+    pub(crate) fn skill_directory(&self, slug: &str) -> Result<PathBuf, SkillError> {
         assert_safe_slug(slug)?;
         Ok(self.skills_root.join(slug))
     }
 
     /// Synchronizes an enabled skill's active `SKILL.md` and whitelisted references to
     /// `<skills_root>/<slug>/`, removing stale files first.
-    pub fn sync_active_skill(
+    pub(crate) fn sync_active_skill(
         &self,
         slug: &str,
         skill_markdown: &str,
@@ -78,7 +78,7 @@ impl SkillFileStore {
     }
 
     /// Removes the synced `<skills_root>/<slug>/` directory if present.
-    pub fn remove_synced_skill(&self, slug: &str) -> Result<(), SkillError> {
+    pub(crate) fn remove_synced_skill(&self, slug: &str) -> Result<(), SkillError> {
         let dir = self.skill_directory(slug)?;
         if dir.exists() || dir.symlink_metadata().is_ok() {
             fs::remove_dir_all(&dir)?;
@@ -87,7 +87,7 @@ impl SkillFileStore {
     }
 
     /// Imports a standard skill directory containing `SKILL.md` and whitelisted references.
-    pub fn import_directory(&self, dir_path: &str) -> Result<SkillBundle, SkillError> {
+    pub(crate) fn import_directory(&self, dir_path: &str) -> Result<SkillBundle, SkillError> {
         let loaded = read_skill_directory(Path::new(dir_path))?;
         Ok(SkillBundle {
             format_version: 1,
@@ -106,7 +106,7 @@ impl SkillFileStore {
 
     /// Exports a `SkillBundle` into `<target_dir>/<slug>/SKILL.md` (+ references), refusing
     /// symlink escapes or unsafe reference paths.
-    pub fn export_directory(
+    pub(crate) fn export_directory(
         &self,
         bundle: &SkillBundle,
         target_dir: &str,
@@ -152,7 +152,7 @@ impl SkillFileStore {
     }
 
     /// Discovers read-only checkout skills from `<checkout_root>/.agents/skills/<dir>/SKILL.md`.
-    pub fn discover_checkout_skills(&self, checkout_root: &str) -> Vec<CheckoutSkillRecord> {
+    pub(crate) fn discover_checkout_skills(&self, checkout_root: &str) -> Vec<CheckoutSkillRecord> {
         discover_checkout_skill_records(Path::new(checkout_root))
     }
 }

@@ -31,21 +31,21 @@ const SUMMARY_MAX_CHARS: usize = 512;
 
 /// Stateful line parser for a single Antigravity `transcript_full.jsonl` file.
 #[derive(Default)]
-pub struct AgyLineParser {
+pub(crate) struct AgyLineParser {
     pending_tool_use_ids: VecDeque<String>,
     fallback_step: u64,
     settings_observer: Option<Arc<StdMutex<TranscriptSettingsState>>>,
 }
 
 impl AgyLineParser {
-    pub fn with_settings_observer(observer: Arc<StdMutex<TranscriptSettingsState>>) -> Self {
+    pub(crate) fn with_settings_observer(observer: Arc<StdMutex<TranscriptSettingsState>>) -> Self {
         Self {
             settings_observer: Some(observer),
             ..Self::default()
         }
     }
 
-    pub fn parse(&mut self, line: &str) -> TranscriptLineResult {
+    pub(crate) fn parse(&mut self, line: &str) -> TranscriptLineResult {
         let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(line) else {
             return TranscriptLineResult::Malformed;
         };
@@ -313,7 +313,7 @@ fn parse_error_message(
 
 /// Unwraps `<USER_REQUEST>...</USER_REQUEST>` and strips `<ADDITIONAL_METADATA>` and
 /// `<USER_SETTINGS_CHANGE>` sections injected by `agy`.
-pub fn unwrap_user_request(raw: &str) -> String {
+pub(crate) fn unwrap_user_request(raw: &str) -> String {
     const OPEN: &str = "<USER_REQUEST>";
     const CLOSE: &str = "</USER_REQUEST>";
     if let Some(start) = raw.find(OPEN) {
@@ -353,7 +353,7 @@ fn strip_tag_blocks(input: &str, open: &str, close: &str) -> String {
 }
 
 /// Maps Antigravity tool names onto canonical Sigo [`ToolKind`] categories.
-pub fn agy_tool_kind(name: &str) -> ToolKind {
+pub(crate) fn agy_tool_kind(name: &str) -> ToolKind {
     match name {
         "run_command" | "send_command_input" | "command_status" | "bash" | "shell" | "exec" => {
             ToolKind::Command
@@ -475,7 +475,7 @@ fn extract_tool_call_fields(
 
 /// Strips `agy` timestamp boilerplate (`Created At:` / `Completed At:`) and redundant
 /// `Command exited with code N.\n\nCommand output:\n` headers from `GENERIC` step content.
-pub fn clean_generic_output(raw: &str) -> String {
+pub(crate) fn clean_generic_output(raw: &str) -> String {
     let normalized = raw.replace("\r\n", "\n");
     let mut rest = normalized.as_str();
     loop {
@@ -504,7 +504,7 @@ pub fn clean_generic_output(raw: &str) -> String {
 }
 
 /// Initialized Antigravity transcript reader paired with its settings observer.
-pub struct OpenedAgyTranscript {
+pub(crate) struct OpenedAgyTranscript {
     pub reader: TranscriptReader,
     pub entries: Vec<ConversationEntry>,
     pub unreadable: bool,
@@ -517,7 +517,7 @@ pub struct OpenedAgyTranscript {
 /// returns an empty initial entry list with `unreadable = false` so the watcher can tail it once
 /// created.
 #[cfg(test)]
-pub fn open_agy_transcript_reader(
+pub(crate) fn open_agy_transcript_reader(
     path: &Path,
 ) -> io::Result<(TranscriptReader, Vec<ConversationEntry>, bool)> {
     let opened = open_agy_transcript_reader_with_settings(path)?;
@@ -526,7 +526,9 @@ pub fn open_agy_transcript_reader(
 
 /// Creates a fresh [`TranscriptReader`] paired with a shared [`TranscriptSettingsState`] observer
 /// that tracks model and mode metadata from `PLANNER_RESPONSE` and `<USER_SETTINGS_CHANGE>` entries.
-pub fn open_agy_transcript_reader_with_settings(path: &Path) -> io::Result<OpenedAgyTranscript> {
+pub(crate) fn open_agy_transcript_reader_with_settings(
+    path: &Path,
+) -> io::Result<OpenedAgyTranscript> {
     let settings = Arc::new(StdMutex::new(TranscriptSettingsState::default()));
     let mut parser = AgyLineParser::with_settings_observer(Arc::clone(&settings));
     let mut reader =

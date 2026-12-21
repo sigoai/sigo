@@ -165,7 +165,7 @@ impl Batch {
 
 /// Which batch of glyphs to draw.
 #[derive(Clone, Copy)]
-pub enum Layer {
+pub(crate) enum Layer {
     /// Screen cell glyphs (after cells, before cursor).
     Cells,
     /// Glyphs above the interaction overlay (preedit string).
@@ -173,14 +173,14 @@ pub enum Layer {
 }
 
 /// Recorded handles of a glyph batch: draws instance ranges of it.
-pub struct GlyphDraw {
+pub(crate) struct GlyphDraw {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     buffer: wgpu::Buffer,
 }
 
 impl GlyphDraw {
-    pub fn record(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+    pub(crate) fn record(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
         if instances.is_empty() {
             return;
         }
@@ -261,7 +261,7 @@ impl GlyphPages {
 }
 
 /// Per-pane glyph resources: bind group (pane's own uniform + two atlas pages) and two instance buffers.
-pub struct GlyphPass {
+pub(crate) struct GlyphPass {
     pipeline: GlyphPipeline,
     bind_group: wgpu::BindGroup,
     /// Atlas page generation this bind group was built against.
@@ -355,7 +355,7 @@ impl GlyphPipeline {
 }
 
 impl GlyphPass {
-    pub fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         pipeline: &GlyphPipeline,
         uniforms: &wgpu::Buffer,
@@ -414,7 +414,7 @@ impl GlyphPass {
     }
 
     /// Atlas pages replaced a texture (or this pane switched to another atlas): rebuild bind group.
-    pub fn bind_pages(
+    pub(crate) fn bind_pages(
         &mut self,
         device: &wgpu::Device,
         uniforms: &wgpu::Buffer,
@@ -429,7 +429,7 @@ impl GlyphPass {
     }
 
     /// Upload the full batch of glyph instances for a layer.
-    pub fn upload_instances(
+    pub(crate) fn upload_instances(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -443,7 +443,7 @@ impl GlyphPass {
     }
 
     /// Incrementally upload screen-cell glyph instances by range (re-uploads everything on reallocation).
-    pub fn upload_cell_ranges(
+    pub(crate) fn upload_cell_ranges(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -454,7 +454,7 @@ impl GlyphPass {
     }
 
     /// Cloned handles to draw ranges of a layer later without borrowing this pass (pane chrome text, SIGO-529).
-    pub fn handles(&self, layer: Layer) -> GlyphDraw {
+    pub(crate) fn handles(&self, layer: Layer) -> GlyphDraw {
         let batch = match layer {
             Layer::Cells => &self.cells,
             Layer::Overlay => &self.overlay,
@@ -466,7 +466,7 @@ impl GlyphPass {
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, layer: Layer) {
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, layer: Layer) {
         let batch = match layer {
             Layer::Cells => &self.cells,
             Layer::Overlay => &self.overlay,

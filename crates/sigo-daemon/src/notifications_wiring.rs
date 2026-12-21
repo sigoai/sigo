@@ -24,14 +24,14 @@ use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 /// Inbox port backed by daemon-owned `sigo-inbox` handles.
-pub struct DaemonInboxPort {
+pub(crate) struct DaemonInboxPort {
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
     handoff: DesktopHandoffTracker,
 }
 
 impl DaemonInboxPort {
-    pub fn new(
+    pub(crate) fn new(
         agents: AgentProjectionManager,
         marks: InboxMarksStore,
         handoff: DesktopHandoffTracker,
@@ -108,12 +108,12 @@ impl InboxPort for DaemonInboxPort {
 }
 
 /// Terminal port backed by daemon-owned `TerminalStreamManager`.
-pub struct DaemonTerminalPort {
+pub(crate) struct DaemonTerminalPort {
     streams: TerminalStreamManager,
 }
 
 impl DaemonTerminalPort {
-    pub fn new(streams: TerminalStreamManager) -> Self {
+    pub(crate) fn new(streams: TerminalStreamManager) -> Self {
         Self { streams }
     }
 }
@@ -187,14 +187,18 @@ impl TerminalPort for DaemonTerminalPort {
 }
 
 /// Access port backed by `AccessManager` events and trusted device list.
-pub struct DaemonDeviceAccessPort {
+pub(crate) struct DaemonDeviceAccessPort {
     access: AccessManager,
     tasks: TaskTracker,
     shutdown: watch::Receiver<bool>,
 }
 
 impl DaemonDeviceAccessPort {
-    pub fn new(access: AccessManager, tasks: TaskTracker, shutdown: watch::Receiver<bool>) -> Self {
+    pub(crate) fn new(
+        access: AccessManager,
+        tasks: TaskTracker,
+        shutdown: watch::Receiver<bool>,
+    ) -> Self {
         Self {
             access,
             tasks,
@@ -256,12 +260,12 @@ impl DeviceAccessPort for DaemonDeviceAccessPort {
 }
 
 /// Linked Environment identity port over `environment.sqlite`.
-pub struct DaemonLinkedEnvironmentPort {
+pub(crate) struct DaemonLinkedEnvironmentPort {
     state_dir: PathBuf,
 }
 
 impl DaemonLinkedEnvironmentPort {
-    pub fn new(state_dir: PathBuf) -> Self {
+    pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self { state_dir }
     }
 }
@@ -284,7 +288,7 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub fn build_notifications_manager(
+pub(crate) fn build_notifications_manager(
     state_dir: &std::path::Path,
     tasks: TaskTracker,
     shutdown: watch::Receiver<bool>,

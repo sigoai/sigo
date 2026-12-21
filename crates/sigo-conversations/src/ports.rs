@@ -19,7 +19,7 @@ use tokio::sync::watch;
 
 pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-pub use crate::adapter::TerminalFacts;
+pub(crate) use crate::adapter::TerminalFacts;
 
 /// Inbox handler identity, matching `ControlHolder` at the daemon boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]

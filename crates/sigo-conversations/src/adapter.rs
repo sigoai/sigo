@@ -108,7 +108,7 @@ impl VersionRange {
 }
 
 /// Resolves the Claude home directory (`SIGO_CLAUDE_HOME` override or `$HOME/.claude`).
-pub fn resolve_claude_home() -> PathBuf {
+pub(crate) fn resolve_claude_home() -> PathBuf {
     if let Some(override_dir) = std::env::var_os("SIGO_CLAUDE_HOME")
         && !override_dir.is_empty()
     {
@@ -503,7 +503,7 @@ pub struct AnswerOutcome {
 
 /// Default answer key delivery: pauses `ANSWER_KEY_PAUSE_MS` between keys, re-checks `still_open`
 /// before each keystroke, and sends each key via `terminal.keys`.
-pub async fn default_answer_keys(ctx: AnswerContext<'_>) -> AnswerOutcome {
+pub(crate) async fn default_answer_keys(ctx: AnswerContext<'_>) -> AnswerOutcome {
     let opts = CoreRpcCallOptions {
         timeout: Some(CORE_INPUT_TIMEOUT),
         write: true,

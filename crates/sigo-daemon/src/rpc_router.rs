@@ -70,7 +70,7 @@ use tokio_util::task::TaskTracker;
 
 /// Composition-root input for [`DaemonRouter::new`]. It is only read while wiring the global
 /// router, loopback gateway, and Relay transport layers; handlers receive narrow deps instead.
-pub struct DaemonWiring {
+pub(crate) struct DaemonWiring {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub host: String,
@@ -127,7 +127,7 @@ impl DaemonWiring {
 }
 
 /// Daemon host runtime together with the global services that run on it. Build it once at startup.
-pub struct DaemonRouter {
+pub(crate) struct DaemonRouter {
     host: Arc<HostRuntime>,
     services: RpcRouter<DaemonAuthorizer>,
     peer_environment_pool: PeerEnvironmentPool,
@@ -136,12 +136,12 @@ pub struct DaemonRouter {
 
 impl DaemonRouter {
     #[cfg(test)]
-    pub fn new(wiring: Arc<DaemonWiring>) -> Arc<Self> {
+    pub(crate) fn new(wiring: Arc<DaemonWiring>) -> Arc<Self> {
         Self::with_tasks(wiring, TaskTracker::new(), CancellationToken::new())
     }
 
     /// Builds a router whose PeerEnvironment pool runs inside the daemon task tracker.
-    pub fn with_tasks(
+    pub(crate) fn with_tasks(
         wiring: Arc<DaemonWiring>,
         tasks: TaskTracker,
         shutdown: CancellationToken,
@@ -202,7 +202,7 @@ impl DaemonRouter {
     }
 
     /// Closes cached outbound peer sessions and waits for the pool actor to finish.
-    pub async fn close_peer_environment(&self) {
+    pub(crate) async fn close_peer_environment(&self) {
         self.peer_environment_pool.close().await;
     }
 
@@ -433,30 +433,30 @@ impl DaemonRouter {
         );
     }
 
-    pub fn host(&self) -> &Arc<HostRuntime> {
+    pub(crate) fn host(&self) -> &Arc<HostRuntime> {
         &self.host
     }
 
     /// Shared Phase 1 admission gate for Unix, loopback, and Relay transports.
-    pub fn admission(&self) -> &AdmissionGate {
+    pub(crate) fn admission(&self) -> &AdmissionGate {
         &self.admission
     }
 
     /// Phase 1: rejects new RPC calls on every transport while admitted calls keep draining.
-    pub fn close_admission(&self) {
+    pub(crate) fn close_admission(&self) {
         self.admission.close();
     }
 
     /// Serves one incoming client-opened RPC or raw stream on the global router.
     #[cfg(test)]
-    pub async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
+    pub(crate) async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
         self.dispatch_stream_with_token(stream, caller, &CancellationToken::new())
             .await;
     }
 
     /// Serves one incoming client-opened RPC or raw stream with its per-call cancellation token
     /// derived from `session_token` (`session_token -> rpc_call_token`).
-    pub async fn dispatch_stream_with_token(
+    pub(crate) async fn dispatch_stream_with_token(
         &self,
         stream: MuxStream,
         caller: &SessionCaller,

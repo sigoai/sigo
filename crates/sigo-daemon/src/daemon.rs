@@ -774,7 +774,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without `-wal`/`-shm`
 /// sidecars pass cleanly, while corrupt non-core stores degrade only their own module without
 /// terminating the daemon.
-pub fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
+pub(crate) fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
     for &(module, filename) in SUPERVISED_NON_CORE_STORES {
         let path = state_dir.join(filename);
         if !path.exists() {
@@ -792,7 +792,7 @@ pub fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegi
 
 /// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
 /// (interruptible immediately by `shutdown`).
-pub async fn record_failure_and_backoff(
+pub(crate) async fn record_failure_and_backoff(
     state_dir: &Path,
     version: &str,
     code: &str,

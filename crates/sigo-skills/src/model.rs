@@ -3,17 +3,17 @@
 use std::collections::BTreeMap;
 
 /// Maximum size in bytes for a single `SKILL.md` or reference text file (128 KiB).
-pub const MAX_SKILL_FILE_BYTES: usize = 128 * 1024;
+pub(crate) const MAX_SKILL_FILE_BYTES: usize = 128 * 1024;
 
 /// Maximum number of relative reference text files per skill directory.
-pub const MAX_SKILL_REFERENCE_FILES: usize = 24;
+pub(crate) const MAX_SKILL_REFERENCE_FILES: usize = 24;
 
 /// Whitelisted text file extensions for skill reference attachments.
-pub const ALLOWED_SKILL_REFERENCE_EXTENSIONS: &[&str] =
+pub(crate) const ALLOWED_SKILL_REFERENCE_EXTENSIONS: &[&str] =
     &[".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv"];
 
 /// Validates a canonical lowercase kebab-case skill slug (`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`).
-pub fn is_valid_skill_slug(slug: &str) -> bool {
+pub(crate) fn is_valid_skill_slug(slug: &str) -> bool {
     let bytes = slug.as_bytes();
     if bytes.is_empty() || bytes.len() > 64 {
         return false;
@@ -32,7 +32,7 @@ pub fn is_valid_skill_slug(slug: &str) -> bool {
 }
 
 /// Normalizes a candidate name or slug into a safe lowercase kebab-case skill slug.
-pub fn normalize_skill_slug(raw: &str) -> String {
+pub(crate) fn normalize_skill_slug(raw: &str) -> String {
     let mut out = String::new();
     let mut last_hyphen = false;
     for ch in raw.trim().chars() {
@@ -58,7 +58,7 @@ pub fn normalize_skill_slug(raw: &str) -> String {
 }
 
 /// Validates that a skill reference file path is a safe relative text path.
-pub fn is_safe_relative_reference_path(file_path: &str) -> bool {
+pub(crate) fn is_safe_relative_reference_path(file_path: &str) -> bool {
     if file_path.is_empty() || file_path.len() > 240 {
         return false;
     }
@@ -98,7 +98,7 @@ pub fn is_safe_relative_reference_path(file_path: &str) -> bool {
 
 /// Parsed YAML frontmatter and body from a `SKILL.md` document.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedSkillMarkdown {
+pub(crate) struct ParsedSkillMarkdown {
     pub name: Option<String>,
     pub description: Option<String>,
     pub version: Option<String>,
@@ -107,7 +107,7 @@ pub struct ParsedSkillMarkdown {
 }
 
 /// Hand-written deterministic YAML-style `---` frontmatter parser (zero external crates).
-pub fn parse_skill_markdown(raw: &str) -> ParsedSkillMarkdown {
+pub(crate) fn parse_skill_markdown(raw: &str) -> ParsedSkillMarkdown {
     let normalized = raw.replace("\r\n", "\n");
     if !normalized.starts_with("---\n") {
         return ParsedSkillMarkdown {
@@ -197,7 +197,7 @@ fn escape_frontmatter_value(value: &str) -> String {
 }
 
 /// Formats canonical `SKILL.md` content with standard YAML frontmatter and body.
-pub fn format_skill_markdown(
+pub(crate) fn format_skill_markdown(
     name: &str,
     description: &str,
     body: &str,
@@ -223,13 +223,13 @@ pub fn format_skill_markdown(
 
 /// Parsed `/` slash invocation extracted from the beginning of a chat message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SlashSkillInvocation {
+pub(crate) struct SlashSkillInvocation {
     pub slug: String,
     pub args: String,
 }
 
 /// Detects a leading `/skill-slug [optional prompt]` invocation in a chat message.
-pub fn parse_slash_skill_invocation(message: &str) -> Option<SlashSkillInvocation> {
+pub(crate) fn parse_slash_skill_invocation(message: &str) -> Option<SlashSkillInvocation> {
     let trimmed = message.trim();
     let rest = trimmed.strip_prefix('/')?;
     let split_idx = rest.find(char::is_whitespace).unwrap_or(rest.len());

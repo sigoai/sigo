@@ -17,7 +17,7 @@ use super::{
 };
 use crate::error::FilesError;
 
-pub async fn exec_on_machine(
+pub(crate) async fn exec_on_machine(
     machine: &ConnectedRemoteMachine,
     argv: &[String],
     cwd: Option<&str>,
@@ -87,7 +87,7 @@ pub async fn exec_on_machine(
     })
 }
 
-pub async fn exec_hardened_remote_git(
+pub(crate) async fn exec_hardened_remote_git(
     machine: &ConnectedRemoteMachine,
     args: &[&str],
     cwd: &str,
@@ -121,7 +121,7 @@ pub async fn exec_hardened_remote_git(
     Ok(result)
 }
 
-pub async fn read_core_file_on_machine(
+pub(crate) async fn read_core_file_on_machine(
     machine: &ConnectedRemoteMachine,
     abs_path: &str,
     offset: Option<u64>,

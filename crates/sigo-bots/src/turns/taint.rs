@@ -36,7 +36,7 @@ impl ToolEffect {
 
 /// Wrapped untrusted external payload with its cryptographic fence nonce and source provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WrappedUntrustedContent {
+pub(crate) struct WrappedUntrustedContent {
     pub wrapped: String,
     pub nonce: String,
     pub source: String,
@@ -109,7 +109,10 @@ fn escape_closing_tags(input: &str) -> String {
 }
 
 /// Wraps untrusted external content in a randomized 16-byte CSPRNG nonce fence.
-pub fn wrap_untrusted_content(content: &str, source: Option<&str>) -> WrappedUntrustedContent {
+pub(crate) fn wrap_untrusted_content(
+    content: &str,
+    source: Option<&str>,
+) -> WrappedUntrustedContent {
     let nonce = generate_hex_nonce(16);
     let safe_source = sanitize_source_attribute(source.unwrap_or("external"));
     let escaped = escape_closing_tags(content).replace(&nonce, "[redacted-nonce]");
@@ -153,7 +156,7 @@ fn has_untrusted_content_wrapper(text: &str) -> bool {
 }
 
 /// Produces a deterministic canonical JSON string with sorted object keys for hashing.
-pub fn canonical_json(value: &Value) -> String {
+pub(crate) fn canonical_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         Value::Bool(b) => {
@@ -185,7 +188,7 @@ pub fn canonical_json(value: &Value) -> String {
 }
 
 /// Computes lowercase SHA-256 hex digest of a canonical JSON value.
-pub fn sha256_hex(input: &[u8]) -> String {
+pub(crate) fn sha256_hex(input: &[u8]) -> String {
     let digest = Sha256::digest(input);
     let mut out = String::with_capacity(64);
     for b in digest {
@@ -196,12 +199,12 @@ pub fn sha256_hex(input: &[u8]) -> String {
 }
 
 /// Computes deterministic intent hash for DecisionCard deduplication.
-pub fn compute_intent_hash(value: &Value) -> String {
+pub(crate) fn compute_intent_hash(value: &Value) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
 /// Computes deterministic hash binding `(bot_id, tool_name, canonical_args)`.
-pub fn compute_tool_args_hash(bot_id: &str, tool_name: &str, args: &Value) -> String {
+pub(crate) fn compute_tool_args_hash(bot_id: &str, tool_name: &str, args: &Value) -> String {
     compute_intent_hash(&serde_json::json!({
         "botId": bot_id,
         "tool": tool_name,
@@ -211,7 +214,7 @@ pub fn compute_tool_args_hash(bot_id: &str, tool_name: &str, args: &Value) -> St
 
 /// Input evaluated by `evaluate_capability_gate`.
 #[derive(Debug, Clone)]
-pub struct CapabilityGateRequest<'a> {
+pub(crate) struct CapabilityGateRequest<'a> {
     pub bot_id: &'a str,
     pub turn_id: &'a str,
     pub call_id: &'a str,
@@ -224,7 +227,7 @@ pub struct CapabilityGateRequest<'a> {
 
 /// Decision returned by the pre-execution capability gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CapabilityGateDecision {
+pub(crate) enum CapabilityGateDecision {
     Allow,
     ParkForDecision {
         rule_id: String,
@@ -241,7 +244,7 @@ pub enum CapabilityGateDecision {
 /// 1. `external_send` always requires non-delegable human approval for this exact call.
 /// 2. When `tainted`, any `own_write` (e.g. `bot_update_memory`) requires non-delegable human
 ///    approval so untrusted content can never silently mutate durable Bot state.
-pub fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> CapabilityGateDecision {
+pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> CapabilityGateDecision {
     if req.approved_for_call {
         return CapabilityGateDecision::Allow;
     }

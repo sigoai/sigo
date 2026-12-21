@@ -91,14 +91,14 @@ pub struct DeliveryRecord {
 }
 
 #[derive(Debug, Clone)]
-pub struct WithdrawableDelivery {
+pub(crate) struct WithdrawableDelivery {
     pub id: String,
     pub request_json: String,
     pub recipient: Recipient,
 }
 
 #[derive(Debug, Clone)]
-pub struct WithdrawableBotDelivery {
+pub(crate) struct WithdrawableBotDelivery {
     pub id: String,
     pub request_key: String,
     pub request_json: String,
@@ -106,7 +106,7 @@ pub struct WithdrawableBotDelivery {
 }
 
 #[derive(Debug, Clone)]
-pub struct DueReceipt {
+pub(crate) struct DueReceipt {
     pub id: String,
     pub device: String,
     pub ticket: String,
@@ -115,7 +115,7 @@ pub struct DueReceipt {
 }
 
 #[derive(Debug, Clone)]
-pub struct GatewaySyncRow {
+pub(crate) struct GatewaySyncRow {
     pub device: String,
     pub service: String,
     pub token: SecretString,
@@ -123,7 +123,7 @@ pub struct GatewaySyncRow {
 }
 
 #[derive(Debug, Clone)]
-pub struct GatewayCredentialRow {
+pub(crate) struct GatewayCredentialRow {
     pub credential: SecretString,
     pub device: String,
     pub gateway: String,
@@ -132,7 +132,7 @@ pub struct GatewayCredentialRow {
 }
 
 #[derive(Debug, Clone)]
-pub struct LiveActivityKeyRow {
+pub(crate) struct LiveActivityKeyRow {
     pub device: String,
     pub installation: String,
     pub key: SecretString,

@@ -111,7 +111,7 @@ fn format_safe_detail(sockets: &[String]) -> String {
 }
 
 /// Validates a user-provided core socket path (absolute POSIX path, no control characters).
-pub fn validate_core_socket_path(socket: &str) -> Result<String, &'static str> {
+pub(crate) fn validate_core_socket_path(socket: &str) -> Result<String, &'static str> {
     if socket.is_empty() || socket.len() > MAX_CORE_SOCKET_PATH || has_control_char(socket) {
         return Err("Invalid core socket path.");
     }
@@ -127,7 +127,7 @@ pub fn validate_core_socket_path(socket: &str) -> Result<String, &'static str> {
 ///
 /// Excludes `.holder.` sockets, honors `HC_SESSION`, deduplicates by canonical path keeping the
 /// shortest path, and returns sorted paths.
-pub fn scan_local_core_sockets() -> Vec<PathBuf> {
+pub(crate) fn scan_local_core_sockets() -> Vec<PathBuf> {
     let mut runtime_roots = Vec::new();
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
         && !xdg.is_empty()
@@ -238,7 +238,7 @@ fn is_candidate_socket(path: &Path) -> bool {
 }
 
 /// Reads the persisted core selection from `<state_dir>/environment.sqlite` without mutating disk.
-pub fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
     let socket = EnvironmentStore::new(state_dir)
         .read_core_selection()
         .ok()
@@ -247,7 +247,7 @@ pub fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Persists the selected core socket into `<state_dir>/environment.sqlite`.
-pub fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), SelectCoreError> {
+pub(crate) fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), SelectCoreError> {
     let validated = validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
     EnvironmentStore::new(state_dir).save_core_selection(&validated)?;
     Ok(())
@@ -480,7 +480,7 @@ struct CoreManagerInner {
     power_tx: watch::Sender<PowerSignal>,
 }
 
-pub use sigo_terminal_streams::PowerSignal;
+pub(crate) use sigo_terminal_streams::PowerSignal;
 
 /// Manages local `herdr-core` discovery, selection, power suspend/resume, and connection logging.
 #[derive(Clone)]
@@ -867,7 +867,7 @@ async fn probe_report(source: &ResolvedCoreSource) -> CoreReport {
 }
 
 /// Constructor-injected dependencies of the `CoreManagementService` implementation.
-pub struct CoreManagementDeps {
+pub(crate) struct CoreManagementDeps {
     pub app_version: String,
     pub host: String,
     pub pid: u64,
@@ -876,12 +876,12 @@ pub struct CoreManagementDeps {
 }
 
 /// Generated `sigo.environment.v1.CoreManagementService` implementation (ADR-0081).
-pub struct CoreManagement {
+pub(crate) struct CoreManagement {
     state: Arc<CoreManagementDeps>,
 }
 
 impl CoreManagement {
-    pub fn new(state: Arc<CoreManagementDeps>) -> Self {
+    pub(crate) fn new(state: Arc<CoreManagementDeps>) -> Self {
         Self { state }
     }
 }

@@ -33,7 +33,7 @@ const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// Constructor-injected host dependencies of the `EnvironmentService` and
 /// `EnvironmentStreamService` implementations.
-pub struct EnvironmentDeps {
+pub(crate) struct EnvironmentDeps {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub host: String,
@@ -50,7 +50,7 @@ pub struct EnvironmentDeps {
 }
 
 impl EnvironmentDeps {
-    pub fn environment_id(&self) -> String {
+    pub(crate) fn environment_id(&self) -> String {
         read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()
@@ -59,7 +59,7 @@ impl EnvironmentDeps {
             .unwrap_or_else(|| self.streams.local_environment_id())
     }
 
-    pub fn descriptor(&self) -> DaemonDescriptor {
+    pub(crate) fn descriptor(&self) -> DaemonDescriptor {
         DaemonDescriptor {
             environment_id: self.environment_id(),
             app_version: self.app_version.clone(),
@@ -72,12 +72,12 @@ impl EnvironmentDeps {
     }
 }
 
-pub struct Environment {
+pub(crate) struct Environment {
     state: Arc<EnvironmentDeps>,
 }
 
 impl Environment {
-    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
+    pub(crate) fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }
@@ -304,12 +304,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
 }
 
 /// Generated `sigo.environment.v1.EnvironmentStreamService` implementation (ADR-0081).
-pub struct EnvironmentStream {
+pub(crate) struct EnvironmentStream {
     state: Arc<EnvironmentDeps>,
 }
 
 impl EnvironmentStream {
-    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
+    pub(crate) fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }

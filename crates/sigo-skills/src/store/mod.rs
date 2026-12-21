@@ -111,7 +111,7 @@ pub(crate) const SKILLS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredSkillRow {
+pub(crate) struct StoredSkillRow {
     pub id: String,
     pub slug: String,
     pub name: String,
@@ -129,7 +129,7 @@ pub struct StoredSkillRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BotSkillBindingRow {
+pub(crate) struct BotSkillBindingRow {
     pub bot_id: String,
     pub skill_ref: String,
     pub enabled: bool,
@@ -138,7 +138,7 @@ pub struct BotSkillBindingRow {
 
 /// Input for creating or appending a new immutable `SkillVersion` row.
 #[derive(Debug, Clone)]
-pub struct CommitSkillVersionInput {
+pub(crate) struct CommitSkillVersionInput {
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -158,7 +158,7 @@ pub struct CommitSkillVersionInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct CommitSkillVersionResult {
+pub(crate) struct CommitSkillVersionResult {
     pub skill: StoredSkillRow,
     pub version: SkillVersionRecord,
 }
@@ -191,34 +191,40 @@ struct AffectedRevocationJson<'a> {
 
 /// SQLite repository backing `@sigo/skills` inside shared `bots.sqlite`.
 #[derive(Clone)]
-pub struct SkillStore {
+pub(crate) struct SkillStore {
     sqlite: SqliteStore,
 }
 
 impl SkillStore {
     /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
-    pub fn open(sqlite: SqliteStore) -> Result<Self, StoreError> {
+    pub(crate) fn open(sqlite: SqliteStore) -> Result<Self, StoreError> {
         Ok(Self { sqlite })
     }
 
-    pub fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
+    pub(crate) fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
         self.sqlite
             .read(|conn| list_skills_conn(conn).map_err(StoreError::from))
     }
 
-    pub fn get_skill_by_id(&self, skill_id: &str) -> Result<Option<StoredSkillRow>, StoreError> {
+    pub(crate) fn get_skill_by_id(
+        &self,
+        skill_id: &str,
+    ) -> Result<Option<StoredSkillRow>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
             .read(move |conn| get_skill_by_id_conn(conn, &id).map_err(StoreError::from))
     }
 
-    pub fn get_skill_by_slug(&self, slug: &str) -> Result<Option<StoredSkillRow>, StoreError> {
+    pub(crate) fn get_skill_by_slug(
+        &self,
+        slug: &str,
+    ) -> Result<Option<StoredSkillRow>, StoreError> {
         let slug = slug.to_owned();
         self.sqlite
             .read(move |conn| get_skill_by_slug_conn(conn, &slug).map_err(StoreError::from))
     }
 
-    pub fn get_version_by_id(
+    pub(crate) fn get_version_by_id(
         &self,
         version_id: &str,
     ) -> Result<Option<SkillVersionRecord>, StoreError> {
@@ -227,13 +233,16 @@ impl SkillStore {
             .read(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
     }
 
-    pub fn list_versions(&self, skill_id: &str) -> Result<Vec<SkillVersionRecord>, StoreError> {
+    pub(crate) fn list_versions(
+        &self,
+        skill_id: &str,
+    ) -> Result<Vec<SkillVersionRecord>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
             .read(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
     }
 
-    pub fn commit_skill_version_with_bindings(
+    pub(crate) fn commit_skill_version_with_bindings(
         &self,
         input: CommitSkillVersionInput,
         bindings: &[(String, String, bool)],
@@ -255,7 +264,7 @@ impl SkillStore {
         })
     }
 
-    pub fn set_skill_enabled(
+    pub(crate) fn set_skill_enabled(
         &self,
         skill_id: &str,
         enabled: bool,
@@ -277,7 +286,7 @@ impl SkillStore {
         })
     }
 
-    pub fn delete_skill(&self, skill_id: &str) -> Result<bool, StoreError> {
+    pub(crate) fn delete_skill(&self, skill_id: &str) -> Result<bool, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite.write(move |conn| {
             let tx = conn.transaction()?;
@@ -294,7 +303,7 @@ impl SkillStore {
         })
     }
 
-    pub fn set_bot_binding(
+    pub(crate) fn set_bot_binding(
         &self,
         bot_id: &str,
         skill_ref: &str,
@@ -309,13 +318,16 @@ impl SkillStore {
         })
     }
 
-    pub fn list_bot_bindings(&self, bot_id: &str) -> Result<Vec<BotSkillBindingRow>, StoreError> {
+    pub(crate) fn list_bot_bindings(
+        &self,
+        bot_id: &str,
+    ) -> Result<Vec<BotSkillBindingRow>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read(move |conn| list_bot_bindings_conn(conn, &bot_id).map_err(StoreError::from))
     }
 
-    pub fn delete_bot_bindings(&self, bot_id: &str) -> Result<(), StoreError> {
+    pub(crate) fn delete_bot_bindings(&self, bot_id: &str) -> Result<(), StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite.write(move |conn| {
             conn.execute(
@@ -688,7 +700,7 @@ fn normalize_creator(raw: &str) -> &str {
     }
 }
 
-pub fn with_reference_hashes(references: &[SkillReferenceFile]) -> Vec<SkillReferenceFile> {
+pub(crate) fn with_reference_hashes(references: &[SkillReferenceFile]) -> Vec<SkillReferenceFile> {
     references
         .iter()
         .map(|r| SkillReferenceFile {
@@ -703,7 +715,10 @@ pub fn with_reference_hashes(references: &[SkillReferenceFile]) -> Vec<SkillRefe
         .collect()
 }
 
-pub fn compute_content_sha256(skill_markdown: &str, references: &[SkillReferenceFile]) -> String {
+pub(crate) fn compute_content_sha256(
+    skill_markdown: &str,
+    references: &[SkillReferenceFile],
+) -> String {
     let mut payload = Vec::with_capacity(skill_markdown.len() + 32);
     payload.extend_from_slice(b"SKILL.md\0");
     payload.extend_from_slice(skill_markdown.as_bytes());
@@ -902,7 +917,7 @@ fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
 }
 
 /// Exports Bot-scoped skill bindings for the Runtime migration bundle.
-pub fn export_bot_bindings(
+pub(crate) fn export_bot_bindings(
     conn: &Connection,
     bot_id: &str,
 ) -> Result<Vec<(String, bool)>, StoreError> {
@@ -923,7 +938,7 @@ pub fn export_bot_bindings(
 }
 
 /// Imports Bot-scoped skill bindings inside the caller's atomic `bots.sqlite` transaction.
-pub fn import_bot_bindings(
+pub(crate) fn import_bot_bindings(
     conn: &Connection,
     bot_id: &str,
     bindings: &[(String, bool)],

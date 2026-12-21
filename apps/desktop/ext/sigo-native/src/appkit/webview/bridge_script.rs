@@ -7,7 +7,7 @@
 use crate::appkit::webview::policy::js_string_literal;
 
 /// `WKScriptMessageHandler` name registered on `WKUserContentController`.
-pub const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
+pub(crate) const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
 
 /// Generates the document-start `WKUserScript` that installs:
 /// 1. Frozen `window.sigoDesktopBridge` (`host: "desktop"`, `serviceOrigin`, `send`, `subscribe`),
@@ -16,7 +16,10 @@ pub const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
 ///    editors restore their exact caret across hidden -> visible and `makeFirstResponder` handoffs,
 /// 4. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
 #[must_use]
-pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: bool) -> String {
+pub(crate) fn build_bridge_user_script(
+    service_origin: Option<&str>,
+    audit_storage: bool,
+) -> String {
     let origin_expr = match service_origin {
         Some(origin) if !origin.is_empty() => js_string_literal(origin),
         _ => "undefined".to_owned(),

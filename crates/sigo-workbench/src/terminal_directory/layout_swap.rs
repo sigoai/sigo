@@ -66,7 +66,7 @@ pub(super) async fn write_layout_doc_for_target(
 
 /// Replaces all pane blocks pointing at `from` with `to` in-place while preserving all unknown
 /// fields and existing key order (`serde_json` `preserve_order`). Returns `true` if modified.
-pub fn replace_terminal_in_document(doc: &mut Value, from: &str, to: &str) -> bool {
+pub(super) fn replace_terminal_in_document(doc: &mut Value, from: &str, to: &str) -> bool {
     let Some(spaces) = doc.get_mut("spaces").and_then(Value::as_array_mut) else {
         return false;
     };

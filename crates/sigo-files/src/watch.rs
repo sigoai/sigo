@@ -23,16 +23,16 @@ use crate::local_source::{ResolvedLocalRoot, run_readonly_git};
 use crate::paths::{to_posix_relative, validate_relative_path};
 
 /// Server-side coalescing window for batching rapid filesystem events (ADR-0038).
-pub const FILES_WATCH_COALESCE_MS: u64 = 75;
+pub(crate) const FILES_WATCH_COALESCE_MS: u64 = 75;
 /// Maximum coalesced directory notices carried in a single watch event.
-pub const FILES_WATCH_MAX_DIRS_PER_EVENT: usize = 512;
+pub(crate) const FILES_WATCH_MAX_DIRS_PER_EVENT: usize = 512;
 /// Maximum coalesced file changes carried in a single watch event.
-pub const FILES_WATCH_MAX_FILES_PER_EVENT: usize = 2_000;
+pub(crate) const FILES_WATCH_MAX_FILES_PER_EVENT: usize = 2_000;
 /// Maximum concurrent active root watch subscriptions per session.
-pub const FILES_MAX_ACTIVE_WATCHES: usize = 16;
+pub(crate) const FILES_MAX_ACTIVE_WATCHES: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GitPathClass {
+pub(crate) enum GitPathClass {
     Head,
     Meta,
     Ignore,
@@ -53,7 +53,7 @@ pub struct WatchNotification {
 }
 
 /// Classifies a root-relative `.git` path into HEAD, metadata, or ignored churn.
-pub fn classify_git_path(rel_path: &str) -> GitPathClass {
+pub(crate) fn classify_git_path(rel_path: &str) -> GitPathClass {
     if rel_path == ".git"
         || rel_path == ".git/objects"
         || rel_path.starts_with(".git/objects/")
@@ -80,7 +80,7 @@ pub fn classify_git_path(rel_path: &str) -> GitPathClass {
 }
 
 /// Returns `true` if `rel_path` equals or lies inside any ignored directory prefix.
-pub fn is_inside_ignored_dir(rel_path: &str, ignored_dirs: &HashSet<String>) -> bool {
+pub(crate) fn is_inside_ignored_dir(rel_path: &str, ignored_dirs: &HashSet<String>) -> bool {
     for dir in ignored_dirs {
         if rel_path == dir
             || (rel_path.len() > dir.len()
@@ -102,7 +102,7 @@ fn event_kind(change: FsChange) -> FilesWatchEventKind {
 }
 
 /// Merges two consecutive watch event kinds for the same file within a coalescing window.
-pub fn merge_event_kind(
+pub(crate) fn merge_event_kind(
     previous: Option<FilesWatchEventKind>,
     next: FilesWatchEventKind,
 ) -> FilesWatchEventKind {
@@ -119,7 +119,7 @@ pub fn merge_event_kind(
 }
 
 /// Returns the canonical root-relative POSIX parent directory (`""` for root-level entries).
-pub fn parent_relative_dir(relative_path: &str) -> &str {
+pub(crate) fn parent_relative_dir(relative_path: &str) -> &str {
     match relative_path.rfind('/') {
         Some(idx) if idx > 0 => &relative_path[..idx],
         _ => "",

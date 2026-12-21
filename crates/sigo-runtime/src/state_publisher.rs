@@ -26,7 +26,7 @@ const PUSH_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Shared handle to the Runtime snapshot publisher.
 #[derive(Clone)]
-pub struct RuntimeStatePublisher {
+pub(crate) struct RuntimeStatePublisher {
     inner: Arc<PublisherInner>,
 }
 
@@ -41,7 +41,7 @@ struct PublisherInner {
 }
 
 impl RuntimeStatePublisher {
-    pub fn new(
+    pub(crate) fn new(
         state_dir: PathBuf,
         environment_id: String,
         bots: Arc<BotsServiceState>,
@@ -61,16 +61,16 @@ impl RuntimeStatePublisher {
         }
     }
 
-    pub fn notify(&self) {
+    pub(crate) fn notify(&self) {
         self.inner.notify.notify_one();
     }
 
-    pub fn subscribe(&self) -> watch::Receiver<Option<RuntimeStateSnapshot>> {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Option<RuntimeStateSnapshot>> {
         self.inner.updates.subscribe()
     }
 
     /// Spawns the event-driven publisher loop onto the Runtime `TaskTracker`.
-    pub fn spawn_loop(
+    pub(crate) fn spawn_loop(
         &self,
         tracker: &TaskTracker,
         token: CancellationToken,
@@ -102,7 +102,7 @@ impl RuntimeStatePublisher {
     }
 
     /// Recomputes the snapshot, persists it atomically, and pushes a delta to subscribers.
-    pub fn publish_now(&self) {
+    pub(crate) fn publish_now(&self) {
         let now_ms = SystemClock.now().0;
         let previous = self.inner.current.lock_unpoisoned().clone();
         let mut next = self.compute_snapshot(now_ms);
@@ -126,7 +126,7 @@ impl RuntimeStatePublisher {
     }
 
     /// Returns the latest delta turning `previous` into the current snapshot.
-    pub fn delta_from(
+    pub(crate) fn delta_from(
         &self,
         previous: Option<&RuntimeStateSnapshot>,
         next: &RuntimeStateSnapshot,

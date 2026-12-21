@@ -144,7 +144,7 @@ pub(super) fn open(state: &Path) -> io::Result<Connection> {
     Ok(connection)
 }
 
-pub fn record_publication(
+pub(crate) fn record_publication(
     state_dir: &Path,
     service_origin: &str,
     account_id: &str,

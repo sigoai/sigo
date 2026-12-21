@@ -86,13 +86,13 @@ impl InboxReplay {
 
 /// Delta computed between two `TerminalInbox` snapshots (mirrors `contexts/terminals/src/inbox.ts:diffInbox`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InboxDiff {
+pub(crate) enum InboxDiff {
     Snapshot(TerminalInbox),
     Entry(Box<InboxEntry>),
     Removed(TerminalReference),
 }
 
-pub fn diff_inbox(previous: &TerminalInbox, next: &TerminalInbox) -> Vec<InboxDiff> {
+pub(crate) fn diff_inbox(previous: &TerminalInbox, next: &TerminalInbox) -> Vec<InboxDiff> {
     if previous.handoff != next.handoff || previous.approvals != next.approvals {
         return vec![InboxDiff::Snapshot(next.clone())];
     }

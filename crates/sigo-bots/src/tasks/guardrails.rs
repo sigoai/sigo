@@ -11,11 +11,11 @@ use sigo_protocol::bots::v1::BotGuardrailRule;
 use crate::presets::{DEFAULT_MAX_RUN_DURATION_MS, create_default_bot_guardrails};
 
 /// Allowlisted keys a Bot Run terminal may press (`QUICK_REPLY_KEYS + ["tab"]`, decision 0141).
-pub const RUN_SEQUENCE_KEYS: &[&str] = &[
+pub(crate) const RUN_SEQUENCE_KEYS: &[&str] = &[
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "esc", "tab",
 ];
 
-pub fn is_valid_run_sequence_key(key: &str) -> bool {
+pub(crate) fn is_valid_run_sequence_key(key: &str) -> bool {
     RUN_SEQUENCE_KEYS.contains(&key)
 }
 
@@ -64,7 +64,7 @@ pub struct RunAsked {
 
 /// What a settled DecisionCard presses and/or types into its Run's terminal (decision 0141).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunAnswer {
+pub(crate) struct RunAnswer {
     pub keys: Option<Vec<String>>,
     pub text: Option<String>,
 }
@@ -72,7 +72,7 @@ pub struct RunAnswer {
 /// Outcome of evaluating a coding terminal's `blocked` (`Needs you`) interruption against
 /// the Bot's Guardrails and AutonomyLevel.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RunInterruptionDecision {
+pub(crate) enum RunInterruptionDecision {
     Guardrail {
         rule_id: String,
         rule_label: String,
@@ -91,7 +91,7 @@ pub enum RunInterruptionDecision {
 }
 
 /// Returns `true` when `level` is a canonical `BotAutonomyLevel`.
-pub fn is_valid_autonomy_level(level: &str) -> bool {
+pub(crate) fn is_valid_autonomy_level(level: &str) -> bool {
     matches!(
         level,
         "ask_everything" | "routine_questions" | "all_except_guardrails"
@@ -100,7 +100,7 @@ pub fn is_valid_autonomy_level(level: &str) -> bool {
 
 /// Merges incoming policy guardrails while ensuring the 3 default guardrails remain present
 /// and every rule is strictly `non_delegable = true`.
-pub fn normalize_guardrails(incoming: &[BotGuardrailRule]) -> Vec<BotGuardrailRule> {
+pub(crate) fn normalize_guardrails(incoming: &[BotGuardrailRule]) -> Vec<BotGuardrailRule> {
     let mut ordered = create_default_bot_guardrails();
     for rule in incoming {
         let mut normalized = rule.clone();
@@ -128,7 +128,7 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
 
 /// Formats a settled DecisionCard answer into keys and/or text sent to the live coding terminal
 /// PTY (parity with `contexts/bots/src/application/bot-task-orchestrator-view.ts::answerToRun`).
-pub fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) -> Option<RunAnswer> {
+pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) -> Option<RunAnswer> {
     match card_kind {
         "question" => match answer.get("kind").and_then(Value::as_str) {
             Some("picks") => {
@@ -274,7 +274,7 @@ pub fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) -> Option
 
 /// Evaluates a coding terminal's `Needs you` interruption against Guardrails and AutonomyLevel.
 /// Guardrails are ALWAYS checked first and can NEVER be answered by delegation.
-pub fn evaluate_run_interruption(
+pub(crate) fn evaluate_run_interruption(
     autonomy_level: &str,
     guardrails: &[BotGuardrailRule],
     prompt_text: &str,
@@ -411,7 +411,7 @@ pub fn evaluate_run_interruption(
 
 /// Extracts 1..=3 structured quick options for a `Question` DecisionCard from an agent prompt.
 /// Never invents fallback choices when the prompt itself lists none (decision 0141).
-pub fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOption> {
+pub(crate) fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOption> {
     let mut numbered = Vec::new();
     for line in prompt_text.lines() {
         if numbered.len() >= 3 {

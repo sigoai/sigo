@@ -44,7 +44,7 @@ pub struct CommitDeliveryProofInput {
 }
 
 /// Outcome of committing a Delivery Proof atomically inside SQLite.
-pub struct CommitDeliveryProofOutcome {
+pub(crate) struct CommitDeliveryProofOutcome {
     pub proof: BotDeliveryProof,
     pub card: DecisionCardView,
     pub expired_cards: Vec<DecisionCardView>,
@@ -54,7 +54,7 @@ pub struct CommitDeliveryProofOutcome {
 }
 
 /// Failure classification when committing a Delivery Proof.
-pub enum CommitDeliveryProofError {
+pub(crate) enum CommitDeliveryProofError {
     BotNotFound,
     TaskNotFound,
     Store(StoreError),
@@ -73,34 +73,34 @@ impl From<rusqlite::Error> for CommitDeliveryProofError {
 }
 
 /// Outcome of updating a Delivery Proof's Live Preview state (e.g. `asleep -> ready`).
-pub struct UpdatePreviewOutcome {
+pub(crate) struct UpdatePreviewOutcome {
     pub proof: BotDeliveryProof,
     pub card: Option<DecisionCardView>,
     pub bot: BotSummary,
 }
 
 #[derive(Clone)]
-pub struct ProofStore {
+pub(crate) struct ProofStore {
     sqlite: SqliteStore,
     environment_id: String,
 }
 
 impl ProofStore {
-    pub fn new(sqlite: SqliteStore, environment_id: String) -> Self {
+    pub(crate) fn new(sqlite: SqliteStore, environment_id: String) -> Self {
         Self {
             sqlite,
             environment_id,
         }
     }
 
-    pub fn get_proof(&self, proof_id: &str) -> Result<Option<BotDeliveryProof>, StoreError> {
+    pub(crate) fn get_proof(&self, proof_id: &str) -> Result<Option<BotDeliveryProof>, StoreError> {
         let proof_id = proof_id.to_owned();
         let env_id = self.environment_id.clone();
         self.sqlite
             .read(move |conn| query_proof_by_id(conn, &proof_id, &env_id))
     }
 
-    pub fn list_proofs(
+    pub(crate) fn list_proofs(
         &self,
         bot_id: &str,
         task_id: Option<&str>,
@@ -146,7 +146,7 @@ impl ProofStore {
         })
     }
 
-    pub fn commit_delivery_proof(
+    pub(crate) fn commit_delivery_proof(
         &self,
         input: CommitDeliveryProofInput,
     ) -> Result<CommitDeliveryProofOutcome, CommitDeliveryProofError> {
@@ -439,7 +439,7 @@ impl ProofStore {
 
     /// Updates a proof's Live Preview state and mirrors the updated `previewState` / `previewTitle`
     /// / `previewNote` onto its pending Delivery DecisionCard (if still pending).
-    pub fn update_proof_preview(
+    pub(crate) fn update_proof_preview(
         &self,
         bot_id: &str,
         proof_id: &str,

@@ -166,7 +166,7 @@ impl AgentActivityPort for DaemonAgentActivityPort {
     }
 }
 
-pub fn new_files_manager(
+pub(crate) fn new_files_manager(
     streams: &TerminalStreamManager,
     agents: &AgentProjectionManager,
     environment_id: impl Into<String>,

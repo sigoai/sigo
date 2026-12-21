@@ -2,10 +2,10 @@
 //! `antigravity-acp`), turn supervision deadlines, error classification, and ephemeral loopback
 //! MCP bridge (ADR-0032, ADR-0057, ADR-0072, SIGO-869).
 
-pub mod antigravity;
-pub mod claude;
-pub mod codex;
-pub mod mcp_bridge;
+pub(crate) mod antigravity;
+pub(crate) mod claude;
+pub(crate) mod codex;
+pub(crate) mod mcp_bridge;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -32,21 +32,21 @@ use crate::turns::provider::{
 };
 use sigo_model_access::ModelAccessServiceState;
 
-pub const STDERR_TAIL_LINES: usize = 20;
-pub const DISABLED_NATIVE_TOOLS: &str =
+pub(crate) const STDERR_TAIL_LINES: usize = 20;
+pub(crate) const DISABLED_NATIVE_TOOLS: &str =
     "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,KillShell,Task";
 
 /// Default deadlines matching `packages/pi-brain-adapter/src/cli-turn-supervision.ts`.
-pub const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
-pub const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
+pub(crate) const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
+pub(crate) const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
 
 /// Environment overrides used by black-box supervision tests to exercise timeouts deterministically.
-pub const ENV_CLI_FIRST_EVENT_TIMEOUT_MS: &str = "SIGO_CLI_FIRST_EVENT_TIMEOUT_MS";
-pub const ENV_CLI_IDLE_TIMEOUT_MS: &str = "SIGO_CLI_IDLE_TIMEOUT_MS";
+pub(crate) const ENV_CLI_FIRST_EVENT_TIMEOUT_MS: &str = "SIGO_CLI_FIRST_EVENT_TIMEOUT_MS";
+pub(crate) const ENV_CLI_IDLE_TIMEOUT_MS: &str = "SIGO_CLI_IDLE_TIMEOUT_MS";
 
 /// Deadlines governing a single Coding plan CLI subprocess turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CliTurnDeadlines {
+pub(crate) struct CliTurnDeadlines {
     pub first_event_ms: u64,
     pub idle_ms: u64,
 }
@@ -61,7 +61,7 @@ impl Default for CliTurnDeadlines {
 }
 
 impl CliTurnDeadlines {
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let first_event_ms = std::env::var(ENV_CLI_FIRST_EVENT_TIMEOUT_MS)
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
@@ -81,7 +81,7 @@ impl CliTurnDeadlines {
 
 /// Token usage reported by a Coding plan CLI turn, including prompt cache read/write counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CliTurnUsage {
+pub(crate) struct CliTurnUsage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: Option<u64>,
@@ -89,7 +89,7 @@ pub struct CliTurnUsage {
 }
 
 /// Formats prompt text matching `packages/pi-brain-adapter/src/cli-subprocess-format.ts`.
-pub fn format_prompt_payload(
+pub(crate) fn format_prompt_payload(
     mode_delta: bool,
     system_prompt: &str,
     messages: &[BrainMessage],
@@ -112,7 +112,7 @@ pub fn format_prompt_payload(
     parts.join("\n\n")
 }
 
-pub fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
+pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
     let norm = model_id.trim().to_ascii_lowercase();
     if norm.is_empty() || norm == "default" {
         return true;
@@ -131,7 +131,7 @@ pub fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
     false
 }
 
-pub fn build_cli_args(
+pub(crate) fn build_cli_args(
     adapter: &str,
     model_id: &str,
     effort: Option<&str>,
@@ -153,7 +153,7 @@ pub fn build_cli_args(
     }
 }
 
-pub fn agent_display_name(adapter: &str) -> &'static str {
+pub(crate) fn agent_display_name(adapter: &str) -> &'static str {
     match adapter {
         "claude-agent-sdk" => "Claude Code",
         "codex-app-server" => "Codex",
@@ -162,7 +162,7 @@ pub fn agent_display_name(adapter: &str) -> &'static str {
     }
 }
 
-pub fn agent_default_executable(adapter: &str) -> &'static str {
+pub(crate) fn agent_default_executable(adapter: &str) -> &'static str {
     match adapter {
         "claude-agent-sdk" => "claude",
         "codex-app-server" => "codex",
@@ -171,7 +171,7 @@ pub fn agent_default_executable(adapter: &str) -> &'static str {
     }
 }
 
-pub fn is_quota_text(text: &str) -> bool {
+pub(crate) fn is_quota_text(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("quota exhausted")
         || lower.contains("quota exceeded")
@@ -183,7 +183,7 @@ pub fn is_quota_text(text: &str) -> bool {
         || lower.contains("usage limit")
 }
 
-pub fn is_auth_text(text: &str) -> bool {
+pub(crate) fn is_auth_text(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("not logged in")
         || lower.contains("please run /login")
@@ -194,7 +194,7 @@ pub fn is_auth_text(text: &str) -> bool {
 
 /// Detects whether a failed `--resume` / `exec resume` / `--conversation` invocation failed
 /// because the provider's persisted CLI session is missing, expired, or invalid.
-pub fn is_session_resume_error_text(text: &str) -> bool {
+pub(crate) fn is_session_resume_error_text(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("session not found")
         || lower.contains("no conversation found")
@@ -213,7 +213,7 @@ pub fn is_session_resume_error_text(text: &str) -> bool {
         || lower.contains("invalid_session")
 }
 
-pub fn parse_usage_object(raw: Option<&Value>) -> Option<CliTurnUsage> {
+pub(crate) fn parse_usage_object(raw: Option<&Value>) -> Option<CliTurnUsage> {
     let obj = raw?.as_object()?;
     let input_tokens = obj.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
     let output_tokens = obj
@@ -278,7 +278,7 @@ fn classify_error_code(msg: &str) -> (&'static str, bool) {
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
 )]
-pub async fn invoke_coding_plan_cli(
+pub(crate) async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,
     executable_path: &str,

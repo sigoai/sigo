@@ -6,25 +6,25 @@ use sigo_protocol::bots::v1::BotGuardrailRule;
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 2;
 
 /// Maximum character count for `SOUL.md` and `MEMORY.md` documents.
-pub const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;
+pub(crate) const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;
 
 /// Maximum character count for imported seed documents at Bot creation.
-pub const MAX_BOT_IMPORT_CHARS: usize = 128_000;
+pub(crate) const MAX_BOT_IMPORT_CHARS: usize = 128_000;
 
 /// Maximum character count for a Bot's display name.
-pub const MAX_BOT_NAME_CHARS: usize = 80;
+pub(crate) const MAX_BOT_NAME_CHARS: usize = 80;
 
 /// Maximum character count for a Bot's responsibility statement.
-pub const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
+pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 
 /// Default single-run duration ceiling (2 hours per Decision 0052).
-pub const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
+pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
 
 /// Default autonomy level for newly created Bots.
-pub const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
+pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
 
 /// Validates a Bot identifier against `^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`.
-pub fn is_valid_bot_id(bot_id: &str) -> bool {
+pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {
     let bytes = bot_id.as_bytes();
     if bytes.len() < 2 || bytes.len() > 64 {
         return false;
@@ -37,26 +37,26 @@ pub fn is_valid_bot_id(bot_id: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
 }
 
-pub fn is_valid_preset(preset: &str) -> bool {
+pub(crate) fn is_valid_preset(preset: &str) -> bool {
     matches!(
         preset,
         "issue-to-pr" | "sentry-hotfix" | "pr-acceptance" | "blank"
     )
 }
 
-pub fn is_valid_runtime_target(runtime: &str) -> bool {
+pub(crate) fn is_valid_runtime_target(runtime: &str) -> bool {
     matches!(runtime, "local" | "cloud")
 }
 
-pub fn is_valid_agent_driver(driver: &str) -> bool {
+pub(crate) fn is_valid_agent_driver(driver: &str) -> bool {
     matches!(driver, "claude-code" | "codex" | "opencode")
 }
 
-pub fn is_valid_document_kind(kind: &str) -> bool {
+pub(crate) fn is_valid_document_kind(kind: &str) -> bool {
     matches!(kind, "soul" | "memory")
 }
 
-pub fn document_file_name(kind: &str) -> Option<&'static str> {
+pub(crate) fn document_file_name(kind: &str) -> Option<&'static str> {
     match kind {
         "soul" => Some("SOUL.md"),
         "memory" => Some("MEMORY.md"),
@@ -64,7 +64,7 @@ pub fn document_file_name(kind: &str) -> Option<&'static str> {
     }
 }
 
-pub fn default_preset_responsibility(preset: &str) -> &'static str {
+pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
     match preset {
         "issue-to-pr" => {
             "Takes issues assigned to it in Linear and GitHub, fixes them on a branch, and opens a PR with evidence."
@@ -83,7 +83,7 @@ pub fn default_preset_responsibility(preset: &str) -> &'static str {
 }
 
 /// Builds the three default non-delegable guardrails enabled on every new Bot (Decision 0052).
-pub fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
+pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
             id: "merge_main".to_owned(),
@@ -123,7 +123,7 @@ pub fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
 }
 
 /// Builds initial `SOUL.md` markdown matching `buildInitialSoulMarkdown` in `@sigo/bots/contract`.
-pub fn build_initial_soul_markdown(
+pub(crate) fn build_initial_soul_markdown(
     name: &str,
     preset: &str,
     responsibility: &str,
@@ -164,7 +164,7 @@ pub fn build_initial_soul_markdown(
 }
 
 /// Builds initial `MEMORY.md` markdown matching `buildInitialMemoryMarkdown` in `@sigo/bots/contract`.
-pub fn build_initial_memory_markdown(imported_memory: Option<&str>) -> String {
+pub(crate) fn build_initial_memory_markdown(imported_memory: Option<&str>) -> String {
     if let Some(custom) = imported_memory.map(str::trim).filter(|s| !s.is_empty()) {
         format!("{custom}\n")
     } else {
@@ -173,7 +173,7 @@ pub fn build_initial_memory_markdown(imported_memory: Option<&str>) -> String {
 }
 
 /// Counts bulleted memory notes (`- ...` or `* ...`) inside a `MEMORY.md` document.
-pub fn count_memory_notes(markdown: &str) -> u32 {
+pub(crate) fn count_memory_notes(markdown: &str) -> u32 {
     let mut count = 0u32;
     for line in markdown.lines() {
         let trimmed = line.trim_start();
@@ -192,7 +192,7 @@ pub fn count_memory_notes(markdown: &str) -> u32 {
 }
 
 /// Formats the created separator copy for a newly created Bot.
-pub fn format_bot_created_notice(runtime: &str, computer_name: Option<&str>) -> String {
+pub(crate) fn format_bot_created_notice(runtime: &str, computer_name: Option<&str>) -> String {
     let runtime_label = if runtime == "cloud" {
         "the cloud computer"
     } else {
@@ -205,14 +205,14 @@ pub fn format_bot_created_notice(runtime: &str, computer_name: Option<&str>) -> 
 }
 
 /// Builds the Bot's opening greeting in its single continuous conversation.
-pub fn build_opening_assistant_message(name: &str) -> String {
+pub(crate) fn build_opening_assistant_message(name: &str) -> String {
     format!(
         "I am {name}. What should I take on? Pick a starter, or just tell me in your own words."
     )
 }
 
 /// Extracts a single-line preview excerpt matching `truncatePreview` in `@sigo/bots/contract`.
-pub fn truncate_preview(text: &str, max_length: usize) -> String {
+pub(crate) fn truncate_preview(text: &str, max_length: usize) -> String {
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let count = normalized.chars().count();
     if count <= max_length {

@@ -89,7 +89,7 @@ async fn probe_single_listed_endpoint(
 
 /// Verifies a listed model provider API key before saving (30s timeout, no retries; Kimi tries
 /// `intl` then `cn` ONLY on `invalid_key`).
-pub async fn probe_model_provider(
+pub(crate) async fn probe_model_provider(
     provider: &str,
     api_key: &str,
     model_id_override: Option<&str>,
@@ -177,7 +177,7 @@ fn extract_model_ids(payload: &Value) -> Vec<String> {
 }
 
 /// Discovers live `/models` from an SSRF-validated custom OpenAI- or Anthropic-compatible HTTPS endpoint.
-pub async fn discover_custom_endpoint_models(
+pub(crate) async fn discover_custom_endpoint_models(
     base_url: &str,
     protocol: &str,
     api_key: Option<&str>,
@@ -239,7 +239,7 @@ pub async fn discover_custom_endpoint_models(
 }
 
 /// Verifies tool-calling capability on an SSRF-validated custom HTTPS endpoint before saving.
-pub async fn probe_custom_endpoint(
+pub(crate) async fn probe_custom_endpoint(
     base_url: &str,
     protocol: &str,
     api_key: Option<&str>,
@@ -405,7 +405,7 @@ fn balance_status(
 }
 
 /// Fetches live on-demand balance for OpenRouter, DeepSeek, or Kimi (never persisted).
-pub async fn fetch_credential_balance(
+pub(crate) async fn fetch_credential_balance(
     credential_id: &str,
     provider: &str,
     api_key: &str,

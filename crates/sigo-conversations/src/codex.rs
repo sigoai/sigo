@@ -50,7 +50,7 @@ const IGNORED_CODEX_RECORDS: &[&str] = &[
 const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabAgentToolCall"];
 
 /// Verified Codex semver range `[0.174.0, 1.0.0)`.
-pub const CODEX_VERSION_RANGE: VersionRange = VersionRange::new([0, 174, 0], [1, 0, 0]);
+pub(crate) const CODEX_VERSION_RANGE: VersionRange = VersionRange::new([0, 174, 0], [1, 0, 0]);
 
 struct CodexResolved {
     pid: u32,
@@ -60,7 +60,7 @@ struct CodexResolved {
 }
 
 /// Resolves Codex's home directory (`SIGO_CODEX_HOME`, `CODEX_HOME`, or `$HOME/.codex`).
-pub fn resolve_codex_home() -> PathBuf {
+pub(crate) fn resolve_codex_home() -> PathBuf {
     if let Some(override_dir) = std::env::var_os("SIGO_CODEX_HOME")
         && !override_dir.is_empty()
     {
@@ -80,7 +80,7 @@ pub fn resolve_codex_home() -> PathBuf {
 }
 
 /// Returns true when the terminal's command line explicitly runs Codex with `--no-daemon`.
-pub fn argv_has_no_daemon(argv: &[String]) -> bool {
+pub(crate) fn argv_has_no_daemon(argv: &[String]) -> bool {
     if argv.iter().any(|arg| arg == "--no-daemon") {
         return true;
     }
@@ -363,20 +363,20 @@ impl ChatAdapter for CodexAdapter {
 }
 
 #[derive(Debug, Clone)]
-pub struct CodexBaseRef {
+pub(crate) struct CodexBaseRef {
     pub thread_id: String,
     pub end_byte_offset: usize,
 }
 
 #[derive(Debug, Clone)]
-pub struct CodexSessionMeta {
+pub(crate) struct CodexSessionMeta {
     pub id: String,
     pub cwd: Option<String>,
     pub version: Option<String>,
     pub base: Option<CodexBaseRef>,
 }
 
-pub fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
+pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
     let Value::Object(record) = serde_json::from_str::<Value>(line).ok()? else {
         return None;
     };
@@ -448,7 +448,7 @@ fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> 
 }
 
 /// Reads the paginated fork's parent base history recursively up to `MAX_BASE_DEPTH`.
-pub fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<ConversationEntry> {
+pub(crate) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<ConversationEntry> {
     if depth >= MAX_BASE_DEPTH {
         return Vec::new();
     }
@@ -505,7 +505,7 @@ pub fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Conversat
 
 /// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`
 /// and pending Plan-mode `request_user_input` call IDs).
-pub struct CodexLineParser {
+pub(crate) struct CodexLineParser {
     cwd: Option<String>,
     asking: HashSet<String>,
 }
@@ -517,14 +517,14 @@ impl Default for CodexLineParser {
 }
 
 impl CodexLineParser {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             cwd: None,
             asking: HashSet::new(),
         }
     }
 
-    pub fn parse(&mut self, line: &str) -> TranscriptLineResult {
+    pub(crate) fn parse(&mut self, line: &str) -> TranscriptLineResult {
         let Ok(Value::Object(record)) = serde_json::from_str::<Value>(line) else {
             return TranscriptLineResult::Malformed;
         };
@@ -1305,7 +1305,7 @@ fn parse_mcp_tool_name(tool: &str) -> Option<(&str, &str)> {
 }
 
 /// Extracts touched files from Codex's `*** Begin Patch` text (decision 0141).
-pub fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<PermissionFile> {
+pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<PermissionFile> {
     let shown = |path: &str| -> String {
         let rel = if let Some(c) = cwd
             && let Some(rest) = path.strip_prefix(c).and_then(|r| r.strip_prefix('/'))
@@ -1364,7 +1364,7 @@ pub fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<PermissionFile> 
 }
 
 /// Converts a Codex PermissionRequest hook JSON report into a `PermissionEntry`.
-pub fn codex_permission_entry(
+pub(crate) fn codex_permission_entry(
     json: &Value,
     session_id: &str,
     at_ms: i64,
@@ -1513,7 +1513,10 @@ pub fn codex_permission_entry(
     })
 }
 
-pub fn read_codex_permission(path: &Path, session_id: &str) -> Option<(ConversationEntry, i64)> {
+pub(crate) fn read_codex_permission(
+    path: &Path,
+    session_id: &str,
+) -> Option<(ConversationEntry, i64)> {
     let raw = fs::read_to_string(path).ok()?;
     let meta = fs::metadata(path).ok()?;
     let mtime_ms = meta

@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-pub use crate::turns::compaction::{ConstraintCandidate, ConstraintLedgerEntry};
+pub use crate::turns::compaction::ConstraintCandidate;
+pub(crate) use crate::turns::compaction::ConstraintLedgerEntry;
 pub use crate::turns::taint::ToolEffect;
 
 /// Durable lifecycle status of a Bot turn (`bot_turns.status`).

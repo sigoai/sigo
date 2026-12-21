@@ -51,7 +51,7 @@ const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELA
 
 /// Configurable timing knobs for Relay heartbeat, wake detection, and fast reconnect.
 #[derive(Debug, Clone)]
-pub struct RelayTimingConfig {
+pub(crate) struct RelayTimingConfig {
     pub heartbeat_interval: Duration,
     pub pong_timeout: Duration,
     pub wake_probe_timeout: Duration,
@@ -77,7 +77,7 @@ impl Default for RelayTimingConfig {
 
 /// Local account link + identity snapshot read from `environment.sqlite` (read-only).
 #[derive(Debug, Clone)]
-pub struct LinkedEnvironmentSnapshot {
+pub(crate) struct LinkedEnvironmentSnapshot {
     pub environment_id: String,
     pub service_origin: String,
     pub account_id: String,
@@ -160,7 +160,7 @@ impl RelayState {
 ///
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without sidecar
 /// files are readable without mutating the database.
-pub fn read_environment_snapshot(
+pub(crate) fn read_environment_snapshot(
     state_dir: &Path,
 ) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
     let Some(snapshot) = EnvironmentStore::new(state_dir).read_link_snapshot()? else {
@@ -185,7 +185,7 @@ fn read_trusted_device_count(state_dir: &Path) -> u32 {
 
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
 /// relay_subsystem_token -> session_token -> rpc_call_token`) tracked in `tracker`.
-pub fn spawn_relay_supervisor_tracked(
+pub(crate) fn spawn_relay_supervisor_tracked(
     router: Arc<DaemonRouter>,
     timing: RelayTimingConfig,
     relay_token: CancellationToken,

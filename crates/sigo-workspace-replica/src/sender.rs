@@ -71,7 +71,7 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
 }
 
 /// Drains all pending outbox mutations for one scope and exits cleanly once empty.
-pub async fn run_workspace_outbox<F>(
+pub(crate) async fn run_workspace_outbox<F>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     mut cancel: watch::Receiver<bool>,

@@ -42,12 +42,12 @@ struct PublishRecord<'a> {
     url: Option<&'a str>,
 }
 
-pub struct PublishSources<'a> {
+pub(crate) struct PublishSources<'a> {
     pub files: &'a [String],
     pub commit: Option<&'a str>,
 }
 
-pub fn run_publish(
+pub(crate) fn run_publish(
     path: &Path,
     source_note: Option<&str>,
     title: Option<&str>,

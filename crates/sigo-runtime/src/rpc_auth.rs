@@ -10,32 +10,32 @@ use sigo_types::error::codes;
 
 /// The sole peer on the inherited private Unix socketpair: the parent `Host daemon`.
 #[derive(Debug, Clone, Copy)]
-pub struct DaemonPeer;
+pub(crate) struct DaemonPeer;
 
 /// `AUTH_POLICY_PUBLIC_NEGOTIATION`: unreachable inside `sigo-runtime`.
-pub enum PublicCtx {}
+pub(crate) enum PublicCtx {}
 
 /// `AUTH_POLICY_LOCAL_OWNER`: unreachable inside `sigo-runtime`.
-pub enum LocalOwnerCtx {}
+pub(crate) enum LocalOwnerCtx {}
 
 /// `AUTH_POLICY_RELAY_DEVICE`: unreachable inside `sigo-runtime`.
-pub enum RelayDeviceCtx {}
+pub(crate) enum RelayDeviceCtx {}
 
 /// `AUTH_POLICY_TRUSTED_RELAY_DEVICE`: unreachable inside `sigo-runtime`.
-pub enum TrustedRelayCtx {}
+pub(crate) enum TrustedRelayCtx {}
 
 /// `AUTH_POLICY_WORKBENCH`: forwarded from `Host daemon` after workbench authorization.
-pub struct WorkbenchCtx {
+pub(crate) struct WorkbenchCtx {
     call: RpcContext,
 }
 
 /// `AUTH_POLICY_INTERNAL_RUNTIME`: private control RPC sent by `Host daemon`.
-pub struct RuntimeInternalCtx {
+pub(crate) struct RuntimeInternalCtx {
     call: RpcContext,
 }
 
 impl RuntimeInternalCtx {
-    pub fn call(&self) -> &RpcContext {
+    pub(crate) fn call(&self) -> &RpcContext {
         &self.call
     }
 }
@@ -89,7 +89,7 @@ impl RpcCapability for RuntimeInternalCtx {
 }
 
 /// Maps `.proto` auth policies onto [`DaemonPeer`] inside the `sigo-runtime` process.
-pub struct RuntimeAuthorizer;
+pub(crate) struct RuntimeAuthorizer;
 
 fn unsupported_policy() -> Trailer {
     Trailer::error(

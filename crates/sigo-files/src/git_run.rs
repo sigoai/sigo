@@ -11,7 +11,7 @@ use tokio::sync::watch;
 
 /// Detailed outcome from running a hardened read-only Git subprocess.
 #[derive(Debug)]
-pub enum GitRunOutcome {
+pub(crate) enum GitRunOutcome {
     Success { stdout: Vec<u8> },
     Failed { stderr: Vec<u8> },
     MaxBufferExceeded,
@@ -42,7 +42,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
 
 /// Runs a hardened read-only Git command with `kill_on_drop(true)`, bounded stdout/stderr,
 /// explicit cancellation, and deadline enforcement.
-pub async fn run_readonly_git_full(
+pub(crate) async fn run_readonly_git_full(
     args: &[&str],
     cwd: &Path,
     stdin_bytes: Option<&[u8]>,

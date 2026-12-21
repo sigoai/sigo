@@ -23,7 +23,7 @@ use sigo_inbox::{
 use sigo_notifications::NotificationsManager;
 
 /// Constructor-injected host dependencies of the PeerEnvironment adapters and pool.
-pub struct PeerEnvironmentDeps {
+pub(crate) struct PeerEnvironmentDeps {
     pub state_dir: PathBuf,
     pub app_version: String,
     pub features: Vec<String>,
@@ -48,7 +48,7 @@ impl PeerEnvironmentDeps {
 }
 
 /// Host daemon adapter for Environment identity and Account link reads.
-pub struct DaemonPeerIdentityPort {
+pub(crate) struct DaemonPeerIdentityPort {
     state: Arc<PeerEnvironmentDeps>,
 }
 
@@ -78,7 +78,7 @@ impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
 
 /// Host daemon adapter from Inbox Operation Approvals to the peer approval gate port.
 #[derive(Clone)]
-pub struct DaemonApprovalGatePort {
+pub(crate) struct DaemonApprovalGatePort {
     approvals: OperationApprovals,
 }
 
@@ -155,7 +155,7 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
 }
 
 /// Host daemon adapter bridging target-side local workbench, agents, terminals, and records.
-pub struct DaemonLocalStreamBridgePort {
+pub(crate) struct DaemonLocalStreamBridgePort {
     state: Arc<PeerEnvironmentDeps>,
 }
 
@@ -300,7 +300,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
 }
 
 /// Constructs the daemon-owned PeerEnvironment services and pool.
-pub fn new_peer_environment(
+pub(crate) fn new_peer_environment(
     state: &Arc<PeerEnvironmentDeps>,
     tasks: TaskTracker,
     shutdown: CancellationToken,

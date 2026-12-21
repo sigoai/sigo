@@ -38,7 +38,7 @@ use crate::watch::{
 };
 
 /// Fixed 2 s polling interval for remote `hc machine` roots while watched and visible (ADR-0038).
-pub const FILES_REMOTE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+pub(crate) const FILES_REMOTE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 static NEXT_SUB_ID: AtomicU64 = AtomicU64::new(1);
 

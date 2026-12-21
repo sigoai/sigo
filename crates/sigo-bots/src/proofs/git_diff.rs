@@ -14,20 +14,20 @@ use tokio::process::Command;
 
 use super::BotProofFileChange;
 
-pub const DEFAULT_TIMEOUT_MS: u64 = 5_000;
-pub const DEFAULT_MAX_FILE_DIFF_BYTES: usize = 64 * 1024;
-pub const DEFAULT_MAX_FILES: usize = 100;
+pub(crate) const DEFAULT_TIMEOUT_MS: u64 = 5_000;
+pub(crate) const DEFAULT_MAX_FILE_DIFF_BYTES: usize = 64 * 1024;
+pub(crate) const DEFAULT_MAX_FILES: usize = 100;
 const MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 const BINARY_SNIFF_BYTES: usize = 8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CapturedWorktreeDiffUnavailableReason {
+pub(crate) enum CapturedWorktreeDiffUnavailableReason {
     Timeout,
     Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CapturedWorktreeDiff {
+pub(crate) struct CapturedWorktreeDiff {
     pub additions: u32,
     pub deletions: u32,
     pub files: Vec<BotProofFileChange>,
@@ -37,7 +37,7 @@ pub struct CapturedWorktreeDiff {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct CaptureWorktreeDiffOptions {
+pub(crate) struct CaptureWorktreeDiffOptions {
     pub timeout_ms: u64,
     pub max_file_diff_bytes: usize,
     pub max_files: usize,
@@ -224,7 +224,7 @@ fn parse_name_status(raw: &str) -> HashMap<String, String> {
 /// Safely captures read-only git changes in a worktree relative to HEAD.
 /// Returns an empty diff for non-git directories and marks `unavailable = true` on timeout or
 /// unexpected git failures without throwing.
-pub async fn capture_worktree_diff(
+pub(crate) async fn capture_worktree_diff(
     cwd: &Path,
     options: CaptureWorktreeDiffOptions,
 ) -> CapturedWorktreeDiff {

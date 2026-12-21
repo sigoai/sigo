@@ -42,7 +42,7 @@ pub struct CompactionMirrorRecord {
 }
 
 /// Conservative UTF-8 byte-based token estimate (~4 UTF-8 bytes per token).
-pub fn estimate_tokens(text: &str) -> usize {
+pub(crate) fn estimate_tokens(text: &str) -> usize {
     if text.is_empty() {
         return 0;
     }
@@ -53,7 +53,7 @@ const CONSTRAINT_PREFIXES: &[&str] = &["constraint:", "rule:", "guardrail:", "mu
 
 /// Extracts explicit constraint candidates (`CONSTRAINT:`, `RULE:`, `GUARDRAIL:`, `MUST:`, `NEVER:`)
 /// from a compacted transcript.
-pub fn extract_constraint_candidates(transcript_text: &str) -> Vec<ConstraintCandidate> {
+pub(crate) fn extract_constraint_candidates(transcript_text: &str) -> Vec<ConstraintCandidate> {
     let mut out = Vec::new();
     for raw_line in transcript_text.lines() {
         let mut trimmed = raw_line.trim();
@@ -80,7 +80,7 @@ pub fn extract_constraint_candidates(transcript_text: &str) -> Vec<ConstraintCan
 
 /// Verbatim-verifies candidate constraints against `transcript_text`, dropping any unverified
 /// hallucination so only verbatim-backed constraints enter `bot_compaction_mirror`.
-pub fn verify_constraint_candidates(
+pub(crate) fn verify_constraint_candidates(
     candidates: &[ConstraintCandidate],
     transcript_text: &str,
     now_ms: i64,
@@ -115,7 +115,7 @@ pub fn verify_constraint_candidates(
 }
 
 /// Formats a deterministic compaction summary containing the verified ConstraintLedger and recap.
-pub fn format_compaction_summary(
+pub(crate) fn format_compaction_summary(
     previous_summary: Option<&str>,
     transcript_text: &str,
     constraints: &[ConstraintLedgerEntry],
@@ -166,7 +166,7 @@ pub fn format_compaction_summary(
 }
 
 /// Renders a persisted `CompactionMirrorRecord` into a system prompt section.
-pub fn render_compaction_mirror_section(mirror: &CompactionMirrorRecord) -> String {
+pub(crate) fn render_compaction_mirror_section(mirror: &CompactionMirrorRecord) -> String {
     let taint_banner = if mirror.tainted {
         "\n[TAINTED CONTEXT: compacted history includes untrusted external content; durable writes require explicit human approval.]"
     } else {
@@ -179,7 +179,11 @@ pub fn render_compaction_mirror_section(mirror: &CompactionMirrorRecord) -> Stri
 }
 
 /// Bounds tool output by max bytes and max lines without splitting UTF-8 code points.
-pub fn truncate_tool_output(text: &str, max_bytes: usize, max_lines: usize) -> (String, bool) {
+pub(crate) fn truncate_tool_output(
+    text: &str,
+    max_bytes: usize,
+    max_lines: usize,
+) -> (String, bool) {
     let max_bytes = max_bytes.max(1);
     let max_lines = max_lines.max(1);
     let lines: Vec<&str> = text.split_inclusive('\n').collect();

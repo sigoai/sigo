@@ -4,14 +4,14 @@
 
 /// Static reference file bundled with an Official skill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OfficialReferenceDef {
+pub(crate) struct OfficialReferenceDef {
     pub path: &'static str,
     pub content: &'static str,
 }
 
 /// Static definition of a built-in Official skill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OfficialSkillDef {
+pub(crate) struct OfficialSkillDef {
     pub id: &'static str,
     pub slug: &'static str,
     pub name: &'static str,
@@ -22,7 +22,7 @@ pub struct OfficialSkillDef {
     pub references: &'static [OfficialReferenceDef],
 }
 
-pub const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
+pub(crate) const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
     OfficialSkillDef {
         id: "official:issue-to-pr",
         slug: "issue-to-pr",
@@ -147,23 +147,23 @@ pub const OFFICIAL_SKILLS: &[OfficialSkillDef] = &[
 ];
 
 /// Looks up one built-in Official skill by slug.
-pub fn get_official_skill(slug: &str) -> Option<&'static OfficialSkillDef> {
+pub(crate) fn get_official_skill(slug: &str) -> Option<&'static OfficialSkillDef> {
     OFFICIAL_SKILLS.iter().find(|skill| skill.slug == slug)
 }
 
 /// Looks up one built-in Official skill by slug or `official:<slug>` ID.
-pub fn find_official_skill(slug_or_id: &str) -> Option<&'static OfficialSkillDef> {
+pub(crate) fn find_official_skill(slug_or_id: &str) -> Option<&'static OfficialSkillDef> {
     let clean = slug_or_id.strip_prefix("official:").unwrap_or(slug_or_id);
     get_official_skill(clean)
 }
 
 /// Checks whether a slug belongs to one of the platform-maintained Official skills.
-pub fn is_official_skill_slug(slug: &str) -> bool {
+pub(crate) fn is_official_skill_slug(slug: &str) -> bool {
     get_official_skill(slug).is_some()
 }
 
 /// Resolves the Official skill referenced by a Bot creation preset (`blank` returns `None`).
-pub fn official_skill_for_preset(preset: &str) -> Option<&'static OfficialSkillDef> {
+pub(crate) fn official_skill_for_preset(preset: &str) -> Option<&'static OfficialSkillDef> {
     OFFICIAL_SKILLS
         .iter()
         .find(|skill| skill.preset_id == preset)

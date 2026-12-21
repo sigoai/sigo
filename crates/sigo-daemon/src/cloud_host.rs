@@ -32,26 +32,27 @@ use crate::relay_link::read_environment_snapshot;
 use crate::runtime_supervisor::RuntimeSupervisor;
 
 /// Environment variable enabling Cloud environment host reporting (`"1"` enables).
-pub const ENV_CLOUD_ENVIRONMENT: &str = "SIGO_CLOUD_ENVIRONMENT";
+pub(crate) const ENV_CLOUD_ENVIRONMENT: &str = "SIGO_CLOUD_ENVIRONMENT";
 
 /// Optional heartbeat interval override in milliseconds (default 15_000, min 100).
-pub const ENV_CLOUD_HEARTBEAT_INTERVAL_MS: &str = "SIGO_CLOUD_HEARTBEAT_INTERVAL_MS";
+pub(crate) const ENV_CLOUD_HEARTBEAT_INTERVAL_MS: &str = "SIGO_CLOUD_HEARTBEAT_INTERVAL_MS";
 
 /// Optional idle hibernation threshold in milliseconds (`0` or unset disables local idle stop).
-pub const ENV_CLOUD_IDLE_HIBERNATE_MS: &str = "SIGO_CLOUD_IDLE_HIBERNATE_MS";
+pub(crate) const ENV_CLOUD_IDLE_HIBERNATE_MS: &str = "SIGO_CLOUD_IDLE_HIBERNATE_MS";
 
 /// Default keepalive heartbeat interval (15 seconds, matching TS `cloud-reporter.ts`).
-pub const DEFAULT_CLOUD_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
+pub(crate) const DEFAULT_CLOUD_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
 
 const MIN_HEARTBEAT_INTERVAL_MS: u64 = 100;
 const CLOUD_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Optional async callback invoked before hibernation when daily Cloud quota hits 100%.
-pub type QuotaFlushHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+pub(crate) type QuotaFlushHook =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// Configuration for [`CloudHostReporter`].
 #[derive(Clone)]
-pub struct CloudHostConfig {
+pub(crate) struct CloudHostConfig {
     pub enabled: bool,
     pub heartbeat_interval: Duration,
     pub idle_hibernate_after: Option<Duration>,
@@ -77,7 +78,7 @@ impl CloudHostConfig {
     /// Reads Cloud host configuration from environment variables.
     ///
     /// Dormant (`enabled: false`) unless `SIGO_CLOUD_ENVIRONMENT=1`.
-    pub fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let enabled = std::env::var(ENV_CLOUD_ENVIRONMENT).as_deref() == Ok("1");
         let interval_ms = std::env::var(ENV_CLOUD_HEARTBEAT_INTERVAL_MS)
             .ok()
@@ -103,7 +104,7 @@ impl CloudHostConfig {
 
 /// Outcome of a single Cloud keepalive heartbeat report.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CloudHeartbeatReport {
+pub(crate) struct CloudHeartbeatReport {
     pub sent: bool,
     pub warning80: bool,
     pub quota_exhausted: bool,
@@ -124,12 +125,16 @@ struct CloudHostInner {
 
 /// Resident Cloud environment lifecycle reporter owned by the Host daemon.
 #[derive(Clone)]
-pub struct CloudHostReporter {
+pub(crate) struct CloudHostReporter {
     inner: Arc<CloudHostInner>,
 }
 
 impl CloudHostReporter {
-    pub fn new(state_dir: PathBuf, runtime: RuntimeSupervisor, config: CloudHostConfig) -> Self {
+    pub(crate) fn new(
+        state_dir: PathBuf,
+        runtime: RuntimeSupervisor,
+        config: CloudHostConfig,
+    ) -> Self {
         let now = config.clock.now().0;
         let (stop_tx, _) = watch::channel(false);
         Self {
@@ -148,22 +153,22 @@ impl CloudHostReporter {
         }
     }
 
-    pub fn from_env(state_dir: PathBuf, runtime: RuntimeSupervisor) -> Self {
+    pub(crate) fn from_env(state_dir: PathBuf, runtime: RuntimeSupervisor) -> Self {
         Self::new(state_dir, runtime, CloudHostConfig::from_env())
     }
 
     /// Returns `true` when Cloud environment host mode is active (`SIGO_CLOUD_ENVIRONMENT=1`).
-    pub fn is_enabled(&self) -> bool {
+    pub(crate) fn is_enabled(&self) -> bool {
         self.inner.config.enabled
     }
 
     /// Returns `true` after a hibernation report has been accepted by `CloudEnvironmentDO`.
-    pub fn is_hibernated(&self) -> bool {
+    pub(crate) fn is_hibernated(&self) -> bool {
         self.inner.hibernated.load(Ordering::Acquire)
     }
 
     /// Records interactive/runtime activity to postpone idle hibernation when enabled.
-    pub fn note_activity(&self) {
+    pub(crate) fn note_activity(&self) {
         if self.inner.config.enabled {
             self.inner
                 .last_activity_at_ms
@@ -172,12 +177,12 @@ impl CloudHostReporter {
     }
 
     /// Subscribes to Cloud-initiated daemon stop events (quota exhaustion or idle hibernation).
-    pub fn subscribe_stop(&self) -> watch::Receiver<bool> {
+    pub(crate) fn subscribe_stop(&self) -> watch::Receiver<bool> {
         self.inner.stop_tx.subscribe()
     }
 
     /// Waits until Cloud host mode requests a clean daemon stop (never resolves when dormant).
-    pub async fn wait_stop(&self) {
+    pub(crate) async fn wait_stop(&self) {
         if !self.inner.config.enabled {
             std::future::pending::<()>().await;
             return;
@@ -187,14 +192,14 @@ impl CloudHostReporter {
     }
 
     /// Reads the next scheduled Runtime wake timestamp (epoch ms) WITHOUT ever spawning Runtime.
-    pub fn next_scheduled_wake_at(&self) -> Option<i64> {
+    pub(crate) fn next_scheduled_wake_at(&self) -> Option<i64> {
         self.inner.runtime.next_wake_at()
     }
 
     /// Spawns the periodic Cloud heartbeat & idle hibernation task.
     ///
     /// Strictly a no-op (zero tasks, zero timers, zero wakeups) when `is_enabled() == false`.
-    pub fn spawn(&self, mut shutdown: watch::Receiver<bool>) {
+    pub(crate) fn spawn(&self, mut shutdown: watch::Receiver<bool>) {
         if !self.inner.config.enabled {
             return;
         }
@@ -246,7 +251,7 @@ impl CloudHostReporter {
     ///
     /// If `CloudEnvironmentDO` replies `quotaExhausted: true`, flushes active state FIRST,
     /// sends signed `/hibernate`, and signals the daemon to stop cleanly.
-    pub async fn report_heartbeat_now(
+    pub(crate) async fn report_heartbeat_now(
         &self,
         explicit_delta_seconds: Option<u64>,
     ) -> CloudHeartbeatReport {
@@ -298,7 +303,7 @@ impl CloudHostReporter {
     /// Sends a signed hibernation report idempotently (`POST /v1/cloud/environments/:id/hibernate`).
     ///
     /// Returns `true` if hibernation was accepted (or was already reported).
-    pub async fn report_hibernate_now(&self) -> bool {
+    pub(crate) async fn report_hibernate_now(&self) -> bool {
         if !self.inner.config.enabled {
             return false;
         }

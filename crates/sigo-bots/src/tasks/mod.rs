@@ -1,11 +1,11 @@
 //! Bot Tasks, Delegation, Policy, Inbox projection, and `herdr-core` Run Supervision
 //! coordinator for `sigo-bots` (ADR-0030, ADR-0032, ADR-0072, SIGO-865).
 
-pub mod asked;
-pub mod guardrails;
+pub(crate) mod asked;
+pub(crate) mod guardrails;
 pub(crate) mod store;
-pub mod supervisor;
-pub mod worktrees;
+pub(crate) mod supervisor;
+pub(crate) mod worktrees;
 
 mod decisions;
 mod runs;
@@ -208,12 +208,12 @@ impl TaskOperationsPort for TaskCoordinator {
     }
 }
 
-pub fn extract_terminal_ref(payload: &Value) -> Option<BotTerminalRef> {
+pub(crate) fn extract_terminal_ref(payload: &Value) -> Option<BotTerminalRef> {
     let val = payload.get("terminalRef")?;
     serde_json::from_value(val.clone()).ok()
 }
 
-pub fn list_bot_tasks_for_snapshot(
+pub(crate) fn list_bot_tasks_for_snapshot(
     task_store: &TaskStore,
     bot_id: &str,
 ) -> (Vec<BotTask>, Vec<BotDelegatedAnswer>) {

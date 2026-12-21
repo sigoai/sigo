@@ -33,7 +33,7 @@ pub(super) struct ProjectedRepository {
 
 pub(super) type GitMetadataToken = (String, u128, u64);
 
-pub type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>)>;
+pub(super) type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>)>;
 
 /// Computes a lightweight `.git` metadata fingerprint for all Spaces in `doc` using only
 /// filesystem `stat()`/`read_to_string()` calls (zero `git` subprocesses).
@@ -41,7 +41,7 @@ pub type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>
 /// Used by `LayoutService/WatchLayout` to skip redundant `git worktree list` polls when neither
 /// Space places nor repository `.git` metadata changed, preventing idle subprocess churn and
 /// matching the TS watcher's `.git`-triggered recomputation semantics.
-pub fn space_repositories_fingerprint(
+pub(crate) fn space_repositories_fingerprint(
     doc: Option<&Value>,
     terminal_cwds: &HashMap<String, String>,
 ) -> SpaceRepositoryFingerprint {
@@ -170,7 +170,7 @@ pub(super) fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
 /// Projects per-Space repository metadata (ADR-0009, SIGO-198) for `LayoutService/ReadLayout`.
 ///
 /// Returns `(repositories_json, pending_repositories)` matching `projectSpaceRepositories` in TS.
-pub async fn project_space_repositories(
+pub(crate) async fn project_space_repositories(
     doc: Option<&Value>,
     terminal_cwds: &HashMap<String, String>,
 ) -> (HashMap<String, String>, Vec<String>) {
@@ -279,7 +279,7 @@ pub(super) async fn compute_repository_projection_json(place: &str) -> Option<St
 /// - Always resolves target next to the MAIN worktree (`worktrees[0]`), even when `base_dir` is a linked worktree.
 /// - Blocks repo hooks (`core.hooksPath=/dev/null`), fsmonitor, repo-scoped filter drivers, and submodule recursion.
 /// - Treats an existing worktree at `target` on the same `branch` as idempotent success.
-pub async fn add_new_worktree(
+pub(crate) async fn add_new_worktree(
     base_dir: &str,
     name: &str,
     branch: &str,

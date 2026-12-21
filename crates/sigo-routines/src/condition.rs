@@ -8,11 +8,11 @@ use sigo_protocol::routines::v1::{ConditionStateSnapshot, ConditionTrigger};
 use tokio::process::Command;
 
 /// Default timeout for read-only local Git condition probes (5 seconds).
-pub const REPOSITORY_CONDITION_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const REPOSITORY_CONDITION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Deterministic probe reading returned by a repository or connector condition reader.
 #[derive(Debug, Clone)]
-pub struct ConditionReading {
+pub(crate) struct ConditionReading {
     pub value: Option<f64>,
     pub fingerprint: Option<String>,
     pub summary: String,
@@ -21,7 +21,7 @@ pub struct ConditionReading {
 
 /// Output of one pure hysteresis evaluation step.
 #[derive(Debug, Clone)]
-pub struct ConditionEvaluationResult {
+pub(crate) struct ConditionEvaluationResult {
     pub next_state: ConditionStateSnapshot,
     pub fired: bool,
     pub rearmed: bool,
@@ -29,7 +29,7 @@ pub struct ConditionEvaluationResult {
 }
 
 /// Initial uninitialized condition snapshot persisted on Routine creation.
-pub fn create_uninitialized_condition_state() -> ConditionStateSnapshot {
+pub(crate) fn create_uninitialized_condition_state() -> ConditionStateSnapshot {
     ConditionStateSnapshot {
         state: "uninitialized".to_owned(),
         has_baseline_value: false,
@@ -51,7 +51,7 @@ pub fn create_uninitialized_condition_state() -> ConditionStateSnapshot {
 }
 
 /// Resolves the effective hysteresis re-arm threshold for a numeric `ConditionTrigger`.
-pub fn resolve_rearm_threshold(trigger: &ConditionTrigger) -> Option<f64> {
+pub(crate) fn resolve_rearm_threshold(trigger: &ConditionTrigger) -> Option<f64> {
     if trigger.operator == "changed" {
         return None;
     }
@@ -215,7 +215,7 @@ fn crosses_rearm_threshold(
 /// - `armed` -> fires ONCE upon crossing threshold and enters `triggered`.
 /// - `triggered` -> suppresses repeated hits inside the hysteresis deadband and re-arms (`armed`)
 ///   ONLY after crossing back across `rearm_threshold`.
-pub fn evaluate_condition_step(
+pub(crate) fn evaluate_condition_step(
     trigger: &ConditionTrigger,
     previous: &ConditionStateSnapshot,
     reading: &ConditionReading,
@@ -452,7 +452,7 @@ fn is_no_upstream_git_error(stderr: &str) -> bool {
 }
 
 /// Hardened read-only local Git repository condition probe (zero LLM calls, zero writes).
-pub async fn read_local_repository_condition(
+pub(crate) async fn read_local_repository_condition(
     repo_path: &str,
     metric: &str,
     timeout: Duration,

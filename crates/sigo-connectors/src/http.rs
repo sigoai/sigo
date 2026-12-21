@@ -54,7 +54,7 @@ pub enum ConnectorClientError {
 }
 
 #[derive(Debug, Error)]
-pub enum ConnectorHttpError {
+pub(crate) enum ConnectorHttpError {
     #[error("{0}")]
     InvalidUrl(String),
     #[error("{0}")]
@@ -66,26 +66,26 @@ pub enum ConnectorHttpError {
 }
 
 #[derive(Debug, Clone)]
-pub struct PkcePair {
+pub(crate) struct PkcePair {
     pub code_verifier: SecretString,
     pub code_challenge: String,
 }
 
 #[derive(Debug, Clone)]
-pub struct ExternalAccountIdentity {
+pub(crate) struct ExternalAccountIdentity {
     pub external_account_id: String,
     pub external_account_label: String,
     pub scopes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
-pub struct ProviderToolResult {
+pub(crate) struct ProviderToolResult {
     pub text: String,
     pub data: Value,
 }
 
 /// Generates a random PKCE S256 verifier + challenge pair.
-pub fn generate_pkce_pair() -> Result<PkcePair, VaultError> {
+pub(crate) fn generate_pkce_pair() -> Result<PkcePair, VaultError> {
     pkce_pair_from(|buf| SystemRandom::new().fill(buf))
 }
 
@@ -104,7 +104,7 @@ fn pkce_pair_from(
 }
 
 /// Generates 24 random bytes encoded as base64url (32 chars) for OAuth CSRF `state`.
-pub fn generate_oauth_state() -> Result<String, VaultError> {
+pub(crate) fn generate_oauth_state() -> Result<String, VaultError> {
     oauth_state_from(|buf| SystemRandom::new().fill(buf))
 }
 
@@ -118,7 +118,7 @@ fn oauth_state_from(
 
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
 /// `localhost`, `::1`) and carries no embedded credentials.
-pub fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpError> {
+pub(crate) fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpError> {
     let url = Url::parse(raw_url)
         .map_err(|_| ConnectorHttpError::InvalidUrl("Invalid connector URL.".to_owned()))?;
     if !url.username().is_empty() || url.password().is_some() {
@@ -147,12 +147,12 @@ pub fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpE
 
 /// Shared outbound HTTP client for connectors and remote MCP servers.
 #[derive(Clone)]
-pub struct ConnectorHttpClient {
+pub(crate) struct ConnectorHttpClient {
     http: reqwest::Client,
 }
 
 impl ConnectorHttpClient {
-    pub fn new() -> Result<Self, ConnectorClientError> {
+    pub(crate) fn new() -> Result<Self, ConnectorClientError> {
         let tls = (*rustls_client_config()?).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
@@ -162,7 +162,7 @@ impl ConnectorHttpClient {
         Ok(Self { http })
     }
 
-    pub async fn exchange_oauth_code(
+    pub(crate) async fn exchange_oauth_code(
         &self,
         token_url: &str,
         code: &str,
@@ -237,7 +237,7 @@ impl ConnectorHttpClient {
         ))
     }
 
-    pub async fn probe_external_account(
+    pub(crate) async fn probe_external_account(
         &self,
         connector_id: &str,
         api_base_url: &str,
@@ -402,7 +402,7 @@ impl ConnectorHttpClient {
         }
     }
 
-    pub async fn execute_first_party_tool(
+    pub(crate) async fn execute_first_party_tool(
         &self,
         connector_id: &str,
         tool_name: &str,
@@ -706,7 +706,7 @@ impl ConnectorHttpClient {
     }
 
     /// Queries a remote MCP Streamable HTTP / JSON-RPC 2.0 server (`initialize` + `tools/list`).
-    pub async fn fetch_mcp_tools_list(
+    pub(crate) async fn fetch_mcp_tools_list(
         &self,
         server_url: &str,
         bearer_token: Option<&str>,
@@ -810,7 +810,7 @@ impl ConnectorHttpClient {
     }
 
     /// Invokes a single tool on a remote MCP server (`tools/call`).
-    pub async fn call_mcp_tool(
+    pub(crate) async fn call_mcp_tool(
         &self,
         server_url: &str,
         bearer_token: Option<&str>,

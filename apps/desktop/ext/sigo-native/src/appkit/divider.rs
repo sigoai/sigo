@@ -30,7 +30,7 @@ use crate::appkit::pane::resize_tx;
 use crate::layout::NativeDividerDrag;
 
 /// Registered NSH native component tag consumed by `nativeComponent("sigo.divider", ...)`.
-pub const NAME: &str = "sigo.divider";
+pub(crate) const NAME: &str = "sigo.divider";
 
 /// Global flag set while a native `sigo.divider` drag is active so adjacent `sigo.pane` views
 /// suppress hover highlights and pointer cursor churn during drag (SIGO-1117).
@@ -405,7 +405,7 @@ impl NativeComponent for DividerComponent {
 }
 
 /// Registers the Sigo-owned `sigo.divider` native component with NSH's macOS backend.
-pub fn register(components: &Components) {
+pub(crate) fn register(components: &Components) {
     components.register(
         NAME,
         Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {

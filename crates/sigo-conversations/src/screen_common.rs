@@ -3,10 +3,10 @@
 
 /// Number of trailing non-empty viewport lines inspected for active overlays/dialogs so earlier
 /// conversation prose scrolled above the prompt does not trigger false positives.
-pub const ACTIVE_WINDOW_LINES: usize = 28;
+pub(crate) const ACTIVE_WINDOW_LINES: usize = 28;
 
 /// Returns up to `max_lines` trailing non-empty lines from `screen_text`.
-pub fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> Vec<&str> {
+pub(crate) fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> Vec<&str> {
     let non_empty: Vec<&str> = screen_text
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -16,12 +16,12 @@ pub fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> Vec<&str
 }
 
 /// Joins up to `max_lines` trailing non-empty lines from `screen_text` with `\n`.
-pub fn trailing_non_empty_window(screen_text: &str, max_lines: usize) -> String {
+pub(crate) fn trailing_non_empty_window(screen_text: &str, max_lines: usize) -> String {
     trailing_non_empty_lines(screen_text, max_lines).join("\n")
 }
 
 /// Returns true when the viewport window contains a generic interactive modal/picker footer.
-pub fn is_blocking_interactive_footer(window: &str) -> bool {
+pub(crate) fn is_blocking_interactive_footer(window: &str) -> bool {
     window.contains("Esc to cancel")
         || window.contains("esc to cancel")
         || window.contains("Enter to confirm")
@@ -29,20 +29,20 @@ pub fn is_blocking_interactive_footer(window: &str) -> bool {
 }
 
 /// Returns true when `body` starts with a numbered menu choice (`1. ...`, `2. ...`, etc.).
-pub fn is_numbered_menu_choice(body: &str) -> bool {
+pub(crate) fn is_numbered_menu_choice(body: &str) -> bool {
     let bytes = body.as_bytes();
     let digit_end = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
     digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
 }
 
 /// Returns true when `line` is a horizontal rule (`─` or `━`, at least 8 characters wide).
-pub fn is_horizontal_rule(line: &str) -> bool {
+pub(crate) fn is_horizontal_rule(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.chars().count() >= 8 && trimmed.chars().all(|c| c == '─' || c == '━')
 }
 
 /// Returns true when `line` consists purely of box-drawing border characters and spaces.
-pub fn is_box_border_line(line: &str) -> bool {
+pub(crate) fn is_box_border_line(line: &str) -> bool {
     let trimmed = line.trim();
     !trimmed.is_empty()
         && trimmed.chars().all(|ch| {
@@ -65,7 +65,7 @@ pub fn is_box_border_line(line: &str) -> bool {
 }
 
 /// Returns true when `text` starts with a dim/muted ANSI SGR sequence (placeholder/suggestion).
-pub fn is_dim_ansi_prefix(text: &str) -> bool {
+pub(crate) fn is_dim_ansi_prefix(text: &str) -> bool {
     let trimmed = text.trim_start_matches(' ');
     trimmed.starts_with("\x1b[2m")
         || trimmed.starts_with("\x1b[90m")
@@ -73,7 +73,7 @@ pub fn is_dim_ansi_prefix(text: &str) -> bool {
 }
 
 /// Strips optional leading/trailing vertical box-drawing sides (`│` or `┃`) and outer whitespace.
-pub fn strip_box_sides(line: &str) -> &str {
+pub(crate) fn strip_box_sides(line: &str) -> &str {
     let trimmed = line.trim();
     let stripped = trimmed
         .strip_prefix('│')
@@ -89,7 +89,7 @@ pub fn strip_box_sides(line: &str) -> &str {
 /// Returns true when `line` is a normal interactive input prompt starting with one of `prefixes`
 /// (optionally inside vertical box sides), rejecting banner headers (`>_`), numbered menu choices
 /// (`> 1. ...`), and bare Yes/No dialog selections.
-pub fn is_input_prompt_line(line: &str, prefixes: &[char]) -> bool {
+pub(crate) fn is_input_prompt_line(line: &str, prefixes: &[char]) -> bool {
     let trimmed = line.trim_start();
     let inner = trimmed
         .strip_prefix('│')

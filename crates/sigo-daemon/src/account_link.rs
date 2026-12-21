@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use sigo_host_core::resolve_environment_name;
+pub(crate) use sigo_host_core::resolve_environment_name;
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 use sigo_protocol::environment::v1::{
     AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
@@ -34,7 +34,7 @@ const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reads the persisted `environment.id` from `environment.sqlite` without creating files.
 #[cfg(test)]
-pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
+pub(crate) fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
         .ok()
@@ -42,7 +42,9 @@ pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
 }
 
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
-pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, EnvironmentStoreError> {
+pub(crate) fn load_or_create_environment_id(
+    state_dir: &Path,
+) -> Result<String, EnvironmentStoreError> {
     EnvironmentStore::new(state_dir).load_or_create_environment_id()
 }
 

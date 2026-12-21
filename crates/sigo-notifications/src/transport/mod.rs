@@ -25,11 +25,11 @@ use crate::crypto::{
 use crate::ports::LinkedEnvironmentPort;
 use crate::store::{DeliveryState, DueReceipt, NotificationsStore, Recipient};
 
-pub const CREDENTIAL_VIA_PREFIX: &str = "credential ";
+pub(crate) const CREDENTIAL_VIA_PREFIX: &str = "credential ";
 pub const RECEIPT_MIN_WAIT_MS: u64 = 1_000;
-pub const RECEIPT_RETRY_MS: u64 = 60_000;
-pub const LIVE_ACTIVITY_HEARTBEAT_MS: u64 = 10 * 60 * 1000;
-pub const MAX_LIVE_ACTIVITY_INSTALLATIONS: usize = 6;
+pub(crate) const RECEIPT_RETRY_MS: u64 = 60_000;
+pub(crate) const LIVE_ACTIVITY_HEARTBEAT_MS: u64 = 10 * 60 * 1000;
+pub(crate) const MAX_LIVE_ACTIVITY_INSTALLATIONS: usize = 6;
 const UNSUPPORTED_RETRY_MS: u64 = 60 * 60 * 1000;
 
 /// Aggregated Bot task counts for iOS Live Activity (`IOSLockScreen` `scene=bots`, Decision 0053).
@@ -133,7 +133,7 @@ impl PushTransportConfig {
     }
 }
 
-pub struct PushTransport {
+pub(crate) struct PushTransport {
     config: PushTransportConfig,
     http: OnceLock<PushHttpClient>,
     store: Arc<NotificationsStore>,
@@ -142,7 +142,7 @@ pub struct PushTransport {
 }
 
 impl PushTransport {
-    pub fn new(
+    pub(crate) fn new(
         config: PushTransportConfig,
         store: Arc<NotificationsStore>,
         link: Arc<dyn LinkedEnvironmentPort>,
@@ -168,11 +168,11 @@ impl PushTransport {
         Ok(self.http.get_or_init(|| client))
     }
 
-    pub fn gateway_credentials_enabled(&self) -> bool {
+    pub(crate) fn gateway_credentials_enabled(&self) -> bool {
         !self.config.direct_expo
     }
 
-    pub fn has_reported_live_activity(&self) -> bool {
+    pub(crate) fn has_reported_live_activity(&self) -> bool {
         let mem = self.memory.lock_unpoisoned();
         mem.live_activity_reported.is_some() || !mem.credential_live_activity.is_empty()
     }
@@ -311,7 +311,7 @@ impl PushTransport {
 
     /// Syncs trusted device push tokens to the linked Service push gateway and deletes revoked or
     /// invalidated devices.
-    pub async fn sync_gateway(&self, trusted: &HashSet<String>) {
+    pub(crate) async fn sync_gateway(&self, trusted: &HashSet<String>) {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
@@ -395,7 +395,7 @@ impl PushTransport {
     }
 
     /// Invalidates stale or revoked push credentials at their issuing official gateway.
-    pub async fn sync_credentials(&self, trusted: &HashSet<String>) {
+    pub(crate) async fn sync_credentials(&self, trusted: &HashSet<String>) {
         if !self.gateway_credentials_enabled() || !self.store.db_exists() {
             return;
         }
@@ -436,7 +436,7 @@ impl PushTransport {
 
     /// Delivers a sealed push message via credential gateway, linked Service gateway, or direct Expo.
     /// Returns `(response_body, via_route, should_wake)`.
-    pub async fn deliver(
+    pub(crate) async fn deliver(
         &self,
         recipient: &Recipient,
         message: &Value,
@@ -534,7 +534,7 @@ impl PushTransport {
 
     /// Seals and sends a single push alert and updates its delivery row (`submitted` / `failed` /
     /// `unknown`). Returns `true` if the loop should wake to re-sync gateway registrations.
-    pub async fn send_alert(
+    pub(crate) async fn send_alert(
         &self,
         recipient: &Recipient,
         delivery_id: &str,
@@ -608,7 +608,7 @@ impl PushTransport {
 
     /// Checks Expo Push / Gateway delivery receipts for `submitted` deliveries whose `receipt_due`
     /// has arrived.
-    pub async fn check_receipts(&self) {
+    pub(crate) async fn check_receipts(&self) {
         if !self.store.db_exists() {
             return;
         }

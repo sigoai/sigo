@@ -250,7 +250,7 @@ fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> Path
 ///
 /// The service manager resolves `current` at every start, so selecting a runtime in the store is
 /// enough for the next start to run it. A definition never names a version directory.
-pub fn runtime_launcher(home: &Path) -> PathBuf {
+pub(crate) fn runtime_launcher(home: &Path) -> PathBuf {
     runtime_store_dir(home).join("current").join("sigo")
 }
 
@@ -533,7 +533,7 @@ fn render_service_definition(reg: &ServiceRegistration) -> String {
 
 /// Whether the definition on disk differs from the one this release renders, including a missing
 /// definition.
-pub fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
+pub(crate) fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, ServiceError> {
     match fs::read_to_string(&reg.definition) {
         Ok(current) => Ok(current != render_service_definition(reg)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(true),
@@ -546,7 +546,7 @@ pub fn service_definition_outdated(reg: &ServiceRegistration) -> Result<bool, Se
 
 /// Atomically writes the definition this release renders (`0600`) and creates the log file
 /// (`0600`). The service manager reads it at the next registration or restart.
-pub fn write_service_definition(reg: &ServiceRegistration) -> Result<(), ServiceError> {
+pub(crate) fn write_service_definition(reg: &ServiceRegistration) -> Result<(), ServiceError> {
     create_private_dir(&reg.state_directory)?;
     if let Some(parent) = reg.definition.parent() {
         create_private_dir(parent)?;

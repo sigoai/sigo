@@ -18,7 +18,7 @@ const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Active isolated Git worktree entry tracked for a Bot run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ActiveWorktreeEntry {
+pub(crate) struct ActiveWorktreeEntry {
     pub bot_id: String,
     pub run_id: String,
     pub repo_root: PathBuf,
@@ -27,13 +27,13 @@ pub struct ActiveWorktreeEntry {
 
 /// Outcome of preparing a working directory for a Bot run.
 #[derive(Debug, Clone)]
-pub struct PreparedWorktree {
+pub(crate) struct PreparedWorktree {
     pub run_cwd: PathBuf,
     pub entry: Option<ActiveWorktreeEntry>,
 }
 
 /// Sanitizes an identifier into a safe single path segment (no traversal, max 80 chars).
-pub fn sanitize_path_segment(value: &str) -> String {
+pub(crate) fn sanitize_path_segment(value: &str) -> String {
     let cleaned: String = value
         .chars()
         .map(|c| {
@@ -53,7 +53,7 @@ pub fn sanitize_path_segment(value: &str) -> String {
 }
 
 /// Canonical terminal map key shared by the run supervisor and worktree registry.
-pub fn run_terminal_key(core_id: &str, address: &str) -> String {
+pub(crate) fn run_terminal_key(core_id: &str, address: &str) -> String {
     format!("{core_id}\0{address}")
 }
 
@@ -114,7 +114,7 @@ fn ensure_inside_worktrees_root(
 
 /// Prepares a detached Git worktree under `<state_dir>/bot-worktrees/<bot_id>/<run_id>` when `cwd`
 /// is inside a committed Git repository; falls back cleanly to `cwd` otherwise.
-pub async fn prepare_isolated_worktree(
+pub(crate) async fn prepare_isolated_worktree(
     state_dir: &Path,
     bot_id: &str,
     run_id: &str,
@@ -205,7 +205,7 @@ pub async fn prepare_isolated_worktree(
 }
 
 /// Force-removes an isolated Git worktree and its directory (best-effort, never panics).
-pub async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
+pub(crate) async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
     let wt_str = entry.worktree_path.to_string_lossy().into_owned();
     let _ = run_git_command(
         &entry.repo_root,
@@ -216,14 +216,14 @@ pub async fn remove_isolated_worktree(entry: &ActiveWorktreeEntry) {
 }
 
 /// Per-Bot isolated Git worktree registry tracked by terminal key and by Bot for deletion cleanup.
-pub struct BotWorktreeRegistry {
+pub(crate) struct BotWorktreeRegistry {
     state_dir: PathBuf,
     by_terminal: Mutex<HashMap<String, ActiveWorktreeEntry>>,
     by_bot: Mutex<HashMap<String, HashSet<ActiveWorktreeEntry>>>,
 }
 
 impl BotWorktreeRegistry {
-    pub fn new(state_dir: PathBuf) -> Self {
+    pub(crate) fn new(state_dir: PathBuf) -> Self {
         Self {
             state_dir,
             by_terminal: Mutex::new(HashMap::new()),
@@ -231,7 +231,7 @@ impl BotWorktreeRegistry {
         }
     }
 
-    pub async fn prepare(
+    pub(crate) async fn prepare(
         &self,
         bot_id: &str,
         run_id: &str,
@@ -241,7 +241,7 @@ impl BotWorktreeRegistry {
         prepare_isolated_worktree(&self.state_dir, bot_id, run_id, cwd, branch).await
     }
 
-    pub fn track(&self, terminal_key: String, entry: ActiveWorktreeEntry) {
+    pub(crate) fn track(&self, terminal_key: String, entry: ActiveWorktreeEntry) {
         self.by_bot
             .lock_unpoisoned()
             .entry(entry.bot_id.clone())
@@ -252,7 +252,7 @@ impl BotWorktreeRegistry {
             .insert(terminal_key, entry);
     }
 
-    pub async fn release(&self, terminal_key: &str) {
+    pub(crate) async fn release(&self, terminal_key: &str) {
         let entry = self.by_terminal.lock_unpoisoned().remove(terminal_key);
         if let Some(entry) = entry {
             if let Some(set) = self.by_bot.lock_unpoisoned().get_mut(&entry.bot_id) {
@@ -262,7 +262,7 @@ impl BotWorktreeRegistry {
         }
     }
 
-    pub async fn cleanup_bot(&self, bot_id: &str) {
+    pub(crate) async fn cleanup_bot(&self, bot_id: &str) {
         let entries: Vec<ActiveWorktreeEntry> = self
             .by_bot
             .lock_unpoisoned()

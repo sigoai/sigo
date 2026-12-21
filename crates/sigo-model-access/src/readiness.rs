@@ -17,7 +17,7 @@ use super::catalog::{
 /// Sanitized normalized model error matching `NormalizedModelError` in `@sigo/model-access/contract`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NormalizedModelError {
+pub(crate) struct NormalizedModelError {
     pub kind: String,
     pub code: String,
     pub message: String,
@@ -209,7 +209,7 @@ fn fix_for(
 }
 
 /// Computes `ModelReadiness` for a Bot selection without performing I/O.
-pub fn bot_model_readiness(
+pub(crate) fn bot_model_readiness(
     selection: Option<&ModelSlotConfig>,
     discovery: &[DetectedCliAgent],
     credentials: &[ModelCredentialSummary],
@@ -271,7 +271,7 @@ pub fn bot_model_readiness(
 }
 
 /// Computes readiness of all 3 coding plans in canonical order (`claude-code`, `codex`, `antigravity`).
-pub fn coding_plan_readiness(
+pub(crate) fn coding_plan_readiness(
     discovery: &[DetectedCliAgent],
     credentials: &[ModelCredentialSummary],
     quota_windows: &[QuotaWindowState],

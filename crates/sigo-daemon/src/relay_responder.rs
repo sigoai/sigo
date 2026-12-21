@@ -50,7 +50,7 @@ use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
 #[cfg(test)]
-pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+pub(crate) const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 
 /// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
 const P256_SPKI_HEADER: [u8; 26] = [
@@ -60,21 +60,21 @@ const P256_SPKI_HEADER: [u8; 26] = [
 
 /// Loaded static P-256 channel key pair and its Environment-signed certificate.
 #[derive(Debug, Clone)]
-pub struct EnvironmentChannelKey {
+pub(crate) struct EnvironmentChannelKey {
     pub static_key: StaticEnvironmentKey,
     pub certificate: ChannelKeyCertificate,
 }
 
 /// Active current (and optional previous) certified channel keys for Noise NK responder termination.
 #[derive(Debug, Clone)]
-pub struct ChannelKeySet {
+pub(crate) struct ChannelKeySet {
     pub current: EnvironmentChannelKey,
     pub previous: Option<EnvironmentChannelKey>,
 }
 
 /// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
 /// (`SHA-256(SPKI_DER(point))`).
-pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
+pub(crate) fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
     let mut spki = [0u8; 26 + POINT_SIZE];
     spki[..26].copy_from_slice(&P256_SPKI_HEADER);
     spki[26..].copy_from_slice(point);
@@ -88,7 +88,7 @@ pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
 
 /// Why this Computer's channel keys could not be loaded or rotated.
 #[derive(Debug, thiserror::Error)]
-pub enum ChannelKeyError {
+pub(crate) enum ChannelKeyError {
     #[error(transparent)]
     Store(#[from] EnvironmentStoreError),
 
@@ -111,7 +111,9 @@ pub enum ChannelKeyError {
 
 /// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
 /// (compatible with both `aws-lc-rs` and Node WebCrypto PKCS#8 exports).
-pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<SecretKey32, ChannelKeyError> {
+pub(crate) fn extract_p256_scalar_from_pkcs8(
+    pkcs8_der: &[u8],
+) -> Result<SecretKey32, ChannelKeyError> {
     let (tag, outer, rest) = read_der_tlv(pkcs8_der)?;
     if tag != 0x30 || !rest.is_empty() {
         return Err(ChannelKeyError::Pkcs8(
@@ -219,7 +221,7 @@ fn restore_channel_key(
 
 /// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
 /// static channel keys from `environment.sqlite`.
-pub fn load_or_rotate_channel_keys(
+pub(crate) fn load_or_rotate_channel_keys(
     state_dir: &Path,
     environment_id: &str,
     identity: &EnvironmentSigner,
@@ -287,7 +289,9 @@ impl CarrierReceiver for RelayCarrierReceiver {
 }
 
 /// Adapts a paired `RelayDataChannel` into a `sigo_channel::carrier::CarrierParts`.
-pub fn relay_data_channel_to_carrier(channel: RelayDataChannel) -> Result<CarrierParts, MuxError> {
+pub(crate) fn relay_data_channel_to_carrier(
+    channel: RelayDataChannel,
+) -> Result<CarrierParts, MuxError> {
     let (tx, rx, relay_closer): (RelayDataSender, RelayDataReceiver, RelayDataCloser) =
         channel.split();
     let closer = CarrierCloser::with_callback(move |reason| {
@@ -335,7 +339,7 @@ fn decode_early_inbox_request(payload: &[u8]) -> Option<Option<InboxCursor>> {
 ///   `OwnerAccessService/*` [rejected `owner_only`], `EnvironmentStreamService/StreamEnvironment`,
 ///   `WorkbenchService/GetCatalog`, and Runtime services for trusted devices).
 #[cfg(test)]
-pub async fn accept_relay_channel(
+pub(crate) async fn accept_relay_channel(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
     environment_id: String,
@@ -367,7 +371,7 @@ pub async fn accept_relay_channel(
 ///
 /// Device revocation cancels `session_token` immediately so every active RPC call and early-push
 /// stream on this session terminates cleanly and drains its [`TaskTracker`] before exit.
-pub async fn accept_relay_channel_with_token(
+pub(crate) async fn accept_relay_channel_with_token(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
     environment_id: String,
@@ -706,7 +710,7 @@ async fn serve_relay_mux_session(
 ///
 /// Uses a dedicated tracked task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
 #[cfg(test)]
-pub async fn serve_mux_session(
+pub(crate) async fn serve_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,
@@ -734,7 +738,7 @@ pub async fn serve_mux_session(
 /// Variant of [`serve_mux_session`] bound to `session_token` (`subsystem_token -> session_token ->
 /// rpc_call_token`) running every stream inside an owned [`TaskTracker`].
 #[cfg(test)]
-pub async fn serve_mux_session_with_token(
+pub(crate) async fn serve_mux_session_with_token(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,

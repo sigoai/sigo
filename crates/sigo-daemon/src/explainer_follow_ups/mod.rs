@@ -41,7 +41,7 @@ use sigo_host_core::git_support::build_hardened_readonly_git_args;
 use sigo_inbox::InboxService;
 use std::sync::OnceLock;
 
-pub use ledger::record_publication;
+pub(crate) use ledger::record_publication;
 pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
 
 /// Constructor-injected host dependencies shared by the Explainer and Source Comparison

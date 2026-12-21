@@ -24,9 +24,9 @@ use crate::paths::is_inside_root;
 use crate::watch::{LocalFilesWatcher, WatchNotification};
 
 /// Duration in milliseconds an agent-write mark stays active after the last change to a file.
-pub const FILES_AGENT_WRITE_TTL_MS: u64 = 4_000;
+pub(crate) const FILES_AGENT_WRITE_TTL_MS: u64 = 4_000;
 /// Maximum active agent-write marks carried in a single watch event.
-pub const FILES_WATCH_MAX_AGENT_WRITES: usize = 256;
+pub(crate) const FILES_WATCH_MAX_AGENT_WRITES: usize = 256;
 
 fn normalize_local_path(raw: &str) -> PathBuf {
     std::fs::canonicalize(raw).unwrap_or_else(|_| PathBuf::from(raw))
