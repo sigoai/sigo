@@ -321,7 +321,7 @@ mod platform {
     use std::io;
     use std::path::PathBuf;
 
-    pub fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
+    pub(super) fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
         let fd_dir = format!("/proc/{pid}/fd");
         let entries = fs::read_dir(fd_dir)?;
         let mut paths = Vec::new();
