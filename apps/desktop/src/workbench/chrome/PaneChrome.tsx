@@ -22,7 +22,6 @@ import {
   fallbackPaneSliceFromLegacy,
   formatCopyTerminalId,
   formatPaneSubtitle,
-  paneFocusSurfaceClass,
   type PaneTransferNotice,
   resolvePaneFocusSurface,
   shouldShowAttentionRing,
@@ -201,9 +200,8 @@ export function PaneChrome(props: PaneChromeProps) {
   const attentionRing = computed(() => shouldShowAttentionRing(focused(), agentState()));
 
   const cardClass = computed(() => {
-    const bg = paneFocusSurfaceClass(focusSurface());
     const ring = attentionRing() ? "border-status-attention-ring" : "";
-    return `relative flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle ${bg} ${ring}`.trim();
+    return `relative flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle bg-${focusSurface()} ${ring}`.trim();
   });
 
   const isDragSource = computed(
@@ -395,6 +393,7 @@ export function PaneChrome(props: PaneChromeProps) {
 
       <PaneChromeBody
         paneId={props.paneId}
+        surface={focusSurface}
         isFilePane={isFilePane}
         filePath={filePath}
         showTerminal={showTerminal}

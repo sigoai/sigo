@@ -297,7 +297,7 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   return (
-    <View testID={`pane-chat-surface-${props.paneId}`} class="flex-1 bg-surface-pane">
+    <View testID={`pane-chat-surface-${props.paneId}`} class="flex-1">
       {() => {
         const s = status();
         if (
