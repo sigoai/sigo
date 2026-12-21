@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::PermissionsExt;
 
 use prost::Message;
+use sigo_records::records::TerminalGrid;
+
+use crate::resume_ring::SizeEvent;
 
 pub use sigo_host_core::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 
@@ -109,6 +112,58 @@ pub struct HandoffStream {
     pub last_evicted_rows: u32,
     #[prost(bool, tag = "20")]
     pub had_control_holder: bool,
+}
+
+/// Terminal grids of a [`HandoffStream`], parsed from its `u32` wire fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffGrids {
+    pub grid: TerminalGrid,
+    pub size_events: Vec<SizeEvent>,
+    pub last_evicted_grid: Option<TerminalGrid>,
+}
+
+/// A handoff grid dimension does not fit the `u16` terminal grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("handoff terminal grid {cols}x{rows} exceeds the u16 grid range")]
+pub struct HandoffGridError {
+    pub cols: u32,
+    pub rows: u32,
+}
+
+fn handoff_grid(cols: u32, rows: u32) -> Result<TerminalGrid, HandoffGridError> {
+    match (u16::try_from(cols), u16::try_from(rows)) {
+        (Ok(cols), Ok(rows)) => Ok(TerminalGrid { cols, rows }),
+        _ => Err(HandoffGridError { cols, rows }),
+    }
+}
+
+impl HandoffStream {
+    /// Parses every grid of this stream; one out-of-range dimension rejects the stream.
+    pub fn grids(&self) -> Result<HandoffGrids, HandoffGridError> {
+        let size_events = self
+            .size_events
+            .iter()
+            .map(|ev| {
+                handoff_grid(ev.cols, ev.rows).map(|grid| SizeEvent {
+                    offset: ev.offset,
+                    grid,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let last_evicted_grid = if self.has_last_evicted_grid {
+            Some(handoff_grid(
+                self.last_evicted_cols,
+                self.last_evicted_rows,
+            )?)
+        } else {
+            None
+        };
+        Ok(HandoffGrids {
+            grid: handoff_grid(self.cols, self.rows)?,
+            size_events,
+            last_evicted_grid,
+        })
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]

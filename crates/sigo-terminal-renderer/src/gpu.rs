@@ -15,6 +15,7 @@ use crate::color::Rgb;
 use crate::gpu_chrome::{ChromeLayer, ChromePipeline};
 use crate::gpu_glyphs::{GlyphPages, GlyphPass, GlyphPipeline, Layer};
 use crate::gpu_kitty::{ImageStamp, KittyLayer, KittyPipeline};
+use crate::numeric::f32_from_u32;
 use crate::scene::{Instance, Metrics, Scene, Update};
 use crate::scene::{
     flags::{PINNED, SOLID},
@@ -92,7 +93,10 @@ fn clamp_radii(radius: [f32; 4], width: f32, height: f32) -> [f32; 4] {
 /// Glyph uniforms for text drawn over a whole `viewport` (device pixels): no origin, scroll, scale, or corner clip (pane chrome, SIGO-529).
 pub(crate) fn surface_glyph_uniforms(viewport: (u32, u32)) -> [u8; size_of::<Uniforms>()] {
     let uniforms = Uniforms {
-        viewport: [viewport.0.max(1) as f32, viewport.1.max(1) as f32],
+        viewport: [
+            f32_from_u32(viewport.0.max(1)),
+            f32_from_u32(viewport.1.max(1)),
+        ],
         underline: [0.0; 2],
         strike: [0.0; 2],
         scroll: [0.0; 2],
@@ -572,7 +576,7 @@ impl GpuRenderer {
         if width == 0 || height == 0 {
             return false;
         }
-        let viewport = [width as f32, height as f32];
+        let viewport = [f32_from_u32(width), f32_from_u32(height)];
         let uniforms = Uniforms::build(viewport, origin, self.scroll, radius, scale, metrics);
         self.has_radius = uniforms.radius.iter().any(|&r| r > 0.0);
         if self.last_uniforms != Some(uniforms) {
@@ -607,7 +611,14 @@ impl GpuRenderer {
         if width == 0 || height == 0 {
             return;
         }
-        pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
+        pass.set_viewport(
+            f32_from_u32(x),
+            f32_from_u32(y),
+            f32_from_u32(width),
+            f32_from_u32(height),
+            0.0,
+            1.0,
+        );
         pass.set_scissor_rect(x, y, width, height);
         pass.set_pipeline(&self.shared.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);

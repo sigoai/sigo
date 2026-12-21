@@ -16,6 +16,54 @@ use sigo_rpc::{
 use support::{SERVICE, TestService, test_router};
 use tokio::sync::oneshot;
 
+/// Empty, truncated and overlong framing bytes fail with a typed status that names the defect
+/// (SIGO-1173).
+#[test]
+fn malformed_framing_bytes_fail_with_a_status_naming_the_defect() {
+    let message_of = |error: RpcError| match error {
+        RpcError::Status {
+            status, message, ..
+        } => (status, message),
+        other => panic!("expected a status error, got {other:?}"),
+    };
+    let invalid = StatusCode::InvalidArgument as i32;
+    let internal = StatusCode::Internal as i32;
+
+    let (status, message) = message_of(decode_open_header(&[]).unwrap_err());
+    assert_eq!(
+        (status, message.as_str()),
+        (invalid, "Missing RPC OpenHeader metadata.")
+    );
+    // OpenHeader.method (field 1) promises 16 bytes and carries 2.
+    let (status, message) = message_of(decode_open_header(&[0x0a, 0x10, b'/', b's']).unwrap_err());
+    assert_eq!(status, invalid);
+    assert!(
+        message.starts_with("Invalid RPC OpenHeader metadata"),
+        "{message}"
+    );
+    // A length field far beyond the input.
+    let overlong = [0x0a, 0xff, 0xff, 0xff, 0xff, 0x0f];
+    let (status, message) = message_of(decode_open_header(&overlong).unwrap_err());
+    assert_eq!(status, invalid);
+    assert!(
+        message.starts_with("Invalid RPC OpenHeader metadata"),
+        "{message}"
+    );
+
+    let (status, message) = message_of(decode_response_frame(&[]).unwrap_err());
+    assert_eq!(
+        (status, message.as_str()),
+        (internal, "Received empty RPC response frame.")
+    );
+    let truncated_trailer = [&[0x01][..], &overlong].concat();
+    let (status, message) = message_of(decode_response_frame(&truncated_trailer).unwrap_err());
+    assert_eq!(status, internal);
+    assert!(
+        message.starts_with("Failed to decode RPC Trailer"),
+        "{message}"
+    );
+}
+
 #[test]
 fn open_header_and_trailer_wire_framing_round_trip() {
     let header = OpenHeader {

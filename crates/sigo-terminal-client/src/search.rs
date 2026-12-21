@@ -129,10 +129,13 @@ impl SearchController {
             if er < viewport_top_abs_row || sr >= vp_end {
                 continue;
             }
-            let vis_sr = sr.saturating_sub(viewport_top_abs_row) as u16;
-            let vis_er = er
-                .min(vp_end.saturating_sub(1))
-                .saturating_sub(viewport_top_abs_row) as u16;
+            // Both rows are below `vp_end`, so their viewport-relative values fit `viewport_rows`.
+            let vis_sr = u16::try_from(sr.saturating_sub(viewport_top_abs_row)).unwrap_or(u16::MAX);
+            let vis_er = u16::try_from(
+                er.min(vp_end.saturating_sub(1))
+                    .saturating_sub(viewport_top_abs_row),
+            )
+            .unwrap_or(u16::MAX);
             let vis_sc = if sr < viewport_top_abs_row {
                 0
             } else {

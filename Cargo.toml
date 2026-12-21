@@ -161,6 +161,10 @@ assigning_clones = "warn"
 str_to_string = "warn"
 clone_on_ref_ptr = "warn"
 mem_forget = "warn"
+# CLI output lives in one output module per crate; diagnostics go through `tracing` (ADR-0096 section 5).
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
 
 # Doc links must resolve (ADR-0096 section 5). `pnpm rust:check` runs `cargo doc` with
 # RUSTDOCFLAGS="-D warnings", so every other rustdoc warning fails the gate too.

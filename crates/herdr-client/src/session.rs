@@ -1476,7 +1476,7 @@ impl CoreSession {
     }
 
     fn touch_activity(&self) {
-        let now_ms = self.inner.started_at.elapsed().as_millis() as u64;
+        let now_ms = u64::try_from(self.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.inner.last_activity_ms.store(now_ms, Ordering::Release);
         self.inner.activity_notify.notify_waiters();
     }
@@ -1527,7 +1527,8 @@ async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
             continue;
         }
         let last_ms = session.inner.last_activity_ms.load(Ordering::Acquire);
-        let now_ms = session.inner.started_at.elapsed().as_millis() as u64;
+        let now_ms =
+            u64::try_from(session.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
         let elapsed = Duration::from_millis(now_ms.saturating_sub(last_ms));
         if elapsed >= interval {
             if session.probe_now(HeartbeatTrigger::Idle).await.is_err() {
@@ -1626,7 +1627,7 @@ struct DriverState {
 
 impl DriverState {
     fn touch_activity(&self) {
-        let now_ms = self.inner.started_at.elapsed().as_millis() as u64;
+        let now_ms = u64::try_from(self.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.inner.last_activity_ms.store(now_ms, Ordering::Release);
         self.inner.activity_notify.notify_waiters();
     }

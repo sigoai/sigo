@@ -10,6 +10,7 @@ use crate::atlas::{Atlas, AtlasFull, Bitmap, Entry, GlyphKey, GlyphStyle};
 use crate::color::Paint;
 use crate::font::{FaceId, Resolved, ShapedGlyph, Synthesis};
 use crate::grid::{Cell, Grid, TextKey, TextRef, attrs};
+use crate::numeric::{f32_from_i32, saturating_i32};
 use crate::scene::{Inputs, Metrics, pack};
 
 /// Scratch workspace reused across rows/frames for glyph building, eliminating per-row temporary Vec heap allocations.
@@ -103,7 +104,7 @@ pub fn build_cells(
     for (x, cell) in row.iter().enumerate() {
         let paint = inputs.theme.paint(cell);
         scratch.paints.push(if needs_restyle {
-            overlay.restyle(paint, x as u16, y)
+            overlay.restyle(paint, u16::try_from(x).unwrap_or(u16::MAX), y)
         } else {
             paint
         });
@@ -149,7 +150,7 @@ pub fn build_cells(
                     start: x,
                 }
             });
-            let cell_index = (x - current.start) as u16;
+            let cell_index = u16::try_from(x - current.start).unwrap_or(u16::MAX);
             scratch
                 .run_chars
                 .extend(text.chars().map(|c| (c, cell_index)));
@@ -330,7 +331,7 @@ fn trim_right(mut bitmap: Bitmap) -> Bitmap {
     if let Some(foreground) = &mut bitmap.foreground {
         *foreground = trim_rows(foreground, width, used);
     }
-    bitmap.width = used as u16;
+    bitmap.width = u16::try_from(used).unwrap_or(bitmap.width);
     bitmap
 }
 
@@ -365,8 +366,8 @@ fn instance(entry: &Entry, x: i32, y: i32, paint: Paint) -> GlyphInstance {
     let slot = entry.slot;
     GlyphInstance {
         rect: [
-            x as f32,
-            y as f32,
+            f32_from_i32(x),
+            f32_from_i32(y),
             f32::from(slot.width),
             f32::from(slot.height),
         ],
@@ -429,10 +430,10 @@ fn flush(
         };
         match entry {
             Ok(Some(entry)) => {
-                let origin_x = inputs.metrics.column_edge(x) as f32 + glyph.x;
+                let origin_x = f32_from_i32(inputs.metrics.column_edge(x)) + glyph.x;
                 let origin_y = baseline + glyph.y;
-                let left = (origin_x + f32::from(entry.left)).round() as i32;
-                let top = (origin_y - f32::from(entry.top)).round() as i32;
+                let left = saturating_i32((origin_x + f32::from(entry.left)).round());
+                let top = saturating_i32((origin_y - f32::from(entry.top)).round());
                 out.push(instance(&entry, left, top, paint));
             }
             Ok(None) => {}

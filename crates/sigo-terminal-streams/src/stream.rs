@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use herdr_client::session::CoreTerminalChannel;
 use herdr_client::types::{Terminal as CoreTerminal, TerminalState};
-use sigo_records::records::{TerminalReference, UnmountReason};
+use sigo_records::records::{TerminalGrid, TerminalReference, UnmountReason};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, Notify, oneshot};
 
@@ -107,11 +107,11 @@ impl SharedTerminalStream {
     }
 }
 
-pub(crate) fn synthetic_terminal(hs: &HandoffStream) -> CoreTerminal {
+pub(crate) fn synthetic_terminal(hs: &HandoffStream, grid: TerminalGrid) -> CoreTerminal {
     CoreTerminal {
         address: hs.address.clone(),
         argv: Vec::new(),
-        cols: hs.cols as u16,
+        cols: grid.cols,
         created_ms: hs.pty_created_ms,
         cwd: String::new(),
         die_with_parent: false,
@@ -131,7 +131,7 @@ pub(crate) fn synthetic_terminal(hs: &HandoffStream) -> CoreTerminal {
         records: BTreeMap::new(),
         reported: false,
         rm: false,
-        rows: hs.rows as u16,
+        rows: grid.rows,
         screen: herdr_client::types::ScreenExactness::Exact,
         signal: None,
         state: TerminalState::Live,

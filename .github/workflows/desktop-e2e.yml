@@ -33,11 +33,18 @@ jobs:
       - name: Mark sigo release binary executable
         run: chmod +x target/release/sigo
       - uses: ./.github/actions/setup-nsh
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
       - name: Verify NSH app check, packaging, and automation smoke spec
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/sigo-desktop-native-smoke.json
         run: |
           pnpm --filter @sigo/desktop check
+          # Audit the NSH-generated Desktop workspace (committed apps/desktop/Cargo.lock) with the
+          # root deny.toml, cargo-deny's default from the repository root (ADR-0096 section 1).
+          # `bans` stays root-only: duplicates and the nsh quarantine describe Sigo's own graph.
+          cargo deny --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml check advisories licenses sources
           pnpm --filter @sigo/desktop package:automation
           pnpm --filter @sigo/desktop package:mac
           pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts

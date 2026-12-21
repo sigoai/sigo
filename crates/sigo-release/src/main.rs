@@ -15,6 +15,8 @@ use sigo_release::{
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
+mod output;
+
 #[derive(Debug, thiserror::Error)]
 enum CliError {
     #[error("{0}")]
@@ -88,7 +90,10 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("sigo-release error: {}", DomainError::from(err));
+            output::message(format_args!(
+                "sigo-release error: {}",
+                DomainError::from(err)
+            ));
             ExitCode::FAILURE
         }
     }
@@ -117,7 +122,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
 }
 
 fn print_usage() {
-    eprintln!(
+    output::message(
         "Usage:
   sigo-release keygen
   sigo-release pack --binary <path> --web-dir <dir> --output <archive.tar.gz>
@@ -128,7 +133,7 @@ fn print_usage() {
       [--installed-version <X.Y.Z>] [--now <unix-secs>] [--archive <platform-arch>=<path> ...]
   sigo-release extract --manifest <manifest.json> --public-key <base64url> \\
       --target <platform-arch> --archive <archive.tar.gz> --dest <dir> \\
-      [--installed-version <X.Y.Z>] [--now <unix-secs>]"
+      [--installed-version <X.Y.Z>] [--now <unix-secs>]",
     );
 }
 
@@ -138,7 +143,7 @@ fn cmd_keygen() -> Result<(), CliError> {
         public_key: keypair.public_key_base64url(),
         pkcs8_base64,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    output::result(serde_json::to_string_pretty(&out)?);
     Ok(())
 }
 
@@ -176,7 +181,7 @@ fn cmd_pack(args: &[String]) -> Result<(), CliError> {
         sha256: packed.sha256,
         entry_count: packed.entry_count,
     };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    output::result(serde_json::to_string_pretty(&out)?);
     Ok(())
 }
 
@@ -295,7 +300,7 @@ fn cmd_sign(args: &[String]) -> Result<(), CliError> {
         expires_at: manifest.expires_at,
         artifacts: manifest.artifacts.len(),
     };
-    println!("{}", serde_json::to_string_pretty(&summary)?);
+    output::result(serde_json::to_string_pretty(&summary)?);
     Ok(())
 }
 
@@ -364,7 +369,7 @@ fn cmd_verify(args: &[String]) -> Result<(), CliError> {
         expires_at: manifest.expires_at,
         artifacts: manifest.artifacts.len(),
     };
-    println!("{}", serde_json::to_string_pretty(&summary)?);
+    output::result(serde_json::to_string_pretty(&summary)?);
     Ok(())
 }
 
@@ -431,16 +436,13 @@ fn cmd_extract(args: &[String]) -> Result<(), CliError> {
         ArchiveLimits::default(),
     )?;
 
-    println!(
-        "{}",
-        serde_json::json!({
-            "rootDir": extracted.root_dir,
-            "executablePath": extracted.executable_path,
-            "webAssetsDir": extracted.web_assets_dir,
-            "extractedEntries": extracted.extracted_entries,
-            "extractedBytes": extracted.extracted_bytes,
-        })
-    );
+    output::result(serde_json::json!({
+        "rootDir": extracted.root_dir,
+        "executablePath": extracted.executable_path,
+        "webAssetsDir": extracted.web_assets_dir,
+        "extractedEntries": extracted.extracted_entries,
+        "extractedBytes": extracted.extracted_bytes,
+    }));
     Ok(())
 }
 

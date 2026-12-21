@@ -62,3 +62,25 @@ proptest! {
         }
     }
 }
+
+/// Truncated, overlong and empty early intents are rejected with a typed error (SIGO-1173).
+#[test]
+fn malformed_early_intents_are_rejected() {
+    let cases: [&[u8]; 5] = [
+        // Empty input.
+        &[],
+        // The length byte promises more operation bytes than the frame holds.
+        &[4, b'p', b'i'],
+        &[1],
+        // A length field beyond the operation limit.
+        &[0xff, b'a'],
+        &[0x40; 65],
+    ];
+    for encoded in cases {
+        assert_eq!(
+            decode_early(encoded),
+            Err(HandshakeError::InvalidEarlyIntent),
+            "{encoded:?}"
+        );
+    }
+}

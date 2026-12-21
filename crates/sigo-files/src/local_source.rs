@@ -14,8 +14,8 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
 use crate::classification::{
-    FILES_CHUNK_BYTES, FILES_TEXT_MAX_BYTES, FILES_TEXT_MAX_LINES, classify_file_bytes,
-    count_text_lines,
+    FILES_CHUNK_BYTES, FILES_TEXT_MAX_BYTES, FILES_TEXT_MAX_LINES, byte_prefix,
+    classify_file_bytes, count_text_lines,
 };
 use crate::error::FilesError;
 use crate::git_run::{GitRunOutcome, run_readonly_git_full};
@@ -428,6 +428,13 @@ pub(crate) async fn list_local_dir(
     Ok(LocalDirListResult { entries, truncated })
 }
 
+/// Reads at most `max` bytes into `buf`, returning the filled prefix (empty at end of file).
+fn read_at_most<'b>(reader: &mut impl Read, buf: &'b mut [u8], max: usize) -> io::Result<&'b [u8]> {
+    let n = reader.by_ref().take(max as u64).read(buf)?;
+    buf.get(..n)
+        .ok_or_else(|| io::Error::other("read reported more bytes than the buffer holds"))
+}
+
 fn read_up_to_sync(
     file: &mut File,
     limit: usize,
@@ -441,15 +448,12 @@ fn read_up_to_sync(
     let mut remaining = limit;
     while remaining > 0 {
         check_cancelled(cancel)?;
-        let to_read = remaining.min(buf.len());
-        let n = file
-            .read(&mut buf[..to_read])
-            .map_err(|e| map_io_error(e, false))?;
-        if n == 0 {
+        let chunk = read_at_most(file, &mut buf, remaining).map_err(|e| map_io_error(e, false))?;
+        if chunk.is_empty() {
             break;
         }
-        out.extend_from_slice(&buf[..n]);
-        remaining -= n;
+        out.extend_from_slice(chunk);
+        remaining -= chunk.len();
     }
     Ok(out)
 }
@@ -469,18 +473,17 @@ fn read_oversized_text_preview_sync(
 
     loop {
         check_cancelled(cancel)?;
-        let n = file
-            .read(&mut read_buf)
+        let chunk = read_at_most(file, &mut read_buf, FILES_CHUNK_BYTES)
             .map_err(|e| map_io_error(e, false))?;
-        if n == 0 {
+        if chunk.is_empty() {
             break;
         }
-        total_bytes += n as u64;
-        last_byte = Some(read_buf[n - 1]);
+        total_bytes += chunk.len() as u64;
+        last_byte = chunk.last().copied();
 
         let was_collecting = collecting;
-        let mut slice_end = n;
-        for (i, &b) in read_buf[..n].iter().enumerate() {
+        let mut slice_end = chunk.len();
+        for (i, &b) in chunk.iter().enumerate() {
             if b == b'\n' {
                 total_newlines += 1;
                 if collecting {
@@ -497,7 +500,7 @@ fn read_oversized_text_preview_sync(
             if remaining_budget > 0 {
                 let take = slice_end.min(remaining_budget);
                 if take > 0 {
-                    preview.extend_from_slice(&read_buf[..take]);
+                    preview.extend_from_slice(byte_prefix(chunk, take));
                 }
                 if take < slice_end {
                     collecting = false;
@@ -547,11 +550,11 @@ fn spawn_streaming_file_reader(
                 return;
             }
             let to_read = ((limit - sent) as usize).min(FILES_CHUNK_BYTES);
-            match file.read(&mut buf[..to_read]) {
-                Ok(0) => break,
-                Ok(n) => {
-                    sent += n as u64;
-                    if tx.blocking_send(Ok(buf[..n].to_vec())).is_err() {
+            match read_at_most(&mut file, &mut buf, to_read) {
+                Ok([]) => break,
+                Ok(chunk) => {
+                    sent += chunk.len() as u64;
+                    if tx.blocking_send(Ok(chunk.to_vec())).is_err() {
                         return;
                     }
                 }
@@ -661,18 +664,12 @@ pub(crate) async fn prepare_local_file_read(
         check_cancelled(&cancel_blocking)?;
 
         let sniff_size = (size as usize).min(SNIFF_BYTES);
-        let mut sniff_buf = vec![0u8; sniff_size];
-        let mut sniff_read = 0usize;
-        while sniff_read < sniff_size {
-            let n = file
-                .read(&mut sniff_buf[sniff_read..])
-                .map_err(|e| map_io_error(e, false))?;
-            if n == 0 {
-                break;
-            }
-            sniff_read += n;
-        }
-        let classified = classify_file_bytes(&sniff_buf[..sniff_read], size);
+        let mut sniff_buf = Vec::with_capacity(sniff_size);
+        (&mut file)
+            .take(sniff_size as u64)
+            .read_to_end(&mut sniff_buf)
+            .map_err(|e| map_io_error(e, false))?;
+        let classified = classify_file_bytes(&sniff_buf, size);
         check_cancelled(&cancel_blocking)?;
 
         if classified.kind == FilesFileKind::Binary {

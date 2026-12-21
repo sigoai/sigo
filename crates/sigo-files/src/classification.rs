@@ -21,63 +21,52 @@ pub(crate) struct FileClassification {
 }
 
 fn detect_magic_mime(sample: &[u8]) -> Option<&'static str> {
-    if sample.len() >= 8 && sample[..8] == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
-        return Some("image/png");
+    const MAGIC: &[(&[u8], &str)] = &[
+        (
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+            "image/png",
+        ),
+        (&[0xff, 0xd8, 0xff], "image/jpeg"),
+        (b"GIF87a", "image/gif"),
+        (b"GIF89a", "image/gif"),
+        (b"%PDF-", "application/pdf"),
+        (b"PK\x03\x04", "application/zip"),
+        (b"PK\x05\x06", "application/zip"),
+        (b"PK\x07\x08", "application/zip"),
+        (&[0x1f, 0x8b], "application/gzip"),
+        (&[0x7f, b'E', b'L', b'F'], "application/x-elf"),
+        (&[0xfe, 0xed, 0xfa, 0xce], "application/x-mach-binary"),
+        (&[0xce, 0xfa, 0xed, 0xfe], "application/x-mach-binary"),
+        (&[0xfe, 0xed, 0xfa, 0xcf], "application/x-mach-binary"),
+        (&[0xcf, 0xfa, 0xed, 0xfe], "application/x-mach-binary"),
+        (&[0xca, 0xfe, 0xba, 0xbe], "application/x-mach-binary"),
+        (&[0x00, b'a', b's', b'm'], "application/wasm"),
+        (b"SQLite format 3\0", "application/vnd.sqlite3"),
+        (&[0x49, 0x49, 0x2a, 0x00], "image/tiff"),
+        (&[0x4d, 0x4d, 0x00, 0x2a], "image/tiff"),
+        (&[0x00, 0x00, 0x01, 0x00], "image/x-icon"),
+    ];
+    if let Some(&(_, mime)) = MAGIC.iter().find(|(prefix, _)| sample.starts_with(prefix)) {
+        return Some(mime);
     }
-    if sample.len() >= 3 && sample[..3] == [0xff, 0xd8, 0xff] {
-        return Some("image/jpeg");
-    }
-    if sample.len() >= 6 && (&sample[..6] == b"GIF87a" || &sample[..6] == b"GIF89a") {
-        return Some("image/gif");
-    }
-    if sample.len() >= 12 && &sample[..4] == b"RIFF" && &sample[8..12] == b"WEBP" {
+    // WebP is `RIFF<size: u32>WEBP`; no prefix above starts with `RIFF`.
+    if sample.starts_with(b"RIFF") && sample.get(8..12) == Some(b"WEBP".as_slice()) {
         return Some("image/webp");
-    }
-    if sample.len() >= 5 && &sample[..5] == b"%PDF-" {
-        return Some("application/pdf");
-    }
-    if sample.len() >= 4
-        && (&sample[..4] == b"PK\x03\x04"
-            || &sample[..4] == b"PK\x05\x06"
-            || &sample[..4] == b"PK\x07\x08")
-    {
-        return Some("application/zip");
-    }
-    if sample.len() >= 2 && sample[..2] == [0x1f, 0x8b] {
-        return Some("application/gzip");
-    }
-    if sample.len() >= 4 && sample[..4] == [0x7f, b'E', b'L', b'F'] {
-        return Some("application/x-elf");
-    }
-    if sample.len() >= 4
-        && (sample[..4] == [0xfe, 0xed, 0xfa, 0xce]
-            || sample[..4] == [0xce, 0xfa, 0xed, 0xfe]
-            || sample[..4] == [0xfe, 0xed, 0xfa, 0xcf]
-            || sample[..4] == [0xcf, 0xfa, 0xed, 0xfe]
-            || sample[..4] == [0xca, 0xfe, 0xba, 0xbe])
-    {
-        return Some("application/x-mach-binary");
-    }
-    if sample.len() >= 4 && sample[..4] == [0x00, b'a', b's', b'm'] {
-        return Some("application/wasm");
-    }
-    if sample.len() >= 16 && &sample[..16] == b"SQLite format 3\0" {
-        return Some("application/vnd.sqlite3");
-    }
-    if sample.len() >= 4
-        && (sample[..4] == [0x49, 0x49, 0x2a, 0x00] || sample[..4] == [0x4d, 0x4d, 0x00, 0x2a])
-    {
-        return Some("image/tiff");
-    }
-    if sample.len() >= 4 && sample[..4] == [0x00, 0x00, 0x01, 0x00] {
-        return Some("image/x-icon");
     }
     // Check for XML declaration (may still be SVG or plain XML text).
     let trimmed = sample.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(sample);
-    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case(b"<?xml") {
+    if trimmed
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"<?xml"))
+    {
         return Some("application/xml");
     }
     None
+}
+
+/// The first `max` bytes of `bytes`, or all of them when there are fewer.
+pub(crate) fn byte_prefix(bytes: &[u8], max: usize) -> &[u8] {
+    bytes.get(..max).unwrap_or(bytes)
 }
 
 fn is_previewable_image_mime(mime: &str) -> bool {
@@ -93,11 +82,10 @@ fn is_binary_sample(sample: &[u8]) -> bool {
     if sample.is_empty() {
         return false;
     }
-    let check_len = sample.len().min(512);
-    let slice = &sample[..check_len];
+    let slice = byte_prefix(sample, 512);
 
     // UTF-16 BOM check (allow UTF-16 text files without falsely treating alternating NULs as binary).
-    if slice.len() >= 2 && (slice[..2] == [0xff, 0xfe] || slice[..2] == [0xfe, 0xff]) {
+    if slice.starts_with(&[0xff, 0xfe]) || slice.starts_with(&[0xfe, 0xff]) {
         return false;
     }
 
@@ -109,8 +97,7 @@ fn is_binary_sample(sample: &[u8]) -> bool {
     // Count suspicious ASCII control characters (excluding \t, \n, \r, \x0c, \x1b).
     let mut suspicious = 0usize;
     let mut i = 0usize;
-    while i < slice.len() {
-        let b = slice[i];
+    while let Some(&b) = slice.get(i) {
         if b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b) {
             suspicious += 1;
             i += 1;
@@ -134,8 +121,8 @@ fn is_binary_sample(sample: &[u8]) -> bool {
                 i += 1;
                 continue;
             };
-            if i + expected <= slice.len() {
-                if std::str::from_utf8(&slice[i..i + expected]).is_ok() {
+            if let Some(sequence) = slice.get(i..i + expected) {
+                if std::str::from_utf8(sequence).is_ok() {
                     i += expected;
                     continue;
                 }
@@ -273,6 +260,35 @@ pub(crate) fn count_text_lines(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Empty and truncated samples never panic and never claim a format whose magic is cut off
+    /// (SIGO-1173).
+    #[test]
+    fn empty_and_truncated_magic_bytes_classify_without_panicking() {
+        assert_eq!(classify_file_bytes(&[], 0).kind, FilesFileKind::Text);
+        // Every prefix of a WebP header shorter than 12 bytes is not WebP.
+        let webp = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
+        for len in 0..12 {
+            assert_ne!(
+                detect_magic_mime(&webp[..len]),
+                Some("image/webp"),
+                "{len} bytes"
+            );
+        }
+        assert_eq!(detect_magic_mime(webp), Some("image/webp"));
+        // A PNG signature cut by one byte is not PNG.
+        let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        assert_eq!(detect_magic_mime(&png[..7]), None);
+        assert_eq!(detect_magic_mime(&png), Some("image/png"));
+        assert_eq!(detect_magic_mime(b"<?xm"), None);
+        // A UTF-8 sequence cut at the end of the sniff window stays text.
+        let cut = [b"text ".as_slice(), &[0xe4, 0xb8]].concat();
+        assert!(!is_binary_sample(&cut));
+        assert!(!is_binary_sample(&[0xfe, 0xff]));
+        assert!(byte_prefix(&[], 4).is_empty());
+        assert_eq!(byte_prefix(&[1, 2], 4), &[1, 2]);
+        assert_eq!(byte_prefix(&[1, 2, 3], 2), &[1, 2]);
+    }
 
     #[test]
     fn classifies_magic_bytes_nul_svg_and_size_caps() {

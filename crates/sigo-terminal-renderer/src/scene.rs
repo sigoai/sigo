@@ -14,6 +14,7 @@ use crate::color::{Paint, Rgb, Theme};
 use crate::font::FontStack;
 use crate::glyphs::{self, GlyphInstance, GlyphScratch};
 use crate::grid::{Cell, Grid, UnderlineStyle, attrs};
+use crate::numeric::{f32_from_i32, f32_from_usize, saturating_i32, saturating_u16};
 use crate::overlay::Overlay;
 
 /// Cell instance flags (matching constants of the same name in the shader).
@@ -79,7 +80,7 @@ impl Metrics {
     /// Size of one cell slot in device pixels (rounded up).
     pub fn slot(&self) -> (u16, u16) {
         let (width, height) = self.device_cell();
-        (width.ceil() as u16, height.ceil() as u16)
+        (saturating_u16(width.ceil()), saturating_u16(height.ceil()))
     }
 
     /// Underline band (cell-local device pixel Y coordinates, [start, end)): centered 1px line 2px below the baseline.
@@ -92,11 +93,11 @@ impl Metrics {
 
     /// Device pixel position of grid line `index` (rounded): adjacent cells share the same line so geometric glyphs join seamlessly without gaps.
     pub fn column_edge(&self, index: usize) -> i32 {
-        (index as f32 * self.cell_width * self.dpr).round() as i32
+        saturating_i32((f32_from_usize(index) * self.cell_width * self.dpr).round())
     }
 
     pub fn row_edge(&self, index: usize) -> i32 {
-        (index as f32 * self.cell_height * self.dpr).round() as i32
+        saturating_i32((f32_from_usize(index) * self.cell_height * self.dpr).round())
     }
 
     /// Strikethrough band: centered 1px line at half the cell height.
@@ -227,7 +228,8 @@ impl Scene {
         self.col_edges.clear();
         self.col_edges.reserve(needed);
         for index in 0..needed {
-            self.col_edges.push(metrics.column_edge(index) as f32);
+            self.col_edges
+                .push(f32_from_i32(metrics.column_edge(index)));
         }
         self.col_edges_metrics = Some(metrics);
     }
@@ -478,7 +480,7 @@ impl Scene {
             return Ok(());
         };
         self.above_active = true;
-        let height = (inputs.metrics.row_edge(1) - inputs.metrics.row_edge(0)) as f32;
+        let height = f32_from_i32(inputs.metrics.row_edge(1) - inputs.metrics.row_edge(0));
         self.fill_row(row, 0, None, inputs, start);
         for slot in &mut self.instances[start..start + cols] {
             slot.rect[1] -= height;
@@ -512,8 +514,8 @@ impl Scene {
         inputs: &Inputs<'_>,
         start: usize,
     ) {
-        let top = inputs.metrics.row_edge(usize::from(y)) as f32;
-        let bottom = inputs.metrics.row_edge(usize::from(y) + 1) as f32;
+        let top = f32_from_i32(inputs.metrics.row_edge(usize::from(y)));
+        let bottom = f32_from_i32(inputs.metrics.row_edge(usize::from(y) + 1));
         let height = bottom - top;
         let restyle_row = restyle.filter(|_| inputs.overlay.has_restyle());
         for x in 0..self.cols {

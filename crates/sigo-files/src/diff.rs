@@ -16,7 +16,7 @@ use sigo_protocol::files::v1::{
 };
 use tokio::sync::watch;
 
-use crate::classification::{FILES_TEXT_MAX_BYTES, classify_file_bytes};
+use crate::classification::{FILES_TEXT_MAX_BYTES, byte_prefix, classify_file_bytes};
 use crate::error::FilesError;
 use crate::git_changes::{GIT_EMPTY_TREE_HASH, is_unborn_head_stderr, parse_porcelain_v2_status};
 use crate::git_run::{GitRunOutcome, run_readonly_git_full};
@@ -386,23 +386,15 @@ fn verify_missing_ancestor_inside_root(
 }
 
 fn read_head_bytes(path: &Path) -> Result<Vec<u8>, FilesError> {
-    let mut file = File::open(path).map_err(|e| match e.kind() {
+    let file = File::open(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => FilesError::not_found("File not found."),
         io::ErrorKind::PermissionDenied => FilesError::unavailable("Permission denied."),
         _ => FilesError::internal_error(e.to_string()),
     })?;
-    let mut buf = vec![0u8; SNIFF_BYTES];
-    let mut read_total = 0usize;
-    while read_total < SNIFF_BYTES {
-        let n = file
-            .read(&mut buf[read_total..])
-            .map_err(|e| FilesError::internal_error(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        read_total += n;
-    }
-    buf.truncate(read_total);
+    let mut buf = Vec::with_capacity(SNIFF_BYTES);
+    file.take(SNIFF_BYTES as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| FilesError::internal_error(e.to_string()))?;
     Ok(buf)
 }
 
@@ -663,8 +655,7 @@ pub(crate) async fn compute_local_file_diff(
         .await
         .map_err(|_| FilesError::internal_error("Failed to read untracked file."))??;
 
-        let sniff_len = bytes.len().min(SNIFF_BYTES);
-        let classified = classify_file_bytes(&bytes[..sniff_len], bytes.len() as u64);
+        let classified = classify_file_bytes(byte_prefix(&bytes, SNIFF_BYTES), bytes.len() as u64);
         if classified.kind != FilesFileKind::Text {
             return Ok(LocalFileDiffResult {
                 meta: build_diff_meta(

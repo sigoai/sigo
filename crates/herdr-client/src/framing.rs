@@ -73,10 +73,12 @@ pub fn encode_frame(
     if payload.len() > MAX_MESSAGE_BYTES {
         return Err(CoreProtocolError::new("Core frame exceeds limit."));
     }
+    let payload_len = u32::try_from(payload.len())
+        .map_err(|_| CoreProtocolError::new("Core frame exceeds limit."))?;
     let mut out = Vec::with_capacity(HEADER_BYTES + payload.len());
     out.extend_from_slice(&channel.to_le_bytes());
     out.push(kind.to_u8());
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(&payload_len.to_le_bytes());
     out.extend_from_slice(payload);
     Ok(out)
 }
