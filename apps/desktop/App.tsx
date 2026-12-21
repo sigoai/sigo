@@ -42,7 +42,7 @@ const webSurface = await SigoWebSurface.snapshot();
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
-const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" : "dark"));
+const theme = computed(() => (windowChrome().theme === "light" ? "light" : "dark"));
 const confirmationWindow = signal("main");
 
 Application.setQuitMode("platform");
@@ -149,6 +149,7 @@ mount(() => (
       computerSnapshot={computerSnapshot}
       shortcuts={shortcuts}
       webSurface={webSurface}
+      windowChrome={windowChrome}
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
     />
   </>
@@ -156,7 +157,7 @@ mount(() => (
 
 function AppearanceSync() {
   effect(() => {
-    const preference = webSurface().theme;
+    const preference = windowChrome().themePreference;
     if (preference === "system" || preference === "light" || preference === "dark") {
       setColorScheme(preference);
     }

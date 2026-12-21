@@ -1061,3 +1061,29 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
     assert_eq!(palette.inbox.len(), 1);
     assert!(palette.inbox[0].computer_offline);
 }
+
+#[test]
+fn appearance_projection_updates_window_chrome_without_webview_and_deduplicates() {
+    let projection = WorkbenchProjection::new();
+    let initial = projection.window_chrome();
+    assert_eq!(initial.theme, "dark");
+    assert_eq!(initial.theme_preference, "system");
+    assert_eq!(initial.density, "comfortable");
+
+    let mut rx = projection.subscribe_window_chrome();
+    let _ = rx.borrow_and_update_clone();
+    let before = projection.window_chrome_notifications();
+
+    projection.set_appearance("light", "light", "compact");
+    assert!(rx.has_changed());
+    assert_eq!(projection.window_chrome_notifications(), before + 1);
+    let updated = projection.window_chrome();
+    assert_eq!(updated.theme, "light");
+    assert_eq!(updated.theme_preference, "light");
+    assert_eq!(updated.density, "compact");
+
+    let _ = rx.borrow_and_update_clone();
+    projection.set_appearance("light", "light", "compact");
+    assert!(!rx.has_changed());
+    assert_eq!(projection.window_chrome_notifications(), before + 1);
+}

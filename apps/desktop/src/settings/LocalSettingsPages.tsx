@@ -9,6 +9,7 @@ import {
   SigoWebSurface,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
+  type WindowChromeSliceVm,
 } from "sigo-native";
 
 import { ComputerServiceCard } from "../computer/index.ts";
@@ -206,6 +207,7 @@ export type DensityChoice = "comfortable" | "compact";
 export interface AppearanceSettingsPageProps {
   readonly theme: Accessor<"dark" | "light">;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly windowChrome?: Accessor<WindowChromeSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly onThemeChange?: (choice: ThemeChoice) => void;
 }
@@ -229,12 +231,14 @@ const DENSITY_CHOICES: readonly { readonly id: DensityChoice; readonly label: st
  */
 export function AppearanceSettingsPage(props: AppearanceSettingsPageProps) {
   const initialTheme = (): ThemeChoice => {
-    const pref = props.webSurface?.().theme;
+    const pref = props.windowChrome?.().themePreference ?? props.webSurface?.().theme;
     if (pref === "light" || pref === "dark" || pref === "system") return pref;
     return props.theme();
   };
   const initialDensity = (): DensityChoice =>
-    props.webSurface?.().density === "compact" ? "compact" : "comfortable";
+    (props.windowChrome?.().density ?? props.webSurface?.().density) === "compact"
+      ? "compact"
+      : "comfortable";
 
   const selectedTheme = linkedSignal<ThemeChoice>(initialTheme);
   const selectedDensity = linkedSignal<DensityChoice>(initialDensity);

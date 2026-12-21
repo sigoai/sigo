@@ -75,8 +75,9 @@ export interface DesktopShellProps {
  * `DU-001`, `DU-002`, SIGO-1104).
  *
  * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
- * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
- * never unmounted), optional Right Rail slot, and Overlay root.
+ * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / demand-allocated Web surface --
+ * hidden after first open, never unmounted while the window is open), optional Right Rail slot,
+ * and Overlay root.
  */
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
@@ -135,7 +136,7 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const resolvedTheme = computed<"dark" | "light">(() => {
-    const raw = props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark";
+    const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
     return raw === "light" ? "light" : "dark";
   });
 

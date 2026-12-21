@@ -131,7 +131,8 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       },
     });
 
-    // Wait for pre-warmed long-lived WKWebView to mount and emit WebSurfaceReady.
+    // WebKit allocates only after first demand (SIGO-1150): opening a Web tab mounts the view.
+    await session.client.webviewOpenTab({ tabId: "bootstrap", route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
@@ -249,6 +250,10 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    const reopenedBeforeDemand = await session.client.webviewState();
+    expect(reopenedBeforeDemand.mounted).toBe(false);
+    expect((await session.client.layoutSnapshot()).theme).toBe("light");
+    await session.client.webviewOpenTab({ tabId: "reopen", route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
@@ -391,15 +396,8 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       },
     });
 
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    // Terminal-only launch leaves WebKit unallocated; demand arrives with Explainer Peek below.
+    expect((await session.client.webviewState()).mounted).toBe(false);
 
     // Wait for native terminal pane to connect against real isolated herdr-core.
     await expect
@@ -408,17 +406,6 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
 
     const signedIn = await signInNativeDesktop(session, site, github);
     expect(signedIn.phase).toBe("signedIn");
-
-    // Wait for per-account recreated WKWebView to finish booting and emit WebSurfaceReady.
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
 
     // Create a real Workspace + Task via the authenticated Service session.
     const accountJwt = await session.client.accountMintJwt(false);
@@ -437,6 +424,15 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     expect(peekSnap.peekOpen).toBe(true);
     expect(peekSnap.visible).toBe(false);
     expect((await session.client.layoutSnapshot()).panes.length).toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(
+        async () => {
+          const st = await session!.client.webviewState();
+          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
 
     // Pin Explainer Peek into a full Web tab.
     const pinnedSnap = await session.client.webviewPinExplainerPeek();

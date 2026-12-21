@@ -15,7 +15,7 @@ function scenarioExtras(scenario: IdleScenarioResult): string {
   if (scenario.coldWebOpen) {
     const web = scenario.coldWebOpen;
     parts.push(
-      `cold Web first-actionable ${web.firstActionableMs.toFixed(1)} ms (ack ${web.openTabAckMs.toFixed(1)} ms), WebKit helpers ${web.webkitHelpersBeforeOpen} -> ${web.webkitHelpersAfterOpen} (unallocated before demand=${web.terminalOnlyWebkitUnallocated})`,
+      `cold Web first-actionable ${web.firstActionableMs.toFixed(1)} ms (native feedback/ack ${web.openTabAckMs.toFixed(1)} ms), terminal startup ${web.terminalStartupMs.toFixed(1)} ms, idle physical memory ${web.idlePhysicalFootprintMiB.toFixed(1)} MiB before open, WebKit helpers ${web.webkitHelpersBeforeOpen} -> ${web.webkitHelpersAfterOpen} (unallocated before demand=${web.terminalOnlyWebkitUnallocated})`,
     );
   }
   if (scenario.hiddenRestore) {

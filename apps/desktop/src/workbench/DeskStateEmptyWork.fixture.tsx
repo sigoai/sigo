@@ -80,6 +80,9 @@ const windowChrome = signal<WindowChromeSliceVm>({
   reducedMotion: true,
   signedIn: false,
   computerFilter: "this",
+  themePreference: "system",
+  theme: "dark",
+  density: "comfortable",
 });
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({

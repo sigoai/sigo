@@ -9,6 +9,7 @@ import {
   type SidebarBotsSliceVm,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
+  type WindowChromeSliceVm,
 } from "sigo-native";
 
 import { hasComputerNotice } from "../computer/computer-format.ts";
@@ -58,6 +59,7 @@ export interface SettingsContentProps {
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
   readonly shortcuts?: Accessor<ShortcutsSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly windowChrome?: Accessor<WindowChromeSliceVm>;
   readonly planTag?: Accessor<SettingsPlanTag>;
   readonly pageSlots?: DesktopSettingsPageSlots;
 }
@@ -130,6 +132,7 @@ export function SettingsContent(props: SettingsContentProps) {
                     <AppearanceSettingsPage
                       theme={props.theme}
                       {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+                      {...(props.windowChrome ? { windowChrome: props.windowChrome } : {})}
                       {...(props.layout ? { layout: props.layout } : {})}
                       {...(props.onThemeChange ? { onThemeChange: props.onThemeChange } : {})}
                     />

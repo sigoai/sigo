@@ -257,16 +257,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await expect
       .poll(
         async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
-
-    await expect
-      .poll(
-        async () => {
           try {
             return (await session!.client.daemonStatus()).daemon?.pid ?? 0;
           } catch {
@@ -278,8 +268,10 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .toBeGreaterThan(0);
 
     const signedIn = await signInNativeDesktop(session, site, github);
+    expect((await session.client.webviewState()).mounted).toBe(false);
 
-    // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
+    // First demand happens after sign-in so the initial WKWebView binds the signed-in account store.
+    await session.client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
     await expect
       .poll(
         async () => {
@@ -482,28 +474,9 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       },
     });
 
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
-
+    expect((await session.client.webviewState()).mounted).toBe(false);
     const signedIn = await signInNativeDesktop(session, site, github);
-
-    // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
+    expect(signedIn.accountId.length).toBeGreaterThan(0);
 
     // Wait for local Host daemon to link and come online on Relay, and get a bearer for the same GitHub account.
     await session.client.call("computers.refresh");

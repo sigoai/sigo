@@ -16,7 +16,7 @@ import {
 } from "./idle-harness.ts";
 import { sampleSteadyWindow } from "./idle-metrics.ts";
 import type { IdleScenarioResult } from "./idle-types.ts";
-import { discoverWebKitHelperPids } from "./memory-sampler.ts";
+import { captureMemorySnapshot, discoverWebKitHelperPids } from "./memory-sampler.ts";
 import { startProductPathStack } from "./product-env.ts";
 
 function placeholderVerdict(
@@ -273,10 +273,21 @@ export async function runColdWebOpen(
   const session = await startScenarioApp({ ctx, scenarioDir: dir, panes: 1 });
   try {
     await sleepMs(500);
+    const idleMemory = captureMemorySnapshot({
+      appPids: [session.app.pid],
+      webkitHelpers: discoverWebKitHelperPids("Sigo"),
+      daemonPid: session.stack.daemonPid,
+      corePid: session.stack.corePid,
+      role: "app",
+      outPrefix: join(dir, "idle-before-web-open"),
+    });
+    const idlePhysicalFootprintMiB = idleMemory.appFootprintMiB;
     const webkitHelpersBeforeOpen = discoverWebKitHelperPids("Sigo").length;
     const startedAt = performance.now();
-    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
+    const opened = await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     const openTabAckMs = performance.now() - startedAt;
+    if (!opened.visible)
+      throw new Error("Cold Web open did not mark the surface visible for feedback.");
     await waitForCondition(
       async () => {
         const state = await session.client.webviewState();
@@ -309,6 +320,8 @@ export async function runColdWebOpen(
       coldWebOpen: {
         firstActionableMs: Math.round(firstActionableMs * 10) / 10,
         openTabAckMs: Math.round(openTabAckMs * 10) / 10,
+        terminalStartupMs: session.startupElapsedMs,
+        idlePhysicalFootprintMiB,
         webkitHelpersBeforeOpen,
         webkitHelpersAfterOpen,
         terminalOnlyWebkitUnallocated: webkitHelpersBeforeOpen === 0,

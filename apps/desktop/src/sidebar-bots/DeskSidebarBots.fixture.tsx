@@ -88,7 +88,7 @@ async function readBootState(): Promise<FixtureBootState> {
 
 const boot = await readBootState();
 
-const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
+const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
 const sidebarBots = signal<SidebarBotsSliceVm>(

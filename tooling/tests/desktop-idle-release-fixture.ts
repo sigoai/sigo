@@ -166,6 +166,8 @@ export function makeIdleScenario(
     base.coldWebOpen = {
       firstActionableMs: 420,
       openTabAckMs: 12,
+      terminalStartupMs: 2100,
+      idlePhysicalFootprintMiB: 132.4,
       webkitHelpersBeforeOpen: 0,
       webkitHelpersAfterOpen: 3,
       terminalOnlyWebkitUnallocated: true,

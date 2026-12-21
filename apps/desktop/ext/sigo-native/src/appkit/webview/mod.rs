@@ -10,9 +10,9 @@
 //! - `bridge_script.rs`: Document-start `WKUserScript` (`window.sigoDesktopBridge` + caret keeper).
 //! - `data_store.rs`: Per-account `WKWebsiteDataStore` selection and sign-out wipe with retry.
 //! - `delegate.rs`: `WKScriptMessageHandler`, `WKNavigationDelegate`, and `WKUIDelegate`.
-//! - `mod.rs`: Long-lived pre-warmed `WKWebView` lifecycle, `sigo.webview` `NativeComponent`,
+//! - `mod.rs`: Demand-allocated long-lived `WKWebView` lifecycle, `sigo.webview` `NativeComponent`,
 //!   main-thread registry for bridge delivery, `evaluateJavaScript` automation seam, and
-//!   bidirectional `makeFirstResponder` focus handoff.
+//!   bidirectional `makeFirstResponder` focus handoff (ADR-0093, SIGO-1150).
 
 pub(crate) mod bridge_script;
 pub(crate) mod content_rules;
@@ -116,6 +116,21 @@ fn reload_webview(web: &AnyObject) {
     }
 }
 
+/// Notifies the embedded SPA that the surface gained or lost visibility so visibility-dependent
+/// work and CSS animations pause while hidden (ADR-0093 Web surfaces, SIGO-1150).
+fn notify_surface_visibility(web: &AnyObject, visible: bool) {
+    let js =
+        format!("window.__sigoSetSurfaceVisible && window.__sigoSetSurfaceVisible({visible});");
+    // SAFETY: Main-thread WKWebView.evaluateJavaScript:completionHandler:.
+    unsafe {
+        let _: () = msg_send![
+            web,
+            evaluateJavaScript: &*NSString::from_str(&js),
+            completionHandler: std::ptr::null::<AnyObject>()
+        ];
+    }
+}
+
 #[derive(Default, Clone)]
 struct WebViewProps {
     dev_origin: Option<String>,
@@ -178,6 +193,9 @@ struct SharedWebViewState {
     cx: ComponentContext,
     props: WebViewProps,
     live: Option<LiveWebView>,
+    /// Set by the first explicit Web surface open, Explainer Peek, or restored visible surface.
+    /// `WKWebView` is never created before demand (ADR-0093 Web surfaces).
+    demanded: bool,
     build_scheduled: bool,
     destroyed: bool,
 }
@@ -217,7 +235,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     let (props, container, cx) = {
         let mut st = state.borrow_mut();
         st.build_scheduled = false;
-        if st.live.is_some() || st.destroyed {
+        if st.live.is_some() || st.destroyed || !st.demanded {
             return;
         }
         (st.props.clone(), st.container.clone(), st.cx.clone())
@@ -341,6 +359,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     if let Ok((_, web_surface)) = crate::web_surface_handles() {
         web_surface.set_native_mounted(true);
     }
+    notify_surface_visibility(&web, props.visible);
 
     if is_bundled {
         let web_for_load = web;
@@ -359,6 +378,36 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     } else {
         load_url(&web, &target_url);
     }
+}
+
+fn schedule_build_shared(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<bool>>) {
+    if !alive.get() {
+        return;
+    }
+    {
+        let mut st = state.borrow_mut();
+        if !st.demanded || st.live.is_some() || st.build_scheduled || st.destroyed {
+            return;
+        }
+        if st.props.origin_mode().is_none() {
+            return;
+        }
+        st.build_scheduled = true;
+    }
+    // Defer one main-queue turn so initial mount props arrive before WKWebViewConfiguration freezes.
+    DispatchQueue::main().exec_async(|| {
+        let entry = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let (st, alive) = guard.as_ref()?;
+            if !alive.get() {
+                return None;
+            }
+            Some((Rc::clone(st), Rc::clone(alive)))
+        });
+        if let Some((state_ref, alive_ref)) = entry {
+            build_live_webview(&state_ref, &alive_ref);
+        }
+    });
 }
 
 struct SigoWebViewComponent {
@@ -415,6 +464,7 @@ impl SigoWebViewComponent {
             cx,
             props,
             live: None,
+            demanded: false,
             build_scheduled: false,
             destroyed: false,
         }));
@@ -424,36 +474,9 @@ impl SigoWebViewComponent {
             *slot.borrow_mut() = Some((Rc::clone(&state), Rc::clone(&alive)));
         });
 
-        let comp = Self { state, alive };
-        comp.schedule_build();
-        comp
-    }
-
-    fn schedule_build(&self) {
-        {
-            let mut st = self.state.borrow_mut();
-            if st.live.is_some() || st.build_scheduled || st.destroyed {
-                return;
-            }
-            if st.props.origin_mode().is_none() {
-                return;
-            }
-            st.build_scheduled = true;
-        }
-        // Defer one main-queue turn so initial mount props arrive before WKWebViewConfiguration freezes.
-        DispatchQueue::main().exec_async(|| {
-            let entry = ACTIVE_WEBVIEW.with(|slot| {
-                let guard = slot.borrow();
-                let (st, alive) = guard.as_ref()?;
-                if !alive.get() {
-                    return None;
-                }
-                Some((Rc::clone(st), Rc::clone(alive)))
-            });
-            if let Some((state_ref, alive_ref)) = entry {
-                build_live_webview(&state_ref, &alive_ref);
-            }
-        });
+        // No WebKit allocation on mount: terminal-only launch and pre-WebKit shell stay cold until
+        // the first explicit or restored Web surface sets `visible` / demand.
+        Self { state, alive }
     }
 
     fn focus_webview(&self) -> bool {
@@ -485,10 +508,12 @@ impl Drop for SigoWebViewComponent {
         });
         let mut st = self.state.borrow_mut();
         st.destroyed = true;
+        let was_demanded = st.demanded;
         if let Some(live) = st.live.take() {
             live.teardown();
         }
-        if let Ok((_, web_surface)) = crate::web_surface_handles() {
+        drop(st);
+        if was_demanded && let Ok((_, web_surface)) = crate::web_surface_handles() {
             web_surface.set_native_mounted(false);
         }
     }
@@ -501,6 +526,7 @@ impl NativeComponent for SigoWebViewComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut should_schedule = false;
+        let mut live_surface_visible: Option<(Retained<AnyObject>, bool)> = None;
         let mut live_service_origin_update: Option<(
             Retained<AnyObject>,
             Retained<AnyObject>,
@@ -518,7 +544,9 @@ impl NativeComponent for SigoWebViewComponent {
                             .map(|s| s.trim().to_owned());
                         if next.is_some() {
                             st.props.dev_origin = next;
-                            should_schedule = true;
+                            if st.demanded {
+                                should_schedule = true;
+                            }
                         }
                     }
                     #[cfg(not(any(debug_assertions, feature = "automation")))]
@@ -533,7 +561,9 @@ impl NativeComponent for SigoWebViewComponent {
                             .map(PathBuf::from);
                         if next.is_some() {
                             st.props.bundle_root = next;
-                            should_schedule = true;
+                            if st.demanded {
+                                should_schedule = true;
+                            }
                         }
                     }
                     #[cfg(not(any(debug_assertions, feature = "automation")))]
@@ -572,6 +602,13 @@ impl NativeComponent for SigoWebViewComponent {
                     st.props.visible = visible;
                     // Hide instead of unmounting so SPA tabs, scroll, selection, and TipTap drafts survive.
                     st.container.setHidden(!visible);
+                    if visible {
+                        st.demanded = true;
+                        should_schedule = true;
+                    }
+                    if let Some(live) = &st.live {
+                        live_surface_visible = Some((live.web.clone(), visible));
+                    }
                 }
                 "inspectable" => {
                     #[cfg(any(debug_assertions, feature = "automation"))]
@@ -596,6 +633,9 @@ impl NativeComponent for SigoWebViewComponent {
                 _ => {}
             }
         }
+        if let Some((web, visible)) = live_surface_visible {
+            notify_surface_visibility(&web, visible);
+        }
         if let Some((web, content_controller, next_origin)) = live_service_origin_update {
             // SAFETY: Main-thread WKUserContentController script + rule-list replacement and reload.
             unsafe {
@@ -611,7 +651,7 @@ impl NativeComponent for SigoWebViewComponent {
             }
         }
         if should_schedule {
-            self.schedule_build();
+            schedule_build_shared(&self.state, &self.alive);
         }
     }
 
@@ -735,18 +775,31 @@ pub(crate) fn update_service_origin(service_origin: String) {
 /// Immediately updates the hidden flag on the active `sigo.webview` container without unmounting.
 pub(crate) fn set_active_visible(visible: bool) {
     DispatchQueue::main().exec_async(move || {
-        ACTIVE_WEBVIEW.with(|slot| {
+        let entry = ACTIVE_WEBVIEW.with(|slot| {
             let guard = slot.borrow();
-            let Some((state, alive)) = guard.as_ref() else {
-                return;
-            };
+            let (state, alive) = guard.as_ref()?;
             if !alive.get() {
-                return;
+                return None;
             }
+            Some((Rc::clone(state), Rc::clone(alive)))
+        });
+        let Some((state, alive)) = entry else {
+            return;
+        };
+        let live_web = {
             let mut st = state.borrow_mut();
             st.props.visible = visible;
             st.container.setHidden(!visible);
-        });
+            if visible {
+                st.demanded = true;
+            }
+            st.live.as_ref().map(|live| live.web.clone())
+        };
+        if let Some(web) = live_web {
+            notify_surface_visibility(&web, visible);
+        } else if visible {
+            schedule_build_shared(&state, &alive);
+        }
     });
 }
 
@@ -848,7 +901,9 @@ pub(crate) fn recreate_for_account(
                             }
                             Some((Rc::clone(st), Rc::clone(al)))
                         });
-                        if let Some((st, al)) = entry {
+                        if let Some((st, al)) = entry
+                            && st.borrow().demanded
+                        {
                             build_live_webview(&st, &al);
                         }
                     });
@@ -856,7 +911,10 @@ pub(crate) fn recreate_for_account(
             );
             remove_data_store_with_retry(spawner, acct, uuid, 0, on_done);
         } else if alive.get() {
-            build_live_webview(&state, &alive);
+            let demanded = state.borrow().demanded;
+            if demanded {
+                build_live_webview(&state, &alive);
+            }
         }
     });
 }

@@ -773,6 +773,23 @@ impl LayoutController {
         }
     }
 
+    /// Applies persisted shell theme before any window/client attaches so typed startup
+    /// projections (layout snapshot and window chrome) are correct without a WebView.
+    pub(crate) fn apply_persisted_theme(&self, theme: ThemeMode) {
+        *self
+            .inner
+            .preferred_theme
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = theme;
+        let mut next = self.snapshot();
+        next.theme = match theme {
+            ThemeMode::Light => String::from("light"),
+            ThemeMode::Dark => String::from("dark"),
+        };
+        next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.inner.snapshot_tx.send_replace(next);
+    }
+
     /// Starts observing `WorkbenchManager::subscribe_connected_core()` so `LayoutClient` attaches
     /// automatically as soon as the local Host daemon connects.
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
@@ -1129,7 +1146,7 @@ impl LayoutController {
                 ThemeMode::Dark => String::from("dark"),
             };
             next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = self.inner.snapshot_tx.send(next.clone());
+            let _ = self.inner.snapshot_tx.send_replace(next.clone());
             return Ok(next);
         }
         let client = self.ensure_client().await?;
@@ -2779,6 +2796,19 @@ mod tests {
         assert_eq!(snap.sidebar_toggle_x, 84);
         assert!(!snap.sidebar_toggle_aligned_with_search);
         assert!(!snap.peek.open);
+    }
+
+    #[test]
+    fn apply_persisted_theme_updates_snapshot_before_webview_or_client_attach() {
+        let store = ShellStore::new();
+        let wb = WorkbenchManager::new(store);
+        let controller = LayoutController::new(wb);
+        let before = controller.snapshot().revision;
+        controller.apply_persisted_theme(ThemeMode::Light);
+        let snap = controller.snapshot();
+        assert_eq!(snap.theme, "light");
+        assert!(snap.revision > before);
+        assert!(!snap.connected);
     }
 
     #[test]

@@ -393,6 +393,9 @@ struct ProjectionState {
     reduced_motion: bool,
     signed_in: bool,
     computer_filter: String,
+    theme_preference: String,
+    resolved_theme: String,
+    density: String,
     inbox_collapsed: bool,
     group_collapsed_overrides: BTreeMap<String, bool>,
     computers: BTreeMap<String, ComputerRecord>,
@@ -419,6 +422,9 @@ impl Default for ProjectionState {
             reduced_motion: false,
             signed_in: false,
             computer_filter: String::from("this"),
+            theme_preference: String::from("system"),
+            resolved_theme: String::from("dark"),
+            density: String::from("comfortable"),
             inbox_collapsed: false,
             group_collapsed_overrides: BTreeMap::new(),
             computers: BTreeMap::new(),
@@ -731,6 +737,39 @@ impl WorkbenchProjection {
             state.connection_state = connection_state.into();
             state.signed_in = signed_in;
             state.reduced_motion = reduced_motion;
+        }
+        self.recompute_all();
+    }
+
+    /// Updates shell appearance projected from the native appearance owner (no WebView needed).
+    ///
+    /// Invalid values fall back to the current/default appearance so malformed input never
+    /// produces an illegal shell state.
+    pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
+        {
+            let mut state = self.lock_state();
+            let preference = match theme_preference {
+                "light" => "light",
+                "dark" => "dark",
+                "system" => "system",
+                _ => state.theme_preference.as_str(),
+            }
+            .to_owned();
+            let resolved = if resolved_theme == "light" {
+                "light"
+            } else {
+                "dark"
+            }
+            .to_owned();
+            let next_density = match density {
+                "compact" => "compact",
+                "comfortable" => "comfortable",
+                _ => state.density.as_str(),
+            }
+            .to_owned();
+            state.theme_preference = preference;
+            state.resolved_theme = resolved;
+            state.density = next_density;
         }
         self.recompute_all();
     }
@@ -1235,6 +1274,9 @@ impl WorkbenchProjection {
             reduced_motion: state.reduced_motion,
             signed_in: state.signed_in,
             computer_filter: state.computer_filter.clone(),
+            theme_preference: state.theme_preference.clone(),
+            theme: state.resolved_theme.clone(),
+            density: state.density.clone(),
         };
 
         let palette_slice = PaletteIndexSlice {

@@ -66,6 +66,7 @@ export interface ScenarioAppSession {
   readonly app: LaunchedNshApp;
   readonly client: NativeDesktopClient;
   readonly addrs: readonly string[];
+  readonly startupElapsedMs: number;
   readMetrics(): Promise<RuntimeMetricsSnapshot>;
   waitConnected(panes?: number, timeoutMs?: number): Promise<void>;
   closeApp(): Promise<void>;
@@ -157,6 +158,8 @@ export async function startScenarioApp(params: {
         rows: Math.ceil(panes / Math.min(4, panes)),
       }),
     ]);
+    const launchStartedAt = performance.now();
+    let startupElapsedMs = 0;
     app = await launchPackagedNshApp({
       stack,
       appBundlePath: params.ctx.appBundlePath,
@@ -170,6 +173,9 @@ export async function startScenarioApp(params: {
       app,
       client,
       addrs,
+      get startupElapsedMs() {
+        return startupElapsedMs;
+      },
       async readMetrics() {
         return runtimeMetricsSnapshotSchema.parse(
           await client.call("test.runtimeMetrics.snapshot"),
@@ -200,6 +206,7 @@ export async function startScenarioApp(params: {
       },
     };
     await session.waitConnected(panes);
+    startupElapsedMs = Math.round((performance.now() - launchStartedAt) * 10) / 10;
     try {
       runDriver(["move-resize", String(app.pid), "160", "100", "1200", "800"]);
       runDriver(["activate", String(app.pid)]);

@@ -151,6 +151,8 @@ function scenario(id: IdleScenarioId, overrides?: Partial<IdleScenarioResult>): 
     base.coldWebOpen = {
       firstActionableMs: 420,
       openTabAckMs: 12,
+      terminalStartupMs: 2100,
+      idlePhysicalFootprintMiB: 132.4,
       webkitHelpersBeforeOpen: 0,
       webkitHelpersAfterOpen: 3,
       terminalOnlyWebkitUnallocated: true,
@@ -289,6 +291,15 @@ describe("ADR-0093 idle/recovery gate evaluator", () => {
     expect(evaluateIdleScenario(cold).reasons.join("\n")).toMatch(
       /Terminal-only launch allocated 3 WebKit/,
     );
+    const missingColdEvidence = scenario("cold-web-open");
+    missingColdEvidence.coldWebOpen = {
+      ...missingColdEvidence.coldWebOpen!,
+      terminalStartupMs: 0,
+      idlePhysicalFootprintMiB: 0,
+    };
+    const missingColdReasons = evaluateIdleScenario(missingColdEvidence).reasons.join("\n");
+    expect(missingColdReasons).toMatch(/terminal startup time/);
+    expect(missingColdReasons).toMatch(/idle physical memory/);
 
     const restart = scenario("host-daemon-restart");
     restart.recovery = { ...restart.recovery!, elapsedMs: 2_500, recovered: false };

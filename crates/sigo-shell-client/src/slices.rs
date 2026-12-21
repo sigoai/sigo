@@ -23,6 +23,12 @@ pub struct WindowChromeSlice {
     pub signed_in: bool,
     /// `"this"` | `"all"` | `<environment_id>`.
     pub computer_filter: String,
+    /// Persisted appearance theme preference: `"system"` | `"light"` | `"dark"`.
+    pub theme_preference: String,
+    /// Resolved shell theme: `"dark"` | `"light"`.
+    pub theme: String,
+    /// Persisted appearance density: `"comfortable"` | `"compact"`.
+    pub density: String,
 }
 
 impl Default for WindowChromeSlice {
@@ -41,6 +47,9 @@ impl Default for WindowChromeSlice {
             reduced_motion: false,
             signed_in: false,
             computer_filter: String::from("this"),
+            theme_preference: String::from("system"),
+            theme: String::from("dark"),
+            density: String::from("comfortable"),
         }
     }
 }

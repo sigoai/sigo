@@ -187,6 +187,12 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult, limits: IdleGateL
       if (web.webkitHelpersAfterOpen === 0) {
         reasons.push("Cold Web open did not allocate a WebKit helper process.");
       }
+      if (web.terminalStartupMs <= 0) {
+        reasons.push("Cold Web open evidence is missing terminal startup time.");
+      }
+      if (web.idlePhysicalFootprintMiB <= 0) {
+        reasons.push("Cold Web open evidence is missing idle physical memory before open.");
+      }
     }
   }
   if (id === "sleep-wake" || id === "host-daemon-restart" || id === "core-restart") {

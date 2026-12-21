@@ -44,6 +44,9 @@ pub struct WindowChromeSliceVm {
     pub reduced_motion: bool,
     pub signed_in: bool,
     pub computer_filter: String,
+    pub theme_preference: String,
+    pub theme: String,
+    pub density: String,
 }
 
 impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
@@ -62,6 +65,9 @@ impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
             reduced_motion: s.reduced_motion,
             signed_in: s.signed_in,
             computer_filter: s.computer_filter,
+            theme_preference: s.theme_preference,
+            theme: s.theme,
+            density: s.density,
         }
     }
 }
@@ -993,6 +999,11 @@ impl ShellProjectionController {
 
     pub fn hide_bot_from_sidebar(&self, bot_id: &str) {
         self.projection.hide_bot_from_sidebar(bot_id);
+    }
+
+    pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
+        self.projection
+            .set_appearance(theme_preference, resolved_theme, density);
     }
 
     pub fn set_explainer_summary(&self, available: bool, count: u32, has_unread: bool) {

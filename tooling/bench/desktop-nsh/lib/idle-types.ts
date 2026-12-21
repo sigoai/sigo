@@ -115,6 +115,8 @@ export type IdleSteadyMeasurement = z.infer<typeof idleSteadyMeasurementSchema>;
 export const coldWebOpenEvidenceSchema = z.object({
   firstActionableMs: z.number().nonnegative(),
   openTabAckMs: z.number().nonnegative(),
+  terminalStartupMs: z.number().nonnegative(),
+  idlePhysicalFootprintMiB: z.number().nonnegative(),
   webkitHelpersBeforeOpen: z.number().int().nonnegative(),
   webkitHelpersAfterOpen: z.number().int().nonnegative(),
   terminalOnlyWebkitUnallocated: z.boolean(),
