@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, RwLock as StdRwLock};
 
-use sigo_service_client::account::{AccountProvider, DeleteUserOutcome};
+use sigo_service_client::account::DeleteUserOutcome;
 use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::pat::{
     CreatePersonalAccessTokenRequest, PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
@@ -362,20 +362,18 @@ impl AccountClient {
     /// Reopens the exact pending browser sign-in URL so an existing browser flow stays valid (`DP-048`).
     pub async fn open_browser_again(&self) -> Result<AccountViewModel, AccountError> {
         let mut guard = self.state.lock().await;
-        match &mut guard.lifecycle {
-            AccountLifecycle::BrowserRequest {
-                browser_url: Some(url),
-                failure,
-                retire_requested: false,
-                ..
-            } => {
-                if self.browser.open_external(url).is_err() {
-                    *failure = Some(SignInFailure::BrowserUnavailable);
-                } else if *failure == Some(SignInFailure::BrowserUnavailable) {
-                    *failure = None;
-                }
+        if let AccountLifecycle::BrowserRequest {
+            browser_url: Some(url),
+            failure,
+            retire_requested: false,
+            ..
+        } = &mut guard.lifecycle
+        {
+            if self.browser.open_external(url).is_err() {
+                *failure = Some(SignInFailure::BrowserUnavailable);
+            } else if *failure == Some(SignInFailure::BrowserUnavailable) {
+                *failure = None;
             }
-            _ => {}
         }
         Ok(self.publish(&guard))
     }
